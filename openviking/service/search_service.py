@@ -162,6 +162,7 @@ class SearchService:
         search_type: SearchType = "semantic",
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
+        stats_context_type: Optional[str] = None,
     ) -> Any:
         """Search with session context.
 
@@ -210,6 +211,7 @@ class SearchService:
             search_type=search_type,
             context_types=context_types,
             args=args,
+            stats_context_type=stats_context_type,
         )
         return result
 
@@ -226,6 +228,7 @@ class SearchService:
         image_url: str | list[str] | None = None,
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
+        stats_context_type: Optional[str] = None,
     ) -> Any:
         """Search without session context.
 
@@ -257,6 +260,7 @@ class SearchService:
             image_url=resolved_image_url,
             events_time_decay_protection=events_time_decay_protection,
             search_type=search_type,
+            stats_context_type=stats_context_type,
         )
         return result
 

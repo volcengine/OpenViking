@@ -144,6 +144,7 @@ class _SemanticMixin:
         image_url: str | list[str] | None = None,
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
+        stats_context_type: Optional[str] = None,
     ):
         """Semantic search.
 
@@ -153,6 +154,10 @@ class _SemanticMixin:
             limit: Return count
             score_threshold: Score threshold
             filter: Metadata filter
+            stats_context_type: Statistics-only observer label (see
+                HierarchicalRetriever.retrieve). Carried alongside the query so
+                the "Context Type" breakdown can name the requested type(s)
+                without that label ever affecting retrieval.
 
         Returns:
             FindResult
@@ -232,6 +237,10 @@ class _SemanticMixin:
 
         typed_query = TypedQuery(
             query=query,
+            # Statistics-only labelling must not touch retrieval. The request's
+            # context_type already narrows results through the scope filter
+            # (scope_dsl), so TypedQuery.context_type stays None and directory
+            # selection plus the vector filter behave exactly as before.
             context_type=None,
             intent="",
             target_directories=retrieval_targets.target_directories,
@@ -260,6 +269,7 @@ class _SemanticMixin:
             events_time_decay_protection=events_time_decay_protection,
             request_now=request_now,
             search_type=search_type,
+            stats_context_type=stats_context_type,
         )
 
         # Convert QueryResult to FindResult
@@ -381,6 +391,7 @@ class _SemanticMixin:
         search_type: SearchType = "semantic",
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
+        stats_context_type: Optional[str] = None,
     ):
         """Complex search with session context.
 
@@ -391,6 +402,8 @@ class _SemanticMixin:
             limit: Return count
             filter: Metadata filter
             args: Advanced keyword-search options passed through to the engine
+            stats_context_type: Statistics-only observer label (see
+                HierarchicalRetriever.retrieve). Never changes retrieval.
 
         Returns:
             FindResult
@@ -446,7 +459,12 @@ class _SemanticMixin:
             )
         ]
 
-        # With session context: optional intent analysis
+        # With session context: optional intent analysis.
+        # Every TypedQuery below keeps context_type=None: the request's
+        # context_type is a statistics-only label here (see `stats_context_type`)
+        # and is already enforced on results by the scope filter, so the
+        # retrieval-side type keeps its existing sources only — the intent
+        # analyzer's assignment and the retriever's image->RESOURCE default.
         if image_url:
             typed_queries = [
                 TypedQuery(
@@ -528,6 +546,7 @@ class _SemanticMixin:
                 request_now=request_now,
                 search_type=search_type,
                 keywords_args=args,
+                stats_context_type=stats_context_type,
             )
 
         query_results = await asyncio.gather(*[_execute(tq) for tq in typed_queries])

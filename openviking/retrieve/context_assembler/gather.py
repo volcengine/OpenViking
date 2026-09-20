@@ -316,6 +316,7 @@ async def gather_candidates(
         target_uri: str,
         find_limit: int,
         find_filter: Optional[Dict[str, Any]] = None,
+        stats_context_type: Optional[str] = None,
     ) -> Any:
         return _safe_find(
             service,
@@ -331,6 +332,7 @@ async def gather_candidates(
             search_type=search_type,
             level=None,
             events_time_decay_protection=events_time_decay_protection,
+            stats_context_type=stats_context_type,
         )
 
     async def gather_bucket(bucket: str, quota: int, width: int) -> List[Candidate]:
@@ -340,6 +342,10 @@ async def gather_candidates(
             "skills": ContextType.SKILL,
         }.get(bucket, ContextType.MEMORY)
         bucket_filter = merge_context_type_filter(filter, context_type)
+        # Statistics-only observer label for this bucket's searches: the bucket
+        # type already scopes results through bucket_filter, so the label is
+        # carried alongside the find instead of onto the query.
+        stats_context_type = context_type.value
         if bucket == "skills":
             # Package retrieval pages until it holds `limit` distinct packages
             # and spans every root in one call, so one search per query is
@@ -372,6 +378,7 @@ async def gather_candidates(
                             target_uri=target,
                             find_limit=_overfetch(width),
                             find_filter=bucket_filter,
+                            stats_context_type=stats_context_type,
                         )
                         for target in targets
                     )
@@ -383,6 +390,7 @@ async def gather_candidates(
                     target_uri=target,
                     find_limit=_overfetch(width),
                     find_filter=bucket_filter,
+                    stats_context_type=stats_context_type,
                 )
                 for query in planned
                 for target in targets
@@ -396,6 +404,7 @@ async def gather_candidates(
                     target_uri=f"{user_root}/peers",
                     find_limit=_overfetch(max(quota * OTHER_PEER_OVERFETCH, width)),
                     find_filter=bucket_filter,
+                    stats_context_type=stats_context_type,
                 )
                 for query in planned
             )
