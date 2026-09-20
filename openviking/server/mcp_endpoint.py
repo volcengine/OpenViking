@@ -95,7 +95,7 @@ from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
 from openviking.storage.acl import AclSpec
 from openviking.utils.media_limits import MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
-from openviking.utils.search_filters import resolve_context_types
+from openviking.utils.search_filters import resolve_context_types, stats_context_type_label
 from openviking.utils.skill_processor import SkillProcessor
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_decay import validate_event_time_decay_request
@@ -785,6 +785,7 @@ async def find(
             filter=context_filter,
             level=level,
             events_time_decay_protection=events_time_decay_protection,
+            stats_context_type=stats_context_type_label(context_type),
         )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
@@ -1018,6 +1019,7 @@ async def search(
         level=level,
         events_time_decay_protection=events_time_decay_protection,
         args=args,
+        stats_context_type=stats_context_type_label(context_type),
     )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
