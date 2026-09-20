@@ -132,6 +132,9 @@ export function buildContextSearchBody(cfg = {}, options = {}) {
   const decayProtection = String(cfg.recallEventsDecayProtection ?? "").trim();
   if (decayProtection && decayProtection !== "off") body.events_time_decay_protection = decayProtection;
 
+  const contextType = String(options.contextType || cfg.recallContextType || "").trim();
+  if (contextType) body.context_type = contextType;
+
   const sessionId = String(options.sessionId || "").trim();
   if (sessionId) {
     body.session_id = sessionId;
@@ -318,7 +321,7 @@ async function searchOneSource(fetchJSON, cfg, query, source, limit, options) {
     ? [`viking://user/${cfg.user}/${source.bucket}`, home] : [home])];
   const sessionId = String(options.sessionId || "").trim();
   const search = async (target, session) => {
-    const body = { query, target_uri: target, limit, score_threshold: 0 };
+    const body = { query, target_uri: target, limit, score_threshold: 0, context_type: source.type };
     if (session) body.session_id = session;
     const init = { method: "POST", body: JSON.stringify(body) };
     // Session-aware retrieval may decide no context is needed. Only after all
@@ -348,13 +351,13 @@ async function searchOneSource(fetchJSON, cfg, query, source, limit, options) {
   return [];
 }
 
-async function searchAllSources(fetchJSON, cfg, query, perSourceLimit, options, log = () => {}) {
+async function searchAllSources(fetchJSON, cfg, query, perSourceLimit, options, log = () => {}, sources = SOURCES) {
   const results = await Promise.all(
-    SOURCES.map((src) => searchOneSource(fetchJSON, cfg, query, src, perSourceLimit, options)),
+    sources.map((src) => searchOneSource(fetchJSON, cfg, query, src, perSourceLimit, options)),
   );
   const all = results.flat();
   log("recall_search_summary", {
-    counts: SOURCES.map((src, i) => ({ type: src.type, uri: src.uri, count: results[i].length })),
+    counts: sources.map((src, i) => ({ type: src.type, uri: src.uri, count: results[i].length })),
     total: all.length,
   });
   return all;
@@ -701,6 +704,7 @@ function emptyRecall(stage) {
 async function recallForPeer(fetchJSON, cfg, query, options = {}) {
   const actorPeerId = options.actorPeerId ?? cfg.peerId ?? "";
   const log = options.log || (() => {});
+  const contextType = String(options.contextType || cfg.recallContextType || "").trim();
   const trimmed = String(query || "").trim();
   if (!trimmed) return emptyRecall("no_results");
 
@@ -708,6 +712,7 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
   const serverBlock = await buildServerAssembledBlock(fetchJSON, cfg, trimmed, {
     ...options,
     actorPeerId,
+    contextType,
     log,
   });
   if (serverBlock?.error) return { ...emptyRecall("request_rejected"), error: serverBlock.error };
@@ -726,7 +731,10 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
 
   const recallLimit = Math.max(1, Number(cfg.recallLimit || DEFAULT_CONTEXT_LIMIT));
   const perSourceLimit = Math.max(recallLimit * 2, 8);
-  const raw = await searchAllSources(fetchJSON, cfg, trimmed, perSourceLimit, { ...options, actorPeerId }, log);
+  const sources = contextType
+    ? SOURCES.filter((src) => src.type === contextType)
+    : SOURCES;
+  const raw = await searchAllSources(fetchJSON, cfg, trimmed, perSourceLimit, { ...options, actorPeerId }, log, sources);
   if (raw.length === 0) return emptyRecall("no_results");
 
   const profile = buildQueryProfile(trimmed);
