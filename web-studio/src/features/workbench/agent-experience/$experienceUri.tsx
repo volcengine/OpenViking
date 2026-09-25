@@ -11,6 +11,7 @@ import { fileNameFromUri } from '#/shared/lib/viking-uri'
 import { Button } from '#/shared/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
 import {
+  fetchExperienceUsage,
   fetchOutcomeDistribution,
   fetchSourceTrajectories,
   fetchTrajectories,
@@ -65,6 +66,18 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
       fetchOutcomeDistribution({ experienceUri, timeRange, signal }),
     retry: false,
   })
+  const usage = useQuery({
+    enabled: tab === 'impact',
+    queryKey: [
+      'agent-experience-usage',
+      identityScopeKey,
+      experienceUri,
+      timeRange,
+    ],
+    queryFn: ({ signal }) =>
+      fetchExperienceUsage({ experienceUri, timeRange, signal }),
+    retry: false,
+  })
 
   const trajectories = useInfiniteQuery({
     enabled: tab === 'impact',
@@ -102,6 +115,16 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
   const distribution = outcomes.data?.distribution ?? []
   const sourceItems = sources.data ?? []
   const totalOutcomes = distribution.reduce((sum, item) => sum + item.count, 0)
+  const usageStats = usage.data?.available
+    ? {
+        recallCount: usage.data.recallCount,
+        injectCount: usage.data.injectCount,
+        injectionRate:
+          usage.data.recallCount > 0
+            ? Math.round((usage.data.injectCount / usage.data.recallCount) * 100)
+            : 0,
+      }
+    : null
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -183,6 +206,64 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
             </div>
 
             <TabsContent value="impact" className="mt-4 flex flex-col gap-5">
+              <section className="flex flex-col gap-2">
+                <h2 className="text-sm font-medium">
+                  {t('detail.usageTitle')}
+                </h2>
+                {usage.isPending ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t('detail.loading')}
+                  </p>
+                ) : usage.isError ? (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 text-xs text-destructive"
+                  >
+                    <span>
+                      {usage.error.message || t('detail.loadFailed')}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void usage.refetch()}
+                    >
+                      {t('detail.retry')}
+                    </Button>
+                  </div>
+                ) : !usageStats ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('detail.empty')}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-md border p-2.5">
+                      <div className="text-xs text-muted-foreground">
+                        {t('detail.recallCount')}
+                      </div>
+                      <div className="mt-1 text-base font-semibold tabular-nums">
+                        {usageStats.recallCount}
+                      </div>
+                    </div>
+                    <div className="rounded-md border p-2.5">
+                      <div className="text-xs text-muted-foreground">
+                        {t('detail.injectCount')}
+                      </div>
+                      <div className="mt-1 text-base font-semibold tabular-nums">
+                        {usageStats.injectCount}
+                      </div>
+                    </div>
+                    <div className="rounded-md border p-2.5">
+                      <div className="text-xs text-muted-foreground">
+                        {t('detail.injectionRate')}
+                      </div>
+                      <div className="mt-1 text-base font-semibold tabular-nums">
+                        {usageStats.injectionRate}%
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+
               <section className="flex flex-col gap-2">
                 <h2 className="text-sm font-medium">
                   {t('detail.outcomesTitle')}
