@@ -316,12 +316,19 @@ class ObserverService:
             from types import SimpleNamespace
 
             embedding = self._embedding_provider.bind(ctx.account_id)
+            rerank_instance = None
+            rerank_config = getattr(self._config, "rerank", None)
+            if rerank_config and rerank_config.is_available():
+                from openviking.models.rerank import RerankClient
+
+                rerank_instance = RerankClient.from_config(rerank_config)
             observer = ModelsObserver(
                 vlm_instance=vlm,
                 embedding_instance=SimpleNamespace(
                     configured_models=embedding_status.models,
                     get_token_usage=embedding.get_token_usage,
                 ),
+                rerank_instance=rerank_instance,
             )
             status = observer.get_status_json() if format == "json" else observer.get_status_table()
             if format == "json":
