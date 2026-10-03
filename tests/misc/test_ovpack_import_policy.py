@@ -1251,6 +1251,7 @@ async def test_ovpack_roundtrips_dot_and_escaped_looking_user_paths(
     ]
     assert {call.kwargs["file_path"] for call in vectorize_file.await_args_list} == {
         "viking://resources/imported/demo/.ovpack/foo.txt",
+        "viking://resources/imported/demo/.notes.txt",
         "viking://resources/imported/demo/_._notes.txt",
     }
 
