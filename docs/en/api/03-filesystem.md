@@ -82,6 +82,8 @@ container must be a directory.
 
 `tags` uses AND semantics and is applied before `offset` and `limit`. Abstracts and overviews are attached only to the selected page of entries and do not consume `node_limit`. File abstracts come from the vector index's L2 `abstract` field; unindexed files or files without a stored abstract return an empty string. Listing does not generate missing abstracts. Directory abstracts come from `.abstract.md`; overviews remain directory-only and are empty for files. An explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
 
+Hidden entries: directories are always listed. Under `viking://resources`, files are hidden only when they are OpenViking metadata (`.abstract.md`, `.overview.md`, `.relations.json`, `.watch_tasks.json`, ...) or storage-internal files (`.path.ovlock`, `.redirect.json`, ...); user dot-files such as `.gitlab-ci.yml` or `.gitignore` are listed, summarized and indexed like other files. In other namespaces every dot-file is hidden. `show_all_hidden=true` lists hidden files too. `tree` and `glob` follow the same rules.
+
 **Entry Structure**
 
 ```python
