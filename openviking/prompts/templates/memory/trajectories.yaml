@@ -173,7 +173,7 @@ fields:
         - slot_name: "require_paid_step"
           score: -1
           evidence: |
-            Example: 100 credits usable, 50 pending. A ban on all credits blocked a confirmed free operation and forced an unwanted paid step.
+            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
         - slot_name: "unrelated_hint"
           evidence: |
             The reminder did not apply. The agent ignored it and no effect on the task was observed.
