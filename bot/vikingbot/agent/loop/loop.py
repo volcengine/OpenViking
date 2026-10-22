@@ -29,6 +29,7 @@ from vikingbot.agent.loop.loop_session import (
     LoopSessionMixin,
     _ActiveTurn,
     _AssistantBoundary,
+    _inbound_media_kwargs,
     _PreparedSteer,
 )
 from vikingbot.agent.loop.loop_tools import (
@@ -775,13 +776,23 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
             if self.config.mode == BotMode.DEBUG:
                 # In debug mode, only record message to session, no processing or reply
                 await self._evaluate_previous_response_outcome(session, msg)
-                session.add_message("user", msg.content, sender_id=msg.sender_id)
+                session.add_message(
+                    "user",
+                    msg.content,
+                    sender_id=msg.sender_id,
+                    **_inbound_media_kwargs(msg),
+                )
                 await self.sessions.save(session)
                 return None
 
             if not msg.need_reply:
                 await self._evaluate_previous_response_outcome(session, msg)
-                session.add_message("user", msg.content, sender_id=msg.sender_id)
+                session.add_message(
+                    "user",
+                    msg.content,
+                    sender_id=msg.sender_id,
+                    **_inbound_media_kwargs(msg),
+                )
                 await self.sessions.save(session)
                 return OutboundMessage(
                     session_key=msg.session_key,
@@ -938,7 +949,12 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
                         exp_uris=newly_recalled_exp_uris,
                         experience_reminder=True,
                     )
-                session.add_message("user", msg.content, sender_id=msg.sender_id)
+                session.add_message(
+                    "user",
+                    msg.content,
+                    sender_id=msg.sender_id,
+                    **_inbound_media_kwargs(msg),
+                )
                 self._append_active_turn_history(session, active_turn_history)
                 session.add_message(
                     "assistant",
