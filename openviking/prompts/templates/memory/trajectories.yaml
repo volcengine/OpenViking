@@ -150,8 +150,8 @@ fields:
       assess their combined contribution once, not one score per text. Do not copy whole instructions
       into action_scores. Never invent an Experience URI or slot_name.
       Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
-      证据表明该建议使某项要求失败或用户有效目标受阻时，记-1。
-      正负贡献都有证据时，记-1并同时说明两者。
+      Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
+      If both positive and negative contributions are supported, use -1 and describe both.
       For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
       Check advice against policy and pre-action facts, not the advice's own rules.
