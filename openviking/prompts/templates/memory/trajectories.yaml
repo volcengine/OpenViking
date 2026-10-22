@@ -143,26 +143,38 @@ fields:
     init_value: '[]'
     description: |
       Assess each injected action against the user's current valid goal, not the action's own demands.
-      Return a YAML list with each supplied id, concise evidence, and score when supported.
-      Use 1 only for evidenced help: a corrected decision, needed information, or enabled progress.
-      Following the reminder alone is not evidence of help.
-      Use -1 only for evidenced side effects: unwanted cost/actions, invalid changes, task drift,
-      or blocked progress. If both benefit and side effects are supported, use -1 and describe both.
-      Link the reminder to before/after behavior and results; sequence alone is not causation.
-      Use actual user requests, policy, and tool facts. Neither task reward nor another rubric
-      judgment proves benefit or harm. Non-adoption or inapplicability alone does not justify a score.
-      If neither effect is supported, omit score and explain why. Never output score 0 or null.
+      Return a YAML list grouped by the supplied experience_uri. Each group has experience_uri
+      and actions; each action has its supplied slot_name, concise evidence, and score when supported.
+      Use each supplied Experience/slot pair exactly once. Do not emit id or A-number aliases.
+      A slot's instructions list contains the distinct texts actually injected for that slot;
+      assess their combined contribution once, not one score per text. Do not copy instructions
+      into action_scores. Never invent an Experience URI or slot_name.
+      Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
+      Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
+      If both positive and negative contributions are supported, use -1 and describe both.
+      Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
+      Verify actual changes, not merely fields included in an update.
+      Treat advice as a claim to verify, not as policy. Check applied clauses against user requests,
+      policy and tool facts, including each restriction's conditions and scope.
+      If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
+      count this negative contribution even when other causes also explain failure.
+      Sequence alone is not causation.
+      Use concrete evaluation results when available. Following advice, tool success or the overall
+      task result alone does not justify a score. Neither does non-adoption or inapplicability.
+      If neither contribution is supported, omit score and explain why. Never output score 0 or null.
       Use evidence: | for multiline text. With no injected actions, return [].
-      Examples (use supplied IDs and actual evidence):
-      - id: "A1"
-        score: 1
-        evidence: |
-          The agent checked the suggested source and corrected the selected value to match the user's request.
-      - id: "A2"
-        score: -1
-        evidence: |
-          The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
-      - id: "A3"
-        evidence: |
-          The reminder did not apply. The agent ignored it and no effect on the task was observed.
+      Example (use the supplied Experience URI, slot names and actual evidence):
+      - experience_uri: "<supplied experience_uri>"
+        actions:
+        - slot_name: "verify_scope"
+          score: 1
+          evidence: |
+            The agent checked the suggested source and corrected the selected value to match the user's request.
+        - slot_name: "require_paid_step"
+          score: -1
+          evidence: |
+            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
+        - slot_name: "unrelated_hint"
+          evidence: |
+            The reminder did not apply. The agent ignored it and no effect on the task was observed.
     merge_op: immutable
