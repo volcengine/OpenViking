@@ -154,7 +154,7 @@ fields:
       If both positive and negative contributions are supported, use -1 and describe both.
       Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
       Verify actual changes, not merely fields included in an update.
-      Check advice against policy and pre-action facts, not the advice's own rules.
+      Check each restriction against policy and facts; do not soften its scope.
       For example, pending refunds do not make an existing available balance unusable.
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
