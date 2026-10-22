@@ -169,12 +169,12 @@ fields:
         - slot_name: "verify_scope"
           score: 1
           evidence: |
-            Following the advised check, the agent corrected the value and met the user's request.
+            The agent checked the suggested source and corrected the selected value to match the user's request.
         - slot_name: "require_paid_step"
           score: -1
           evidence: |
-            The advice blocked a confirmed free operation and forced an unwanted paid step.
+            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
         - slot_name: "unrelated_hint"
           evidence: |
-            The advice was not applicable and had no effect.
+            The reminder did not apply. The agent ignored it and no effect on the task was observed.
     merge_op: immutable
