@@ -152,7 +152,7 @@ fields:
       Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
       Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
       If both positive and negative contributions are supported, use -1 and describe both.
-      For a mismatch, quote the clause that directed that choice, then give its effect.
+      Quote a decisive clause, cite a confirming/refuting fact, then give its effect.
       Verify actual changes, not merely fields included in an update.
       Check advice against policy and pre-action facts, not the advice's own rules.
       For example, pending refunds do not make an existing available balance unusable.
