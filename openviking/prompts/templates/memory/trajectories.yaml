@@ -151,7 +151,7 @@ fields:
       into action_scores. Never invent an Experience URI or slot_name.
       Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
       Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
-      If both positive and negative contributions are supported, use -1 and describe both.
+      Check every adopted clause; any evidenced harm makes the whole action -1.
       Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
       Verify actual changes, not merely fields included in an update.
       Treat advice as a claim to verify, not as policy. Check applied clauses against user requests,
