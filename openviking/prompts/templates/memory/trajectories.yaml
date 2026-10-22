@@ -159,8 +159,7 @@ fields:
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
       Compare feedback expectations with actual tool arguments.
-      Trace the specific mismatch or matched requirement to the adopted clause.
-      The assistant's claims are not independent evidence of validity.
+      Trace the outcome to an adopted clause; the agent's explanation shows use, not correctness.
       If neither contribution is supported, omit score and explain why. Never output score 0 or null.
       Use evidence: | for multiline text. With no injected actions, return [].
       Example (use the supplied Experience URI, slot names and actual evidence):
