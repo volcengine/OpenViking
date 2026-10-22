@@ -155,7 +155,7 @@ fields:
       For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
       Check advice against policy and pre-action facts, not the advice's own rules.
-      For example, exclude pending refunds, not the pre-refund available balance.
+      For example, pending refunds do not make an existing available balance unusable.
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
       Compare feedback expectations with actual tool arguments.
