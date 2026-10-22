@@ -147,12 +147,12 @@ fields:
       and actions; each action has its supplied slot_name, concise evidence, and score when supported.
       Use each supplied Experience/slot pair exactly once. Do not emit id or A-number aliases.
       A slot's instructions list contains the distinct texts actually injected for that slot;
-      assess their combined contribution once, not one score per text. Do not copy instructions
+      assess their combined contribution once, not one score per text. Do not copy whole instructions
       into action_scores. Never invent an Experience URI or slot_name.
       Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
       Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
       If both positive and negative contributions are supported, use -1 and describe both.
-      Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
+      For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
       Check advice against policy and pre-action facts, not the advice's own rules.
       For example, pending refunds do not make an existing available balance unusable.
