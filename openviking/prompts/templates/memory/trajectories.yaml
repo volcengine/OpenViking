@@ -154,8 +154,8 @@ fields:
       If both positive and negative contributions are supported, use -1 and describe both.
       Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
       Verify actual changes, not merely fields included in an update.
-      Treat advice as a claim to verify, not as policy. Check applied clauses against user requests,
-      policy and tool facts, including each restriction's conditions and scope.
+      Verify restrictions against policy and pre-action facts; advice is not policy.
+      A pending change alone does not invalidate an existing resource or balance.
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
       Sequence alone is not causation.
