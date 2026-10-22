@@ -149,8 +149,8 @@ fields:
       A slot's instructions list contains the distinct texts actually injected for that slot;
       assess their combined contribution once, not one score per text. Do not copy whole instructions
       into action_scores. Never invent an Experience URI or slot_name.
-      Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
-      Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
+      Use 1 when evidence links the action to an achieved user goal or a passed criterion.
+      Use -1 when evidence links the action to a failed criterion or a blocked user goal.
       If both positive and negative contributions are supported, use -1 and describe both.
       For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
