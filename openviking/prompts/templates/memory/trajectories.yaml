@@ -153,7 +153,7 @@ fields:
       valid goal, policy and tool facts. Advice is not policy.
       Use -1 if any adopted clause imposes a false restriction, blocks a valid option or adds
       avoidable cost. Helpful clauses and unrelated failure causes do not cancel that harm.
-      Otherwise use 1 when an adopted valid clause directly satisfies a requirement or criterion.
+      Otherwise use 1 for a valid clause linked to an achieved user goal or a passed criterion.
       A passed requirement counts even if unrelated requirements fail.
       For example, a pending refund does not freeze a pre-existing available balance.
       Verify actual changes, not merely fields included in an update.
