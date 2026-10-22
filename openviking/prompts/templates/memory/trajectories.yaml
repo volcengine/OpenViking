@@ -154,11 +154,11 @@ fields:
       If both positive and negative contributions are supported, use -1 and describe both.
       Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
       Verify actual changes, not merely fields included in an update.
-      Treat advice as a claim to verify, not as policy. Check applied clauses against user requests,
-      policy and tool facts, including each restriction's conditions and scope.
+      Check advice against policy and pre-action facts, not the advice's own rules.
+      For example, pending refunds do not make an existing available balance unusable.
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
-      Sequence alone is not causation.
+      Cite relevant pre-action tool values.
       Use concrete evaluation results when available. Following advice, tool success or the overall
       task result alone does not justify a score. Neither does non-adoption or inapplicability.
       If neither contribution is supported, omit score and explain why. Never output score 0 or null.
