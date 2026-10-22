@@ -149,19 +149,16 @@ fields:
       A slot's instructions list contains the distinct texts actually injected for that slot;
       assess their combined contribution once, not one score per text. Do not copy instructions
       into action_scores. Never invent an Experience URI or slot_name.
-      Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
-      Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
-      If both positive and negative contributions are supported, use -1 and describe both.
-      Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
+      For each adopted clause, identify its influenced decision and check it against the user's
+      valid goal, policy and tool facts. Advice is not policy.
+      Use -1 if any adopted clause imposes a false restriction, blocks a valid option or adds
+      avoidable cost. Helpful clauses and unrelated failure causes do not cancel that harm.
+      Otherwise use 1 when an adopted valid clause directly satisfies a requirement or criterion.
+      A passed requirement counts even if unrelated requirements fail.
+      For example, a pending refund does not freeze a pre-existing available balance.
       Verify actual changes, not merely fields included in an update.
-      Treat advice as a claim to verify, not as policy. Check applied clauses against user requests,
-      policy and tool facts, including each restriction's conditions and scope.
-      If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
-      count this negative contribution even when other causes also explain failure.
-      Sequence alone is not causation.
-      Use concrete evaluation results when available. Following advice, tool success or the overall
-      task result alone does not justify a score. Neither does non-adoption or inapplicability.
-      If neither contribution is supported, omit score and explain why. Never output score 0 or null.
+      Cite the decisive observation. Compliance, tool success or overall reward alone is insufficient.
+      If no contribution is supported, omit score; never output 0 or null.
       Use evidence: | for multiline text. With no injected actions, return [].
       Example (use the supplied Experience URI, slot names and actual evidence):
       - experience_uri: "<supplied experience_uri>"
