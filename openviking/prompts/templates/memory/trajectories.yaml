@@ -173,7 +173,7 @@ fields:
         - slot_name: "require_paid_step"
           score: -1
           evidence: |
-            The expected payment included usable funds. The agent obeyed a ban on them and paid extra cash, despite other correct checks.
+            The expected outcome was a confirmed free operation. The advice caused an unwanted paid step; the task finished at extra cost.
         - slot_name: "unrelated_hint"
           evidence: |
             The reminder did not apply. The agent ignored it and no effect on the task was observed.
