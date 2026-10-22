@@ -154,10 +154,9 @@ fields:
       If both positive and negative contributions are supported, use -1 and describe both.
       Evidence must connect: action clause -> influenced decision -> outcome or criterion result.
       Verify actual changes, not merely fields included in an update.
-      Treat advice as a claim to verify, not as policy. Check applied clauses against user requests,
-      policy and tool facts, including each restriction's conditions and scope.
-      If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
-      count this negative contribution even when other causes also explain failure.
+      Verify each applied restriction using original policy and tool facts, not the advice or assistant.
+      If an unsupported restriction blocks a valid user option or adds unwanted cost, count it as harm.
+      Other successful checks or unrelated failures do not cancel that harm.
       Compare feedback expectations with actual tool arguments.
       Trace the specific mismatch or matched requirement to the adopted clause.
       The assistant's claims are not independent evidence of validity.
