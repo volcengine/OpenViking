@@ -143,9 +143,12 @@ fields:
     init_value: '[]'
     description: |
       Assess each injected action against the user's current valid goal, not the action's own demands.
-      Return a YAML list of groups with experience_uri and actions. Each action has slot_name,
-      concise evidence and score when supported. Emit every supplied URI/slot pair once with exact values.
-      Assess its injected texts together; do not copy instructions or emit id/A-number aliases.
+      Return a YAML list grouped by the supplied experience_uri. Each group has experience_uri
+      and actions; each action has its supplied slot_name, concise evidence, and score when supported.
+      Use each supplied Experience/slot pair exactly once. Do not emit id or A-number aliases.
+      A slot's instructions list contains the distinct texts actually injected for that slot;
+      assess their combined contribution once, not one score per text. Do not copy instructions
+      into action_scores. Never invent an Experience URI or slot_name.
       Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
       Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
       If both positive and negative contributions are supported, use -1 and describe both.
