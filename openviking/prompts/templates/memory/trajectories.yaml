@@ -169,7 +169,7 @@ fields:
         - slot_name: "verify_scope"
           score: 1
           evidence: |
-            The agent checked the suggested source and corrected the selected value to match the user's request.
+            The advised check corrected this value and met its requirement despite an unrelated failure.
         - slot_name: "require_paid_step"
           score: -1
           evidence: |
