@@ -84,6 +84,13 @@ _RELEVANCE_CRITERIA = (
 )
 
 
+_PENDING_EXECUTION_RULE = (
+    "If the last state message is an assistant tool-call message, only its tool_calls are pending. "
+    "For pending-execution questions, inspect those function.name and function.arguments, not "
+    "historical calls or saved options. User-intent questions still refer to the user's request."
+)
+
+
 @dataclass(slots=True)
 class LlmDagDecisionEvaluator:
     """Evaluate a batch of DAG expressions with the account's configured language model."""
@@ -157,6 +164,8 @@ class ExperienceDagDecider:
         # Per-question instructions reach both the local LLM and the Jev evaluator.
         for question in questions.values():
             question["instructions"] = _HISTORICAL_ADVICE_RULE + question["instructions"]
+            if question["type"] == "noul":
+                question["instructions"] += "\n" + _PENDING_EXECUTION_RULE
 
         answers = await self.evaluator.evaluate(
             state=state,
