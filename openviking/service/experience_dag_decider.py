@@ -309,7 +309,7 @@ def _question_for_node(
     node: GeneralNode,
 ) -> tuple[dict[str, Any], _QuestionTarget]:
     instructions = (
-        f"{_node_question(node)}\n"
+        f"Question to evaluate, not an established fact: {_node_question(node)}\n"
         f"Workflow scope (context only, not evidence): {instance.dag.applicability}"
     )
     if isinstance(node, ConditionalBranch):
