@@ -37,17 +37,10 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
     assert request["state"] == {"context": [], "history": [], "current": state[0]}
     instruction = request["questions"]["slot_0"]["instructions"]
     assert instruction.startswith(_node_question(next(iter(instance.dag.nodes.values()))))
-    criteria = request["questions"]["slot_0"]["criteria"]
     for rule_role, rule in _PENDING_EXECUTION_RULES.items():
         assert instruction.count(rule) == int(role == rule_role)
-        assert all(
-            description.count(rule) == int(role == rule_role == "user")
-            for description in criteria.values()
-        )
         if select_limit:
             assert rule not in request["questions"]["experience_0_relevance"]["instructions"]
-    assert criteria["true"].startswith("Multiple calls are pending")
-    assert criteria["false"].startswith("It is not the case that: Multiple calls are pending")
     assert "does not assert execution or completion" in _PENDING_EXECUTION_RULES["user"]
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULES["assistant"]
     assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULES["assistant"]

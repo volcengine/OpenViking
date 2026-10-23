@@ -195,11 +195,6 @@ class ExperienceDagDecider:
             question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
             if question["type"] == "noul" and pending_rule:
                 question["instructions"] += "\n" + pending_rule
-                if state["current"]["role"] == "user":
-                    question["criteria"] = {
-                        key: f"{description}\n{pending_rule}"
-                        for key, description in question["criteria"].items()
-                    }
 
         answers = await self.evaluator.evaluate(
             state=state,
