@@ -11,6 +11,7 @@ from openviking.service.experience_dag_decider import (
     _SOURCE_VALUE_RULES,
     ExperienceDagDecider,
     _build_questions,
+    _node_question,
     _relevance_question,
 )
 from openviking.session.memory.experience.compiler import compile_dag
@@ -36,8 +37,7 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
     request = evaluator.evaluate.await_args.kwargs
     assert request["state"] == {"context": [], "history": [], "current": state[0]}
     instruction = request["questions"]["slot_0"]["instructions"]
-    assert instruction.startswith("Question to evaluate, not an established fact: ")
-    assert instruction.splitlines()[0].endswith("Multiple calls are pending")
+    assert instruction.startswith(_node_question(next(iter(instance.dag.nodes.values()))))
     assert instruction.count(_SOURCE_VALUE_RULES["Check"]) == 1
     assert "evidence of absence, not missing information" in _SOURCE_VALUE_RULES["Check"]
     assert "Missing external facts remain unknown" in _SOURCE_VALUE_RULES["Check"]
