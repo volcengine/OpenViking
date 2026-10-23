@@ -149,10 +149,9 @@ fields:
       A slot's instructions list contains the distinct texts actually injected for that slot;
       assess their combined contribution once, not one score per text. Do not copy whole instructions
       into action_scores. Never invent an Experience URI or slot_name.
-      Positive: evidence links the action to an achieved user goal or a passed criterion.
-      Negative: evidence links the action to a failed criterion or a blocked user goal.
-      Choose one: any negative -> -1; positive only -> 1; neither -> omit score.
-      Explain supported effects (both if mixed) or why none is supported. Never output score 0 or null.
+      Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
+      Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
+      If both positive and negative contributions are supported, use -1 and describe both.
       For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
       Check advice against policy and pre-action facts, not the advice's own rules.
@@ -162,6 +161,7 @@ fields:
       Compare feedback expectations with actual tool arguments.
       Trace the specific mismatch or matched requirement to the adopted clause.
       The assistant's claims are not independent evidence of validity.
+      If neither contribution is supported, omit score and explain why. Never output score 0 or null.
       Use evidence: | for multiline text. With no injected actions, return [].
       Example (use the supplied Experience URI, slot names and actual evidence):
       - experience_uri: "<supplied experience_uri>"
