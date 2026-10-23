@@ -152,7 +152,7 @@ fields:
       Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
       Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
       If both positive and negative contributions are supported, use -1 and describe both.
-      For a mismatch, quote the clause that directed that choice, then give its effect.
+      For mismatches, write: expected -> actual -> quoted causal clause -> effect.
       Verify actual changes, not merely fields included in an update.
       Check advice against policy and pre-action facts, not the advice's own rules.
       For example, pending refunds do not make an existing available balance unusable.
@@ -173,7 +173,9 @@ fields:
         - slot_name: "require_paid_step"
           score: -1
           evidence: |
-            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
+            Expected: confirmed free operation.
+            Actual: unwanted paid step after "pay first".
+            Effect: user stopped.
         - slot_name: "unrelated_hint"
           evidence: |
             The reminder did not apply. The agent ignored it and no effect on the task was observed.
