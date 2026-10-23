@@ -43,7 +43,7 @@ async def test_pending_execution_rule_does_not_rewrite_evidence_or_relevance():
     )
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULE
     assert "current is after history" in _PENDING_EXECUTION_RULE
-    assert "When current.role is user" in _PENDING_EXECUTION_RULE
+    assert "At a user-request step, 'about to' describes" in _PENDING_EXECUTION_RULE
     assert "does not assert execution or completion" in _PENDING_EXECUTION_RULE
     assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULE
 
