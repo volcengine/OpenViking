@@ -87,8 +87,7 @@ _RELEVANCE_CRITERIA = (
 _PENDING_EXECUTION_RULE = (
     "If the last state message is an assistant tool-call message, only its tool_calls are pending. "
     "For pending-execution questions, inspect those function.name and function.arguments, not "
-    "historical calls or saved options. For intent questions, use the latest user decision in "
-    "context; mentioning a rejected or superseded option does not request it again."
+    "historical calls or saved options. User-intent questions still refer to the user's request."
 )
 
 
@@ -164,7 +163,7 @@ class ExperienceDagDecider:
 
         # Per-question instructions reach both the local LLM and the Jev evaluator.
         for question in questions.values():
-            question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
+            question["instructions"] = _HISTORICAL_ADVICE_RULE + question["instructions"]
             if question["type"] == "noul":
                 question["instructions"] += "\n" + _PENDING_EXECUTION_RULE
 
@@ -265,10 +264,6 @@ def _question_for_node(
     instance: DagInstance,
     node: GeneralNode,
 ) -> tuple[dict[str, Any], _QuestionTarget]:
-    instructions = (
-        f"{_node_question(node)}\n"
-        f"Workflow scope (context only, not evidence): {instance.dag.applicability}"
-    )
     if isinstance(node, ConditionalBranch):
         criteria = {
             label: f'The evidence selects the declared branch "{label}".'
@@ -284,7 +279,7 @@ def _question_for_node(
         return (
             {
                 "type": "choice",
-                "instructions": instructions,
+                "instructions": _node_question(node),
                 "criteria": criteria,
             },
             _QuestionTarget(
@@ -302,7 +297,7 @@ def _question_for_node(
     return (
         {
             "type": "noul",
-            "instructions": instructions,
+            "instructions": _node_question(node),
             "criteria": criteria,
         },
         _QuestionTarget(
