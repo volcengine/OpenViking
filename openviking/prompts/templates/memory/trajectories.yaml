@@ -154,13 +154,13 @@ fields:
       If both positive and negative contributions are supported, use -1 and describe both.
       For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
-      Check advice against policy and pre-action facts, not the advice's own rules.
+      Check advice against original user/policy messages and pre-action tool results,
+      not generated context_rules.
       For example, pending refunds do not make an existing available balance unusable.
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
       Compare feedback expectations with actual tool arguments.
       Trace the specific mismatch or matched requirement to the adopted clause.
-      The assistant's claims are not independent evidence of validity.
       If neither contribution is supported, omit score and explain why. Never output score 0 or null.
       Use evidence: | for multiline text. With no injected actions, return [].
       Example (use the supplied Experience URI, slot names and actual evidence):
