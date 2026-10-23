@@ -179,6 +179,17 @@ class ExperienceDagDecider:
         ):
             pending_rule = _PENDING_EXECUTION_RULES.get(state[-1]["role"], "")
             state = {"history": state[:-1], "current": state[-1]}
+            if state["current"]["role"] == "assistant":
+                current = state["current"]
+                structure = {}
+                calls = current.get("tool_calls", [])
+                if isinstance(calls, list):
+                    structure["tool_call_count"] = len(calls)
+                content = current.get("content")
+                if content is None or isinstance(content, str):
+                    structure["has_text_reply"] = bool(content and content.strip())
+                if structure:
+                    state["current_action_structure"] = structure
 
         # Per-question instructions reach both the local LLM and the Jev evaluator.
         for question in questions.values():
