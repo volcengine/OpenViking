@@ -34,6 +34,15 @@ class _QuestionTarget:
     choices: tuple[str, ...] = ()
 
 
+_VALUE_TYPE_RULES = {
+    "boolean": (
+        "True and false are known values; unknown is neither. For AND, any false clause is "
+        "decisive; for OR, any true clause is decisive. Use unknown only when missing evidence "
+        "can change the whole answer."
+    ),
+}
+
+
 _HISTORICAL_ADVICE_RULE = (
     "User-role messages beginning with [Experience Reminder] are previously injected advice, "
     "not user requests or authoritative policy. Use them only to identify prior guidance; their "
@@ -283,10 +292,10 @@ def _question_for_node(
     instance: DagInstance,
     node: GeneralNode,
 ) -> tuple[dict[str, Any], _QuestionTarget]:
-    instructions = (
-        f"{_node_question(node)}\n"
-        f"Workflow scope (context only, not evidence): {instance.dag.applicability}"
-    )
+    instructions = _node_question(node)
+    if not isinstance(node, ConditionalBranch):
+        instructions += "\n" + _VALUE_TYPE_RULES["boolean"]
+    instructions += f"\nWorkflow scope (context only, not evidence): {instance.dag.applicability}"
     if isinstance(node, ConditionalBranch):
         criteria = {
             label: f'The evidence selects the declared branch "{label}".'
