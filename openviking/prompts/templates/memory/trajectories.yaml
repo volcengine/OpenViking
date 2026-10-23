@@ -154,7 +154,7 @@ fields:
       If both positive and negative contributions are supported, use -1 and describe both.
       For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
-      Test recommendations, not just premises, against policy and pre-action facts.
+      Check advice against policy and pre-action facts, not the advice's own rules.
       For example, pending refunds do not make an existing available balance unusable.
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
@@ -173,7 +173,7 @@ fields:
         - slot_name: "require_paid_step"
           score: -1
           evidence: |
-            Tools showed usable funds. "Refund pending, so exclude all credit" blocked a confirmed free operation with an unwanted paid step.
+            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
         - slot_name: "unrelated_hint"
           evidence: |
             The reminder did not apply. The agent ignored it and no effect on the task was observed.
