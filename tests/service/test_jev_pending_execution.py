@@ -34,7 +34,7 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
         [instance], state=state, select_limit=select_limit
     )
     request = evaluator.evaluate.await_args.kwargs
-    assert request["state"] == {"history": [], "current": state[0]}
+    assert request["state"] == {"context": [], "history": [], "current": state[0]}
     instruction = request["questions"]["slot_0"]["instructions"]
     assert instruction.startswith(_node_question(next(iter(instance.dag.nodes.values()))))
     for rule_role, rule in _PENDING_EXECUTION_RULES.items():
@@ -138,8 +138,8 @@ async def test_conversation_view_preserves_every_message_without_mutation(state,
     )
     view = evaluator.evaluate.await_args.kwargs["state"]
     if framed:
-        assert set(view) == {"history", "current"}
-        assert view["history"] + [view["current"]] == original
+        assert set(view) == {"context", "history", "current"}
+        assert view["context"] + view["history"] + [view["current"]] == original
     else:
         assert view == original
     assert state == original
@@ -158,3 +158,31 @@ def test_check_criteria_state_the_predicate_and_its_whole_negation():
         "true": condition,
         "false": f"It is not the case that: {condition}",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix_roles", [[], ["system"], ["system", "developer"]])
+async def test_only_leading_context_is_separated_and_later_messages_keep_their_order(prefix_roles):
+    instance = DagInstance(
+        experience_uri="viking://user/default/memories/experiences/context.md",
+        dag=Dag.model_validate_json(
+            compile_dag('dag = workflow("Support")\nready = check("Current request")')
+        ),
+    )
+    context = [
+        {"role": role, "content": [{"type": "text", "text": "Context"}]} for role in prefix_roles
+    ]
+    history = [
+        {"role": "user", "content": "First request"},
+        {"role": "system", "content": "A later context update"},
+        {"role": "tool", "name": "lookup", "content": "A result"},
+    ]
+    current = {"role": "assistant", "tool_calls": [{"function": {"name": "confirm"}}]}
+    state = context + history + [current]
+    original = copy.deepcopy(state)
+    evaluator = SimpleNamespace(evaluate=AsyncMock(return_value={}))
+    await ExperienceDagDecider(DagDeciderConfig(), evaluator).decide([instance], state=state)
+    view = evaluator.evaluate.await_args.kwargs["state"]
+    assert view == {"context": context, "history": history, "current": current}
+    assert view["context"] + view["history"] + [view["current"]] == original
+    assert state == original

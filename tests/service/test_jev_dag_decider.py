@@ -23,8 +23,8 @@ from openviking_cli.utils.config.jev_config import JevConfig
 
 def _assert_state_preserved(actual, original):
     if isinstance(original, list) and original:
-        assert set(actual) == {"history", "current"}
-        assert actual["history"] + [actual["current"]] == original
+        assert set(actual) == {"context", "history", "current"}
+        assert actual["context"] + actual["history"] + [actual["current"]] == original
     else:
         assert actual == original
 
@@ -615,7 +615,7 @@ async def test_dag_decider_batches_questions_against_native_session_state():
     }
     call = jev.evaluate.await_args.kwargs
     _assert_state_preserved(call["state"], state)
-    assert "context" not in call["state"]
+    assert call["state"]["context"] == state[:1]
     assert len(call["questions"]) == 3
     assert call["questions"]["slot_0"]["type"] == "noul"
     assert call["questions"]["slot_2"]["type"] == "choice"

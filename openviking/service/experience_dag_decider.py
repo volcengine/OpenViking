@@ -178,7 +178,17 @@ class ExperienceDagDecider:
             )
         ):
             pending_rule = _PENDING_EXECUTION_RULES.get(state[-1]["role"], "")
-            state = {"history": state[:-1], "current": state[-1]}
+            history = state[:-1]
+            context_size = 0
+            for message in history:
+                if message["role"] not in ("system", "developer"):
+                    break
+                context_size += 1
+            state = {
+                "context": history[:context_size],
+                "history": history[context_size:],
+                "current": state[-1],
+            }
 
         # Per-question instructions reach both the local LLM and the Jev evaluator.
         for question in questions.values():
