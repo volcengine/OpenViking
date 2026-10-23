@@ -85,8 +85,9 @@ _RELEVANCE_CRITERIA = (
 
 
 _PENDING_EXECUTION_RULE = (
-    "In conversation views, current is after history. At a user-request step, 'about to' describes "
-    "the explicitly requested activity; it does not assert execution or completion. "
+    "In conversation views, current is after history. When current.role is user, a directly "
+    "requested action establishes the intended ('about to') activity; it does not assert "
+    "execution or completion. "
     "When current.role is assistant, pending "
     "execution is limited to current.tool_calls and their function.name and function.arguments; "
     "an accompanying text reply requires nonblank current.content."
