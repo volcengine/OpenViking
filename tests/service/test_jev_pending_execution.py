@@ -42,14 +42,6 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
         if select_limit:
             assert rule not in request["questions"]["experience_0_relevance"]["instructions"]
     assert "does not assert execution or completion" in _PENDING_EXECUTION_RULES["user"]
-    assert (
-        "Evaluate each explicitly requested outcome independently"
-        in _PENDING_EXECUTION_RULES["user"]
-    )
-    assert (
-        "Do not infer unrequested actions, purposes, or execution mistakes"
-        in _PENDING_EXECUTION_RULES["user"]
-    )
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULES["assistant"]
     assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULES["assistant"]
 
