@@ -164,10 +164,17 @@ fields:
       If neither contribution is supported, omit score and explain why. Never output score 0 or null.
       Use evidence: | for multiline text. With no injected actions, return [].
       Example (use the supplied Experience URI, slot names and actual evidence):
-      [{experience_uri: <supplied experience_uri>, actions: [{slot_name: verify_scope, score: 1, evidence: The
-                agent checked the suggested source and corrected the selected value to match the user's
-                request.}, {slot_name: require_paid_step, score: -1, evidence: The reminder made an
-                unwanted paid step a prerequisite. The agent deferred the confirmed free operation;
-                the user stopped without completion.}, {slot_name: unrelated_hint, evidence: The reminder
-                did not apply. The agent ignored it and no effect on the task was observed.}]}]
+      - experience_uri: "<supplied experience_uri>"
+        actions:
+        - slot_name: "verify_scope"
+          score: 1
+          evidence: |
+            The agent checked the suggested source and corrected the selected value to match the user's request.
+        - slot_name: "require_paid_step"
+          score: -1
+          evidence: |
+            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
+        - slot_name: "unrelated_hint"
+          evidence: |
+            The reminder did not apply. The agent ignored it and no effect on the task was observed.
     merge_op: immutable
