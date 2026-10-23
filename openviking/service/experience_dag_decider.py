@@ -87,7 +87,8 @@ _RELEVANCE_CRITERIA = (
 _PENDING_EXECUTION_RULES = {
     "user": (
         "In conversation views, current is after history. At a user-request step, 'about to' "
-        "describes the explicitly requested activity; it does not assert execution or completion."
+        "describes the explicitly requested activity; it does not assert execution or completion. "
+        "Do not invent mistakes in unchosen tool calls or arguments."
     ),
     "assistant": (
         "In conversation views, current is after history. When current.role is assistant, pending "
@@ -195,6 +196,11 @@ class ExperienceDagDecider:
             question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
             if question["type"] == "noul" and pending_rule:
                 question["instructions"] += "\n" + pending_rule
+                if state["current"]["role"] == "user":
+                    question["criteria"] = {
+                        key: f"{description}\n{pending_rule}"
+                        for key, description in question["criteria"].items()
+                    }
 
         answers = await self.evaluator.evaluate(
             state=state,
