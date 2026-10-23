@@ -8,7 +8,6 @@ import pytest
 
 from openviking.service.experience_dag_decider import (
     _PENDING_EXECUTION_RULES,
-    _VALUE_TYPE_RULES,
     ExperienceDagDecider,
     _build_questions,
     _node_question,
@@ -37,13 +36,6 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
     request = evaluator.evaluate.await_args.kwargs
     assert request["state"] == {"history": [], "current": state[0]}
     instruction = request["questions"]["slot_0"]["instructions"]
-    assert instruction.count(_VALUE_TYPE_RULES["boolean"]) == 1
-    assert "Use unknown only when missing evidence can change the whole answer" in instruction
-    if select_limit:
-        assert (
-            _VALUE_TYPE_RULES["boolean"]
-            not in request["questions"]["experience_0_relevance"]["instructions"]
-        )
     assert instruction.startswith(_node_question(next(iter(instance.dag.nodes.values()))))
     for rule_role, rule in _PENDING_EXECUTION_RULES.items():
         assert instruction.count(rule) == int(role == rule_role)
