@@ -87,7 +87,9 @@ _RELEVANCE_CRITERIA = (
 _PENDING_EXECUTION_RULES = {
     "user": (
         "In conversation views, current is after history. At a user-request step, 'about to' "
-        "describes the explicitly requested activity; it does not assert execution or completion."
+        "describes the explicitly requested activity; it does not assert execution or completion. "
+        "Evaluate each explicitly requested outcome independently. Do not infer unrequested "
+        "actions, purposes, or execution mistakes."
     ),
     "assistant": (
         "In conversation views, current is after history. When current.role is assistant, pending "
