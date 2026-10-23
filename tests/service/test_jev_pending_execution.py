@@ -58,8 +58,6 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
         in _PENDING_EXECUTION_RULES["user"]
     )
     assert "Do not invent mistakes" not in _PENDING_EXECUTION_RULES["assistant"]
-    assert "including as a fallback" in _PENDING_EXECUTION_RULES["user"]
-    assert "user-rejected option" not in _PENDING_EXECUTION_RULES["assistant"]
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULES["assistant"]
     assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULES["assistant"]
 

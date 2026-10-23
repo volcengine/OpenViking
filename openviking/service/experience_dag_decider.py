@@ -97,9 +97,7 @@ _PENDING_EXECUTION_RULES = {
     "user": (
         "In conversation views, current is after history. At a user-request step, 'about to' "
         "describes the explicitly requested activity; it does not assert execution or completion. "
-        "Do not invent mistakes in unchosen tool calls or arguments. "
-        "A user-rejected option remains inactive unless explicitly requested again, including "
-        "as a fallback. Unknown conditions on a replacement do not revive the rejected option."
+        "Do not invent mistakes in unchosen tool calls or arguments."
     ),
     "assistant": (
         "In conversation views, current is after history. When current.role is assistant, pending "
