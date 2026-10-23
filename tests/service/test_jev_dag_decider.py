@@ -29,16 +29,6 @@ def _assert_state_preserved(actual, original):
         assert actual == original
 
 
-def _instruction_text(question):
-    instruction = question["instructions"]
-    if isinstance(instruction, str):
-        return instruction
-    return "\n".join(
-        [f"Question: {instruction['question']}", instruction["workflow_scope_not_evidence"]]
-        + instruction["rules"]
-    )
-
-
 class FakeResponse:
     def __init__(self, body, *, error: Exception | None = None):
         self.body = body
@@ -209,7 +199,7 @@ async def test_historical_advice_evidence_rules_reach_all_joint_questions(provid
     _assert_state_preserved(payload["state"], state)
     assert {q["type"] for q in payload["questions"].values()} == {"noul", "choice", "score"}
     for question in payload["questions"].values():
-        instruction = _instruction_text(question)
+        instruction = question["instructions"]
         assert "User-role messages beginning with [Experience Reminder]" in instruction
         assert "previously injected advice" in instruction
         assert "not user requests or authoritative policy" in instruction
@@ -632,9 +622,9 @@ async def test_dag_decider_batches_questions_against_native_session_state():
     assert "__default__" in call["questions"]["slot_2"]["criteria"]
     assert "__unknown__" in call["questions"]["slot_2"]["criteria"]
     assert all(
-        "Cancel the reservation" not in _instruction_text(question)
-        and "Explain why cancellation is unavailable" not in _instruction_text(question)
-        and "Modify the reservation" not in _instruction_text(question)
+        "Cancel the reservation" not in question["instructions"]
+        and "Explain why cancellation is unavailable" not in question["instructions"]
+        and "Modify the reservation" not in question["instructions"]
         for question in call["questions"].values()
     )
 

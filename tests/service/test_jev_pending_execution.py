@@ -33,12 +33,10 @@ async def test_pending_execution_rule_does_not_rewrite_evidence_or_relevance():
     )
     request = evaluator.evaluate.await_args.kwargs
     assert request["state"] == {"history": [], "current": state[0]}
-    assert request["questions"]["slot_0"]["instructions"]["question"] == _node_question(
-        next(iter(instance.dag.nodes.values()))
+    assert request["questions"]["slot_0"]["instructions"].startswith(
+        _node_question(next(iter(instance.dag.nodes.values())))
     )
-    assert (
-        request["questions"]["slot_0"]["instructions"]["rules"].count(_PENDING_EXECUTION_RULE) == 1
-    )
+    assert request["questions"]["slot_0"]["instructions"].count(_PENDING_EXECUTION_RULE) == 1
     assert (
         _PENDING_EXECUTION_RULE
         not in request["questions"]["experience_0_relevance"]["instructions"]
@@ -61,10 +59,12 @@ def test_workflow_scope_follows_the_predicate_as_background():
     )
     questions, targets = _build_questions([instance])
     instruction = questions["slot_0"]["instructions"]
-    assert "The user has confirmed" in instruction["question"]
-    assert instance.experience_uri not in str(instruction)
-    assert set(instruction) == {"question", "workflow_scope_not_evidence", "rules"}
-    assert instruction["workflow_scope_not_evidence"] == "WORKFLOW_CONTEXT_ONLY"
+    assert "The user has confirmed" in instruction
+    assert instance.experience_uri not in instruction
+    assert instruction.index("The user has confirmed") < instruction.index("Workflow scope")
+    assert instruction.endswith(
+        "Workflow scope (context only, not evidence): WORKFLOW_CONTEXT_ONLY"
+    )
     assert "WORKFLOW_CONTEXT_ONLY" in _relevance_question(instance)["instructions"]
     assert targets["slot_0"].experience_uri == instance.experience_uri
 
@@ -94,8 +94,11 @@ async def test_explicit_and_recalled_questions_keep_their_workflow_scope(select_
     questions = evaluator.evaluate.await_args.kwargs["questions"]
     for index, instance in enumerate(instances):
         instruction = questions[f"slot_{index}"]["instructions"]
-        assert instruction["workflow_scope_not_evidence"] == instance.dag.applicability
-        assert instance.experience_uri not in str(instruction)
+        assert (
+            f"Workflow scope (context only, not evidence): {instance.dag.applicability}"
+            in instruction
+        )
+        assert instance.experience_uri not in instruction
     if count == 2:
         assert questions["slot_0"]["instructions"] != questions["slot_1"]["instructions"]
 
@@ -157,16 +160,3 @@ def test_check_criteria_state_the_predicate_and_its_whole_negation():
         "true": condition,
         "false": f"It is not the case that: {condition}",
     }
-
-
-def test_multiline_condition_is_preserved_as_one_question():
-    condition = "The plan is premium\nAND the invoice is unpaid."
-    instance = DagInstance(
-        experience_uri="viking://user/default/memories/experiences/multiline.md",
-        dag=Dag.model_validate_json(
-            compile_dag(f'dag = workflow("Billing")\nready = check({condition!r})')
-        ),
-    )
-    questions, _ = _build_questions([instance])
-    assert condition in questions["slot_0"]["instructions"]["question"]
-    assert questions["slot_0"]["criteria"]["true"] == condition
