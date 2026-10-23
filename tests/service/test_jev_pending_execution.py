@@ -44,11 +44,6 @@ async def test_pending_execution_rule_does_not_rewrite_evidence_or_relevance():
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULE
     assert "current is after history" in _PENDING_EXECUTION_RULE
     assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULE
-    assert all(
-        "Workflow and tool definitions are not evidence of actions, errors, or responses occurring."
-        in question["instructions"]
-        for question in request["questions"].values()
-    )
 
 
 def test_workflow_scope_follows_the_predicate_as_background():
