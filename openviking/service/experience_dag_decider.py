@@ -165,9 +165,12 @@ class ExperienceDagDecider:
 
         # Per-question instructions reach both the local LLM and the Jev evaluator.
         for question in questions.values():
-            question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
-            if question["type"] == "noul":
-                question["instructions"] += "\n" + _PENDING_EXECUTION_RULE
+            if question["type"] == "score":
+                question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
+            else:
+                question["instructions"]["rules"].append(_HISTORICAL_ADVICE_RULE)
+                if question["type"] == "noul":
+                    question["instructions"]["rules"].append(_PENDING_EXECUTION_RULE)
 
         if (
             isinstance(state, list)
@@ -277,10 +280,11 @@ def _question_for_node(
     instance: DagInstance,
     node: GeneralNode,
 ) -> tuple[dict[str, Any], _QuestionTarget]:
-    instructions = (
-        f"{_node_question(node)}\n"
-        f"Workflow scope (context only, not evidence): {instance.dag.applicability}"
-    )
+    instructions = {
+        "question": _node_question(node),
+        "workflow_scope_not_evidence": instance.dag.applicability,
+        "rules": [],
+    }
     if isinstance(node, ConditionalBranch):
         criteria = {
             label: f'The evidence selects the declared branch "{label}".'
