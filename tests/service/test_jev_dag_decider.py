@@ -21,6 +21,14 @@ from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
 from openviking_cli.utils.config.jev_config import JevConfig
 
 
+def _assert_state_preserved(actual, original):
+    if isinstance(original, list) and original:
+        assert set(actual) == {"history", "current"}
+        assert actual["history"] + [actual["current"]] == original
+    else:
+        assert actual == original
+
+
 class FakeResponse:
     def __init__(self, body, *, error: Exception | None = None):
         self.body = body
@@ -188,7 +196,7 @@ async def test_historical_advice_evidence_rules_reach_all_joint_questions(provid
     else:
         assert len(transport.calls) == 1
         payload = transport.calls[0][1]
-    assert payload["state"] == state
+    _assert_state_preserved(payload["state"], state)
     assert {q["type"] for q in payload["questions"].values()} == {"noul", "choice", "score"}
     for question in payload["questions"].values():
         instruction = question["instructions"]
@@ -606,7 +614,7 @@ async def test_dag_decider_batches_questions_against_native_session_state():
         }
     }
     call = jev.evaluate.await_args.kwargs
-    assert call["state"] is state
+    _assert_state_preserved(call["state"], state)
     assert "context" not in call["state"]
     assert len(call["questions"]) == 3
     assert call["questions"]["slot_0"]["type"] == "noul"
@@ -649,7 +657,7 @@ async def test_dag_decider_passes_tool_messages_without_summarizing():
     decider = ExperienceDagDecider(DagDeciderConfig(provider="jev"), evaluator=jev)
     state = [{"role": "tool", "name": "cancel_reservation", "content": "Error: cannot cancel"}]
     await decider.decide([instance], state=state)
-    assert jev.evaluate.await_args.kwargs["state"] is state
+    _assert_state_preserved(jev.evaluate.await_args.kwargs["state"], state)
 
 
 @pytest.mark.asyncio
