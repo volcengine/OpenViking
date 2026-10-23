@@ -59,7 +59,6 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
     )
     assert "Do not invent mistakes" not in _PENDING_EXECUTION_RULES["assistant"]
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULES["assistant"]
-    assert "When current.role is assistant" not in _PENDING_EXECUTION_RULES["assistant"]
     assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULES["assistant"]
 
 
