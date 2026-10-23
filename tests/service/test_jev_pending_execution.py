@@ -158,5 +158,5 @@ def test_check_criteria_state_the_predicate_and_its_whole_negation():
     questions, _ = _build_questions([instance])
     assert questions["slot_0"]["criteria"] == {
         "true": condition,
-        "false": f"It is not the case that: {condition}",
+        "false": {"condition": condition, "is_satisfied": False},
     }
