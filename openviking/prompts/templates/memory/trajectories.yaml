@@ -162,7 +162,7 @@ fields:
       Trace the specific mismatch or matched requirement to the adopted clause.
       The assistant's claims are not independent evidence of validity.
       If neither contribution is supported, omit score and explain why. Never output score 0 or null.
-      Use block YAML with evidence: | for all text. No injected actions: [].
+      Use evidence: | for multiline text. With no injected actions, return [].
       Example (use the supplied Experience URI, slot names and actual evidence):
       - experience_uri: "<supplied experience_uri>"
         actions:
