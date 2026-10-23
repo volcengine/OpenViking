@@ -84,13 +84,6 @@ _RELEVANCE_CRITERIA = (
 )
 
 
-_COMPOUND_CONDITION_RULE = (
-    "For AND, any false clause makes the condition false, even if other clauses are true or "
-    "unknown. For OR, all alternatives must be false to return false. Preserve negation and "
-    "qualifiers."
-)
-
-
 @dataclass(slots=True)
 class LlmDagDecisionEvaluator:
     """Evaluate a batch of DAG expressions with the account's configured language model."""
@@ -164,10 +157,6 @@ class ExperienceDagDecider:
         # Per-question instructions reach both the local LLM and the Jev evaluator.
         for question in questions.values():
             question["instructions"] = _HISTORICAL_ADVICE_RULE + question["instructions"]
-            if question["type"] == "noul":
-                question["instructions"] = (
-                    _COMPOUND_CONDITION_RULE + "\n" + question["instructions"]
-                )
 
         answers = await self.evaluator.evaluate(
             state=state,
