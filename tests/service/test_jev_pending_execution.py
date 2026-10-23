@@ -34,13 +34,7 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
         [instance], state=state, select_limit=select_limit
     )
     request = evaluator.evaluate.await_args.kwargs
-    expected_state = {"history": [], "current": state[0]}
-    if role == "assistant":
-        expected_state["current_action_structure"] = {
-            "tool_call_count": 0,
-            "has_text_reply": True,
-        }
-    assert request["state"] == expected_state
+    assert request["state"] == {"history": [], "current": state[0]}
     instruction = request["questions"]["slot_0"]["instructions"]
     assert instruction.startswith(_node_question(next(iter(instance.dag.nodes.values()))))
     for rule_role, rule in _PENDING_EXECUTION_RULES.items():
@@ -144,7 +138,7 @@ async def test_conversation_view_preserves_every_message_without_mutation(state,
     )
     view = evaluator.evaluate.await_args.kwargs["state"]
     if framed:
-        assert set(view) - {"current_action_structure"} == {"history", "current"}
+        assert set(view) == {"history", "current"}
         assert view["history"] + [view["current"]] == original
     else:
         assert view == original
@@ -164,45 +158,3 @@ def test_check_criteria_state_the_predicate_and_its_whole_negation():
         "true": condition,
         "false": f"It is not the case that: {condition}",
     }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "fields,expected",
-    [
-        ({}, {"tool_call_count": 0, "has_text_reply": False}),
-        (
-            {"tool_calls": [{"function": {"name": "lookup"}}]},
-            {"tool_call_count": 1, "has_text_reply": False},
-        ),
-        (
-            {"tool_calls": [{}, {}], "content": " \n"},
-            {"tool_call_count": 2, "has_text_reply": False},
-        ),
-        ({"content": "Reply"}, {"tool_call_count": 0, "has_text_reply": True}),
-        ({"content": [{"type": "text", "text": "Reply"}]}, {"tool_call_count": 0}),
-        ({"tool_calls": None, "content": "Reply"}, {"has_text_reply": True}),
-        ({"tool_calls": "invalid", "content": []}, None),
-    ],
-)
-async def test_current_action_structure_is_derived_without_guessing_unknown_fields(
-    fields, expected
-):
-    instance = DagInstance(
-        experience_uri="viking://user/default/memories/experiences/structure.md",
-        dag=Dag.model_validate_json(
-            compile_dag('dag = workflow("Support")\nready = check("Multiple calls are pending")')
-        ),
-    )
-    state = [
-        {"role": "assistant", "content": "Historical reply", "tool_calls": [{}, {}, {}]},
-        {"role": "assistant", **fields},
-    ]
-    before = copy.deepcopy(state)
-    evaluator = SimpleNamespace(evaluate=AsyncMock(return_value={}))
-    await ExperienceDagDecider(DagDeciderConfig(), evaluator).decide([instance], state=state)
-    actual = evaluator.evaluate.await_args.kwargs["state"]
-    assert actual.get("current_action_structure") == expected
-    assert ("current_action_structure" in actual) == (expected is not None)
-    assert actual["history"] + [actual["current"]] == before
-    assert state == before

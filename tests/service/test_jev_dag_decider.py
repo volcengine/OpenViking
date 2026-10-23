@@ -23,7 +23,7 @@ from openviking_cli.utils.config.jev_config import JevConfig
 
 def _assert_state_preserved(actual, original):
     if isinstance(original, list) and original:
-        assert set(actual) - {"current_action_structure"} == {"history", "current"}
+        assert set(actual) == {"history", "current"}
         assert actual["history"] + [actual["current"]] == original
     else:
         assert actual == original
