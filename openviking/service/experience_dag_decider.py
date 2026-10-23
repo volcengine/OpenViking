@@ -92,9 +92,7 @@ _PENDING_EXECUTION_RULES = {
     "assistant": (
         "In conversation views, current is after history. When current.role is assistant, pending "
         "execution is limited to current.tool_calls and their function.name and function.arguments; "
-        "an accompanying text reply requires nonblank current.content. "
-        "Evaluate only the stated condition, not whether the pending action should be blocked. "
-        "A violation of a different rule is not evidence for this condition."
+        "an accompanying text reply requires nonblank current.content."
     ),
 }
 

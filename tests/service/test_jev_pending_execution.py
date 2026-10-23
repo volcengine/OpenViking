@@ -44,9 +44,6 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
     assert "does not assert execution or completion" in _PENDING_EXECUTION_RULES["user"]
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULES["assistant"]
     assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULES["assistant"]
-    assert (
-        "A violation of a different rule is not evidence" in _PENDING_EXECUTION_RULES["assistant"]
-    )
 
 
 def test_workflow_scope_follows_the_predicate_as_background():
