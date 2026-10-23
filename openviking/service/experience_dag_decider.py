@@ -84,6 +84,13 @@ _RELEVANCE_CRITERIA = (
 )
 
 
+_CURRENT_DECISION_RULE = (
+    "For a question about a current request or pending action, use the latest applicable user "
+    "decision and the next unexecuted action. A completed, refused, or superseded step is not "
+    "pending. An 'again without first X' condition is false if X occurred after the previous event."
+)
+
+
 @dataclass(slots=True)
 class LlmDagDecisionEvaluator:
     """Evaluate a batch of DAG expressions with the account's configured language model."""
@@ -157,6 +164,8 @@ class ExperienceDagDecider:
         # Per-question instructions reach both the local LLM and the Jev evaluator.
         for question in questions.values():
             question["instructions"] = _HISTORICAL_ADVICE_RULE + question["instructions"]
+            if question["type"] != "score":
+                question["instructions"] += "\n" + _CURRENT_DECISION_RULE
 
         answers = await self.evaluator.evaluate(
             state=state,
