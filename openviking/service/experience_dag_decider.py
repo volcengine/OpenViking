@@ -100,7 +100,7 @@ _PENDING_EXECUTION_RULES = {
         "Do not invent mistakes in unchosen tool calls or arguments."
     ),
     "assistant": (
-        "In conversation views, current is after history. When current.role is assistant, pending "
+        "In conversation views, current is after history. Pending "
         "execution is limited to current.tool_calls and their function.name and function.arguments; "
         "an accompanying text reply requires nonblank current.content."
     ),
