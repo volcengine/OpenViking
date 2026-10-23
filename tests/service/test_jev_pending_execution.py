@@ -8,6 +8,8 @@ import pytest
 from openviking.service.experience_dag_decider import (
     _PENDING_EXECUTION_RULE,
     ExperienceDagDecider,
+    _build_questions,
+    _relevance_question,
 )
 from openviking.session.memory.experience.compiler import compile_dag
 from openviking.session.memory.experience.dag import Dag, DagInstance
@@ -36,3 +38,21 @@ async def test_pending_execution_rule_does_not_rewrite_evidence_or_relevance():
     )
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULE
     assert "User-intent questions still refer to the user's request" in _PENDING_EXECUTION_RULE
+
+
+def test_workflow_context_is_not_repeated_as_node_truth_evidence():
+    instance = DagInstance(
+        experience_uri="viking://user/default/memories/experiences/scope_test.md",
+        dag=Dag.model_validate_json(
+            compile_dag(
+                'dag = workflow("WORKFLOW_CONTEXT_ONLY")\nready = check("The user has confirmed")'
+            )
+        ),
+    )
+    questions, targets = _build_questions([instance])
+    instruction = questions["slot_0"]["instructions"]
+    assert "The user has confirmed" in instruction
+    assert instance.experience_uri not in instruction
+    assert "WORKFLOW_CONTEXT_ONLY" not in instruction
+    assert "WORKFLOW_CONTEXT_ONLY" in _relevance_question(instance)["instructions"]
+    assert targets["slot_0"].experience_uri == instance.experience_uri

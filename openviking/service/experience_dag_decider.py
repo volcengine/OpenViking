@@ -264,7 +264,6 @@ def _question_for_node(
     instance: DagInstance,
     node: GeneralNode,
 ) -> tuple[dict[str, Any], _QuestionTarget]:
-    prefix = f"Experience {instance.experience_uri}; workflow: {instance.dag.applicability}. "
     if isinstance(node, ConditionalBranch):
         criteria = {
             label: f'The evidence selects the declared branch "{label}".'
@@ -280,7 +279,7 @@ def _question_for_node(
         return (
             {
                 "type": "choice",
-                "instructions": prefix + _node_question(node),
+                "instructions": _node_question(node),
                 "criteria": criteria,
             },
             _QuestionTarget(
@@ -298,7 +297,7 @@ def _question_for_node(
     return (
         {
             "type": "noul",
-            "instructions": prefix + _node_question(node),
+            "instructions": _node_question(node),
             "criteria": criteria,
         },
         _QuestionTarget(
