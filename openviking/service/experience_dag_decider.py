@@ -85,7 +85,8 @@ _RELEVANCE_CRITERIA = (
 
 
 _PENDING_EXECUTION_RULE = (
-    "In conversation views, current is after history. When current.role is assistant, pending "
+    "In conversation views, current is after history. History remains evidence for past-event "
+    "clauses; it does not add pending actions. When current.role is assistant, pending "
     "execution is limited to current.tool_calls and their function.name and function.arguments; "
     "an accompanying text reply requires nonblank current.content."
 )
