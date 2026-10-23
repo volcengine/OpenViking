@@ -154,7 +154,7 @@ fields:
       If both positive and negative contributions are supported, use -1 and describe both.
       For a mismatch, quote the clause that directed that choice, then give its effect.
       Verify actual changes, not merely fields included in an update.
-      Check advice against policy and pre-action facts, not the advice's own rules.
+      Test recommendations, not just premises, against policy and pre-action facts.
       For example, pending refunds do not make an existing available balance unusable.
       If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
       count this negative contribution even when other causes also explain failure.
