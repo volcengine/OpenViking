@@ -188,7 +188,7 @@ async def test_historical_advice_evidence_rules_reach_all_joint_questions(provid
     else:
         assert len(transport.calls) == 1
         payload = transport.calls[0][1]
-    assert payload["state"] == state
+    assert payload["state"] == state[:2]  # Synthetic advice is not factual evidence.
     assert {q["type"] for q in payload["questions"].values()} == {"noul", "choice", "score"}
     for question in payload["questions"].values():
         instruction = question["instructions"]

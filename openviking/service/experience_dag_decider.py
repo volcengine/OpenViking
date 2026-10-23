@@ -158,6 +158,20 @@ class ExperienceDagDecider:
         for question in questions.values():
             question["instructions"] = _HISTORICAL_ADVICE_RULE + question["instructions"]
 
+        if isinstance(state, list):
+            evidence = [
+                message
+                for message in state
+                if not (
+                    isinstance(message, dict)
+                    and message.get("role") == "user"
+                    and isinstance(message.get("content"), str)
+                    and message["content"].startswith("[Experience Reminder]")
+                )
+            ]
+            if len(evidence) != len(state):
+                state = evidence
+
         answers = await self.evaluator.evaluate(
             state=state,
             questions=questions,
