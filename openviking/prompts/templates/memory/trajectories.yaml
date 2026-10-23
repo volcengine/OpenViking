@@ -173,7 +173,7 @@ fields:
         - slot_name: "require_paid_step"
           score: -1
           evidence: |
-            The confirmed free operation succeeded, but "pay first" caused an unwanted paid step; completion did not undo that cost.
+            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
         - slot_name: "unrelated_hint"
           evidence: |
             The reminder did not apply. The agent ignored it and no effect on the task was observed.
