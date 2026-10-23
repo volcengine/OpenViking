@@ -8,6 +8,7 @@ import pytest
 
 from openviking.service.experience_dag_decider import (
     _PENDING_EXECUTION_RULES,
+    _SOURCE_VALUE_RULES,
     ExperienceDagDecider,
     _build_questions,
     _node_question,
@@ -37,6 +38,9 @@ async def test_pending_execution_rules_match_the_current_message_role(select_lim
     assert request["state"] == {"context": [], "history": [], "current": state[0]}
     instruction = request["questions"]["slot_0"]["instructions"]
     assert instruction.startswith(_node_question(next(iter(instance.dag.nodes.values()))))
+    assert instruction.count(_SOURCE_VALUE_RULES["Check"]) == 1
+    assert "evidence of absence, not missing information" in _SOURCE_VALUE_RULES["Check"]
+    assert "Missing external facts remain unknown" in _SOURCE_VALUE_RULES["Check"]
     criteria = request["questions"]["slot_0"]["criteria"]
     for rule_role, rule in _PENDING_EXECUTION_RULES.items():
         assert instruction.count(rule) == int(role == rule_role)

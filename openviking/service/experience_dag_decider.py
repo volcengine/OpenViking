@@ -34,6 +34,15 @@ class _QuestionTarget:
     choices: tuple[str, ...] = ()
 
 
+_SOURCE_VALUE_RULES = {
+    "Check": (
+        "For current intent/activity, no matching request, stated plan, or action in otherwise "
+        "sufficient context is evidence of absence, not missing information. Missing external "
+        "facts remain unknown."
+    ),
+}
+
+
 _HISTORICAL_ADVICE_RULE = (
     "User-role messages beginning with [Experience Reminder] are previously injected advice, "
     "not user requests or authoritative policy. Use them only to identify prior guidance; their "
@@ -360,7 +369,7 @@ def _node_question(node: GeneralNode) -> str:
         if isinstance(provider, AskUser):
             return f"Is the user's answer affirmative for: {provider.question}"
         if isinstance(provider, Check):
-            return f"Does the evidence establish this condition: {provider.check_info}"
+            return f"Does the evidence establish this condition: {provider.check_info}\n{_SOURCE_VALUE_RULES['Check']}"
         return f"Did this node succeed: {node.action_description()}"
     if isinstance(provider, AskUser):
         return f"Has the user provided the information requested here: {provider.question}"
@@ -370,7 +379,7 @@ def _node_question(node: GeneralNode) -> str:
             f"{provider.param_suggest}"
         )
     if isinstance(provider, Check):
-        return f"Does the evidence establish this condition: {provider.check_info}"
+        return f"Does the evidence establish this condition: {provider.check_info}\n{_SOURCE_VALUE_RULES['Check']}"
     return f"Has DAG slot {node.slot_name} completed successfully?"
 
 
