@@ -84,13 +84,17 @@ _RELEVANCE_CRITERIA = (
 )
 
 
-_PENDING_EXECUTION_RULE = (
-    "In conversation views, current is after history. At a user-request step, 'about to' describes "
-    "the explicitly requested activity; it does not assert execution or completion. "
-    "When current.role is assistant, pending "
-    "execution is limited to current.tool_calls and their function.name and function.arguments; "
-    "an accompanying text reply requires nonblank current.content."
-)
+_PENDING_EXECUTION_RULES = {
+    "user": (
+        "In conversation views, current is after history. At a user-request step, 'about to' "
+        "describes the explicitly requested activity; it does not assert execution or completion."
+    ),
+    "assistant": (
+        "In conversation views, current is after history. When current.role is assistant, pending "
+        "execution is limited to current.tool_calls and their function.name and function.arguments; "
+        "an accompanying text reply requires nonblank current.content."
+    ),
+}
 
 
 @dataclass(slots=True)
@@ -163,12 +167,7 @@ class ExperienceDagDecider:
         if not questions:
             return {}
 
-        # Per-question instructions reach both the local LLM and the Jev evaluator.
-        for question in questions.values():
-            question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
-            if question["type"] == "noul":
-                question["instructions"] += "\n" + _PENDING_EXECUTION_RULE
-
+        pending_rule = ""
         if (
             isinstance(state, list)
             and state
@@ -178,7 +177,14 @@ class ExperienceDagDecider:
                 for message in state
             )
         ):
+            pending_rule = _PENDING_EXECUTION_RULES.get(state[-1]["role"], "")
             state = {"history": state[:-1], "current": state[-1]}
+
+        # Per-question instructions reach both the local LLM and the Jev evaluator.
+        for question in questions.values():
+            question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
+            if question["type"] == "noul" and pending_rule:
+                question["instructions"] += "\n" + pending_rule
 
         answers = await self.evaluator.evaluate(
             state=state,

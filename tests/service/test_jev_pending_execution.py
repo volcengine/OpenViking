@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.service.experience_dag_decider import (
-    _PENDING_EXECUTION_RULE,
+    _PENDING_EXECUTION_RULES,
     ExperienceDagDecider,
     _build_questions,
     _node_question,
@@ -19,7 +19,9 @@ from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
 
 
 @pytest.mark.asyncio
-async def test_pending_execution_rule_does_not_rewrite_evidence_or_relevance():
+@pytest.mark.parametrize("select_limit", [None, 1])
+@pytest.mark.parametrize("role", ["user", "assistant", "tool"])
+async def test_pending_execution_rules_match_the_current_message_role(select_limit, role):
     instance = DagInstance(
         experience_uri="viking://user/default/memories/experiences/test.md",
         dag=Dag.model_validate_json(
@@ -27,25 +29,21 @@ async def test_pending_execution_rule_does_not_rewrite_evidence_or_relevance():
         ),
     )
     evaluator = SimpleNamespace(evaluate=AsyncMock(return_value={}))
-    state = [{"role": "assistant", "tool_calls": [{"function": {"name": "lookup"}}]}]
+    state = [{"role": role, "content": "Current evidence"}]
     await ExperienceDagDecider(config=DagDeciderConfig(), evaluator=evaluator).decide(
-        [instance], state=state, select_limit=1
+        [instance], state=state, select_limit=select_limit
     )
     request = evaluator.evaluate.await_args.kwargs
     assert request["state"] == {"history": [], "current": state[0]}
-    assert request["questions"]["slot_0"]["instructions"].startswith(
-        _node_question(next(iter(instance.dag.nodes.values())))
-    )
-    assert request["questions"]["slot_0"]["instructions"].count(_PENDING_EXECUTION_RULE) == 1
-    assert (
-        _PENDING_EXECUTION_RULE
-        not in request["questions"]["experience_0_relevance"]["instructions"]
-    )
-    assert "function.name and function.arguments" in _PENDING_EXECUTION_RULE
-    assert "current is after history" in _PENDING_EXECUTION_RULE
-    assert "At a user-request step, 'about to' describes" in _PENDING_EXECUTION_RULE
-    assert "does not assert execution or completion" in _PENDING_EXECUTION_RULE
-    assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULE
+    instruction = request["questions"]["slot_0"]["instructions"]
+    assert instruction.startswith(_node_question(next(iter(instance.dag.nodes.values()))))
+    for rule_role, rule in _PENDING_EXECUTION_RULES.items():
+        assert instruction.count(rule) == int(role == rule_role)
+        if select_limit:
+            assert rule not in request["questions"]["experience_0_relevance"]["instructions"]
+    assert "does not assert execution or completion" in _PENDING_EXECUTION_RULES["user"]
+    assert "function.name and function.arguments" in _PENDING_EXECUTION_RULES["assistant"]
+    assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULES["assistant"]
 
 
 def test_workflow_scope_follows_the_predicate_as_background():
