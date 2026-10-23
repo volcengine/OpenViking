@@ -85,9 +85,9 @@ _RELEVANCE_CRITERIA = (
 
 
 _PENDING_EXECUTION_RULE = (
-    "If the last state message is an assistant tool-call message, only its tool_calls are pending. "
-    "For pending-execution questions, inspect those function.name and function.arguments, not "
-    "historical calls or saved options. User-intent questions still refer to the user's request."
+    "In conversation views, current is after history. When current.role is assistant, pending "
+    "execution is limited to current.tool_calls and their function.name and function.arguments; "
+    "an accompanying text reply requires nonblank current.content."
 )
 
 

@@ -42,7 +42,8 @@ async def test_pending_execution_rule_does_not_rewrite_evidence_or_relevance():
         not in request["questions"]["experience_0_relevance"]["instructions"]
     )
     assert "function.name and function.arguments" in _PENDING_EXECUTION_RULE
-    assert "User-intent questions still refer to the user's request" in _PENDING_EXECUTION_RULE
+    assert "current is after history" in _PENDING_EXECUTION_RULE
+    assert "text reply requires nonblank current.content" in _PENDING_EXECUTION_RULE
 
 
 def test_workflow_scope_follows_the_predicate_as_background():
