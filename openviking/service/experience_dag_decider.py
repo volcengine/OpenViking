@@ -315,7 +315,7 @@ def _question_for_node(
         condition = node.slot_provider.check_info
         criteria = {
             "true": condition,
-            "false": {"condition": condition, "is_satisfied": False},
+            "false": f"It is not the case that: {condition}",
         }
     return (
         {
