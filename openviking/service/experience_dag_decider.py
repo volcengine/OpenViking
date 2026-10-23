@@ -309,6 +309,12 @@ def _question_for_node(
         "true": "The evidence directly establishes completion or truth.",
         "false": "The evidence does not establish completion or truth.",
     }
+    if isinstance(node.slot_provider, Check):
+        condition = node.slot_provider.check_info
+        criteria = {
+            "true": condition,
+            "false": f"It is not the case that: {condition}",
+        }
     return (
         {
             "type": "noul",

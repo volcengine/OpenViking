@@ -143,3 +143,18 @@ async def test_conversation_view_preserves_every_message_without_mutation(state,
     else:
         assert view == original
     assert state == original
+
+
+def test_check_criteria_state_the_predicate_and_its_whole_negation():
+    condition = "Plan is premium AND an invoice is unpaid"
+    instance = DagInstance(
+        experience_uri="viking://user/default/memories/experiences/criteria.md",
+        dag=Dag.model_validate_json(
+            compile_dag(f'dag = workflow("Billing")\nready = check("{condition}")')
+        ),
+    )
+    questions, _ = _build_questions([instance])
+    assert questions["slot_0"]["criteria"] == {
+        "true": condition,
+        "false": f"It is not the case that: {condition}",
+    }
