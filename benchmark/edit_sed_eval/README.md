@@ -21,9 +21,11 @@
 
 默认的 `--mode both` 保留生产 edit/sed 模式中允许 `content.overwrite()` 的能力，但单独统计 `methods`、`native_editor_correct` 与 `overwrite_correct`。不能把依赖整段重写的成功率称为“原生 sed 正确率”。
 
+当前严格 sed 评测契约允许一个替换命令携带可选的正整数单行地址（如 `7s@old@new@`）；仍拒绝地址范围、多命令、文件读写和执行标志，且保留候选校验与过期读取保护。
+
 **三方法 baseline 使用 `--mode all --strict-method`**：各组只展示对应方法的文档，edit/sed 组禁止整段重写，不会在失败后换方法。`--mode overwrite` 始终严格要求 overwrite。三组按题号和 trial 轮换提交，共享并发额度；同题原文和修改要求完全相同，GT 不进入模型输入。
 
-离线参考解中，edit 模式 20 题使用 edit；sed 模式 7 题使用原生 sed、13 题使用已允许的 overwrite。其中 5 条直接 sed 参考写法触发现有扩张大小保护，另外 8 条插入/多位置修改未提供简单原生参考写法。**这不证明不存在其他合法 sed 解，也不是模型成绩。** `references.native_sed_probe` 保留直接参考的情况；评测程序不会拿参考 overwrite 替换模型的失败输出。
+离线参考解中，edit 模式 20 题使用 edit；sed 模式 7 题使用原生 sed、13 题使用已允许的 overwrite。初始构建时，其中 5 条直接 sed 参考写法触发当时的扩张大小保护，另外 8 条插入/多位置修改未提供简单原生参考写法。**这不证明不存在其他合法 sed 解，也不是模型成绩。** `references.native_sed_probe` 保留直接参考的情况；评测程序不会拿参考 overwrite 替换模型的失败输出。
 
 ## 文件
 

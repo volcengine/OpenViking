@@ -387,3 +387,12 @@ def test_sed_prompt_literal_class_example_uses_the_real_engine():
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
     assert substitute("thing.call(arg)", "s@^thing[.]call[(]arg[)]$@updated@") == "updated"
+
+
+def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
+    _, _, messages = build_messages(DATA, "sed", strict_method=True)
+    prompt = messages[0]["content"]
+    assert "positive integer before s" in prompt
+    assert "Range addresses, multiple commands, file access, exec" in prompt
+    assert "No addresses" not in prompt
+    assert "7s@^.*$@new@" in prompt

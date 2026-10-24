@@ -91,6 +91,8 @@ def test_only_selected_editor_is_advertised_and_accepted(mode):
         ("lead_in, tail = 0.55, 1.6", r"s/0\.55, 1\.6/0.50, 1.45/", "lead_in, tail = 0.50, 1.45"),
         ("aa\naa\n", "s/a/b/", "ba\nba\n"),
         ("aa\naa\n", "s/a/b/g", "bb\nbb\n"),
+        ("aa\naa\n", "2s/a/b/", "aa\nba\n"),
+        ("aa\naa", "1s/^/prefix /", "prefix aa\naa"),
         ("foo/路径", r"s|foo/路径|bar/中文|", "bar/中文"),
         ("foo/bar", r"s/foo\/bar/baz/", "baz"),
         ("name: Bob", r"s/\(name\): \(.*\)/\2 (&)/", "Bob (name: Bob)"),
@@ -121,7 +123,12 @@ def test_real_pythonsed_substitution(original, script, expected):
         ":loop;b loop",
         "r /etc/passwd",
         "w /tmp/leak",
-        "1s/a/b/",
+        "0s/a/b/",
+        "-1s/a/b/",
+        "1,2s/a/b/",
+        "1!s/a/b/",
+        "123s",
+        "123s/",
         "s/a/b/g# comment",
         "s/a/b/\x00",
         "s/a/b/gg",
@@ -137,7 +144,10 @@ def test_unsafe_or_unsupported_scripts_never_execute(script):
         run.assert_not_called()
 
 
-@pytest.mark.parametrize("original,script", [("a", "s/z/b/"), ("a", "s/a/a/"), ("", "s/^/b/")])
+@pytest.mark.parametrize(
+    "original,script",
+    [("a", "s/z/b/"), ("a", "s/a/a/"), ("", "s/^/b/"), ("a", "2s/a/b/")],
+)
 def test_noop_is_not_success(original, script):
     with pytest.raises(ValueError, match="no changes"):
         sed.substitute(original, script)
@@ -176,9 +186,10 @@ def test_input_and_output_limits():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("original", ["Vim\nTheme: dark", "\ufeffVim\r\nTheme: dark\r\n"])
-async def test_sed_compiles_to_guarded_patch_and_preserves_unrelated_content(original):
+@pytest.mark.parametrize("script", ["s/Vim/Emacs/", "1s/Vim/Emacs/"])
+async def test_sed_compiles_to_guarded_patch_and_preserves_unrelated_content(original, script):
     protocol, context = _bound(original)
-    operations, error = protocol.parse("preferences_1.content.sed(r'''s/Vim/Emacs/''')", context)
+    operations, error = protocol.parse(f"preferences_1.content.sed(r'''{script}''')", context)
     assert error is None
     patch_value = _content_patch(operations)
     assert patch_value["blocks"][0]["search"] == original.removeprefix("\ufeff")

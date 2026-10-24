@@ -175,6 +175,15 @@ def selected_editor_contract(mode: str) -> str:
         methods = _FIELD_WRITE_METHODS[:edit_overwrite] + _FIELD_WRITE_METHODS[-1:]
     elif mode == "sed":
         methods = _SED_FIELD_WRITE_METHODS[: _SED_FIELD_WRITE_METHODS.index(overwrite_header)]
+        methods = tuple(
+            text.replace(
+                "No addresses, multiple commands, file access, exec, or flags other than g are allowed.",
+                "An optional positive integer before s selects one original input line. "
+                "Range addresses, multiple commands, file access, exec, and flags other than g "
+                "are forbidden.",
+            )
+            for text in methods
+        )
     elif mode == "overwrite":
         methods = _FIELD_WRITE_METHODS[edit_overwrite:-1]
     else:
@@ -211,6 +220,10 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             )
         elif mode == "sed":
             rule += (
+                "Prefer the requested original line number as an address before s. For example, "
+                "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
+                "Use the actual start_line, not a nearby logical block; a full-line replacement "
+                "uses replacement_text rather than preserving the old line automatically. "
                 "Build one line-oriented substitution, not a multi-line search. To replace a "
                 "whole line, anchor its complete original text with ^ and $. Match literal code "
                 "punctuation with character classes: [.] for a dot, [(] and [)] for parentheses. "

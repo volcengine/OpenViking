@@ -18,7 +18,7 @@ _MAX_EXPANSION_BUDGET = 16_000_000
 
 
 def validate_script(script: str) -> int:
-    """Allow one s command, with no flags or g; deny all file/exec/control-flow commands.
+    """Allow one s command with an optional positive line address and no flags or g.
 
     Delimiters inside either part must be escaped, including inside character classes.
     Return the replacement's source length for a conservative pre-allocation bound.
@@ -28,9 +28,10 @@ def validate_script(script: str) -> int:
         raise ValueError(
             f"sed expects a substitution string of at most {MAX_SCRIPT_SIZE} characters"
         )
-    if script[0] != "s" or script[1] not in "/|#@%":
+    script = re.sub(r"^[1-9][0-9]*(?=s)", "", script)
+    if len(script) < 4 or script[0] != "s" or script[1] not in "/|#@%":
         raise ValueError(
-            "sed supports only s/regexp/replacement/ with optional g; delimiters: /|#@%"
+            "sed supports [positive_line]s/regexp/replacement/ with optional g; delimiters: /|#@%"
         )
     if any(char in script for char in "\n\r\x00"):
         raise ValueError(r"sed script must be one line; use escaped \n for embedded newlines")
