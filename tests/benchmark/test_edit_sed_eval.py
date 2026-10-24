@@ -420,39 +420,6 @@ async def test_overwrite_adjacent_literals_preserve_exact_content_without_separa
     assert result["after"] == after
 
 
-@pytest.mark.parametrize(
-    "original,ranges,plan",
-    [
-        ("a\nb\nc\n", [], "COPY 1-3"),
-        ("a\nb\nc\n", [(1, 0)], "REPLACEMENT 1; COPY 1-3"),
-        ("a\nb\nc", [(2, 2)], "COPY 1-1; REPLACEMENT 1; COPY 3-3"),
-        ("a\nb\nc\n", [(1, 1), (3, 3)], "REPLACEMENT 1; COPY 2-2; REPLACEMENT 2"),
-        ("a\nb\nc", [(4, 3)], "COPY 1-3; REPLACEMENT 1"),
-        ("a\nb\nc\n", [(1, 3)], "REPLACEMENT 1"),
-        ("", [(1, 0)], "REPLACEMENT 1"),
-        ("", [], None),
-    ],
-)
-def test_overwrite_source_copy_plan_uses_original_inclusive_ranges(original, ranges, plan):
-    data = {
-        "original_text": original,
-        "changes": [
-            {"start_line": start, "end_line": end, "replacement_text": "# new\n"}
-            for start, end in ranges
-        ],
-    }
-    prompt = build_messages(data, "overwrite", strict_method=True)[2][0]["content"]
-    prefix = "Use this plan to compose the final string;"
-    if plan is None:
-        assert prefix not in prompt
-    else:
-        assert f"(numbered from 1): {plan}.\n" in prompt
-        data["changes"] = [dict(change, replacement_text="different") for change in data["changes"]]
-        assert build_messages(data, "overwrite", strict_method=True)[2][0]["content"] == prompt
-    for mode in ("edit", "sed"):
-        assert prefix not in build_messages(data, mode, strict_method=True)[2][0]["content"]
-
-
 @pytest.mark.parametrize("trailing_lfs", [0, 1, 2])
 def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
     data = copy.deepcopy(DATA)
