@@ -358,3 +358,14 @@ async def test_overwrite_output_budget_is_per_call_and_honors_cli_override(
     assert model.get_completion_async.await_args.kwargs["max_tokens"] == expected
     assert cfg.vlm.max_tokens is None
     assert json.loads(output.read_text())["results"][0]["max_output_tokens"] == expected
+
+
+@pytest.mark.parametrize("trailing_lfs", [0, 1, 2])
+def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
+    data = copy.deepcopy(DATA)
+    data["original_text"] = data["original_text"].rstrip("\n") + "\n" * trailing_lfs
+    _, _, messages = build_messages(data, "overwrite", strict_method=True)
+    assert f"Original trailing LF count: {trailing_lfs}." in messages[0]["content"]
+    _, _, edit = build_messages(data, "edit", strict_method=True)
+    assert "Original trailing LF count" not in edit[0]["content"]
+    assert edit[1] == messages[1]

@@ -221,6 +221,16 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "put \\n immediately before the closing delimiter. The wrapper preserves the "
                 "original EOF terminator; it does not add a requested final newline for you.\n"
             )
+        elif mode == "overwrite":
+            original = data["original_text"]
+            trailing_lfs = len(original) - len(original.rstrip("\n"))
+            rule += (
+                f"Original trailing LF count: {trailing_lfs}. Preserve this exact ending unless "
+                "a requested change reaches EOF; in that case use the requested ending exactly. "
+                "Do not add a final newline for code style. If the result has no final newline, "
+                "close the Python string immediately after its last character, not on a new "
+                "line. If it ends with a newline, include that newline inside the string.\n"
+            )
         instruction = instruction.replace(PERMISSIVE_EDITOR_RULE, rule)
     request = (
         "Original experience.content (display line numbers only):\n"
