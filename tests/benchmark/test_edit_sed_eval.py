@@ -379,9 +379,7 @@ def test_local_editors_keep_the_python_contract_without_unrelated_sdk_preamble(m
     _, _, overwrite = build_messages(DATA, "overwrite", strict_method=True)
     assert "restricted DSL" in messages[0]["content"]
     assert "for EVERY string literal" not in messages[0]["content"]
-    assert (
-        "Wrap the complete field in a plain triple-single-quoted string" in overwrite[0]["content"]
-    )
+    assert "for EVERY string literal" in overwrite[0]["content"]
     assert messages[1] == overwrite[1]
 
 
@@ -459,17 +457,3 @@ def test_sed_only_shows_terminator_rules_applicable_to_selected_source(lines, ha
     assert ("has no implicit line terminator" in prompt) == has_none
     assert (r"7s@^.*$@new\n@" in prompt) == has_none
     assert "keep all inserted linefeeds" in prompt
-
-
-def test_overwrite_contract_preserves_native_escaping_without_unrelated_sdk_rules():
-    from openviking.session.memory.extraction_output_protocol.python_protocol import (
-        _NESTED_STRING_GUIDANCE,
-    )
-
-    _, _, messages = build_messages(DATA, "overwrite", strict_method=True)
-    prompt = messages[0]["content"]
-    assert _NESTED_STRING_GUIDANCE in prompt
-    assert "Wrap the complete field in a plain triple-single-quoted string" in prompt
-    assert "For fields defined as JSON strings" not in prompt
-    assert "Failed reads appear as sdk.error" not in prompt
-    assert "sdk.create_" not in prompt
