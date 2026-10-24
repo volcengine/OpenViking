@@ -322,3 +322,39 @@ def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
     _, _, edit = build_messages(DATA, "edit", strict_method=True)
     assert "including the LAST one" not in edit[0]["content"]
     assert messages[1] == edit[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override,expected", [(None, 32768), (16384, 16384)])
+async def test_overwrite_output_budget_is_per_call_and_honors_cli_override(
+    tmp_path, monkeypatch, override, expected
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from openviking_cli.utils import config as config_module
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+
+    case = load_dataset()[0]
+    program = f"experience.content.overwrite({case['snapshot']['after']!r})\nsdk.commit()"
+    model = SimpleNamespace(
+        get_completion_async=AsyncMock(
+            return_value=SimpleNamespace(content=program, finish_reason="stop", tool_calls=[])
+        )
+    )
+    cfg = SimpleNamespace(
+        memory=SimpleNamespace(link_enabled=False),
+        vlm=SimpleNamespace(
+            model="offline-model-stub", max_tokens=None, get_vlm_instance=lambda: model
+        ),
+    )
+    monkeypatch.setattr(config_module, "get_openviking_config", lambda: cfg)
+    monkeypatch.setattr(OpenVikingConfigSingleton, "initialize", lambda **kwargs: cfg)
+    output = tmp_path / "report.json"
+    args = ["--mode", "overwrite", "--case-id", case["id"], "--output", str(output)]
+    if override is not None:
+        args.extend(["--max-output-tokens", str(override)])
+    assert await main_async(args) == 0
+    assert model.get_completion_async.await_args.kwargs["max_tokens"] == expected
+    assert cfg.vlm.max_tokens is None
+    assert json.loads(output.read_text())["results"][0]["max_output_tokens"] == expected

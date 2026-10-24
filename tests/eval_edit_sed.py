@@ -443,10 +443,14 @@ async def main_async(argv: list[str] | None = None) -> int:
                 case["input"], mode, strict_method=args.strict_method
             )
             required_method = mode if args.strict_method or mode == "overwrite" else None
+            output_tokens = args.max_output_tokens
+            if output_tokens is None and mode == "overwrite":
+                output_tokens = 32768
             row = {
                 "id": case["id"],
                 "mode": mode,
                 "required_method": required_method,
+                "max_output_tokens": output_tokens,
                 "trial": trial,
                 "input_sha256": case["input_sha256"],
                 "request": messages,
@@ -469,7 +473,7 @@ async def main_async(argv: list[str] | None = None) -> int:
                             tools=[],
                             tool_choice=None,
                             thinking=False,
-                            max_tokens=args.max_output_tokens,
+                            max_tokens=output_tokens,
                         )
                     finally:
                         row["model_elapsed_seconds"] = perf_counter() - model_started

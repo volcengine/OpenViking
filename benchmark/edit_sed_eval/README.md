@@ -30,7 +30,7 @@
 - `cases.jsonl`：题号、类别、输入/来源快照哈希、GT 哈希与来源定位。
 - `inputs/*.json`：完整 `original_text` 和标注的 `changes`；只有这些题目字段进入当前模型请求。
 - `snapshots/*.json`：历史 trace/span、原始失败、格式化模型输入、通过校验的 after、冻结参考程序。含 GT，仅供评测器/审计使用。
-- `tests/eval_edit_sed.py`：独立入口；默认两种模式、40 并发、每题1次。调用模型时固定 `thinking=False`，不修改 ov.conf；输出上限默认沿用模型配置，可通过命令行显式覆盖。
+- `tests/eval_edit_sed.py`：独立入口；默认两种模式、40 并发、每题1次。调用模型时固定 `thinking=False`，不修改 ov.conf；edit/sed 输出上限默认沿用模型配置，overwrite 默认单次调用使用 32,768；可通过命令行显式覆盖，不写回配置。
 - `tests/benchmark/test_edit_sed_eval.py`：完整性、参考程序、模式限制、无隐式修复、范围与计分测试。
 
 部分历史模型输入的 Trajectory 反馈本来就有 `...[truncated]...`，按原日志保留，不补写；本评测使用的目标记忆 before/after 保持完整并校验哈希。旧运行目录可能被 Tau2 清理器轮转，001–010 的 epoch 无法从保留的事件中恢复，明确记为 null；通过已保存的 run 时间区间与实际 Trajectory 标识交叉关联，不猜 epoch。数据集使用自身快照，不依赖原运行目录或 Jaeger 继续存在。
@@ -68,7 +68,7 @@
   --output result/edit_sed_eval/strict_baseline/report.json
 ```
 
-未显式配置输出上限时采用服务端默认，并不代表无限输出；`finish_reason=length` 单列为截断失败，不进行续写。平均模型耗时包含失败请求、不含并发队列等待，不能用整轮耗时除以请求数替代。
+overwrite 默认显式使用 32,768 输出额度，edit/sed 未显式配置时采用服务端默认，并不代表无限输出；`finish_reason=length` 单列为截断失败，不进行续写。平均模型耗时包含失败请求、不含并发队列等待，不能用整轮耗时除以请求数替代。
 
 可用 `--mode edit` / `--mode sed` / `--mode overwrite` 分开跑，或 `--case-id edit_sed_001` 只跑指定题；重复使用 `--case-id` 可选择多题。输出文件已存在时拒绝覆盖。返回码 0 表示全部题通过，1 表示至少一题失败；失败仍保存完整报告，不提前中断其余题目。
 
