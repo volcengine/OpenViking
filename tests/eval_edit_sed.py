@@ -219,6 +219,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
         )
         if mode == "edit":
             rule += (
+                "start_line == end_line replaces ONE whole line; only "
+                "end_line == start_line - 1 means insertion. "
                 "For each requested nonempty line range, search for the COMPLETE original range, "
                 "including its comments, blank lines and terminating newline; replace it with "
                 "replacement_text exactly. Do not narrow the range to executable statements, "
