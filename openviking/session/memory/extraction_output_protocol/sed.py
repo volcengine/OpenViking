@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -59,9 +60,12 @@ def _validate_input(original: str, script: str) -> None:
     replacement_size = validate_script(script)
     if not isinstance(original, str) or len(original) > MAX_TEXT_SIZE:
         raise ValueError(f"sed source must be a string of at most {MAX_TEXT_SIZE} characters")
-    # PythonSed builds each substituted line before writing it. Bound even a hypothetical
-    # match at every position (including backreferences), before any regex allocation.
-    if len(original) + (len(original) + 1) * (replacement_size + 1) > _MAX_EXPANSION_BUDGET:
+    # Literal non-global substitutions add at most one replacement per input line.
+    # Keep the conservative character-wise bound for global/capture/case expansion.
+    positions = len(original) + 1
+    if not script.endswith("g") and "&" not in script and not re.search(r"\\[0-9lLuUE]", script):
+        positions = original.count("\n") + 1
+    if len(original) + positions * (replacement_size + 1) > _MAX_EXPANSION_BUDGET:
         raise ValueError("potential sed expansion exceeds its size limit; use a smaller edit")
 
 

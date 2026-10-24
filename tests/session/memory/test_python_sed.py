@@ -354,3 +354,25 @@ def test_sed_can_edit_independent_objects_and_keep_scalar_updates():
     assert changes[0]["content"]["blocks"][0]["replace"] == "Emacs"
     assert changes[0]["score"] == 1
     assert changes[1]["content"]["blocks"][0]["replace"] == "light"
+
+
+def test_non_global_literal_replacement_is_not_budgeted_at_every_character():
+    original = "target " + "a" * 40_000
+    replacement = "b" * 2_000
+    assert sed.substitute(original, "s/target/" + replacement + "/") == original.replace(
+        "target", replacement, 1
+    )
+
+
+def test_non_global_literal_replacement_still_enforces_actual_output_limit():
+    # No single substituted line is oversized, but the complete candidate is.
+    with pytest.raises(ValueError, match="size limit"):
+        sed.substitute("a\n" * 1100, "s/a/" + "b" * 1000 + "/")
+
+
+@pytest.mark.parametrize("script", [r"s/a/&" + "b" * 200 + "/", r"s/\(a\)/\1" + "b" * 200 + "/"])
+def test_non_global_capture_replacements_keep_conservative_allocation_guard(script):
+    with patch.object(sed.subprocess, "run") as run:
+        with pytest.raises(ValueError, match="potential sed expansion"):
+            sed.substitute("a" * 100_000, script)
+        run.assert_not_called()
