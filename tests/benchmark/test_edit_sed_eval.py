@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+import copy
+import json
+from collections import Counter
+
+import pytest
+
+from tests.eval_edit_sed import (
+    DEFAULT_DATASET,
+    URI,
+    build_messages,
+    digest,
+    execute_program,
+    load_dataset,
+    main_async,
+    make_context,
+    requested_after,
+)
+
+ORIGINAL = (
+    'dag = workflow("Support")\nready = check("Ready")\nnote = tell("old")\nready.if_true(note)\n'
+)
+DATA = {
+    "original_text": ORIGINAL,
+    "changes": [{"start_line": 3, "end_line": 3, "replacement_text": 'note = tell("new")\n'}],
+}
+AFTER = ORIGINAL.replace('tell("old")', 'tell("new")')
+
+
+def test_twenty_real_calls_have_frozen_provenance_and_exact_gt():
+    cases = load_dataset()
+    assert [c["id"] for c in cases] == [f"edit_sed_{n:03d}" for n in range(1, 21)]
+    assert len({c["source"]["trace_id"] for c in cases}) == 20
+    assert (
+        len({digest(c["snapshot"]["before"] + "\0" + c["snapshot"]["after"]) for c in cases}) == 20
+    )
+    assert Counter(c["source"]["historical_mode"] for c in cases) == {"edit": 10, "sed": 10}
+    for case in cases:
+        assert requested_after(case["input"]) == case["snapshot"]["after"]
+        assert case["snapshot"]["historical_model_input"].rstrip().endswith("=== End Messages ===")
+        assert case["source"]["run"].startswith("run_airline_202610")
+        assert case["source"]["field"] == "content"
+        assert case["snapshot"]["historical_failure"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["edit", "sed"])
+async def test_all_frozen_reference_programs_produce_the_exact_gt(mode):
+    for case in load_dataset():
+        original = case["input"]["original_text"]
+        protocol, context, _ = make_context(original, mode)
+        reference = case["snapshot"]["references"][mode]
+        result = await execute_program(reference["program"], protocol, context)
+        assert result["error"] is None, (case["id"], result["error"])
+        assert result["after"] == case["snapshot"]["after"]
+        assert result["method"] == reference["method"]
+        assert context.read_file_contents[URI].content == original
+
+
+@pytest.mark.parametrize("mode", ["edit", "sed"])
+def test_current_mode_contract_and_input_only_reach_model(mode):
+    case = load_dataset()[0]
+    protocol, context, messages = build_messages(case["input"], mode)
+    assert len(messages) == 2
+    assert messages[0]["role"] == "system"
+    assert messages[1]["role"] == "user"
+    assert "historical_failure" not in messages[1]["content"]
+    assert "historical_model_input" not in messages[1]["content"]
+    assert case["snapshot"]["after"] not in messages[1]["content"]
+    assert case["source"]["trace_id"] not in messages[1]["content"]
+    assert protocol.edit_mode == mode
+    assert URI in context.read_file_contents
+    expected = "### obj.field.edit" if mode == "edit" else "### obj.field.sed"
+    excluded = "### obj.field.sed" if mode == "edit" else "### obj.field.edit"
+    assert expected in messages[0]["content"]
+    assert excluded not in messages[0]["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode,program",
+    [
+        ("edit", "experience.content.edit(search='old', replace='new')\nsdk.commit()"),
+        ("sed", "experience.content.sed(r'''s/old/new/''')\nsdk.commit()"),
+    ],
+)
+async def test_native_editors_change_only_the_frozen_in_memory_content(mode, program):
+    protocol, context, _ = make_context(ORIGINAL, mode)
+    result = await execute_program(program, protocol, context)
+    assert result == {"method": mode, "stage": None, "error": None, "after": AFTER}
+    assert context.read_file_contents[URI].content == ORIGINAL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["edit", "sed"])
+async def test_existing_overwrite_is_allowed_but_not_counted_as_native(mode):
+    protocol, context, _ = make_context(ORIGINAL, mode)
+    result = await execute_program(
+        f"experience.content.overwrite({AFTER!r})\nsdk.commit()", protocol, context
+    )
+    assert result["error"] is None and result["after"] == AFTER
+    assert result["method"] == "overwrite"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode,program,stage",
+    [
+        ("sed", "experience.content.edit(search='old', replace='new')", "parse_or_editor"),
+        ("edit", "experience.content.sed('s/old/new/')", "parse_or_editor"),
+        ("sed", "experience.content.sed('s/old/new/e')", "parse_or_editor"),
+        (
+            "edit",
+            "experience.content.edit(search='absent', replace='new')",
+            "patch_or_content_gate",
+        ),
+        ("edit", "sdk.read(uri='viking://other/private.md')", "format_or_scope"),
+        ("sed", "sdk.create_experiences(content='new')", "format_or_scope"),
+        ("edit", "experience.delete()", "format_or_scope"),
+        ("edit", "sdk.commit()", "scope"),
+    ],
+)
+async def test_errors_are_reported_without_repair_fallback_or_storage_io(mode, program, stage):
+    protocol, context, _ = make_context(ORIGINAL, mode)
+    result = await execute_program(program, protocol, context)
+    assert result["error"]
+    assert result["stage"] == stage
+    assert result["after"] is None
+    assert context.read_file_contents[URI].content == ORIGINAL
+
+
+def test_line_ranges_preserve_eof_and_use_one_original_snapshot():
+    assert requested_after(DATA) == AFTER
+    data = {
+        "original_text": "a\nb",
+        "changes": [{"start_line": 2, "end_line": 1, "replacement_text": "x\n"}],
+    }
+    assert requested_after(data) == "a\nx\nb"
+    data = {
+        "original_text": "a\nb\n",
+        "changes": [{"start_line": 3, "end_line": 2, "replacement_text": "c"}],
+    }
+    assert requested_after(data) == "a\nb\nc"
+
+
+@pytest.mark.parametrize("start,end", [(0, 0), (True, 1), (2, 9), (3, 1)])
+def test_invalid_line_ranges_are_rejected(start, end):
+    data = copy.deepcopy(DATA)
+    data["changes"][0].update(start_line=start, end_line=end)
+    with pytest.raises(ValueError):
+        requested_after(data)
+
+
+def test_loader_rejects_path_escape(tmp_path):
+    entry = json.loads(DEFAULT_DATASET.read_text().splitlines()[0])
+    entry["input_file"] = "../elsewhere.json"
+    path = tmp_path / "cases.jsonl"
+    path.write_text(json.dumps(entry) + "\n")
+    with pytest.raises(ValueError, match="escapes"):
+        load_dataset(path)
+
+
+@pytest.mark.asyncio
+async def test_dry_run_does_not_initialize_a_model(monkeypatch):
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("dry run must not initialize model configuration")
+
+    monkeypatch.setattr(OpenVikingConfigSingleton, "initialize", forbidden)
+    assert await main_async(["--dry-run"]) == 0
+
+
+@pytest.mark.asyncio
+async def test_reference_report_is_explicit_and_wrong_final_text_is_not_accepted(tmp_path):
+    entry = json.loads(DEFAULT_DATASET.read_text().splitlines()[0])
+    source = DEFAULT_DATASET.parent
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "snapshots").mkdir()
+    raw_input = (source / entry["input_file"]).read_bytes()
+    snapshot = json.loads((source / entry["snapshot_file"]).read_text())
+    snapshot["references"]["edit"]["program"] = (
+        f"experience.content.overwrite({snapshot['before']!r})\nsdk.commit()"
+    )
+    (tmp_path / entry["input_file"]).write_bytes(raw_input)
+    raw_snapshot = json.dumps(snapshot, ensure_ascii=False).encode()
+    (tmp_path / entry["snapshot_file"]).write_bytes(raw_snapshot)
+    entry["snapshot_sha256"] = digest(raw_snapshot)
+    path = tmp_path / "cases.jsonl"
+    path.write_text(json.dumps(entry) + "\n")
+    output = tmp_path.parent / (tmp_path.name + "-report.json")
+    assert (
+        await main_async(
+            ["--dataset", str(path), "--reference", "--mode", "edit", "--output", str(output)]
+        )
+        == 1
+    )
+    report = json.loads(output.read_text())
+    assert report["evaluation_mode"] == "reference"
+    assert report["model"] is None
+    assert report["by_mode"]["edit"]["accuracy"] == 0
+    assert report["results"][0]["stage"] == "result_mismatch"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish_reason,expected_exit", [("stop", 0), ("length", 1)])
+async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
+    tmp_path, monkeypatch, finish_reason, expected_exit
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from openviking_cli.utils import config as config_module
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+
+    case = load_dataset()[0]
+    program = case["snapshot"]["references"]["edit"]["program"]
+    model = SimpleNamespace(
+        get_completion_async=AsyncMock(
+            return_value=SimpleNamespace(
+                content=program, finish_reason=finish_reason, tool_calls=[]
+            )
+        )
+    )
+    cfg = SimpleNamespace(
+        memory=SimpleNamespace(link_enabled=False),
+        vlm=SimpleNamespace(model="offline-model-stub", get_vlm_instance=lambda: model),
+    )
+    monkeypatch.setattr(config_module, "get_openviking_config", lambda: cfg)
+    monkeypatch.setattr(OpenVikingConfigSingleton, "initialize", lambda **kwargs: cfg)
+    output = tmp_path / "report.json"
+    rc = await main_async(["--mode", "edit", "--case-id", case["id"], "--output", str(output)])
+    assert rc == expected_exit
+    kwargs = model.get_completion_async.await_args.kwargs
+    assert kwargs["thinking"] is False
+    assert kwargs["tools"] == []
+    assert kwargs["max_tokens"] is None
+    model.get_completion_async.assert_awaited_once()
+    report = json.loads(output.read_text())
+    assert report["evaluation_mode"] == "model"
+    row = report["results"][0]
+    assert row["response"] == program
+    assert row["finish_reason"] == finish_reason
+    assert row["model_elapsed_seconds"] >= 0
+    assert row["queue_seconds"] >= 0
+    assert row["correct"] is (finish_reason == "stop")
+
+
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+def test_strict_baselines_advertise_exactly_the_required_editor(mode):
+    from tests.eval_edit_sed import PERMISSIVE_EDITOR_RULE
+
+    _, _, messages = build_messages(DATA, mode, strict_method=True)
+    prompt = messages[0]["content"]
+    method = "edit()/drop()" if mode == "edit" else mode + "()"
+    assert f"requires ONLY experience.content.{method}" in prompt
+    assert PERMISSIVE_EDITOR_RULE not in prompt
+    for alternative in {"edit", "sed", "overwrite"} - {mode}:
+        assert f"### obj.field.{alternative}(" not in prompt
+        assert f"obj.content.{alternative}(" not in prompt
+    assert f"### obj.field.{mode}(" in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["edit", "sed"])
+async def test_strict_native_editor_does_not_accept_overwrite(mode):
+    protocol, context, _ = make_context(ORIGINAL, mode)
+    result = await execute_program(
+        f"experience.content.overwrite({AFTER!r})\nsdk.commit()",
+        protocol,
+        context,
+        required_method=mode,
+    )
+    assert result["method"] == "overwrite"
+    assert result["stage"] == "wrong_editor"
+    assert result["after"] is None
+    assert context.read_file_contents[URI].content == ORIGINAL
+
+
+@pytest.mark.asyncio
+async def test_three_strict_arms_use_the_same_input_and_keep_editor_identity(tmp_path):
+    output = tmp_path / "strict_reference.json"
+    rc = await main_async(
+        [
+            "--reference",
+            "--mode",
+            "all",
+            "--strict-method",
+            "--case-id",
+            "edit_sed_011",
+            "--output",
+            str(output),
+        ]
+    )
+    assert rc == 0
+    report = json.loads(output.read_text())
+    assert report["total"] == report["completed"] == 3
+    assert set(report["by_mode"]) == {"edit", "sed", "overwrite"}
+    assert report["run_settings"]["strict_method"] is True
+    assert len({r["request"][1]["content"] for r in report["results"]}) == 1
+    assert all(r["mode"] == r["method"] == r["required_method"] for r in report["results"])
