@@ -476,3 +476,48 @@ def test_strict_overwrite_does_not_judge_business_validity_of_requested_text():
     assert "Preserve every character outside the requested changes" in prompt
     _, _, native_contract = make_context(DATA["original_text"], "overwrite")
     assert "Keep all still-valid existing constraints" in native_contract
+
+
+@pytest.mark.parametrize(
+    "original,start,end,full_line",
+    [
+        ("first\nlast", 1, 1, True),
+        ("first\nlast", 2, 2, False),
+        ("first\nlast", 1, 0, False),
+        ("first\nlast", 1, 2, False),
+        ("first\nlast", 3, 2, False),
+        ("first\r\nlast", 1, 1, False),
+    ],
+)
+def test_edit_example_has_a_literal_lf_only_for_complete_lf_lines(original, start, end, full_line):
+    from openviking.session.memory.extraction_output_protocol.python_protocol import _EDIT_EXAMPLE
+
+    data = {
+        "original_text": original,
+        "changes": [{"start_line": start, "end_line": end, "replacement_text": "new\n"}],
+    }
+    _, _, messages = build_messages(data, "edit", strict_method=True)
+    assert ("Whole-line replacement example" in messages[0]["content"]) == full_line
+    assert (_EDIT_EXAMPLE in messages[0]["content"]) != full_line
+    data["changes"][0]["replacement_text"] = "different"
+    _, _, changed = build_messages(data, "edit", strict_method=True)
+    assert changed[0] == messages[0]
+
+
+@pytest.mark.asyncio
+async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk():
+    data = {
+        "original_text": "# old\n" + ORIGINAL,
+        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n"}],
+    }
+    protocol, context, messages = build_messages(data, "edit", strict_method=True)
+    example = messages[0]["content"].split("Whole-line replacement example", 1)[1]
+    code = example.split("```python\n", 1)[1].split("```", 1)[0]
+    result = await execute_program(
+        code.replace("obj.content", "experience.content") + "\nsdk.commit()",
+        protocol,
+        context,
+        required_method="edit",
+    )
+    assert result["error"] is None
+    assert result["after"] == "# new\n" + ORIGINAL

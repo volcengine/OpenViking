@@ -20,9 +20,11 @@ from openviking.session.memory.extraction_output_protocol import (
 )
 from openviking.session.memory.extraction_output_protocol.python_protocol import (
     _CONTRACT_PREAMBLE,
+    _EDIT_EXAMPLE,
     _FIELD_WRITE_METHODS,
     _SED_FIELD_WRITE_METHODS,
     _extract_python_code,
+    quote_sdk_string,
 )
 from openviking.session.memory.merge_op import FieldType, MergeOp, PatchOp
 from openviking.session.memory.page_id_map import PageIdMap
@@ -221,6 +223,22 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             "for this task. Do not switch methods when an edit is difficult.\n"
         )
         if mode == "edit":
+            source_lines = physical_lines(data["original_text"])
+            if data["changes"] and all(
+                change["start_line"] == change["end_line"]
+                and 1 <= change["start_line"] <= len(source_lines)
+                and source_lines[change["start_line"] - 1].endswith("\n")
+                and not source_lines[change["start_line"] - 1].endswith("\r\n")
+                for change in data["changes"]
+            ):
+                example = (
+                    "Whole-line replacement example (the source line ends in LF; "
+                    "use an actual existing-object binding instead of obj):\n"
+                    "```python\n"
+                    "obj.content.edit(search={}, replace={})\n"
+                    "```"
+                ).format(quote_sdk_string("# old\n"), quote_sdk_string("# new\n"))
+                contract = contract.replace(_EDIT_EXAMPLE, example)
             rule += (
                 "For each requested nonempty line range, search for the COMPLETE original range, "
                 "including its comments, blank lines and terminating newline; replace it with "
