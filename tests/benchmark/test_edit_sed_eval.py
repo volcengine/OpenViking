@@ -310,23 +310,11 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     assert "terminating newline" in edit[0]["content"]
     assert "For REPLACE, do not restore an in-range comment" in edit[0]["content"]
     assert "even if it labels unchanged code" in edit[0]["content"]
-    assert "For REPLACE, do not restore" in sed[0]["content"]
+    assert "For REPLACE, do not restore" not in sed[0]["content"]
     assert "For REPLACE, do not restore" not in overwrite[0]["content"]
     assert "COMPLETE original range" not in sed[0]["content"]
     assert "COMPLETE original range" not in overwrite[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
-
-
-@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
-@pytest.mark.parametrize("insertion", [False, True])
-def test_comment_restoration_rule_is_shared_only_with_sed_replacements(mode, insertion):
-    data = copy.deepcopy(DATA)
-    data["changes"] = [
-        {"start_line": 1, "end_line": 0 if insertion else 1, "replacement_text": "# new\n"}
-    ]
-    _, _, messages = build_messages(data, mode, strict_method=True)
-    expected = mode == "edit" or (mode == "sed" and not insertion)
-    assert ("For REPLACE, do not restore" in messages[0]["content"]) == expected
 
 
 def test_sed_guidance_separates_regex_from_literal_replacement_and_line_endings():
