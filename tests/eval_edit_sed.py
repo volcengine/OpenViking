@@ -219,13 +219,13 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
         )
         if mode == "edit":
             rule += (
-                "Replacement: search the COMPLETE original range [start_line,end_line], "
-                "including comments, blank lines and terminating newline. replace is exactly "
-                "replacement_text; none of the removed range is retained otherwise. Insertion: "
-                "use an adjacent anchor at the exact original start_line boundary. Extra context "
-                "OUTSIDE the requested range stays unchanged in replace. Combine overlapping "
-                "anchors against the original snapshot. Copy comment numbers and final newlines "
-                "verbatim.\n"
+                "For each requested nonempty line range, search for the COMPLETE original range, "
+                "including its comments, blank lines and terminating newline; replace it with "
+                "replacement_text exactly. Do not narrow the range to executable statements, "
+                "retain deleted comments, or renumber comments. For insertion, include a unique "
+                "unchanged adjacent anchor in both search and replacement. If anchors would "
+                "overlap another edit, combine those changes into one original-snapshot edit. "
+                "Preserve the specified final newline, including at EOF.\n"
             )
         elif mode == "sed":
             source_lines = physical_lines(data["original_text"])
