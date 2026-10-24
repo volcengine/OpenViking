@@ -202,3 +202,66 @@ async def test_only_leading_context_is_separated_and_later_messages_keep_their_o
     assert view == {"context": context, "history": history, "current": current}
     assert view["context"] + view["history"] + [view["current"]] == original
     assert state == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("select_limit", [None, 1])
+@pytest.mark.parametrize("role", ["user", "assistant", "tool"])
+async def test_pending_rules_apply_only_to_boolean_checks_in_mixed_source_batches(
+    select_limit, role
+):
+    instance = DagInstance(
+        experience_uri="viking://user/default/memories/experiences/mixed_sources.md",
+        dag=Dag.model_validate_json(
+            compile_dag(
+                """dag = workflow("Support")
+pending = check("Multiple calls are pending")
+confirmed = ask("Do you confirm cancellation?")
+stock = call("lookup_inventory", "Use the requested item", result="Is the item in stock?")
+intent = check("Which activity is pending?", choices={"yes": "Cancel", "no": "Modify"})
+choice = ask("Which operation?", choices={"yes": "Cancel", "no": "Modify"})
+tool_choice = call("lookup_status", "Use the current booking", result="Which status?", choices={"yes": "Active", "no": "Cancelled"})"""
+            )
+        ),
+    )
+    _, targets = _build_questions([instance])
+    answers = {
+        question_id: (
+            {"type": "choice", "choice": "yes", "confidence": 0.9}
+            if target.question_type == "choice"
+            else {"type": "noul", "noul": 0.1 if target.source_type == "AskUser" else 0.9}
+        )
+        for question_id, target in targets.items()
+    }
+    if select_limit:
+        answers["experience_0_relevance"] = {"type": "score", "score": 4}
+    evaluator = SimpleNamespace(evaluate=AsyncMock(return_value=answers))
+    result = await ExperienceDagDecider(DagDeciderConfig(), evaluator).decide(
+        [instance], state=[{"role": role, "content": "Current evidence"}], select_limit=select_limit
+    )
+    evaluator.evaluate.assert_awaited_once()
+    questions = evaluator.evaluate.await_args.kwargs["questions"]
+    for question_id, target in targets.items():
+        question = questions[question_id]
+        assert "source_type" not in question
+        assert question["instructions"].count(_SOURCE_VALUE_RULES[target.source_type]) == 1
+        eligible = target.source_type == "Check" and target.question_type == "noul"
+        for rule_role, rule in _PENDING_EXECUTION_RULES.items():
+            assert question["instructions"].count(rule) == int(eligible and role == rule_role)
+            assert all(
+                value.count(rule) == int(eligible and role == rule_role == "user")
+                for value in question["criteria"].values()
+            )
+    if select_limit:
+        relevance = questions["experience_0_relevance"]["instructions"]
+        assert all(rule not in relevance for rule in _PENDING_EXECUTION_RULES.values())
+    assert result == {
+        instance.experience_uri: {
+            "pending": True,
+            "confirmed": False,
+            "stock": True,
+            "intent": "yes",
+            "choice": "yes",
+            "tool_choice": "yes",
+        }
+    }

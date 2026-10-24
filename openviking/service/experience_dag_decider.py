@@ -30,6 +30,7 @@ class _QuestionTarget:
     experience_uri: str
     slot_name: str
     question_type: str
+    source_type: str
     allow_false: bool = False
     choices: tuple[str, ...] = ()
 
@@ -201,9 +202,13 @@ class ExperienceDagDecider:
             }
 
         # Per-question instructions reach both the local LLM and the Jev evaluator.
-        for question in questions.values():
+        for question_id, question in questions.items():
             question["instructions"] += "\n" + _HISTORICAL_ADVICE_RULE
-            if question["type"] == "noul" and pending_rule:
+            if (
+                question["type"] == "noul"
+                and pending_rule
+                and targets[question_id].source_type == "Check"
+            ):
                 question["instructions"] += "\n" + pending_rule
                 if state["current"]["role"] == "user":
                     question["criteria"] = {
@@ -334,6 +339,7 @@ def _question_for_node(
                 experience_uri=instance.experience_uri,
                 slot_name=node.slot_name,
                 question_type="choice",
+                source_type=node.slot_provider.type,
                 choices=valid_choices,
             ),
         )
@@ -358,6 +364,7 @@ def _question_for_node(
             experience_uri=instance.experience_uri,
             slot_name=node.slot_name,
             question_type="noul",
+            source_type=node.slot_provider.type,
             allow_false=isinstance(node, IfElseBranch),
         ),
     )
