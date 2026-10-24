@@ -319,8 +319,8 @@ def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
     assert "literal code punctuation" in prompt
     assert "^thing[.]call[(]arg[)]$" in prompt
     assert "Use @ as delimiter" in prompt
-    assert "On a line marked NONE, keep the ENTIRE replacement_text" in prompt
-    assert "NONE uses 7s@^.*$@new\\n@" in prompt
+    assert "sed already supplies that line terminator" in prompt
+    assert "replacement_text new\\n uses 7s@^.*$@new@" in prompt
     _, _, edit = build_messages(DATA, "edit", strict_method=True)
     assert "including the LAST one" not in edit[0]["content"]
     assert messages[1] == edit[1]
@@ -439,3 +439,21 @@ def test_sed_batch_prompt_example_separates_replacement_and_command_linefeeds():
     assert substitute("one\ntwo\nthree\nfour\nfive", script) == (
         "one\nalpha\nbeta\nthree\nfour\nprefix\nfive"
     )
+
+
+@pytest.mark.parametrize(
+    "lines,has_lf,has_none", [([1], True, False), ([2], False, True), ([1, 2], True, True)]
+)
+def test_sed_only_shows_terminator_rules_applicable_to_selected_source(lines, has_lf, has_none):
+    data = {
+        "original_text": "old\nlast",
+        "changes": [
+            {"start_line": line, "end_line": line, "replacement_text": "new\n"} for line in lines
+        ],
+    }
+    _, _, messages = build_messages(data, "sed", strict_method=True)
+    prompt = messages[0]["content"]
+    assert ("sed already supplies that line terminator" in prompt) == has_lf
+    assert ("has no implicit line terminator" in prompt) == has_none
+    assert (r"7s@^.*$@new\n@" in prompt) == has_none
+    assert "keep all inserted linefeeds" in prompt

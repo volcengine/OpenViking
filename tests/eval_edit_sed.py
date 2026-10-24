@@ -230,12 +230,14 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
         elif mode == "sed":
             source_lines = physical_lines(data["original_text"])
             line_endings = []
+            source_terminators = set()
             for line in sorted({change["start_line"] for change in data["changes"]}):
                 if 1 <= line <= len(source_lines):
                     ending = "LF" if source_lines[line - 1].endswith("\n") else "NONE"
                 else:
                     ending = "NO_SOURCE_LINE"
                 line_endings.append(f"{line}={ending}")
+                source_terminators.add(ending)
             rule += (
                 f"Original selected-line terminators: {', '.join(line_endings)}.\n"
                 "Batch example: experience.content.sed(r'''2s@^.*$@alpha\\nbeta@\n"
@@ -257,12 +259,23 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "Escape other regex metacharacters in literal source. Use @ as delimiter: "
                 "s@pattern@replacement@. Escape any literal @ inside either part; / is ordinary "
                 "text with this delimiter. Escape literal & as \\& and encode linefeeds as \\n. "
-                "For a full-line replacement on a line marked LF, omit one terminal LF from "
-                "replacement_text if present: sed already supplies that line terminator. On a "
-                "line marked NONE, keep the ENTIRE replacement_text, including its final LF. "
-                "Example, replacing a line with new\\n: LF uses 7s@^.*$@new@; "
-                "NONE uses 7s@^.*$@new\\n@. For prefix insertion, keep all inserted linefeeds "
-                "regardless of the original line terminator (e.g. 7s@^@prefix\\n@).\n"
+            )
+            if "LF" in source_terminators:
+                rule += (
+                    "For a full-line replacement on a line marked LF, omit one terminal LF from "
+                    "replacement_text if present: sed already supplies that line terminator. "
+                    "Example: replacement_text new\\n uses 7s@^.*$@new@. "
+                )
+            if "NONE" in source_terminators:
+                rule += (
+                    "The selected line marked NONE has no implicit line terminator. Keep the "
+                    "ENTIRE replacement_text, including its final LF: encode that LF as \\n "
+                    "immediately before the closing @. Example: replacement_text new\\n uses "
+                    "7s@^.*$@new\\n@. "
+                )
+            rule += (
+                "For prefix insertion, keep all inserted linefeeds regardless of the original "
+                "line terminator (e.g. 7s@^@prefix\\n@).\n"
             )
         elif mode == "overwrite":
             original = data["original_text"]
