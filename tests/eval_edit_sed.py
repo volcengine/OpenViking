@@ -219,29 +219,21 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "Preserve the specified final newline, including at EOF.\n"
             )
         elif mode == "sed":
-            original = data["original_text"]
-            source_lines = len(physical_lines(original))
-            final_lf = "yes" if original.endswith("\n") else "no"
             rule += (
-                f"Source physical line count: {source_lines}. Source ends in LF: {final_lf}. "
-                "Every line before the last has a terminating LF. "
                 "Prefer the requested original line number as an address before s. For example, "
                 "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
-                "Use the actual start_line. start_line == end_line means replace that entire "
-                "line with ^.*$; end_line == start_line - 1 means insert before it with ^. "
-                "Use replacement_text; do not automatically re-add the matched old line. "
+                "Use the actual start_line, not a nearby logical block; a full-line replacement "
+                "uses replacement_text rather than preserving the old line automatically. "
                 "Build one line-oriented substitution, not a multi-line search. To replace a "
                 "whole line, anchor its complete original text with ^ and $. Match literal code "
                 "punctuation with character classes: [.] for a dot, [(] and [)] for parentheses. "
                 "Example: the literal line thing.call(arg) matches ^thing[.]call[(]arg[)]$. "
                 "Escape other regex metacharacters in literal source. Use @ as delimiter: "
                 "s@pattern@replacement@. Escape any literal @ inside either part; / is ordinary "
-                "text with this delimiter. Escape literal & as \\& and encode linefeeds as \\n. "
-                "For a whole-line replacement, sed retains the original line terminator: if "
-                "the original line is terminated and replacement_text ends in LF, omit exactly "
-                "that final LF before encoding the replacement. If the target is the last line "
-                "and the source has no final LF, keep the entire requested replacement, including "
-                "any final LF. For a prefix insertion, keep all inserted linefeeds.\n"
+                "text with this delimiter. In replacement, escape literal & as \\& and encode each requested "
+                "linefeed as \\n, including the LAST one: if replacement_text ends in a newline, "
+                "put \\n immediately before the closing delimiter. The wrapper preserves the "
+                "original EOF terminator; it does not add a requested final newline for you.\n"
             )
         elif mode == "overwrite":
             original = data["original_text"]

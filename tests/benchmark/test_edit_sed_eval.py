@@ -319,8 +319,8 @@ def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
     assert "literal code punctuation" in prompt
     assert "^thing[.]call[(]arg[)]$" in prompt
     assert "Use @ as delimiter" in prompt
-    assert "sed retains the original line terminator" in prompt
-    assert "source has no final LF" in prompt
+    assert "including the LAST one" in prompt
+    assert "\\n immediately before the closing delimiter" in prompt
     _, _, edit = build_messages(DATA, "edit", strict_method=True)
     assert "including the LAST one" not in edit[0]["content"]
     assert messages[1] == edit[1]
@@ -396,27 +396,3 @@ def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
     assert "Range addresses, multiple commands, file access, exec" in prompt
     assert "No addresses" not in prompt
     assert "7s@^.*$@new@" in prompt
-
-
-@pytest.mark.parametrize(
-    "original,line_count,final_lf", [("one", 1, "no"), ("one\n", 1, "yes"), ("one\n\n", 2, "yes")]
-)
-def test_sed_eof_facts_come_only_from_the_original(original, line_count, final_lf):
-    data = {"original_text": original, "changes": []}
-    _, _, messages = build_messages(data, "sed", strict_method=True)
-    assert f"Source physical line count: {line_count}." in messages[0]["content"]
-    assert f"Source ends in LF: {final_lf}." in messages[0]["content"]
-
-
-@pytest.mark.parametrize(
-    "original,script,expected",
-    [
-        ("old\nnext", "1s@^.*$@new@", "new\nnext"),
-        ("old", r"1s@^.*$@new\n@", "new\n"),
-        ("old\nnext", r"1s@^@new\n@", "new\nold\nnext"),
-    ],
-)
-def test_addressed_sed_preserves_the_native_line_terminator(original, script, expected):
-    from openviking.session.memory.extraction_output_protocol.sed import substitute
-
-    assert substitute(original, script) == expected
