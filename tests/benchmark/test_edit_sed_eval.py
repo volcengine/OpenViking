@@ -15,6 +15,7 @@ from tests.eval_edit_sed import (
     load_dataset,
     main_async,
     make_context,
+    program_method,
     requested_after,
 )
 
@@ -378,6 +379,45 @@ def test_exact_insertion_boundary_guidance_is_only_for_edit_insertions(mode, ins
     assert ("Keep INSERT at the exact requested boundary" in messages[0]["content"]) == (
         mode == "edit" and insertion
     )
+
+
+def test_overwrite_chunk_example_is_one_adjacent_literal_argument():
+    import ast
+
+    _, _, messages = build_messages(DATA, "overwrite", strict_method=True)
+    prompt = messages[0]["content"]
+    example = prompt.split("Syntax-only example; use the actual text:\n```python\n", 1)[1]
+    example = example.split("\n```", 1)[0]
+    call = ast.parse(example).body[0].value
+    assert len(call.args) == 1
+    assert ast.literal_eval(call.args[0]) == "prefixreplacementsuffix"
+    assert program_method(example) == "overwrite"
+    for mode in ("edit", "sed"):
+        assert (
+            "alternating unchanged source chunks"
+            not in build_messages(DATA, mode, strict_method=True)[2][0]["content"]
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["\n", ""])
+async def test_overwrite_adjacent_literals_preserve_exact_content_without_separators(ending):
+    from openviking.session.memory.extraction_output_protocol.python_protocol import (
+        quote_sdk_string,
+    )
+
+    after = AFTER.rstrip("\n") + ending
+    middle = len(after) // 2
+    chunks = [after[:1], after[1:middle], after[middle:]]
+    code = (
+        "experience.content.overwrite(\n"
+        + "\n".join(quote_sdk_string(chunk) for chunk in chunks)
+        + "\n)\nsdk.commit()"
+    )
+    protocol, context, _ = make_context(ORIGINAL, "overwrite")
+    result = await execute_program(code, protocol, context, required_method="overwrite")
+    assert result["stage"] is None
+    assert result["after"] == after
 
 
 @pytest.mark.parametrize("trailing_lfs", [0, 1, 2])

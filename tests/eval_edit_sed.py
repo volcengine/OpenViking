@@ -322,6 +322,18 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "line terminator (e.g. 7s@^@prefix\\n@).\n"
             )
         elif mode == "overwrite":
+            rule += (
+                "Build the one overwrite argument from adjacent Python string literals, "
+                "alternating unchanged source chunks and replacement_text. Walk the original "
+                "source once: copy unchanged lines before start_line, emit replacement_text, "
+                "then resume at end_line + 1 (start_line for INSERT). Do not include replaced "
+                "original lines in the unchanged chunks. Adjacent literals add no separators; "
+                "put all required linefeeds inside the strings. Do not pass a list or call join.\n"
+                "Syntax-only example; use the actual text:\n"
+                "```python\n"
+                "experience.content.overwrite('''prefix''' '''replacement''' '''suffix''')\n"
+                "```\n"
+            )
             original = data["original_text"]
             trailing_lfs = len(original) - len(original.rstrip("\n"))
             rule += (
