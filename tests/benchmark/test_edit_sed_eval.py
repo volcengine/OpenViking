@@ -308,6 +308,8 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     _, _, overwrite = build_messages(DATA, "overwrite", strict_method=True)
     assert "COMPLETE original range" in edit[0]["content"]
     assert "terminating newline" in edit[0]["content"]
+    assert "none of the removed range is retained" in edit[0]["content"]
+    assert "Extra context OUTSIDE the requested range" in edit[0]["content"]
     assert "COMPLETE original range" not in sed[0]["content"]
     assert "COMPLETE original range" not in overwrite[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
