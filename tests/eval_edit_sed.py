@@ -358,11 +358,11 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 )
             trailing_lfs = len(original) - len(original.rstrip("\n"))
             rule += (
-                f"Original trailing LF count: {trailing_lfs}. Preserve this exact ending unless "
-                "a requested change reaches EOF; in that case use the requested ending exactly. "
-                "Do not add a final newline for code style. If the result has no final newline, "
-                "close the Python string immediately after its last character, not on a new "
-                "line. If it ends with a newline, include that newline inside the string.\n"
+                f"Original source_text trailing LF count: {trailing_lfs}. "
+                "Preserve that ending when copying source_text; it describes the original literal "
+                "only. Copy each replacement_text exactly, including all its leading and trailing "
+                "linefeeds. Do not trim a replacement string to match source_text's ending. "
+                "Slicing and + add no separators; the result's ending follows the pieces.\n"
             )
         instruction = instruction.replace(PERMISSIVE_EDITOR_RULE, rule)
     request = (

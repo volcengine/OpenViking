@@ -499,9 +499,13 @@ def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
     data = copy.deepcopy(DATA)
     data["original_text"] = data["original_text"].rstrip("\n") + "\n" * trailing_lfs
     _, _, messages = build_messages(data, "overwrite", strict_method=True)
-    assert f"Original trailing LF count: {trailing_lfs}." in messages[0]["content"]
+    assert f"Original source_text trailing LF count: {trailing_lfs}." in messages[0]["content"]
+    assert "including all its leading and trailing linefeeds" in messages[0]["content"]
+    assert (
+        "Do not trim a replacement string to match source_text's ending" in messages[0]["content"]
+    )
     _, _, edit = build_messages(data, "edit", strict_method=True)
-    assert "Original trailing LF count" not in edit[0]["content"]
+    assert "Original source_text trailing LF count" not in edit[0]["content"]
     assert edit[1] == messages[1]
 
 
