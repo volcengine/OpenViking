@@ -387,3 +387,66 @@ def test_non_global_capture_replacements_keep_conservative_allocation_guard(scri
         with pytest.raises(ValueError, match="potential sed expansion"):
             sed.substitute("a" * 100_000, script)
         run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "original,script,expected",
+    [
+        ("a\nb\nc", "1s/a/A/\n3s/c/C/", "A\nb\nC"),
+        ("a\nb\nc", "1s@a@a\\ninserted@\n3s@c@C@", "a\ninserted\nb\nC"),
+        ("a\nb", "\n 1s/a/A/ \n\n2s/b/B/\n", "A\nB"),
+    ],
+)
+def test_batch_sed_uses_distinct_original_input_lines(original, script, expected):
+    assert sed.substitute(original, script) == expected
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "1s/a/A/\n1s/A/B/",
+        "s/a/A/\n2s/b/B/",
+        "1s/a/A/\ns/b/B/",
+        "1s/a/A/\n2r /etc/passwd",
+        "1s/a/A/\nw /tmp/leak",
+        "1s/a/A/\n2s/b/B/e",
+        "1s/a/A/\n2s/b/B/w /tmp/leak",
+        "1s/a/A/\n2,3s/b/B/",
+        "1s/a/A/\n2s/b/missing",
+    ],
+)
+def test_invalid_batch_is_rejected_before_any_worker_starts(script):
+    with patch.object(sed.subprocess, "run") as run:
+        with pytest.raises(ValueError):
+            sed.substitute("a\nb\nc", script)
+        run.assert_not_called()
+
+
+def test_batch_budget_checks_global_flags_on_every_command():
+    script = "1s/a/" + "b" * 200 + "/g\n2s/x/y/"
+    with patch.object(sed.subprocess, "run") as run:
+        with pytest.raises(ValueError, match="potential sed expansion"):
+            sed.substitute("a" * 100_000 + "\nx", script)
+        run.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_batch_sed_keeps_atomicity_and_original_field_precondition():
+    original = "Editor: Vim\nTheme: dark"
+    protocol, context = _bound(original)
+    script = "1s/Vim/Emacs/\n2s/dark/light/"
+    program = f"preferences_1.content.sed({script!r})"
+    operations, error = protocol.parse(program, context)
+    assert error is None
+    patch_value = _content_patch(operations)
+    assert context.read_file_contents[URI].plain_content() == original
+    assert await PatchOp(FieldType.STRING).apply_checked(original, patch_value) == (
+        "Editor: Emacs\nTheme: light"
+    )
+    with pytest.raises(ValueError, match="changed since it was read"):
+        await PatchOp(FieldType.STRING).apply_checked("changed", patch_value, require_exact=True)
+    protocol, context = _bound(original)
+    bad_script = "1s/Vim/Emacs/\n2s/[/broken/"
+    operations, error = protocol.parse(f"preferences_1.content.sed({bad_script!r})", context)
+    assert operations is None and error
+    assert context.read_file_contents[URI].plain_content() == original

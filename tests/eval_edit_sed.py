@@ -177,10 +177,19 @@ def selected_editor_contract(mode: str) -> str:
         methods = _SED_FIELD_WRITE_METHODS[: _SED_FIELD_WRITE_METHODS.index(overwrite_header)]
         methods = tuple(
             text.replace(
+                "Use one PythonSed substitution:", "Use a script of PythonSed substitutions:"
+            )
+            .replace(
                 "No addresses, multiple commands, file access, exec, or flags other than g are allowed.",
-                "An optional positive integer before s selects one original input line. "
-                "Range addresses, multiple commands, file access, exec, and flags other than g "
+                "A positive integer before s selects an original input line. A multi-command "
+                "script requires distinct positive input-line addresses. Range addresses, "
+                "semicolon-separated commands, file access, exec, and flags other than g "
                 "are forbidden.",
+            )
+            .replace(
+                "The script is one line; use sed's backslash-n for embedded newlines.",
+                "Each command is one line; separate commands with real newlines and use "
+                "sed's backslash-n inside replacement text.",
             )
             for text in methods
         )
@@ -229,12 +238,16 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 line_endings.append(f"{line}={ending}")
             rule += (
                 f"Original selected-line terminators: {', '.join(line_endings)}.\n"
+                "Batch example: experience.content.sed(r'''2s@old@new@\n5s@old@new@'''). "
                 "Prefer the requested original line number as an address before s. For example, "
                 "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
                 "Use the actual start_line. start_line == end_line means replace the entire "
                 "line with ^.*$; end_line == start_line - 1 means insert before it with ^. "
                 "Use replacement_text; do not automatically re-add the matched old line. "
-                "Build one line-oriented substitution, not a multi-line search. To replace a "
+                "Put ALL changes to content in ONE sed call. Separate commands with real "
+                "newlines inside a raw triple-quoted string; each command needs a distinct "
+                "positive original line address. Never issue a second sed call for this field. "
+                "Each command is line-oriented, not a multi-line search. To replace a "
                 "whole line, anchor its complete original text with ^ and $. Match literal code "
                 "punctuation with character classes: [.] for a dot, [(] and [)] for parentheses. "
                 "Example: the literal line thing.call(arg) matches ^thing[.]call[(]arg[)]$. "

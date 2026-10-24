@@ -17,24 +17,42 @@ SED_TIMEOUT_SECONDS = 5
 _MAX_EXPANSION_BUDGET = 16_000_000
 
 
-def validate_script(script: str) -> int:
-    """Allow one s command with an optional positive line address and no flags or g.
+def _script_commands(script: str) -> list[str]:
+    return [line.strip() for line in script.split("\n") if line.strip()]
 
-    Delimiters inside either part must be escaped, including inside character classes.
-    Return the replacement's source length for a conservative pre-allocation bound.
-    This intentionally supports a documented subset, not arbitrary sed programs.
+
+def validate_script(script: str) -> int:
+    """Validate safe substitutions; a batch must target distinct original input lines.
+
+    Return the sum of replacement source lengths as a conservative allocation bound.
     """
     if not isinstance(script, str) or not 4 <= len(script) <= MAX_SCRIPT_SIZE:
         raise ValueError(
             f"sed expects a substitution string of at most {MAX_SCRIPT_SIZE} characters"
         )
+    if any(char in script for char in "\r\x00"):
+        raise ValueError("sed scripts cannot contain literal CR or NUL characters")
+    commands = _script_commands(script)
+    if not commands:
+        raise ValueError("sed needs at least one substitution")
+    addresses = set()
+    replacement_size = 0
+    for command in commands:
+        if len(commands) > 1:
+            address = re.match(r"([1-9][0-9]*)(?=s)", command)
+            if address is None or address[1] in addresses:
+                raise ValueError("sed batches require distinct positive input-line addresses")
+            addresses.add(address[1])
+        replacement_size += _validate_substitution(command)
+    return replacement_size
+
+
+def _validate_substitution(script: str) -> int:
     script = re.sub(r"^[1-9][0-9]*(?=s)", "", script)
     if len(script) < 4 or script[0] != "s" or script[1] not in "/|#@%":
         raise ValueError(
             "sed supports [positive_line]s/regexp/replacement/ with optional g; delimiters: /|#@%"
         )
-    if any(char in script for char in "\n\r\x00"):
-        raise ValueError(r"sed script must be one line; use escaped \n for embedded newlines")
     delimiter = script[1]
     boundaries = []
     i = 2
@@ -51,7 +69,7 @@ def validate_script(script: str) -> int:
         raise ValueError("sed needs a nonempty regexp and two unescaped closing delimiters")
     if script[boundaries[1] + 1 :] not in ("", "g"):
         raise ValueError(
-            "sed only allows the g flag; multiple commands and file/exec flags are forbidden"
+            "sed only allows the g flag; use separate lines for commands; file/exec flags are forbidden"
         )
 
     return boundaries[1] - boundaries[0] - 1
@@ -61,10 +79,15 @@ def _validate_input(original: str, script: str) -> None:
     replacement_size = validate_script(script)
     if not isinstance(original, str) or len(original) > MAX_TEXT_SIZE:
         raise ValueError(f"sed source must be a string of at most {MAX_TEXT_SIZE} characters")
-    # Literal non-global substitutions add at most one replacement per input line.
-    # Keep the conservative character-wise bound for global/capture/case expansion.
+    # Distinct addresses keep each original line subject to at most one substitution,
+    # even when a replacement inserts newlines. Summed replacement lengths are an
+    # upper bound; any global/capture/case expansion retains the character-wise bound.
     positions = len(original) + 1
-    if not script.endswith("g") and "&" not in script and not re.search(r"\\[0-9lLuUE]", script):
+    if (
+        not any(command.endswith("g") for command in _script_commands(script))
+        and "&" not in script
+        and not re.search(r"\\[0-9lLuUE]", script)
+    ):
         positions = original.count("\n") + 1
     if len(original) + positions * (replacement_size + 1) > _MAX_EXPANSION_BUDGET:
         raise ValueError("potential sed expansion exceeds its size limit; use a smaller edit")
