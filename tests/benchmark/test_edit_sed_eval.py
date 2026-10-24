@@ -427,18 +427,26 @@ def test_sed_positive_terminator_examples_use_the_native_engine(original, script
     assert substitute(original, script) == expected
 
 
-def test_sed_batch_prompt_example_separates_replacement_and_command_linefeeds():
+@pytest.mark.parametrize("change_count", [1, 2])
+def test_sed_example_uses_only_needed_command_separators(change_count):
     import ast
 
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
-    _, _, messages = build_messages(DATA, "sed", strict_method=True)
-    example = messages[0]["content"].split("Batch example: ", 1)[1].split("). Each", 1)[0] + ")"
+    data = copy.deepcopy(DATA)
+    if change_count > 1:
+        data["changes"].append({"start_line": 4, "end_line": 4, "replacement_text": "next\n"})
+    _, _, messages = build_messages(data, "sed", strict_method=True)
+    label = "Single-command" if change_count == 1 else "Batch"
+    example = messages[0]["content"].split(f"{label} example: ", 1)[1].split("). Each", 1)[0] + ")"
     script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
-    assert script.splitlines() == [r"2s@^.*$@alpha\nbeta@", r"5s@^@prefix\n@"]
-    assert substitute("one\ntwo\nthree\nfour\nfive", script) == (
-        "one\nalpha\nbeta\nthree\nfour\nprefix\nfive"
-    )
+    commands = [r"2s@^.*$@alpha\nbeta@"]
+    expected = "one\nalpha\nbeta\nthree\nfour\n"
+    if change_count > 1:
+        commands.append(r"5s@^@prefix\n@")
+        expected += "prefix\n"
+    assert script.splitlines() == commands
+    assert substitute("one\ntwo\nthree\nfour\nfive", script) == expected + "five"
 
 
 @pytest.mark.parametrize(

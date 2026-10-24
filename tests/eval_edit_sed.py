@@ -241,10 +241,15 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     ending = "NO_SOURCE_LINE"
                 line_endings.append(f"{line}={ending}")
                 source_terminators.add(ending)
+            script_example = r"2s@^.*$@alpha\nbeta@"
+            example_label = "Single-command"
+            if len(data["changes"]) > 1:
+                script_example += "\n" + r"5s@^@prefix\n@"
+                example_label = "Batch"
             rule += (
                 f"Original selected-line terminators: {', '.join(line_endings)}.\n"
-                "Batch example: experience.content.sed(r'''2s@^.*$@alpha\\nbeta@\n"
-                "5s@^@prefix\\n@'''). Each command occupies one physical script line, "
+                f"{example_label} example: experience.content.sed(r'''{script_example}'''). "
+                "Each command occupies one physical script line, "
                 "including its final closing @. Within replacement text, write every LF as "
                 "literal \\n. A real LF starts the next command only AFTER the closing @. "
                 "Prefer the requested original line number as an address before s. For example, "
