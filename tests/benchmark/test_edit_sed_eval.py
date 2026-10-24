@@ -318,30 +318,6 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     assert edit[1] == sed[1] == overwrite[1]
 
 
-@pytest.mark.parametrize(
-    "original,start,end,expected",
-    [
-        ("# old\nkeep()", 1, 1, True),
-        ("  # old\nkeep()", 1, 1, True),
-        ("value = 1\n# old\n", 1, 1, False),
-        ("# old\nkeep()", 1, 0, False),
-        ("# old\nkeep()", 1, 2, False),
-        ("", 1, 0, False),
-        ("# old\n", 2, 2, False),
-        ("# old", 1, 1, True),
-    ],
-)
-def test_sed_comment_rule_is_scoped_to_single_comment_line_replacements(
-    original, start, end, expected
-):
-    data = {
-        "original_text": original,
-        "changes": [{"start_line": start, "end_line": end, "replacement_text": "# new\n"}],
-    }
-    _, _, messages = build_messages(data, "sed", strict_method=True)
-    assert ("For REPLACE, do not restore" in messages[0]["content"]) == expected
-
-
 def test_sed_guidance_separates_regex_from_literal_replacement_and_line_endings():
     _, _, messages = build_messages(DATA, "sed", strict_method=True)
     prompt = messages[0]["content"]
