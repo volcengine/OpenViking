@@ -402,7 +402,9 @@ def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
     assert "distinct positive input-line addresses" in prompt
     assert "Range addresses, semicolon-separated commands, file access, exec" in prompt
     assert "Put ALL changes to content in ONE sed call" in prompt
-    assert "use the entire replacement_text in ONE substitution" in prompt
+    assert (
+        "use replacement_text in ONE substitution after applying the line-terminator rule" in prompt
+    )
     assert "do not first reset the line and then append" in prompt
     assert "No addresses" not in prompt
     assert "7s@^.*$@new@" in prompt
