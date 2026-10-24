@@ -231,6 +231,12 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
         if mode == "edit":
+            if any(change["end_line"] < change["start_line"] for change in data["changes"]):
+                rule += (
+                    "Keep INSERT at the exact requested boundary, even if it splits an existing "
+                    "code block. Do not move it to a neighboring blank line or the end of that "
+                    "block.\n"
+                )
             rule += (
                 "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
                 "even if it labels unchanged code following the range.\n"

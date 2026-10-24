@@ -367,6 +367,19 @@ async def test_overwrite_output_budget_is_per_call_and_honors_cli_override(
     assert json.loads(output.read_text())["results"][0]["max_output_tokens"] == expected
 
 
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+@pytest.mark.parametrize("insertion", [False, True])
+def test_exact_insertion_boundary_guidance_is_only_for_edit_insertions(mode, insertion):
+    data = copy.deepcopy(DATA)
+    data["changes"] = [
+        {"start_line": 1, "end_line": 0 if insertion else 1, "replacement_text": "# note\n"}
+    ]
+    _, _, messages = build_messages(data, mode, strict_method=True)
+    assert ("Keep INSERT at the exact requested boundary" in messages[0]["content"]) == (
+        mode == "edit" and insertion
+    )
+
+
 @pytest.mark.parametrize("trailing_lfs", [0, 1, 2])
 def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
     data = copy.deepcopy(DATA)
