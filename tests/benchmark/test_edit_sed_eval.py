@@ -371,10 +371,11 @@ def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
     assert edit[1] == messages[1]
 
 
-def test_edit_keeps_the_python_contract_without_unrelated_sdk_preamble():
-    _, _, edit = build_messages(DATA, "edit", strict_method=True)
-    _, _, sed = build_messages(DATA, "sed", strict_method=True)
-    assert "restricted DSL" in edit[0]["content"]
-    assert "for EVERY string literal" not in edit[0]["content"]
-    assert "for EVERY string literal" in sed[0]["content"]
-    assert edit[1] == sed[1]
+@pytest.mark.parametrize("mode", ["edit", "sed"])
+def test_local_editors_keep_the_python_contract_without_unrelated_sdk_preamble(mode):
+    _, _, messages = build_messages(DATA, mode, strict_method=True)
+    _, _, overwrite = build_messages(DATA, "overwrite", strict_method=True)
+    assert "restricted DSL" in messages[0]["content"]
+    assert "for EVERY string literal" not in messages[0]["content"]
+    assert "for EVERY string literal" in overwrite[0]["content"]
+    assert messages[1] == overwrite[1]
