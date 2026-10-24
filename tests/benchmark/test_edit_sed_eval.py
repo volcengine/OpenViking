@@ -545,17 +545,3 @@ def test_operation_labels_explain_existing_ranges_without_changing_the_task(star
     assert "Requested operations:" not in sed[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
     assert data == before
-
-
-@pytest.mark.parametrize(
-    "mode,strict", [("edit", True), ("edit", False), ("sed", True), ("overwrite", True)]
-)
-def test_only_strict_edit_puts_task_requirements_after_the_sdk_contract(mode, strict):
-    protocol, _, messages = build_messages(DATA, mode, strict_method=strict)
-    prompt = messages[0]["content"]
-    assert (prompt.index("## Output Format:") < prompt.index("Apply only the specified")) == (
-        strict and mode == "edit"
-    )
-    assert prompt.endswith(protocol.render_binding_index())
-    _, _, other = build_messages(DATA, mode, strict_method=not strict)
-    assert messages[1] == other[1]

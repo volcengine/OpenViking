@@ -328,16 +328,13 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
         + "\nRanges are 1-based and inclusive. end_line=start_line-1 means insert before start_line; "
         "the line after the last physical line means append at EOF. Use replacement_text exactly."
     )
-    system_sections = (
-        (contract, instruction) if strict_method and mode == "edit" else (instruction, contract)
-    )
     return (
         protocol,
         context,
         [
             {
                 "role": "system",
-                "content": "\n".join((*system_sections, protocol.render_binding_index())),
+                "content": instruction + "\n" + contract + "\n" + protocol.render_binding_index(),
             },
             {"role": "user", "content": request},
         ],
