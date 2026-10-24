@@ -199,6 +199,16 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             "Other editor methods documented in the generic SDK contract are NOT allowed "
             "for this task. Do not switch methods when an edit is difficult.\n"
         )
+        if mode == "edit":
+            rule += (
+                "For each requested nonempty line range, search for the COMPLETE original range, "
+                "including its comments, blank lines and terminating newline; replace it with "
+                "replacement_text exactly. Do not narrow the range to executable statements, "
+                "retain deleted comments, or renumber comments. For insertion, include a unique "
+                "unchanged adjacent anchor in both search and replacement. If anchors would "
+                "overlap another edit, combine those changes into one original-snapshot edit. "
+                "Preserve the specified final newline, including at EOF.\n"
+            )
         instruction = instruction.replace(PERMISSIVE_EDITOR_RULE, rule)
     request = (
         "Original experience.content (display line numbers only):\n"

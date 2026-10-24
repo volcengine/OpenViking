@@ -300,3 +300,14 @@ async def test_three_strict_arms_use_the_same_input_and_keep_editor_identity(tmp
     assert report["run_settings"]["strict_method"] is True
     assert len({r["request"][1]["content"] for r in report["results"]}) == 1
     assert all(r["mode"] == r["method"] == r["required_method"] for r in report["results"])
+
+
+def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
+    _, _, edit = build_messages(DATA, "edit", strict_method=True)
+    _, _, sed = build_messages(DATA, "sed", strict_method=True)
+    _, _, overwrite = build_messages(DATA, "overwrite", strict_method=True)
+    assert "COMPLETE original range" in edit[0]["content"]
+    assert "terminating newline" in edit[0]["content"]
+    assert "COMPLETE original range" not in sed[0]["content"]
+    assert "COMPLETE original range" not in overwrite[0]["content"]
+    assert edit[1] == sed[1] == overwrite[1]
