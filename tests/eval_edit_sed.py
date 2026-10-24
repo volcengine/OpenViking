@@ -230,11 +230,15 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 for change in data["changes"]
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
-        if mode == "edit":
+        if mode == "edit" or (
+            mode == "sed"
+            and any(change["end_line"] >= change["start_line"] for change in data["changes"])
+        ):
             rule += (
                 "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
                 "even if it labels unchanged code following the range.\n"
             )
+        if mode == "edit":
             source_lines = physical_lines(data["original_text"])
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
