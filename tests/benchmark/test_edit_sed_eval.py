@@ -457,6 +457,25 @@ def test_sed_example_uses_only_needed_command_separators(change_count):
     assert substitute("one\ntwo\nthree\nfour\nfive", script) == expected + "five"
 
 
+@pytest.mark.parametrize("terminator", ["", "\n"])
+def test_sed_primary_example_preserves_the_same_target_lf_with_both_source_endings(terminator):
+    import ast
+
+    from openviking.session.memory.extraction_output_protocol.sed import substitute
+
+    data = {
+        "original_text": "one\nold" + terminator,
+        "changes": [{"start_line": 2, "end_line": 2, "replacement_text": "new\n"}],
+    }
+    _, _, messages = build_messages(data, "sed", strict_method=True)
+    example = messages[0]["content"].split("Single-command example: ", 1)[1]
+    example = example.split("). Each", 1)[0] + ")"
+    script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
+    assert substitute(data["original_text"], script) == "one\nalpha\nbeta\n"
+    data["changes"][0]["replacement_text"] = "different"
+    assert build_messages(data, "sed", strict_method=True)[2][0] == messages[0]
+
+
 @pytest.mark.parametrize(
     "lines,has_lf,has_none", [([1], True, False), ([2], False, True), ([1, 2], True, True)]
 )
