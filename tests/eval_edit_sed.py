@@ -217,10 +217,15 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "Example: the literal line thing.call(arg) matches ^thing[.]call[(]arg[)]$. "
                 "Escape other regex metacharacters in literal source. Use @ as delimiter: "
                 "s@pattern@replacement@. Escape any literal @ inside either part; / is ordinary "
-                "text with this delimiter. In replacement, escape literal & as \\& and encode each requested "
-                "linefeed as \\n, including the LAST one: if replacement_text ends in a newline, "
-                "put \\n immediately before the closing delimiter. The wrapper preserves the "
-                "original EOF terminator; it does not add a requested final newline for you.\n"
+                "text with this delimiter. Escape literal & as \\& and encode inserted linefeeds "
+                "as \\n. A nonempty range is a REPLACEMENT: use replacement_text alone, without "
+                "re-adding the matched old line unless it is already part of replacement_text. "
+                "An empty range is an INSERTION immediately before original start_line: anchor "
+                "that exact line and prepend replacement_text, not at another logical block. "
+                "For a whole-line replacement, sed retains the original line terminator: omit "
+                "one final \\n from the replacement when the original line is terminated. When "
+                "replacing an unterminated final line, keep every requested \\n, including the "
+                "last one. For a prefix insertion, keep all inserted linefeeds.\n"
             )
         elif mode == "overwrite":
             original = data["original_text"]
