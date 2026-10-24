@@ -253,9 +253,9 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     "Whole-line replacement example (the source line ends in LF; "
                     "use an actual existing-object binding instead of obj):\n"
                     "```python\n"
-                    "obj.content.edit(search={}, replace={})\n"
+                    "obj.content.edit(replace={}, search={})\n"
                     "```"
-                ).format(quote_sdk_string("# old\n"), quote_sdk_string("# new\n"))
+                ).format(quote_sdk_string("# new\n"), quote_sdk_string("# old\n"))
                 contract = contract.replace(_EDIT_EXAMPLE, example)
             rule += (
                 "For each requested nonempty line range, search for the COMPLETE original range, "

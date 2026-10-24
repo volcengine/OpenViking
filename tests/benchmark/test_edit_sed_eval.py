@@ -662,6 +662,24 @@ def test_edit_example_has_a_literal_lf_only_for_complete_lf_lines(original, star
     assert changed[0] == messages[0]
 
 
+def test_full_line_edit_example_places_replacement_before_search_without_changing_values():
+    import ast
+
+    data = {
+        "original_text": "# old\n" + ORIGINAL,
+        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n"}],
+    }
+    prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
+    example = prompt.split("Whole-line replacement example", 1)[1].split("```python\n", 1)[1]
+    example = example.split("\n```", 1)[0]
+    call = ast.parse(example).body[0].value
+    assert [item.arg for item in call.keywords] == ["replace", "search"]
+    assert {item.arg: ast.literal_eval(item.value) for item in call.keywords} == {
+        "search": "# old\n",
+        "replace": "# new\n",
+    }
+
+
 @pytest.mark.asyncio
 async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk():
     data = {
