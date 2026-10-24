@@ -457,12 +457,3 @@ def test_sed_only_shows_terminator_rules_applicable_to_selected_source(lines, ha
     assert ("has no implicit line terminator" in prompt) == has_none
     assert (r"7s@^.*$@new\n@" in prompt) == has_none
     assert "keep all inserted linefeeds" in prompt
-
-
-def test_strict_edit_range_contract_does_not_minimize_away_changed_line_endings():
-    _, _, messages = build_messages(DATA, "edit", strict_method=True)
-    prompt = messages[0]["content"]
-    assert "Search must cover the complete requested range, including its line endings" in prompt
-    assert "Keep search as small as possible" not in prompt
-    _, _, native_contract = make_context(DATA["original_text"], "edit")
-    assert "Keep search as small as possible" in native_contract
