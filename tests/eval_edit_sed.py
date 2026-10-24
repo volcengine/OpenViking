@@ -231,6 +231,10 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
         if mode == "edit":
+            rule += (
+                "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
+                "even if it labels unchanged code following the range.\n"
+            )
             source_lines = physical_lines(data["original_text"])
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
@@ -250,8 +254,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             rule += (
                 "For each requested nonempty line range, search for the COMPLETE original range, "
                 "including its comments, blank lines and terminating newline; replace it with "
-                "replacement_text exactly. Do not narrow the range to executable statements, "
-                "retain deleted comments, or renumber comments. For insertion, include a unique "
+                "replacement_text exactly. Do not narrow the range to executable statements "
+                "or renumber comments. For insertion, include a unique "
                 "unchanged adjacent anchor in both search and replacement. If anchors would "
                 "overlap another edit, combine those changes into one original-snapshot edit. "
                 "Preserve the specified final newline, including at EOF.\n"
