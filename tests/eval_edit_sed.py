@@ -335,6 +335,24 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "```\n"
             )
             original = data["original_text"]
+            copy_plan = []
+            cursor = 1
+            for index, change in enumerate(data["changes"], 1):
+                if cursor < change["start_line"]:
+                    copy_plan.append(f"COPY {cursor}-{change['start_line'] - 1}")
+                copy_plan.append(f"REPLACEMENT {index}")
+                cursor = change["end_line"] + 1
+            source_line_count = len(physical_lines(original))
+            if cursor <= source_line_count:
+                copy_plan.append(f"COPY {cursor}-{source_line_count}")
+            if copy_plan:
+                rule += (
+                    "Use this plan to compose the final string; COPY means original lines, "
+                    "inclusive and verbatim (including line endings); REPLACEMENT n means "
+                    "replacement_text of requested change n (numbered from 1): "
+                    + "; ".join(copy_plan)
+                    + ".\n"
+                )
             trailing_lfs = len(original) - len(original.rstrip("\n"))
             rule += (
                 f"Original trailing LF count: {trailing_lfs}. Preserve this exact ending unless "
