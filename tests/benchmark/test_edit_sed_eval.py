@@ -380,6 +380,29 @@ def test_exact_insertion_boundary_guidance_is_only_for_edit_insertions(mode, ins
     )
 
 
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+@pytest.mark.parametrize(
+    "ranges,removed",
+    [([], 0), ([(1, 0)], 0), ([(2, 2)], 1), ([(1, 2), (4, 3)], 2)],
+)
+def test_removed_line_count_is_only_for_overwrite_replacements(mode, ranges, removed):
+    data = {
+        "original_text": "first\nsecond\nthird\n",
+        "changes": [
+            {"start_line": start, "end_line": end, "replacement_text": "# new\n"}
+            for start, end in ranges
+        ],
+    }
+    _, _, messages = build_messages(data, mode, strict_method=True)
+    prompt = messages[0]["content"]
+    prefix = "Total original lines removed by REPLACE:"
+    if mode == "overwrite" and removed:
+        assert f"{prefix} {removed}." in prompt
+        assert "unless replacement_text includes them" in prompt
+    else:
+        assert prefix not in prompt
+
+
 @pytest.mark.parametrize("trailing_lfs", [0, 1, 2])
 def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
     data = copy.deepcopy(DATA)

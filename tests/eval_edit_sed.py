@@ -322,6 +322,15 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "line terminator (e.g. 7s@^@prefix\\n@).\n"
             )
         elif mode == "overwrite":
+            removed_lines = sum(
+                change["end_line"] - change["start_line"] + 1 for change in data["changes"]
+            )
+            if removed_lines:
+                rule += (
+                    f"Total original lines removed by REPLACE: {removed_lines}. "
+                    "At those ranges, emit only replacement_text; do not also copy the original "
+                    "lines unless replacement_text includes them.\n"
+                )
             original = data["original_text"]
             trailing_lfs = len(original) - len(original.rstrip("\n"))
             rule += (
