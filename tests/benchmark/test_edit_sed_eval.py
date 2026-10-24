@@ -316,7 +316,9 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
 def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
     _, _, messages = build_messages(DATA, "sed", strict_method=True)
     prompt = messages[0]["content"]
-    assert "plain parentheses" in prompt
+    assert "literal code punctuation" in prompt
+    assert "^thing[.]call[(]arg[)]$" in prompt
+    assert "Use @ as delimiter" in prompt
     assert "including the LAST one" in prompt
     assert "\\n immediately before the closing delimiter" in prompt
     _, _, edit = build_messages(DATA, "edit", strict_method=True)
@@ -379,3 +381,9 @@ def test_local_editors_keep_the_python_contract_without_unrelated_sdk_preamble(m
     assert "for EVERY string literal" not in messages[0]["content"]
     assert "for EVERY string literal" in overwrite[0]["content"]
     assert messages[1] == overwrite[1]
+
+
+def test_sed_prompt_literal_class_example_uses_the_real_engine():
+    from openviking.session.memory.extraction_output_protocol.sed import substitute
+
+    assert substitute("thing.call(arg)", "s@^thing[.]call[(]arg[)]$@updated@") == "updated"
