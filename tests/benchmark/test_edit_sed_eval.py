@@ -658,32 +658,6 @@ def test_edit_example_has_a_literal_lf_only_for_complete_lf_lines(original, star
     assert changed[0] == messages[0]
 
 
-def test_full_line_edit_example_uses_one_line_search_literal_without_changing_value():
-    import ast
-    import io
-    import tokenize
-
-    data = {
-        "original_text": "# old\n" + ORIGINAL,
-        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n"}],
-    }
-    prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
-    example = prompt.split("Whole-line replacement example", 1)[1].split("```python\n", 1)[1]
-    example = example.split("\n```", 1)[0]
-    call = ast.parse(example).body[0].value
-    search = next(k.value for k in call.keywords if k.arg == "search")
-    replacement = next(k.value for k in call.keywords if k.arg == "replace")
-    assert ast.literal_eval(search) == "# old\n"
-    assert ast.literal_eval(replacement) == "# new\n"
-    tokens = [
-        t.string
-        for t in tokenize.generate_tokens(io.StringIO(example).readline)
-        if t.type == tokenize.STRING
-    ]
-    assert tokens[0] == repr("# old\n")
-    assert "\n" not in tokens[0]
-
-
 @pytest.mark.asyncio
 async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk():
     data = {

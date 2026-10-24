@@ -255,7 +255,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     "```python\n"
                     "obj.content.edit(search={}, replace={})\n"
                     "```"
-                ).format(repr("# old\n"), quote_sdk_string("# new\n"))
+                ).format(quote_sdk_string("# old\n"), quote_sdk_string("# new\n"))
                 contract = contract.replace(_EDIT_EXAMPLE, example)
             rule += (
                 "For each requested nonempty line range, search for the COMPLETE original range, "
