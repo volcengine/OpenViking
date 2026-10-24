@@ -313,11 +313,12 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     assert edit[1] == sed[1] == overwrite[1]
 
 
-def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
+def test_sed_guidance_separates_regex_from_literal_replacement_and_line_endings():
     _, _, messages = build_messages(DATA, "sed", strict_method=True)
     prompt = messages[0]["content"]
-    assert "literal code punctuation" in prompt
-    assert "^thing[.]call[(]arg[)]$" in prompt
+    assert "Only the pattern is a regex" in prompt
+    assert "keep dots and parentheses literal in replacement_text" in prompt
+    assert "^thing[.]call[(]arg[)]$" not in prompt
     assert "Use @ as delimiter" in prompt
     assert "sed already supplies that line terminator" in prompt
     assert "replacement_text new\\n uses 7s@^.*$@new@" in prompt
@@ -383,10 +384,11 @@ def test_local_editors_keep_the_python_contract_without_unrelated_sdk_preamble(m
     assert messages[1] == overwrite[1]
 
 
-def test_sed_prompt_literal_class_example_uses_the_real_engine():
+def test_sed_patterns_and_literal_replacements_use_the_real_engine():
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
     assert substitute("thing.call(arg)", "s@^thing[.]call[(]arg[)]$@updated@") == "updated"
+    assert substitute("old", "1s@^.*$@thing.call(arg)@") == "thing.call(arg)"
 
 
 def test_strict_sed_contract_advertises_only_safe_single_line_addresses():

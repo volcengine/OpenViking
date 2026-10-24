@@ -260,11 +260,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "Put ALL changes to content in ONE sed call. Separate commands with real "
                 "newlines inside a raw triple-quoted string; each command needs a distinct "
                 "positive original line address. Never issue a second sed call for this field. "
-                "Each command is line-oriented, not a multi-line search. To replace a "
-                "whole line, anchor its complete original text with ^ and $. Match literal code "
-                "punctuation with character classes: [.] for a dot, [(] and [)] for parentheses. "
-                "Example: the literal line thing.call(arg) matches ^thing[.]call[(]arg[)]$. "
-                "Escape other regex metacharacters in literal source. Use @ as delimiter: "
+                "Each command is line-oriented, not a multi-line search. Only the pattern is "
+                "a regex; keep dots and parentheses literal in replacement_text. Use @ as delimiter: "
                 "s@pattern@replacement@. Escape any literal @ inside either part; / is ordinary "
                 "text with this delimiter. Escape literal & as \\& and encode linefeeds as \\n. "
             )
