@@ -319,8 +319,8 @@ def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
     assert "literal code punctuation" in prompt
     assert "^thing[.]call[(]arg[)]$" in prompt
     assert "Use @ as delimiter" in prompt
-    assert "including the LAST one" in prompt
-    assert "\\n immediately before the closing delimiter" in prompt
+    assert "On a line marked NONE, keep the ENTIRE replacement_text" in prompt
+    assert "NONE uses 7s@^.*$@new\\n@" in prompt
     _, _, edit = build_messages(DATA, "edit", strict_method=True)
     assert "including the LAST one" not in edit[0]["content"]
     assert messages[1] == edit[1]
@@ -396,3 +396,30 @@ def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
     assert "Range addresses, multiple commands, file access, exec" in prompt
     assert "No addresses" not in prompt
     assert "7s@^.*$@new@" in prompt
+
+
+@pytest.mark.parametrize("line,ending", [(1, "LF"), (2, "NONE"), (3, "NO_SOURCE_LINE")])
+def test_sed_target_terminators_are_read_from_source_not_replacement(line, ending):
+    data = {
+        "original_text": "first\nlast",
+        "changes": [{"start_line": line, "end_line": line - 1, "replacement_text": "new\n"}],
+    }
+    _, _, messages = build_messages(data, "sed", strict_method=True)
+    assert f"Original selected-line terminators: {line}={ending}." in messages[0]["content"]
+    data["changes"][0]["replacement_text"] = "different"
+    _, _, changed = build_messages(data, "sed", strict_method=True)
+    assert changed[0] == messages[0]
+
+
+@pytest.mark.parametrize(
+    "original,script,expected",
+    [
+        ("old\nnext", "1s@^.*$@new@", "new\nnext"),
+        ("old", r"1s@^.*$@new\n@", "new\n"),
+        ("old\nnext", r"1s@^@prefix\n@", "prefix\nold\nnext"),
+    ],
+)
+def test_sed_positive_terminator_examples_use_the_native_engine(original, script, expected):
+    from openviking.session.memory.extraction_output_protocol.sed import substitute
+
+    assert substitute(original, script) == expected

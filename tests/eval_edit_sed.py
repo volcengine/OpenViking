@@ -219,21 +219,34 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "Preserve the specified final newline, including at EOF.\n"
             )
         elif mode == "sed":
+            source_lines = physical_lines(data["original_text"])
+            line_endings = []
+            for line in sorted({change["start_line"] for change in data["changes"]}):
+                if 1 <= line <= len(source_lines):
+                    ending = "LF" if source_lines[line - 1].endswith("\n") else "NONE"
+                else:
+                    ending = "NO_SOURCE_LINE"
+                line_endings.append(f"{line}={ending}")
             rule += (
+                f"Original selected-line terminators: {', '.join(line_endings)}.\n"
                 "Prefer the requested original line number as an address before s. For example, "
                 "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
-                "Use the actual start_line, not a nearby logical block; a full-line replacement "
-                "uses replacement_text rather than preserving the old line automatically. "
+                "Use the actual start_line. start_line == end_line means replace the entire "
+                "line with ^.*$; end_line == start_line - 1 means insert before it with ^. "
+                "Use replacement_text; do not automatically re-add the matched old line. "
                 "Build one line-oriented substitution, not a multi-line search. To replace a "
                 "whole line, anchor its complete original text with ^ and $. Match literal code "
                 "punctuation with character classes: [.] for a dot, [(] and [)] for parentheses. "
                 "Example: the literal line thing.call(arg) matches ^thing[.]call[(]arg[)]$. "
                 "Escape other regex metacharacters in literal source. Use @ as delimiter: "
                 "s@pattern@replacement@. Escape any literal @ inside either part; / is ordinary "
-                "text with this delimiter. In replacement, escape literal & as \\& and encode each requested "
-                "linefeed as \\n, including the LAST one: if replacement_text ends in a newline, "
-                "put \\n immediately before the closing delimiter. The wrapper preserves the "
-                "original EOF terminator; it does not add a requested final newline for you.\n"
+                "text with this delimiter. Escape literal & as \\& and encode linefeeds as \\n. "
+                "For a full-line replacement on a line marked LF, omit one terminal LF from "
+                "replacement_text if present: sed already supplies that line terminator. On a "
+                "line marked NONE, keep the ENTIRE replacement_text, including its final LF. "
+                "Example, replacing a line with new\\n: LF uses 7s@^.*$@new@; "
+                "NONE uses 7s@^.*$@new\\n@. For prefix insertion, keep all inserted linefeeds "
+                "regardless of the original line terminator (e.g. 7s@^@prefix\\n@).\n"
             )
         elif mode == "overwrite":
             original = data["original_text"]
