@@ -388,20 +388,6 @@ def test_local_editors_keep_the_python_contract_without_unrelated_sdk_preamble(m
     assert messages[1] == overwrite[1]
 
 
-def test_overwrite_omits_json_field_guidance_but_keeps_python_string_escaping():
-    from openviking.session.memory.extraction_output_protocol.python_protocol import (
-        _JSON_STRING_GUIDANCE,
-    )
-
-    _, _, messages = build_messages(DATA, "overwrite", strict_method=True)
-    prompt = messages[0]["content"]
-    assert _JSON_STRING_GUIDANCE not in prompt
-    assert "for EVERY string literal" in prompt
-    assert "Escape each literal" in prompt
-    _, _, native_contract = make_context(DATA["original_text"], "overwrite")
-    assert _JSON_STRING_GUIDANCE in native_contract
-
-
 def test_sed_patterns_and_literal_replacements_use_the_real_engine():
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 

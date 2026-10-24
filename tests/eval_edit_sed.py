@@ -22,7 +22,6 @@ from openviking.session.memory.extraction_output_protocol.python_protocol import
     _CONTRACT_PREAMBLE,
     _EDIT_EXAMPLE,
     _FIELD_WRITE_METHODS,
-    _JSON_STRING_GUIDANCE,
     _SED_FIELD_WRITE_METHODS,
     _extract_python_code,
     quote_sdk_string,
@@ -205,11 +204,7 @@ def selected_editor_contract(mode: str) -> str:
         raise ValueError(f"Unknown editor: {mode}")
     return "\n".join(
         (
-            *(
-                _CONTRACT_PREAMBLE[:3]
-                if mode in ("edit", "sed")
-                else (part for part in _CONTRACT_PREAMBLE if part != _JSON_STRING_GUIDANCE)
-            ),
+            *(_CONTRACT_PREAMBLE[:3] if mode in ("edit", "sed") else _CONTRACT_PREAMBLE),
             "The only bound writable field is experience.content (string).",
             *methods,
         )
