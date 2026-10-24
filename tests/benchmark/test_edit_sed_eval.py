@@ -311,3 +311,14 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     assert "COMPLETE original range" not in sed[0]["content"]
     assert "COMPLETE original range" not in overwrite[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
+
+
+def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
+    _, _, messages = build_messages(DATA, "sed", strict_method=True)
+    prompt = messages[0]["content"]
+    assert "plain parentheses" in prompt
+    assert "including the LAST one" in prompt
+    assert "\\n immediately before the closing delimiter" in prompt
+    _, _, edit = build_messages(DATA, "edit", strict_method=True)
+    assert "including the LAST one" not in edit[0]["content"]
+    assert messages[1] == edit[1]

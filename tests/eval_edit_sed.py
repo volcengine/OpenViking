@@ -209,6 +209,18 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "overlap another edit, combine those changes into one original-snapshot edit. "
                 "Preserve the specified final newline, including at EOF.\n"
             )
+        elif mode == "sed":
+            rule += (
+                "Build one line-oriented substitution, not a multi-line search. To replace a "
+                "whole line, anchor its complete original text with ^ and $. In basic regex, "
+                "plain parentheses and + ? | are literal; do not backslash-escape parentheses "
+                "unless you need a capture. Escape regex metacharacters in literal source. "
+                "Choose a delimiter absent from both pattern and replacement, or escape EVERY "
+                "occurrence. In replacement, escape literal & as \\& and encode each requested "
+                "linefeed as \\n, including the LAST one: if replacement_text ends in a newline, "
+                "put \\n immediately before the closing delimiter. The wrapper preserves the "
+                "original EOF terminator; it does not add a requested final newline for you.\n"
+            )
         instruction = instruction.replace(PERMISSIVE_EDITOR_RULE, rule)
     request = (
         "Original experience.content (display line numbers only):\n"
