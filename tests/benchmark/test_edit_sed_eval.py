@@ -308,6 +308,9 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     _, _, overwrite = build_messages(DATA, "overwrite", strict_method=True)
     assert "COMPLETE original range" in edit[0]["content"]
     assert "terminating newline" in edit[0]["content"]
+    assert "Match both string delimiters" in edit[0]["content"]
+    assert "Match both string delimiters" not in sed[0]["content"]
+    assert "Match both string delimiters" not in overwrite[0]["content"]
     assert "For REPLACE, do not restore an in-range comment" in edit[0]["content"]
     assert "even if it labels unchanged code" in edit[0]["content"]
     assert "For REPLACE, do not restore" not in sed[0]["content"]
