@@ -457,3 +457,12 @@ def test_sed_only_shows_terminator_rules_applicable_to_selected_source(lines, ha
     assert ("has no implicit line terminator" in prompt) == has_none
     assert (r"7s@^.*$@new\n@" in prompt) == has_none
     assert "keep all inserted linefeeds" in prompt
+
+
+def test_strict_overwrite_does_not_judge_business_validity_of_requested_text():
+    _, _, messages = build_messages(DATA, "overwrite", strict_method=True)
+    prompt = messages[0]["content"]
+    assert "Keep all still-valid existing constraints" not in prompt
+    assert "Preserve every character outside the requested changes" in prompt
+    _, _, native_contract = make_context(DATA["original_text"], "overwrite")
+    assert "Keep all still-valid existing constraints" in native_contract

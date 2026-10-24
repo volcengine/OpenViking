@@ -194,7 +194,10 @@ def selected_editor_contract(mode: str) -> str:
             for text in methods
         )
     elif mode == "overwrite":
-        methods = _FIELD_WRITE_METHODS[edit_overwrite:-1]
+        methods = tuple(
+            text.replace(" Keep all still-valid existing constraints.", "")
+            for text in _FIELD_WRITE_METHODS[edit_overwrite:-1]
+        )
     else:
         raise ValueError(f"Unknown editor: {mode}")
     return "\n".join(
