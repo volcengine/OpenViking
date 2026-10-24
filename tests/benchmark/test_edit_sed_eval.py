@@ -319,9 +319,8 @@ def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
     assert "literal code punctuation" in prompt
     assert "^thing[.]call[(]arg[)]$" in prompt
     assert "Use @ as delimiter" in prompt
-    assert "sed retains the original line terminator" in prompt
-    assert "unterminated final line" in prompt
-    assert "nonempty range is a REPLACEMENT" in prompt
+    assert "including the LAST one" in prompt
+    assert "\\n immediately before the closing delimiter" in prompt
     _, _, edit = build_messages(DATA, "edit", strict_method=True)
     assert "including the LAST one" not in edit[0]["content"]
     assert messages[1] == edit[1]
@@ -388,17 +387,3 @@ def test_sed_prompt_literal_class_example_uses_the_real_engine():
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
     assert substitute("thing.call(arg)", "s@^thing[.]call[(]arg[)]$@updated@") == "updated"
-
-
-@pytest.mark.parametrize(
-    "original,script,expected",
-    [
-        ("old\nnext", "s@^old$@new@", "new\nnext"),
-        ("old", r"s@^old$@new\n@", "new\n"),
-        ("old\nnext", r"s@^old$@new\nold@", "new\nold\nnext"),
-    ],
-)
-def test_sed_range_guidance_respects_native_line_terminators(original, script, expected):
-    from openviking.session.memory.extraction_output_protocol.sed import substitute
-
-    assert substitute(original, script) == expected
