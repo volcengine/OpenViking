@@ -369,3 +369,12 @@ def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
     _, _, edit = build_messages(data, "edit", strict_method=True)
     assert "Original trailing LF count" not in edit[0]["content"]
     assert edit[1] == messages[1]
+
+
+def test_edit_keeps_the_python_contract_without_unrelated_sdk_preamble():
+    _, _, edit = build_messages(DATA, "edit", strict_method=True)
+    _, _, sed = build_messages(DATA, "sed", strict_method=True)
+    assert "restricted DSL" in edit[0]["content"]
+    assert "for EVERY string literal" not in edit[0]["content"]
+    assert "for EVERY string literal" in sed[0]["content"]
+    assert edit[1] == sed[1]
