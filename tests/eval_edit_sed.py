@@ -173,6 +173,15 @@ def selected_editor_contract(mode: str) -> str:
     edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
     if mode == "edit":
         methods = _FIELD_WRITE_METHODS[:edit_overwrite] + _FIELD_WRITE_METHODS[-1:]
+        methods = tuple(
+            text.replace(
+                "Keep search as small as possible while still being unique in the field. "
+                "Do not pad with large unchanged regions.",
+                "Search must cover the complete requested range, including its line endings. "
+                "Add only the unchanged context required to make it unique.",
+            )
+            for text in methods
+        )
     elif mode == "sed":
         methods = _SED_FIELD_WRITE_METHODS[: _SED_FIELD_WRITE_METHODS.index(overwrite_header)]
         methods = tuple(
