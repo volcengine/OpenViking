@@ -197,6 +197,18 @@ def selected_editor_contract(mode: str) -> str:
     )
 
 
+def source_line_terminators(data: dict) -> str:
+    source_lines = physical_lines(data["original_text"])
+    line_endings = []
+    for line in sorted({change["start_line"] for change in data["changes"]}):
+        if 1 <= line <= len(source_lines):
+            ending = "LF" if source_lines[line - 1].endswith("\n") else "NONE"
+        else:
+            ending = "NO_SOURCE_LINE"
+        line_endings.append(f"{line}={ending}")
+    return f"Original selected-line terminators: {', '.join(line_endings)}.\n"
+
+
 def build_messages(data: dict, mode: str, *, strict_method: bool = False):
     protocol, context, contract = make_context(data["original_text"], mode)
     instruction = INSTRUCTION
@@ -210,26 +222,28 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
         )
         if mode == "edit":
             rule += (
-                "For each requested nonempty line range, search for the COMPLETE original range, "
+                source_line_terminators(data)
+                + "For each requested nonempty line range, search for the COMPLETE original range, "
                 "including its comments, blank lines and terminating newline; replace it with "
                 "replacement_text exactly. Do not narrow the range to executable statements, "
                 "retain deleted comments, or renumber comments. For insertion, include a unique "
                 "unchanged adjacent anchor in both search and replacement. If anchors would "
                 "overlap another edit, combine those changes into one original-snapshot edit. "
-                "Preserve the specified final newline, including at EOF.\n"
+                "Preserve the specified final newline, including at EOF. "
+                "A replacement consumes the old range; do not append it back unless it is in "
+                "replacement_text. For insertion before an existing line, anchor at that exact "
+                "start_line, not a nearby logical block. At EOF, append after the final anchor. "
+                "Positive examples: replace '# old\\n' by '# new\\n' with "
+                "experience.content.edit(search='# old\\n', replace='# new\\n'). "
+                "Insert '# prefix\\n' before '# old\\n' with "
+                "experience.content.edit(search='# old\\n', replace='# prefix\\n# old\\n'). "
+                "In edit mode, LF belongs to the literal search/replacement text; it is not "
+                "automatically supplied by the editor.\n"
             )
         elif mode == "sed":
-            source_lines = physical_lines(data["original_text"])
-            line_endings = []
-            for line in sorted({change["start_line"] for change in data["changes"]}):
-                if 1 <= line <= len(source_lines):
-                    ending = "LF" if source_lines[line - 1].endswith("\n") else "NONE"
-                else:
-                    ending = "NO_SOURCE_LINE"
-                line_endings.append(f"{line}={ending}")
             rule += (
-                f"Original selected-line terminators: {', '.join(line_endings)}.\n"
-                "Prefer the requested original line number as an address before s. For example, "
+                source_line_terminators(data)
+                + "Prefer the requested original line number as an address before s. For example, "
                 "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
                 "Use the actual start_line. start_line == end_line means replace the entire "
                 "line with ^.*$; end_line == start_line - 1 means insert before it with ^. "
