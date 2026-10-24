@@ -265,8 +265,6 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "unchanged adjacent anchor in both search and replacement. If anchors would "
                 "overlap another edit, combine those changes into one original-snapshot edit. "
                 "Preserve the specified final newline, including at EOF.\n"
-                "Match both string delimiters: a search/replace argument opened with three "
-                "single quotes must close with three, even on one line.\n"
             )
         elif mode == "sed":
             source_lines = physical_lines(data["original_text"])
