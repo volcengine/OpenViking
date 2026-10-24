@@ -222,7 +222,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             "Other editor methods documented in the generic SDK contract are NOT allowed "
             "for this task. Do not switch methods when an edit is difficult.\n"
         )
-        if mode == "edit":
+        if mode in ("edit", "overwrite"):
             operations = [
                 f"INSERT before original line {change['start_line']}"
                 if change["end_line"] < change["start_line"]
@@ -230,6 +230,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 for change in data["changes"]
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
+        if mode == "edit":
             source_lines = physical_lines(data["original_text"])
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]

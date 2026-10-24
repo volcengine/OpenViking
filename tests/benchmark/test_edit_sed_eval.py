@@ -533,13 +533,15 @@ async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk(
         (1, 2, "REPLACE original lines 1-2 (inclusive)"),
     ],
 )
-def test_edit_operation_labels_only_explain_existing_ranges(start, end, label):
+def test_operation_labels_explain_existing_ranges_without_changing_the_task(start, end, label):
     data = copy.deepcopy(DATA)
     data["changes"] = [{"start_line": start, "end_line": end, "replacement_text": "new\n"}]
     before = copy.deepcopy(data)
     _, _, edit = build_messages(data, "edit", strict_method=True)
     _, _, sed = build_messages(data, "sed", strict_method=True)
+    _, _, overwrite = build_messages(data, "overwrite", strict_method=True)
     assert f"Requested operations: {label}." in edit[0]["content"]
+    assert f"Requested operations: {label}." in overwrite[0]["content"]
     assert "Requested operations:" not in sed[0]["content"]
-    assert edit[1] == sed[1]
+    assert edit[1] == sed[1] == overwrite[1]
     assert data == before
