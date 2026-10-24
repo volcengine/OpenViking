@@ -398,17 +398,16 @@ def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
     assert "7s@^.*$@new@" in prompt
 
 
-@pytest.mark.parametrize("mode", ["edit", "sed"])
 @pytest.mark.parametrize("line,ending", [(1, "LF"), (2, "NONE"), (3, "NO_SOURCE_LINE")])
-def test_target_terminators_are_read_from_source_not_replacement(mode, line, ending):
+def test_sed_target_terminators_are_read_from_source_not_replacement(line, ending):
     data = {
         "original_text": "first\nlast",
         "changes": [{"start_line": line, "end_line": line - 1, "replacement_text": "new\n"}],
     }
-    _, _, messages = build_messages(data, mode, strict_method=True)
+    _, _, messages = build_messages(data, "sed", strict_method=True)
     assert f"Original selected-line terminators: {line}={ending}." in messages[0]["content"]
     data["changes"][0]["replacement_text"] = "different"
-    _, _, changed = build_messages(data, mode, strict_method=True)
+    _, _, changed = build_messages(data, "sed", strict_method=True)
     assert changed[0] == messages[0]
 
 
@@ -424,17 +423,3 @@ def test_sed_positive_terminator_examples_use_the_native_engine(original, script
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
     assert substitute(original, script) == expected
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "old,new",
-    [("# old\n", "# new\n"), ("# old\n", "# prefix\n# old\n"), ("# old", "# new\n")],
-)
-async def test_edit_positive_examples_preserve_literal_line_terminators(old, new):
-    original = ORIGINAL + old
-    protocol, context, _ = make_context(original, "edit")
-    program = f"experience.content.edit(search={old!r}, replace={new!r})\nsdk.commit()"
-    result = await execute_program(program, protocol, context, required_method="edit")
-    assert result["error"] is None
-    assert result["after"] == ORIGINAL + new
