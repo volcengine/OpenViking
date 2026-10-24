@@ -323,18 +323,39 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             )
         elif mode == "overwrite":
             rule += (
-                "Build the one overwrite argument from adjacent Python string literals, "
-                "alternating unchanged source chunks and replacement_text. Walk the original "
-                "source once: copy unchanged lines before start_line, emit replacement_text, "
-                "then resume at end_line + 1 (start_line for INSERT). Do not include replaced "
-                "original lines in the unchanged chunks. Adjacent literals add no separators; "
-                "put all required linefeeds inside the strings. Do not pass a list or call join.\n"
-                "Syntax-only example; use the actual text:\n"
+                "First copy each supplied offset pair verbatim into separate integer variables "
+                "start_1, end_1, etc., one assignment per variable, BEFORE writing source_text. "
+                "Do not estimate or recompute offsets, including with len or enumerate. "
+                "Use the supplied values, not the numbers in the syntax example. "
+                "Then assign source_text to a string literal containing the COMPLETE original "
+                "content verbatim, without display line numbers. source_text is not prebound; "
+                "do not read experience.content or use an SDK read. Keep source_text unchanged. "
+                "Build the single overwrite value with slices of source_text plus the requested "
+                "replacement strings, in original change order. All offsets below address that "
+                "same original string. Use + and slicing; do not call split, join or replace.\n"
+                "Syntax-only example; substitute the actual original and replacement text:\n"
                 "```python\n"
-                "experience.content.overwrite('''prefix''' '''replacement''' '''suffix''')\n"
+                "start_1 = 1\n"
+                "end_1 = 2\n"
+                "source_text = '''abc'''\n"
+                "experience.content.overwrite(source_text[:start_1] + '''X''' + source_text[end_1:])\n"
                 "```\n"
             )
             original = data["original_text"]
+            offsets = [0]
+            for line in physical_lines(original):
+                offsets.append(offsets[-1] + len(line))
+            slices = [
+                f"change {index}=[{offsets[change['start_line'] - 1]}:{offsets[change['end_line']]}]"
+                for index, change in enumerate(data["changes"], 1)
+            ]
+            if slices:
+                rule += (
+                    "Original character slices (0-based, end-exclusive; changes numbered from 1): "
+                    + "; ".join(slices)
+                    + ". Empty slices are insertions. Preserve all original characters outside "
+                    "these slices.\n"
+                )
             trailing_lfs = len(original) - len(original.rstrip("\n"))
             rule += (
                 f"Original trailing LF count: {trailing_lfs}. Preserve this exact ending unless "
