@@ -238,7 +238,10 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 line_endings.append(f"{line}={ending}")
             rule += (
                 f"Original selected-line terminators: {', '.join(line_endings)}.\n"
-                "Batch example: experience.content.sed(r'''2s@old@new@\n5s@old@new@'''). "
+                "Batch example: experience.content.sed(r'''2s@^.*$@alpha\\nbeta@\n"
+                "5s@^@prefix\\n@'''). Each command occupies one physical script line, "
+                "including its final closing @. Within replacement text, write every LF as "
+                "literal \\n. A real LF starts the next command only AFTER the closing @. "
                 "Prefer the requested original line number as an address before s. For example, "
                 "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
                 "Use the actual start_line. start_line == end_line means replace the entire "

@@ -425,3 +425,17 @@ def test_sed_positive_terminator_examples_use_the_native_engine(original, script
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
     assert substitute(original, script) == expected
+
+
+def test_sed_batch_prompt_example_separates_replacement_and_command_linefeeds():
+    import ast
+
+    from openviking.session.memory.extraction_output_protocol.sed import substitute
+
+    _, _, messages = build_messages(DATA, "sed", strict_method=True)
+    example = messages[0]["content"].split("Batch example: ", 1)[1].split("). Each", 1)[0] + ")"
+    script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
+    assert script.splitlines() == [r"2s@^.*$@alpha\nbeta@", r"5s@^@prefix\n@"]
+    assert substitute("one\ntwo\nthree\nfour\nfive", script) == (
+        "one\nalpha\nbeta\nthree\nfour\nprefix\nfive"
+    )
