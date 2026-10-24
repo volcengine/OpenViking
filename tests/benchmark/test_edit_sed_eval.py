@@ -381,22 +381,91 @@ def test_exact_insertion_boundary_guidance_is_only_for_edit_insertions(mode, ins
     )
 
 
-def test_overwrite_chunk_example_is_one_adjacent_literal_argument():
+def test_overwrite_local_string_example_stays_in_existing_method_scope():
     import ast
 
-    _, _, messages = build_messages(DATA, "overwrite", strict_method=True)
-    prompt = messages[0]["content"]
-    example = prompt.split("Syntax-only example; use the actual text:\n```python\n", 1)[1]
-    example = example.split("\n```", 1)[0]
-    call = ast.parse(example).body[0].value
-    assert len(call.args) == 1
-    assert ast.literal_eval(call.args[0]) == "prefixreplacementsuffix"
+    prompt = build_messages(DATA, "overwrite", strict_method=True)[2][0]["content"]
+    marker = (
+        "Syntax-only example; substitute the actual original and replacement text:\n```python\n"
+    )
+    example = prompt.split(marker, 1)[1].split("\n```", 1)[0]
+    tree = ast.parse(example)
+    assert isinstance(tree.body[0], ast.Assign)
+    assert ast.literal_eval(tree.body[0].value) == "abc"
+    assert isinstance(tree.body[1].value.args[0], ast.BinOp)
     assert program_method(example) == "overwrite"
+    assert "source_text is not prebound" in prompt
     for mode in ("edit", "sed"):
         assert (
-            "alternating unchanged source chunks"
+            "source_text is not prebound"
             not in build_messages(DATA, mode, strict_method=True)[2][0]["content"]
         )
+
+
+@pytest.mark.parametrize(
+    "original,ranges,slices",
+    [
+        ("甲\nβ", [(1, 1)], "change 1=[0:2]"),
+        ("甲\nβ", [(2, 2)], "change 1=[2:3]"),
+        ("甲\nβ", [(2, 1)], "change 1=[2:2]"),
+        ("甲\nβ", [(3, 2)], "change 1=[3:3]"),
+        ("a\r\nb", [(1, 1), (2, 2)], "change 1=[0:3]; change 2=[3:4]"),
+        ("one\n", [(2, 1)], "change 1=[4:4]"),
+        ("", [(1, 0)], "change 1=[0:0]"),
+        ("", [], None),
+    ],
+)
+def test_overwrite_character_offsets_use_original_text_not_replacement(original, ranges, slices):
+    data = {
+        "original_text": original,
+        "changes": [
+            {"start_line": start, "end_line": end, "replacement_text": "new\n"}
+            for start, end in ranges
+        ],
+    }
+    prompt = build_messages(data, "overwrite", strict_method=True)[2][0]["content"]
+    if slices is None:
+        assert "Original character slices" not in prompt
+    else:
+        assert f"{slices}. Empty slices are insertions." in prompt
+    data["changes"] = [dict(c, replacement_text="different") for c in data["changes"]]
+    assert build_messages(data, "overwrite", strict_method=True)[2][0]["content"] == prompt
+    for mode in ("edit", "sed"):
+        assert (
+            "Original character slices"
+            not in build_messages(data, mode, strict_method=True)[2][0]["content"]
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["\n", ""])
+async def test_local_string_slice_overwrite_uses_existing_sdk_without_hidden_source(ending):
+    from openviking.session.memory.extraction_output_protocol.python_protocol import (
+        quote_sdk_string,
+    )
+
+    original = ORIGINAL.rstrip("\n") + ending
+    old = 'note = tell("old")\n'
+    start = original.index(old)
+    end = start + len(old)
+    code = (
+        "source_text = "
+        + quote_sdk_string(original)
+        + "\n"
+        + f"experience.content.overwrite(source_text[:{start}] + "
+        + quote_sdk_string('note = tell("new")\n')
+        + f" + source_text[{end}:])\nsdk.commit()"
+    )
+    protocol, context, _ = make_context(original, "overwrite")
+    result = await execute_program(code, protocol, context, required_method="overwrite")
+    assert result["stage"] is None
+    assert result["after"] == AFTER.rstrip("\n") + ending
+
+
+def test_local_string_guidance_does_not_allow_extra_string_method_calls():
+    code = "source_text = 'old'\nexperience.content.overwrite(source_text.replace('old', 'new'))"
+    with pytest.raises(ValueError, match="Only existing content field writes"):
+        program_method(code)
 
 
 @pytest.mark.asyncio
