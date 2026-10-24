@@ -208,13 +208,6 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "unchanged adjacent anchor in both search and replacement. If anchors would "
                 "overlap another edit, combine those changes into one original-snapshot edit. "
                 "Preserve the specified final newline, including at EOF.\n"
-                "A replacement is the WHOLE new range, not a prefix to concatenate with the "
-                "old range. Deleting comments inside a replaced range is explicitly required "
-                "when replacement_text omits them. Example: replacing the line '# old\\n' "
-                "with '# new\\n' means search='# old\\n', replace='# new\\n'; do not append "
-                "'# old' again. An insertion before original line N goes immediately before "
-                "that exact line, even inside a logical block. Never relocate it to the next "
-                "blank line, comment, or block boundary.\n"
             )
         instruction = instruction.replace(PERMISSIVE_EDITOR_RULE, rule)
     request = (
