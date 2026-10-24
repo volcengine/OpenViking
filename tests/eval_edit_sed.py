@@ -199,7 +199,7 @@ def selected_editor_contract(mode: str) -> str:
         raise ValueError(f"Unknown editor: {mode}")
     return "\n".join(
         (
-            *(_CONTRACT_PREAMBLE[:3] if mode in ("edit", "sed") else _CONTRACT_PREAMBLE),
+            *_CONTRACT_PREAMBLE[:3],
             "The only bound writable field is experience.content (string).",
             *methods,
         )
