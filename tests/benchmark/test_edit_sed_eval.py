@@ -317,6 +317,8 @@ def test_sed_guidance_explains_literal_bre_and_requested_terminal_newline():
     _, _, messages = build_messages(DATA, "sed", strict_method=True)
     prompt = messages[0]["content"]
     assert "plain parentheses" in prompt
+    assert "thing\\.call(arg)$" in prompt
+    assert "Use @ as delimiter" in prompt
     assert "including the LAST one" in prompt
     assert "\\n immediately before the closing delimiter" in prompt
     _, _, edit = build_messages(DATA, "edit", strict_method=True)
