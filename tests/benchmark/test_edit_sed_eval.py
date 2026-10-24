@@ -311,7 +311,7 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     assert "For REPLACE, do not restore an in-range comment" in edit[0]["content"]
     assert "even if it labels unchanged code" in edit[0]["content"]
     assert "For REPLACE, do not restore" not in sed[0]["content"]
-    assert "For REPLACE, do not restore" not in overwrite[0]["content"]
+    assert "For REPLACE, do not restore" in overwrite[0]["content"]
     assert "COMPLETE original range" not in sed[0]["content"]
     assert "COMPLETE original range" not in overwrite[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
