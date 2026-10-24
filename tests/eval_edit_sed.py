@@ -223,6 +223,13 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             "for this task. Do not switch methods when an edit is difficult.\n"
         )
         if mode == "edit":
+            operations = [
+                f"INSERT before original line {change['start_line']}"
+                if change["end_line"] < change["start_line"]
+                else f"REPLACE original lines {change['start_line']}-{change['end_line']} (inclusive)"
+                for change in data["changes"]
+            ]
+            rule += "Requested operations: " + "; ".join(operations) + ".\n"
             source_lines = physical_lines(data["original_text"])
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
