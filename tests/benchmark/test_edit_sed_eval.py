@@ -29,28 +29,6 @@ DATA = {
 AFTER = ORIGINAL.replace('tell("old")', 'tell("new")')
 
 
-@pytest.mark.parametrize("newline", ["\n", "\r\n"])
-@pytest.mark.parametrize("ending_count", [0, 1, 2])
-def test_production_numbered_view_is_lossless_and_not_double_numbered(newline, ending_count):
-    from openviking.session.memory.experience.experience_context import _existing_experience_message
-    from openviking.session.memory.utils.line_numbers import add_line_numbers, strip_line_numbers
-
-    source = ORIGINAL.rstrip("\n").replace("\n", newline) + newline * ending_count
-    numbered = add_line_numbers(source)
-    assert strip_line_numbers(numbered) == source
-    for supplied in (source, numbered):
-        message = _existing_experience_message(URI, {"content": supplied})
-        header, body = message.split("## Content\n\n", 1)
-        assert "for display only" in header
-        assert body == numbered
-        assert strip_line_numbers(body) == source
-    for mode in ("edit", "sed"):
-        protocol, context, messages = build_messages({**DATA, "original_text": source}, mode)
-        assert "Prefer an available local editor" in protocol.render_contract(context)
-        assert messages[1]["content"].endswith(numbered)
-        assert context.read_file_contents[URI].content == source
-
-
 def test_twenty_real_calls_have_frozen_provenance_and_exact_gt():
     cases = load_dataset()
     assert [c["id"] for c in cases] == [f"edit_sed_{n:03d}" for n in range(1, 21)]

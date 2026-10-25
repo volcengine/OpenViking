@@ -119,9 +119,6 @@ _CONTRACT_PREAMBLE = (
     "The code is interpreted as a restricted DSL and cannot access Python modules, files, or the network.",
     "The final SDK program is write-only. To inspect memories, use the available native read-only tool before returning the program. Inside eval, each SDK read/search call must be assigned to a variable; never put read/search calls in the final program. Only the system may emit sdk.existing() or sdk.error().",
     "Never return memory content as bare Markdown; all changes must be arguments to SDK calls.",
-    "Prefer an available local editor for a localized change to an existing field. "
-    "Use overwrite for a deliberate full-field replacement or a change that the local "
-    "editor cannot express, not merely to avoid constructing an exact patch.",
     "Tool replies are Python result code, not JSON. Eval results keep their assigned variable names. "
     "Loaded memories appear as sdk.existing(...) objects; search results may contain these objects "
     "in lists or dictionaries. Use their shown names or indexed references (e.g. matches[0]) directly "
