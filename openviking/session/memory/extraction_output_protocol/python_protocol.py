@@ -279,11 +279,20 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
         for name, value in self._result_bindings.items():
             collect(value, name)
-        return (
+        index = (
             "Existing-memory access ONLY via: "
             + (", ".join(paths) or "(none)")
             + ". Assign aliases before use; read unlisted memories first."
         )
+
+        strings = [name for name, value in self._result_bindings.items() if isinstance(value, str)]
+        if strings:
+            index += (
+                " String snapshots: "
+                + ", ".join(strings)
+                + ". Reuse these values in expressions instead of copying their text."
+            )
+        return index
 
     def render_contract(self, context: ExtractionOutputContext) -> str:
         _validate_alias_uniqueness(context.schemas)
