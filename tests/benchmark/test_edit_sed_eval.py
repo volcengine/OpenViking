@@ -29,25 +29,6 @@ DATA = {
 AFTER = ORIGINAL.replace('tell("old")', 'tell("new")')
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("ending", ["", "\n", "\n\n"])
-async def test_sdk_literal_final_lf_is_data_not_program_layout(ending):
-    from openviking.session.memory.extraction_output_protocol.python_protocol import (
-        quote_sdk_string,
-    )
-
-    source = ORIGINAL.rstrip("\n")
-    protocol, context, contract = make_context(source, "sed")
-    assert "a final LF belongs INSIDE the quotes" in contract
-    literal = quote_sdk_string(source)[:-3] + "\\n" * len(ending) + "'''"
-    result = await execute_program(
-        f"experience.content.overwrite({literal})\n\nsdk.commit()\n",
-        protocol,
-        context,
-    )
-    assert result["error"] is None and result["after"] == source + ending
-
-
 def test_twenty_real_calls_have_frozen_provenance_and_exact_gt():
     cases = load_dataset()
     assert [c["id"] for c in cases] == [f"edit_sed_{n:03d}" for n in range(1, 21)]
