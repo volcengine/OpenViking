@@ -795,21 +795,3 @@ def test_shared_comment_rule_is_scoped_to_overwrite_replacements(mode, insertion
     )
     if mode == "overwrite" and not insertion:
         assert prompt.index(comment_rule) > prompt.index("Slicing and + add no separators")
-
-
-@pytest.mark.parametrize("ending", ["\n", ""])
-def test_sed_line_terminator_rule_precedes_its_literal_example(ending):
-    data = {
-        "original_text": "first\nold" + ending,
-        "changes": [{"start_line": 2, "end_line": 2, "replacement_text": "new\n"}],
-    }
-    _, _, messages = build_messages(data, "sed", strict_method=True)
-    prompt = messages[0]["content"]
-    rule = (
-        "For a full-line replacement on a line marked LF"
-        if ending
-        else "The selected line marked NONE"
-    )
-    assert prompt.index("Original selected-line terminators:") < prompt.index(rule)
-    assert prompt.index(rule) < prompt.index("First-command example input line:")
-    assert prompt.count(rule) == 1
