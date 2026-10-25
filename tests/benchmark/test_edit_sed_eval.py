@@ -581,8 +581,8 @@ def test_sed_example_uses_only_needed_command_separators(change_count):
     label = "Single-command" if change_count == 1 else "Batch"
     example = messages[0]["content"].split(f"{label} example: ", 1)[1].split("). Each", 1)[0] + ")"
     script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
-    commands = [r"2s@^.*$@alpha\nbeta@"]
-    expected = "one\nalpha\nbeta\nthree\nfour\n"
+    commands = [r"2s@^.*$@# 2. New\n# 3. Next@"]
+    expected = "one\n# 2. New\n# 3. Next\nthree\nfour\n"
     if change_count > 1:
         commands.append(r"5s@^@prefix\n@")
         expected += "prefix\n"
@@ -597,14 +597,14 @@ def test_sed_primary_example_preserves_the_same_target_lf_with_both_source_endin
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
     data = {
-        "original_text": "one\nold" + terminator,
+        "original_text": "one\n# 1. Old" + terminator,
         "changes": [{"start_line": 2, "end_line": 2, "replacement_text": "new\n"}],
     }
     _, _, messages = build_messages(data, "sed", strict_method=True)
     example = messages[0]["content"].split("Single-command example: ", 1)[1]
     example = example.split("). Each", 1)[0] + ")"
     script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
-    assert substitute(data["original_text"], script) == "one\nalpha\nbeta\n"
+    assert substitute(data["original_text"], script) == "one\n# 2. New\n# 3. Next\n"
     data["changes"][0]["replacement_text"] = "different"
     assert build_messages(data, "sed", strict_method=True)[2][0] == messages[0]
 

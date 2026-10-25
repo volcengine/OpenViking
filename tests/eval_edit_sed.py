@@ -300,7 +300,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     ending = "NO_SOURCE_LINE"
                 line_endings.append(f"{line}={ending}")
                 source_terminators.add(ending)
-            script_example = r"2s@^.*$@alpha\nbeta"
+            script_example = r"2s@^.*$@# 2. New\n# 3. Next"
             script_example += r"\n@" if source_terminators == {"NONE"} else "@"
             example_label = "Single-command"
             if len(data["changes"]) > 1:
