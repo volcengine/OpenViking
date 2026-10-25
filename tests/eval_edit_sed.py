@@ -231,10 +231,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
         if mode == "edit":
-            has_insertion = any(
-                change["end_line"] < change["start_line"] for change in data["changes"]
-            )
-            if has_insertion:
+            if any(change["end_line"] < change["start_line"] for change in data["changes"]):
                 rule += (
                     "Keep INSERT at the exact requested boundary, even if it splits an existing "
                     "code block. Do not move it to a neighboring blank line or the end of that "
@@ -269,15 +266,11 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "For each requested nonempty line range, search for the COMPLETE original range, "
                 "including its comments, blank lines and terminating newline; replace it with "
                 "replacement_text exactly. Do not narrow the range to executable statements "
-                "or renumber comments. "
+                "or renumber comments. For insertion, include a unique "
+                "unchanged adjacent anchor in both search and replacement. If anchors would "
+                "overlap another edit, combine those changes into one original-snapshot edit. "
+                "Preserve the specified final newline, including at EOF.\n"
             )
-            if has_insertion:
-                rule += (
-                    "For insertion, include a unique "
-                    "unchanged adjacent anchor in both search and replacement. If anchors would "
-                    "overlap another edit, combine those changes into one original-snapshot edit. "
-                )
-            rule += "Preserve the specified final newline, including at EOF.\n"
         elif mode == "sed":
             source_lines = physical_lines(data["original_text"])
             line_endings = []
