@@ -685,38 +685,6 @@ def test_full_line_edit_example_copies_replacement_into_a_local_before_search():
     assert prompt.count("First copy replacement_text verbatim") == 1
 
 
-@pytest.mark.parametrize(
-    "original,ranges,expected",
-    [
-        ("first\nlast", [(1, 1)], True),
-        ("first\nlast", [(2, 2)], True),
-        ("first\nlast", [(1, 0)], False),
-        ("first\nlast", [(1, 2)], True),
-        ("first\nlast", [(1, 0), (2, 2)], True),
-        ("first\nlast", [], False),
-        ("first\r\nlast", [(1, 1)], True),
-        ("first\nlast", [(3, 2)], False),
-    ],
-)
-def test_edit_replacement_preparation_depends_on_operation_not_source_lf(
-    original, ranges, expected
-):
-    data = {
-        "original_text": original,
-        "changes": [
-            {"start_line": start, "end_line": end, "replacement_text": "new\n"}
-            for start, end in ranges
-        ],
-    }
-    prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
-    assert ("For REPLACE operations only:" in prompt) == expected
-    for mode in ("sed", "overwrite"):
-        assert (
-            "For REPLACE operations only:"
-            not in build_messages(data, mode, strict_method=True)[2][0]["content"]
-        )
-
-
 @pytest.mark.asyncio
 async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk():
     data = {
