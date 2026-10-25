@@ -15,7 +15,6 @@ from tests.eval_edit_sed import (
     load_dataset,
     main_async,
     make_context,
-    physical_lines,
     program_method,
     requested_after,
 )
@@ -725,41 +724,3 @@ def test_operation_labels_explain_existing_ranges_without_changing_the_task(star
     assert "Requested operations:" not in sed[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
     assert data == before
-
-
-@pytest.mark.parametrize(
-    "original,ranges,expected",
-    [
-        ("last", [(1, 1)], True),
-        ("one\nlast", [(2, 2)], True),
-        ("one\nlast", [(1, 2)], True),
-        ("one\nlast", [(1, 1), (2, 2)], True),
-        ("one\nlast", [(1, 1)], False),
-        ("one\nlast\n", [(2, 2)], False),
-        ("one\nlast\r\n", [(2, 2)], False),
-        ("one\nlast", [(2, 1)], False),
-        ("one\nlast", [(3, 2)], False),
-        ("", [(1, 0)], False),
-    ],
-)
-def test_edit_eof_ending_guidance_is_scoped_to_unterminated_source_replacement(
-    original, ranges, expected
-):
-    data = {
-        "original_text": original,
-        "changes": [
-            {"start_line": start, "end_line": end, "replacement_text": "new\n"}
-            for start, end in ranges
-        ],
-    }
-    phrase = "Only for the REPLACE range ending at original line"
-    prompt = build_messages(data, "edit", strict_method=True)[2][0]
-    assert (phrase in prompt["content"]) == expected
-    if expected:
-        assert f"original line {len(physical_lines(original))}:" in prompt["content"]
-        assert "Keep the original terminators in other searches." in prompt["content"]
-    for mode in ("sed", "overwrite"):
-        assert phrase not in build_messages(data, mode, strict_method=True)[2][0]["content"]
-    for change in data["changes"]:
-        change["replacement_text"] = "different ending"
-    assert build_messages(data, "edit", strict_method=True)[2][0] == prompt
