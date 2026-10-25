@@ -2435,7 +2435,6 @@ def test_python_binding_index_only_lists_trusted_expressions_without_schema_deta
         "Existing-memory access ONLY via: "
         + ", ".join(paths)
         + ". Assign aliases before use; read unlisted memories first."
-        + " String snapshots: text. Reuse these values in expressions instead of copying their text."
     )
     for text in ("PRIVATE BODY", uri, "preferences", "page_id", "unread", "failed", "fake"):
         assert text not in index
