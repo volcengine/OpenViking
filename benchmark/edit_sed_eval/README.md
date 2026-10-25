@@ -4,7 +4,7 @@
 
 当前 **20 题，来自 20 个不同 trace 的真实 Tau2 失败编辑流程**：10 题来自 Edit 修复记录，10 题来自 sed 失败后的修复记录；覆盖 2026-10-23 至 2026-10-24 的 5 次本地训练运行。这里的“真实”是实际发生的 Tau2 模拟实验调用，不是线上真人数据。
 
-每题保留完整原始 Experience 正文，把该次后续通过校验的候选修改标成明确的定向文本目标。**同一题分别用当前 Python SDK 的 edit、sed、overwrite 方法评测**：共享 SDK parser、PatchOp/Pi 补丁引擎、PythonSed 及 experiences.content 内容门禁，不重跑 rollout、session.commit 或经验学习，也不连接真实记忆存储。
+每题保留完整原始 Experience 正文，把该次后续通过校验的候选修改标成明确的定向文本目标。**同一题通过当前生产请求边界评测编辑能力**：复用 ExtractLoop 的单次模型调用/绑定索引/响应解析、实际 Experience schema、原文展示、PatchOp/Pi 补丁引擎、PythonSed 及 experiences.content 内容门禁。不重跑 rollout、session.commit 或完整经验学习，不连接真实记忆存储。
 
 这是从真实 badcase 整理出的组件评测，**不是原始完整学习请求的逐字重放**。题目明确给出要替换/插入的原始行范围和新文本，目的是把“选什么经验、改成什么建议”与“能否正确生成并应用编辑”分开。历史模型输入/失败程序/错误仍保留在来源快照中供审计，不放入当前模型请求。
 
@@ -17,22 +17,63 @@
 - 不覆盖检索、跨请求并发写入、全套 provider 级身份/业务门禁或完整 ExtractLoop 的修复策略。
 - 真实模型输出失败后不自动 repair、重试语义输出或切换编辑方法；供应商客户端原有网络重试仍由其配置负责。
 
-### 必须区分原生编辑与 overwrite
+### 以生产能力为主评测，单方法仅作诊断
 
-默认的 `--mode both` 保留生产 edit/sed 模式中允许 `content.overwrite()` 的能力，但单独统计 `methods`、`native_editor_correct` 与 `overwrite_correct`。不能把依赖整段重写的成功率称为“原生 sed 正确率”。
+不指定 `--mode` 时读取 `memory.python_edit_mode`。`--mode both` 对比两种生产配置：
+edit＋drop＋overwrite 与 sed＋overwrite。模型可像生产一样选择方法，不强制只用 sed/edit；
+分别统计 `methods`、`native_editor_correct` 与 `overwrite_correct`，不能把整段重写的成功称为“原生 sed 正确率”。
+
+- 系统消息由生产 `render_system_message()` 组成，不裁剪 SDK/schema，不计算测试专用偏移或换行提示。
+- 原文使用生产 `_existing_experience_message()` / `render_source_index()`：显示物理行号、半开字符区间和 LF/CRLF/NONE；前缀只是展示信息，不写入正文。
+- 绑定索引由 `ExtractLoop._call_llm()` 在最后一条 user 消息追加。Python 已有 Experience 的预取同时提供 `original_content` 与 `original_line_offsets`，来源于一次真实读取及其只读投影；JSON/缺失对象不提供这些程序变量。
+- 正式模型运行从配置加载完整 Experience schema（含自定义模板）及 links 开关；参考运行用仓库内置 schema。
+- 输出上限统一调用生产 resolver：CLI 覆盖 > VLM 的 `max_tokens` > 32,768，不再为 overwrite 单设默认。
+- Thinking 默认采用 `memory.trajectory_experience_thinking`；`--no-thinking` / `--thinking` 只覆盖本轮，不改 ov.conf。
+- 原始响应直接交生产处理、只解析一次。保留 `finish_reason`，不另设测试专用截断/格式判定或补全。
+
+报告中 `profile=production_capabilities` 表示上述生产能力配置，`method_diagnostic` 表示人为收窄方法。
+两者都标记 `coverage=directed_edit_single_request`：给定修改目标的单次编辑评测，**不是完整线上学习请求重放，也不覆盖完整 retry/repair 链路**。
+保留历史 C80 成绩用于追溯，不以恢复其测试专用提示和高分为目标。
 
 当前严格 sed 评测契约允许一次调用提交替换脚本；单命令可带正整数行地址（如 `7s@old@new@`），多命令必须以真实换行分隔并使用互不重复的正整数原始行地址。仍拒绝地址范围、分号串接、文件读写和执行标志；所有命令在同一候选中验证，保留大小限制、超时和过期读取保护。
 
-**三方法 baseline 使用 `--mode all --strict-method`**：各组只展示对应方法的文档，edit/sed 组禁止整段重写，不会在失败后换方法。`--mode overwrite` 始终严格要求 overwrite。三组按题号和 trial 轮换提交，共享并发额度；同题原文和修改要求完全相同，GT 不进入模型输入。
+**三方法诊断使用 `--mode all --strict-method`**：各组只展示对应方法的文档，edit/sed 组禁止整段重写，不会在失败后换方法。`--mode overwrite` 始终严格要求 overwrite。三组按题号和 trial 轮换提交，共享并发额度；同题原文和修改要求完全相同，GT 不进入模型输入。
 
 离线参考解中，edit 模式 20 题使用 edit；sed 模式 7 题使用原生 sed、13 题使用已允许的 overwrite。初始构建时，其中 5 条直接 sed 参考写法触发当时的扩张大小保护，另外 8 条插入/多位置修改未提供简单原生参考写法。**这不证明不存在其他合法 sed 解，也不是模型成绩。** `references.native_sed_probe` 保留直接参考的情况；评测程序不会拿参考 overwrite 替换模型的失败输出。
+
+## 已确认的生产原文索引方案（P09）
+
+辅助信息全部由生产公共层根据**同一份原文**生成，不读取题号、修改要求或 GT：
+
+- `original_content`：未经展示前缀修改的原文字符串。
+- `original_line_offsets`：LF 分隔的物理行起点，最后一项为 EOF；采用 Python 字符索引，不是 UTF-8 字节索引。
+- 展示每行的 `[start,end)` 及 `LF / CRLF / NONE`。不归一化 CRLF，不制造结尾的虚拟空行。
+- 替换 1-based 的 `a..b` 行，用 `offsets[a-1]` 和 `offsets[b]`；插入使用同一边界。新文本的首尾换行独立保留，不能从旧文本推定。
+
+模型仍决定改哪里、改什么。程序可用原文切片构造完整新值，再调用已有 `overwrite`；没有新增 SDK 语法、放宽执行器保护或自动修补模型输出。原文只展示一次，索引绑定不重复展示整份原文。
+
+固定 Lite `doubao-seed-2-1-lite-260915`、Thinking=False、40 并发、每题5次、各组100个样本：
+
+| 版本 / 独立运行 | edit＋overwrite | sed＋overwrite |
+|---|---:|---:|
+| 原生产基线，第1次 | 40% | 61% |
+| 原生产基线，第2次 | 40% | 53% |
+| P09，第1次 | 77% | 90% |
+| P09，独立复测 | 67% | 87% |
+
+P09 两次源代码签名、模型配置、200个对应请求及参数一致；400条模型输出已使用原生执行器重放核验，41个数据资产未变。**成功输出均走 overwrite＋原文切片，不是原生 sed 达到90%。** 首次耗时约68秒，复测约100秒。
+
+保留记录：`result/edit_sed_eval/production_optimization_20261025/P09_common_source_index/decision.json`。
+相关提交：`a972ad9490c1e2175c3da2fbd85760fa87cd94ca`。共享工作区有前置未提交集成，提交SHA单独不代表完整实测版本；两次运行的 `source_snapshot/` 和 `metadata.json` 记录实际源码。
+
+历史 C80 的93/99/100使用 Code-preview、评测专用辅助/精简提示与单方法限制。原GT计分真实，但不能代表生产或未见任务成功率。P01—P07均未确认收益并已回滚；P08语法扩展草稿未跑模型即撤回。P09通过把源文辅助落入生产取得观测提升，仍不证明完整学习/repair链路或新任务泛化。
 
 ## 文件
 
 - `cases.jsonl`：题号、类别、输入/来源快照哈希、GT 哈希与来源定位。
 - `inputs/*.json`：完整 `original_text` 和标注的 `changes`；只有这些题目字段进入当前模型请求。
 - `snapshots/*.json`：历史 trace/span、原始失败、格式化模型输入、通过校验的 after、冻结参考程序。含 GT，仅供评测器/审计使用。
-- `tests/eval_edit_sed.py`：独立入口；默认两种模式、40 并发、每题1次。调用模型时固定 `thinking=False`，不修改 ov.conf；edit/sed 输出上限默认沿用模型配置，overwrite 默认单次调用使用 32,768；可通过命令行显式覆盖，不写回配置。
+- `tests/eval_edit_sed.py`：独立入口；默认读取生产编辑模式、40 并发、每题1次。模型参数和 schema 沿用生产配置；CLI 覆盖只对本轮生效。
 - `tests/benchmark/test_edit_sed_eval.py`：完整性、参考程序、模式限制、无隐式修复、范围与计分测试。
 
 部分历史模型输入的 Trajectory 反馈本来就有 `...[truncated]...`，按原日志保留，不补写；本评测使用的目标记忆 before/after 保持完整并校验哈希。旧运行目录可能被 Tau2 清理器轮转，001–010 的 epoch 无法从保留的事件中恢复，明确记为 null；通过已保存的 run 时间区间与实际 Trajectory 标识交叉关联，不猜 epoch。数据集使用自身快照，不依赖原运行目录或 Jaeger 继续存在。
@@ -52,7 +93,18 @@
   --output result/edit_sed_eval/reference/report.json
 ```
 
-用当前配置的 VLM 比较两种生产协议模式（允许显式 overwrite）：
+主评测：沿用当前生产模型、编辑模式、Thinking 和输出预算（每题5次）：
+
+```bash
+.venv/bin/python -m tests.eval_edit_sed \
+  --config "$HOME/.openviking/ov.conf" \
+  --concurrency 40 --trials 5 \
+  --output result/edit_sed_eval/production_run/report.json
+```
+
+如需按之前约定关闭 Thinking，显式加 `--no-thinking`，报告会记录此偏离。
+
+对比两种生产协议模式（允许显式 overwrite）：
 
 ```bash
 .venv/bin/python -m tests.eval_edit_sed \
@@ -61,7 +113,7 @@
   --output result/edit_sed_eval/model_run/report.json
 ```
 
-严格比较三种编辑方法（20 题 × 5 trials × 3 组，共 300 次）：
+单方法诊断，不作为生产配置主分数（20 题 × 5 trials × 3 组，共 300 次）：
 
 ```bash
 .venv/bin/python -m tests.eval_edit_sed \
@@ -70,11 +122,11 @@
   --output result/edit_sed_eval/strict_baseline/report.json
 ```
 
-overwrite 默认显式使用 32,768 输出额度，edit/sed 未显式配置时采用服务端默认，并不代表无限输出；`finish_reason=length` 单列为截断失败，不进行续写。平均模型耗时包含失败请求、不含并发队列等待，不能用整轮耗时除以请求数替代。
+所有方法使用生产解析出的输出额度。`finish_reason=length` 原样记录；是否可接受由生产解析和候选校验决定，不额外改变线上语义，也不续写。平均模型耗时包含失败请求、不含并发队列等待，不能用整轮耗时除以请求数替代。
 
 可用 `--mode edit` / `--mode sed` / `--mode overwrite` 分开跑，或 `--case-id edit_sed_001` 只跑指定题；重复使用 `--case-id` 可选择多题。输出文件已存在时拒绝覆盖。返回码 0 表示全部题通过，1 表示至少一题失败；失败仍保存完整报告，不提前中断其余题目。
 
-报告保留模型请求、原始输出（包括截断响应）、实际编辑方法、最终正文和失败阶段。耗时显式记录排队、构造请求、模型调用与单题处理时间；整轮计时从调度开始，包含结果写入，不含模块导入和初始化。`evaluation_mode=reference` 的结果不是模型分数。
+报告保留实际发给模型的 messages、请求参数、原始输出（包括截断响应）、实际编辑方法、最终正文和失败阶段。耗时显式记录排队、构造请求、模型调用与单题处理时间；整轮计时从调度开始，包含结果写入，不含模块导入和初始化。`evaluation_mode=reference` 的结果不是模型分数。
 
 ## 题目索引
 
