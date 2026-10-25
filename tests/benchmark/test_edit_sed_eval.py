@@ -29,6 +29,35 @@ DATA = {
 AFTER = ORIGINAL.replace('tell("old")', 'tell("new")')
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["edit", "sed"])
+async def test_production_contract_matches_value_and_assignment_capabilities(mode):
+    from openviking.session.memory.extraction_output_protocol.python_protocol import (
+        _SAFE_BUILTINS,
+        _SAFE_STRING_METHODS,
+    )
+
+    protocol, context, contract = make_context(ORIGINAL, mode)
+    assert "write handles, NOT readable string values" in contract
+    assert "Every local variable is single-assignment" in contract
+    assert "Allowed local-value functions: " + ", ".join(sorted(_SAFE_BUILTINS)) in contract
+    assert "Allowed local-string methods: " + ", ".join(sorted(_SAFE_STRING_METHODS)) in contract
+    for program, message in (
+        ("text = experience.content", "standalone statements"),
+        ("text = 'one'\ntext = 'two'", "already assigned"),
+        ("text = 'one'.rstrip()", "rstrip"),
+    ):
+        _, error = protocol.parse(program + "\nsdk.commit()", context)
+        assert message in error
+    result = await execute_program(
+        f"source = {ORIGINAL!r}\nupdated = source.replace('old', 'new', 1)\n"
+        "experience.content.overwrite(updated)\nsdk.commit()",
+        protocol,
+        context,
+    )
+    assert result["error"] is None and result["after"] == AFTER
+
+
 def test_twenty_real_calls_have_frozen_provenance_and_exact_gt():
     cases = load_dataset()
     assert [c["id"] for c in cases] == [f"edit_sed_{n:03d}" for n in range(1, 21)]
