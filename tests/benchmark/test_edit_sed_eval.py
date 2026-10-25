@@ -610,6 +610,63 @@ def test_sed_primary_example_preserves_the_same_target_lf_with_both_source_endin
 
 
 @pytest.mark.parametrize(
+    "original,ranges,expected",
+    [
+        ("# old\nkeep()", [(1, 1)], True),
+        ("  # old", [(1, 1)], True),
+        ("old\nlast", [(1, 1)], False),
+        ("# old\nkeep()", [(1, 0)], False),
+        ("# old\nkeep()", [(1, 2)], False),
+        ("# old\n# other", [(1, 1), (2, 2)], False),
+        ("", [(1, 0)], False),
+    ],
+)
+def test_sed_payload_first_example_is_scoped_to_single_comment_replacement(
+    original, ranges, expected
+):
+    data = {
+        "original_text": original,
+        "changes": [
+            {"start_line": start, "end_line": end, "replacement_text": "new\n"}
+            for start, end in ranges
+        ],
+    }
+    prompt = build_messages(data, "sed", strict_method=True)[2][0]["content"]
+    assert ("First prepare only replacement_text as a raw string payload" in prompt) == expected
+    assert ("optionally through local strings and +" in prompt) == expected
+    assert ("For the sed script ONLY" in prompt) != expected
+    assert ("payload = r'''0.50'''" in prompt) == expected
+    assert (r"obj.content.sed(r'''s/0\.55/0.50/''')" in prompt) != expected
+    for mode in ("edit", "overwrite"):
+        assert (
+            "First prepare only replacement_text as a raw string payload"
+            not in build_messages(data, mode, strict_method=True)[2][0]["content"]
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["\n", ""])
+async def test_sed_payload_example_preserves_native_terminator_semantics(ending):
+    from openviking.session.memory.merge_op import FieldType, PatchOp
+
+    data = {
+        "original_text": "one\n# old" + ending,
+        "changes": [{"start_line": 2, "end_line": 2, "replacement_text": "new\n"}],
+    }
+    protocol, context, messages = build_messages(data, "sed", strict_method=True)
+    code = messages[0]["content"].split("Single-command example:\n```python\n", 1)[1]
+    code = code.split("\n```", 1)[0]
+    assert program_method(code) == "sed"
+    operations, error = protocol.parse(code, context)
+    assert error is None
+    item = operations.model_dump(exclude_none=True)["experiences"][0]
+    result = await PatchOp(FieldType.STRING).apply(
+        data["original_text"], item["content"], path="syntax-example#content"
+    )
+    assert result == "one\nalpha\nbeta\n"
+
+
+@pytest.mark.parametrize(
     "lines,has_lf,has_none", [([1], True, False), ([2], False, True), ([1, 2], True, True)]
 )
 def test_sed_only_shows_terminator_rules_applicable_to_selected_source(lines, has_lf, has_none):
