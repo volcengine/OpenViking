@@ -170,7 +170,7 @@ def make_context(original: str, mode: str):
 
 
 def selected_editor_contract(mode: str) -> str:
-    """Build the selected editor contract for this isolated text-edit benchmark."""
+    """Expose only the selected editor, reusing its production description verbatim."""
     overwrite_header = "### obj.field.overwrite(new_value)"
     edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
     if mode == "edit":
@@ -314,19 +314,22 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 f"replacement_text: {example_replacement!r}.\n"
                 f"{example_label} example: experience.content.sed(r'''{script_example}'''). "
                 "Each command occupies one physical script line, "
-                "including its final closing @.\n"
-                "1. Address each command with its actual start_line in the original source.\n"
-                "2. start_line == end_line: replace with ^.*$; end_line == start_line - 1: "
-                "insert with ^.\n"
-                "3. For a whole-line replacement, use replacement_text in ONE substitution "
-                "after applying the line-terminator rule below; do not first reset the line "
-                "and then append to it.\n"
-                "4. Only the pattern is a regex; keep dots and parentheses literal in "
-                "replacement_text. Use @ as delimiter. Encode payload characters once for "
-                "sed: LF as \\n, literal backslash as \\\\, @ as \\@, and & as \\&.\n"
-                "5. Put ALL changes to content in ONE sed call. Use distinct original line "
-                "addresses and real newlines between commands inside one raw triple-quoted "
-                "string. Never issue a second sed call for this field.\n"
+                "including its final closing @. Within replacement text, write every LF as "
+                "literal \\n. A real LF starts the next command only AFTER the closing @. "
+                "Prefer the requested original line number as an address before s. For example, "
+                "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
+                "Use the actual start_line. start_line == end_line means replace the entire "
+                "line with ^.*$; end_line == start_line - 1 means insert before it with ^. "
+                "For a whole-line replacement, use replacement_text in ONE substitution after "
+                "applying the line-terminator rule below; do not first reset the line and then "
+                "append to it. "
+                "Put ALL changes to content in ONE sed call. Separate commands with real "
+                "newlines inside a raw triple-quoted string; each command needs a distinct "
+                "positive original line address. Never issue a second sed call for this field. "
+                "Each command is line-oriented, not a multi-line search. Only the pattern is "
+                "a regex; keep dots and parentheses literal in replacement_text. Use @ as delimiter: "
+                "s@pattern@replacement@. Escape any literal @ inside either part; / is ordinary "
+                "text with this delimiter. Escape literal & as \\& and encode linefeeds as \\n. "
             )
             if "LF" in source_terminators:
                 rule += (

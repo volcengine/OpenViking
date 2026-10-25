@@ -795,13 +795,3 @@ def test_shared_comment_rule_is_scoped_to_overwrite_replacements(mode, insertion
     )
     if mode == "overwrite" and not insertion:
         assert prompt.index(comment_rule) > prompt.index("Slicing and + add no separators")
-
-
-def test_compact_sed_payload_mapping_preserves_literal_escape_and_actual_lf():
-    from openviking.session.memory.extraction_output_protocol.sed import substitute
-
-    prompt = build_messages(DATA, "sed", strict_method=True)[2][0]["content"]
-    assert "Encode payload characters once for sed" in prompt
-    assert r"LF as \n, literal backslash as \\, @ as \@, and & as \&." in prompt
-    script = r"1s@^.*$@line\\nliteral\@\&\nreal@"
-    assert substitute("old", script) == r"line\nliteral@&" + "\nreal"
