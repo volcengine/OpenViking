@@ -533,6 +533,10 @@ def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
     assert "distinct positive input-line addresses" in prompt
     assert "Range addresses, semicolon-separated commands, file access, exec" in prompt
     assert "Put ALL changes to content in ONE sed call" in prompt
+    assert prompt.count("Text outside the substitution matches is preserved automatically.") == 1
+    assert prompt.index("Text outside the substitution") < prompt.index(
+        "Original selected-line terminators"
+    )
     assert (
         "use replacement_text in ONE substitution after applying the line-terminator rule" in prompt
     )

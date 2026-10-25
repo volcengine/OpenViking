@@ -272,6 +272,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "Preserve the specified final newline, including at EOF.\n"
             )
         elif mode == "sed":
+            rule += "Text outside the substitution matches is preserved automatically.\n"
             source_lines = physical_lines(data["original_text"])
             line_endings = []
             source_terminators = set()
