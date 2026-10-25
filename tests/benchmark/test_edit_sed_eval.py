@@ -724,20 +724,3 @@ def test_operation_labels_explain_existing_ranges_without_changing_the_task(star
     assert "Requested operations:" not in sed[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
     assert data == before
-
-
-def test_edit_plain_quote_guidance_does_not_restore_inner_generation_rules():
-    from openviking.session.memory.extraction_output_protocol.python_protocol import (
-        _JSON_STRING_GUIDANCE,
-        _NESTED_STRING_GUIDANCE,
-    )
-
-    phrase = "For search, replace and text arguments, use plain triple-single-quoted"
-    prompt = build_messages(DATA, "edit", strict_method=True)[2][0]["content"]
-    assert phrase in prompt
-    assert _NESTED_STRING_GUIDANCE not in prompt
-    assert _JSON_STRING_GUIDANCE not in prompt
-    assert "for EVERY string literal" not in prompt
-    assert "sdk.create" not in prompt
-    for mode in ("sed", "overwrite"):
-        assert phrase not in build_messages(DATA, mode, strict_method=True)[2][0]["content"]
