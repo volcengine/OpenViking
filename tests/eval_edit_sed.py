@@ -130,7 +130,7 @@ def load_dataset(path: Path = DEFAULT_DATASET) -> list[dict]:
     return cases
 
 
-def make_context(original: str, mode: str):
+def make_context(original: str, mode: str, *, strict_method: bool = False):
     """Use the production SDK compiler with one in-memory field; no storage client exists."""
     page_ids = PageIdMap()
     page_id = page_ids.get_page_id(URI)
@@ -141,8 +141,13 @@ def make_context(original: str, mode: str):
         read_file_contents={URI: MemoryFile(uri=URI, memory_type="experiences", content=original)},
         link_enabled=False,
     )
+    methods = None
+    if strict_method or mode == "overwrite":
+        methods = ("edit", "drop") if mode == "edit" else (mode,)
     protocol = create_extraction_output_protocol(
-        "python", python_edit_mode="edit" if mode == "overwrite" else mode
+        "python",
+        python_edit_mode="edit" if mode == "overwrite" else mode,
+        field_write_methods=methods,
     )
     contract = protocol.render_contract(context)
     # Register the frozen read through the existing binding mechanism; do not execute a read.
@@ -166,7 +171,9 @@ def make_context(original: str, mode: str):
 
 def build_messages(data: dict, mode: str, *, strict_method: bool = False):
     # Editor instructions come verbatim from the production protocol.
-    protocol, context, contract = make_context(data["original_text"], mode)
+    protocol, context, contract = make_context(
+        data["original_text"], mode, strict_method=strict_method
+    )
     instruction = INSTRUCTION
     if strict_method or mode == "overwrite":
         method = "edit()/drop()" if mode == "edit" else mode + "()"
@@ -203,15 +210,14 @@ def program_method(code: str) -> str:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        if not isinstance(node.func, ast.Attribute) or node.func.attr not in {
+        # Syntax and safe helper calls are validated by the production compiler.
+        # This pass only identifies the field-writing method for benchmark scoring.
+        if isinstance(node.func, ast.Attribute) and node.func.attr in {
             "edit",
             "drop",
             "sed",
             "overwrite",
-            "commit",
         }:
-            raise ValueError("Only existing content field writes and sdk.commit() are in scope")
-        if node.func.attr != "commit":
             methods.add(node.func.attr)
     if methods and methods <= {"edit", "drop"}:
         return "edit"
@@ -404,6 +410,7 @@ async def main_async(argv: list[str] | None = None) -> int:
                 "id": case["id"],
                 "mode": mode,
                 "required_method": required_method,
+                "field_write_methods": list(protocol.field_write_methods),
                 "max_output_tokens": output_tokens,
                 "trial": trial,
                 "input_sha256": case["input_sha256"],

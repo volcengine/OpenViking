@@ -116,9 +116,9 @@ async def test_existing_overwrite_is_allowed_but_not_counted_as_native(mode):
             "experience.content.edit(search='absent', replace='new')",
             "patch_or_content_gate",
         ),
-        ("edit", "sdk.read(uri='viking://other/private.md')", "format_or_scope"),
-        ("sed", "sdk.create_experiences(content='new')", "format_or_scope"),
-        ("edit", "experience.delete()", "format_or_scope"),
+        ("edit", "sdk.read(uri='viking://other/private.md')", "parse_or_editor"),
+        ("sed", "sdk.create_experiences(content='new')", "parse_or_editor"),
+        ("edit", "experience.delete()", "scope"),
         ("edit", "sdk.commit()", "scope"),
     ],
 )
@@ -250,7 +250,7 @@ async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
 
 
 @pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
-def test_strict_method_restriction_does_not_filter_the_production_contract(mode):
+def test_strict_method_restriction_is_rendered_by_the_production_protocol(mode):
     from tests.eval_edit_sed import PERMISSIVE_EDITOR_RULE
 
     protocol, context, messages = build_messages(DATA, mode, strict_method=True)
@@ -260,7 +260,10 @@ def test_strict_method_restriction_does_not_filter_the_production_contract(mode)
     assert f"requires ONLY experience.content.{method}" in prompt
     assert PERMISSIVE_EDITOR_RULE not in prompt
     assert f"### obj.field.{mode}(" in prompt
-    assert "### obj.field.overwrite(" in prompt
+    expected = {"edit", "drop"} if mode == "edit" else {mode}
+    assert set(protocol.field_write_methods) == expected
+    for other in {"edit", "drop", "sed", "overwrite"} - expected:
+        assert f"### obj.field.{other}(" not in prompt
 
 
 @pytest.mark.asyncio
@@ -364,10 +367,30 @@ async def test_local_string_slice_overwrite_uses_existing_sdk_without_hidden_sou
     assert result["after"] == AFTER.rstrip("\n") + ending
 
 
-def test_local_string_guidance_does_not_allow_extra_string_method_calls():
-    code = "source_text = 'old'\nexperience.content.overwrite(source_text.replace('old', 'new'))"
-    with pytest.raises(ValueError, match="Only existing content field writes"):
-        program_method(code)
+@pytest.mark.asyncio
+async def test_local_string_helpers_use_production_validation():
+    code = (
+        f"source_text = {ORIGINAL!r}\n"
+        "experience.content.overwrite(source_text.replace('old', 'new', 1))\nsdk.commit()"
+    )
+    assert program_method(code) == "overwrite"
+    protocol, context, _ = make_context(ORIGINAL, "overwrite")
+    result = await execute_program(code, protocol, context, required_method="overwrite")
+    assert result["error"] is None and result["after"] == AFTER
+
+
+@pytest.mark.asyncio
+async def test_unknown_helper_is_rejected_by_production_without_executing_it():
+    protocol, context, _ = make_context(ORIGINAL, "overwrite")
+    result = await execute_program(
+        "source_text = open('/tmp/forbidden')\nexperience.content.overwrite(source_text)",
+        protocol,
+        context,
+        required_method="overwrite",
+    )
+    assert result["stage"] == "parse_or_editor"
+    assert "not allowed" in result["error"]
+    assert result["after"] is None
 
 
 @pytest.mark.asyncio

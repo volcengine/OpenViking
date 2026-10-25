@@ -461,7 +461,8 @@ async def test_production_sed_contract_describes_and_executes_native_batch_examp
     assert "positive integer before s" in contract
     assert "distinct positive input-line addresses" in contract
     assert "Range addresses, semicolon-separated commands, file access, exec" in contract
-    assert "separate commands with real newlines" in contract
+    assert "Each command occupies ONE physical script line" in contract
+    assert "A real newline separates commands only AFTER" in contract
     example = contract.split("Batch example (replace obj with a bound memory): ", 1)[1]
     example = example.split("\nOnly existing PATCH", 1)[0]
     program = example.replace("obj.content", "preferences_1.content") + "\nsdk.commit()"
@@ -470,3 +471,93 @@ async def test_production_sed_contract_describes_and_executes_native_batch_examp
     candidate = await PatchOp(FieldType.STRING).apply_checked(original, _content_patch(operations))
     assert candidate == "one\nnew\nthree\nfour\nprefix\nfive"
     assert context.read_file_contents[URI].plain_content() == original
+
+
+@pytest.mark.parametrize(
+    "edit_mode,methods",
+    [
+        ("edit", ("edit", "drop")),
+        ("edit", ("overwrite",)),
+        ("sed", ("sed",)),
+        ("sed", ("overwrite",)),
+    ],
+)
+def test_field_method_scope_is_shared_by_contract_schema_parser_and_repair(edit_mode, methods):
+    context = _context([_preference_schema()], files=[_existing_preference(URI, "editor", "Vim")])
+    protocol = create_extraction_output_protocol(
+        "python", python_edit_mode=edit_mode, field_write_methods=methods
+    )
+    _bind(protocol, context)
+    contract = protocol.render_contract(context)
+    assert "editable string: obj.field." + "/".join(methods) in contract
+    programs = {
+        "edit": "preferences_1.content.edit(search='Vim', replace='Emacs')",
+        "drop": "preferences_1.content.drop(text='Vim')",
+        "sed": "preferences_1.content.sed('s/Vim/Emacs/')",
+        "overwrite": "preferences_1.content.overwrite('Emacs')",
+    }
+    for method, program in programs.items():
+        operations, error = protocol.parse(program, context)
+        assert (error is None) is (method in methods)
+        assert (operations is not None) is (method in methods)
+        if method in methods:
+            assert f"### obj.field.{method}(" in contract
+            assert f"field.{method}(" in protocol.render_patch_repair([])
+            assert f"field.{method}(" in protocol.render_reference_rules(context)
+        else:
+            assert "disabled" in error
+            assert f"### obj.field.{method}(" not in contract
+            assert f"field.{method}(" not in protocol.render_patch_repair([])
+            assert f"field.{method}(" not in protocol.render_reference_rules(context)
+
+
+@pytest.mark.parametrize(
+    "mode,methods", [("sed", ("edit",)), ("edit", ("sed",)), ("edit", ()), ("sed", ("unknown",))]
+)
+def test_invalid_field_method_scope_is_rejected(mode, methods):
+    with pytest.raises(ValueError, match="Unsupported field write methods"):
+        create_extraction_output_protocol(
+            "python", python_edit_mode=mode, field_write_methods=methods
+        )
+
+
+def test_python_field_scope_cannot_be_silently_applied_to_json():
+    with pytest.raises(ValueError, match="only to the Python protocol"):
+        create_extraction_output_protocol("json", field_write_methods=("overwrite",))
+
+
+@pytest.mark.asyncio
+async def test_production_overwrite_example_is_a_valid_full_value_write():
+    original = "header\nold\nfooter"
+    context = _context(
+        [_preference_schema()], files=[_existing_preference(URI, "editor", original)]
+    )
+    protocol = create_extraction_output_protocol(
+        "python", python_edit_mode="sed", field_write_methods=("overwrite",)
+    )
+    _bind(protocol, context)
+    contract = protocol.render_contract(context)
+    example = contract.split("Full-value example (source has no final LF):\n```python\n", 1)[
+        1
+    ].split("\n```", 1)[0]
+    operations, error = protocol.parse(
+        example.replace("obj.content", "preferences_1.content"), context
+    )
+    assert error is None
+    candidate = await PatchOp(FieldType.STRING).apply_checked(original, _content_patch(operations))
+    assert candidate == "header\nnew\nfooter"
+    assert context.read_file_contents[URI].plain_content() == original
+
+
+@pytest.mark.parametrize(
+    "source,script,expected",
+    [
+        ("one\n# old\n", r"2s@^.*$@# new\n# next@", "one\n# new\n# next\n"),
+        ("one\n# old", r"2s@^.*$@# new\n# next\n@", "one\n# new\n# next\n"),
+    ],
+)
+def test_production_sed_line_ending_examples_match_native_behavior(source, script, expected):
+    protocol, context = _bound(source)
+    contract = protocol.render_contract(context)
+    assert f"r'''{script}'''" in contract
+    assert sed.substitute(source, script) == expected

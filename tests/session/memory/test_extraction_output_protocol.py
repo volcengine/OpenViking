@@ -1077,7 +1077,7 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
     assert "Never overwrite an existing binding." in contract
     assert "The final SDK program is write-only." in contract
     assert "Keep search as small as possible" in contract
-    assert "Keep all still-valid existing constraints." in contract
+    assert "outside intended changes" in contract
     assert "Missing user information belongs in ask" in contract
     assert "Do not repeat questions or tool calls already satisfied" in contract
     assert "do not pack a multi-step procedure" in contract
@@ -2394,8 +2394,8 @@ def test_python_overwrite_guidance_explains_loss_and_preservation():
     repair = protocol.render_patch_repair([])
 
     assert "obj.field.overwrite(new_value)" in contract
-    assert "All old content omitted from the new string is removed from this field" in contract
-    assert "Keep all still-valid existing constraints" in contract
+    assert "Omitted old text is removed" in contract
+    assert "outside intended changes" in contract
     assert "Regenerate the complete SDK program" in repair
     assert "source associations" in repair
     assert "overwrite(" not in repair
