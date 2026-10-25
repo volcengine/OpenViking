@@ -231,16 +231,21 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
         if mode == "edit":
-            if any(change["end_line"] < change["start_line"] for change in data["changes"]):
+            has_insertion = any(
+                change["end_line"] < change["start_line"] for change in data["changes"]
+            )
+            if has_insertion:
                 rule += (
                     "Keep INSERT at the exact requested boundary, even if it splits an existing "
                     "code block. Do not move it to a neighboring blank line or the end of that "
                     "block.\n"
                 )
-            rule += (
+            comment_rule = (
                 "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
                 "even if it labels unchanged code following the range.\n"
             )
+            if has_insertion:
+                rule += comment_rule
             source_lines = physical_lines(data["original_text"])
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
@@ -251,16 +256,27 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             ):
                 rule += (
                     "First copy replacement_text verbatim into a fresh string variable. "
+                    "Use adjacent string literals in parentheses, one per replacement_text line; "
+                    "preserve each line ending and do not use commas. "
+                    "Copy every supplied line exactly once; do not add lines. "
+                    "Use an empty string for empty replacement_text. "
                     "Use that variable alone as replace; do not merge original text into it.\n"
                 )
                 example = (
                     "Whole-line replacement example (the source line ends in LF; "
                     "use an actual existing-object binding instead of obj):\n"
                     "```python\n"
-                    "replacement_1 = {}\n"
+                    "replacement_1 = (\n"
+                    "    {}\n"
+                    "    {}\n"
+                    ")\n"
                     "obj.content.edit(search={}, replace=replacement_1)\n"
                     "```"
-                ).format(quote_sdk_string("# new\n"), quote_sdk_string("# old\n"))
+                ).format(
+                    quote_sdk_string("# new\n"),
+                    quote_sdk_string("# next\n"),
+                    quote_sdk_string("# old\n"),
+                )
                 contract = contract.replace(_EDIT_EXAMPLE, example)
             rule += (
                 "For each requested nonempty line range, search for the COMPLETE original range, "
@@ -271,6 +287,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "overlap another edit, combine those changes into one original-snapshot edit. "
                 "Preserve the specified final newline, including at EOF.\n"
             )
+            if not has_insertion:
+                rule += comment_rule
         elif mode == "sed":
             source_lines = physical_lines(data["original_text"])
             line_endings = []
