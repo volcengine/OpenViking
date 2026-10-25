@@ -170,7 +170,7 @@ def make_context(original: str, mode: str):
 
 
 def selected_editor_contract(mode: str) -> str:
-    """Expose only the selected editor, reusing its production description verbatim."""
+    """Expose the selected editor using production contract text."""
     overwrite_header = "### obj.field.overwrite(new_value)"
     edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
     if mode == "edit":
@@ -194,6 +194,7 @@ def selected_editor_contract(mode: str) -> str:
                 "sed's backslash-n inside replacement text.",
             )
             for text in methods
+            if not text.startswith("Example (replace obj with a bound memory):")
         )
     elif mode == "overwrite":
         methods = tuple(
