@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate edit/sed SDK programs against frozen, real Tau2 text-edit objectives."""
+"""Evaluate production SDK editing contracts against frozen, real Tau2 text-edit objectives."""
 
 from __future__ import annotations
 
@@ -19,12 +19,7 @@ from openviking.session.memory.extraction_output_protocol import (
     create_extraction_output_protocol,
 )
 from openviking.session.memory.extraction_output_protocol.python_protocol import (
-    _CONTRACT_PREAMBLE,
-    _EDIT_EXAMPLE,
-    _FIELD_WRITE_METHODS,
-    _SED_FIELD_WRITE_METHODS,
     _extract_python_code,
-    quote_sdk_string,
 )
 from openviking.session.memory.merge_op import FieldType, MergeOp, PatchOp
 from openviking.session.memory.page_id_map import PageIdMap
@@ -169,234 +164,17 @@ def make_context(original: str, mode: str):
     return protocol, context, contract
 
 
-def selected_editor_contract(mode: str) -> str:
-    """Expose only the selected editor, reusing its production description verbatim."""
-    overwrite_header = "### obj.field.overwrite(new_value)"
-    edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
-    if mode == "edit":
-        methods = _FIELD_WRITE_METHODS[:edit_overwrite] + _FIELD_WRITE_METHODS[-1:]
-    elif mode == "sed":
-        methods = _SED_FIELD_WRITE_METHODS[: _SED_FIELD_WRITE_METHODS.index(overwrite_header)]
-        methods = tuple(
-            text.replace(
-                "Use one PythonSed substitution:", "Use a script of PythonSed substitutions:"
-            )
-            .replace(
-                "No addresses, multiple commands, file access, exec, or flags other than g are allowed.",
-                "A positive integer before s selects an original input line. A multi-command "
-                "script requires distinct positive input-line addresses. Range addresses, "
-                "semicolon-separated commands, file access, exec, and flags other than g "
-                "are forbidden.",
-            )
-            .replace(
-                "The script is one line; use sed's backslash-n for embedded newlines.",
-                "Each command is one line; separate commands with real newlines and use "
-                "sed's backslash-n inside replacement text.",
-            )
-            for text in methods
-        )
-    elif mode == "overwrite":
-        methods = tuple(
-            text.replace(" Keep all still-valid existing constraints.", "")
-            for text in _FIELD_WRITE_METHODS[edit_overwrite:-1]
-        )
-    else:
-        raise ValueError(f"Unknown editor: {mode}")
-    return "\n".join(
-        (
-            *(_CONTRACT_PREAMBLE[:3] if mode in ("edit", "sed") else _CONTRACT_PREAMBLE),
-            "The only bound writable field is experience.content (string).",
-            *methods,
-        )
-    )
-
-
 def build_messages(data: dict, mode: str, *, strict_method: bool = False):
+    # Editor instructions come verbatim from the production protocol.
     protocol, context, contract = make_context(data["original_text"], mode)
     instruction = INSTRUCTION
     if strict_method or mode == "overwrite":
-        contract = selected_editor_contract(mode)
         method = "edit()/drop()" if mode == "edit" else mode + "()"
         rule = (
             f"This baseline requires ONLY experience.content.{method} for writing. "
             "Other editor methods documented in the generic SDK contract are NOT allowed "
             "for this task. Do not switch methods when an edit is difficult.\n"
         )
-        if mode in ("edit", "overwrite"):
-            operations = [
-                f"INSERT before original line {change['start_line']}"
-                if change["end_line"] < change["start_line"]
-                else f"REPLACE original lines {change['start_line']}-{change['end_line']} (inclusive)"
-                for change in data["changes"]
-            ]
-            rule += "Requested operations: " + "; ".join(operations) + ".\n"
-            comment_rule = (
-                "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
-                "even if it labels unchanged code following the range.\n"
-            )
-        if mode == "edit":
-            has_insertion = any(
-                change["end_line"] < change["start_line"] for change in data["changes"]
-            )
-            if has_insertion:
-                rule += (
-                    "Keep INSERT at the exact requested boundary, even if it splits an existing "
-                    "code block. Do not move it to a neighboring blank line or the end of that "
-                    "block.\n"
-                )
-            if has_insertion:
-                rule += comment_rule
-            source_lines = physical_lines(data["original_text"])
-            if data["changes"] and all(
-                change["start_line"] == change["end_line"]
-                and 1 <= change["start_line"] <= len(source_lines)
-                and source_lines[change["start_line"] - 1].endswith("\n")
-                and not source_lines[change["start_line"] - 1].endswith("\r\n")
-                for change in data["changes"]
-            ):
-                rule += (
-                    "First copy replacement_text verbatim into a fresh string variable. "
-                    "Use adjacent string literals in parentheses, one per replacement_text line; "
-                    "preserve each line ending and do not use commas. "
-                    "Copy every supplied line exactly once; do not add lines. "
-                    "Use an empty string for empty replacement_text. "
-                    "Use that variable alone as replace; do not merge original text into it.\n"
-                )
-                example = (
-                    "Whole-line replacement example (the source line ends in LF; "
-                    "use an actual existing-object binding instead of obj):\n"
-                    "```python\n"
-                    "replacement_1 = (\n"
-                    "    {}\n"
-                    "    {}\n"
-                    ")\n"
-                    "obj.content.edit(search={}, replace=replacement_1)\n"
-                    "```"
-                ).format(
-                    quote_sdk_string("# new\n"),
-                    quote_sdk_string("# next\n"),
-                    quote_sdk_string("# old\n"),
-                )
-                contract = contract.replace(_EDIT_EXAMPLE, example)
-            rule += (
-                "For each requested nonempty line range, search for the COMPLETE original range, "
-                "including its comments, blank lines and terminating newline; replace it with "
-                "replacement_text exactly. Do not narrow the range to executable statements "
-                "or renumber comments. For insertion, include a unique "
-                "unchanged adjacent anchor in both search and replacement. If anchors would "
-                "overlap another edit, combine those changes into one original-snapshot edit. "
-                "Preserve the specified final newline, including at EOF.\n"
-            )
-            if not has_insertion:
-                rule += comment_rule
-        elif mode == "sed":
-            source_lines = physical_lines(data["original_text"])
-            line_endings = []
-            source_terminators = set()
-            for line in sorted({change["start_line"] for change in data["changes"]}):
-                if 1 <= line <= len(source_lines):
-                    ending = "LF" if source_lines[line - 1].endswith("\n") else "NONE"
-                else:
-                    ending = "NO_SOURCE_LINE"
-                line_endings.append(f"{line}={ending}")
-                source_terminators.add(ending)
-            example_original = "# 1. Old" + ("" if source_terminators == {"NONE"} else "\n")
-            example_replacement = "# 2. New\n# 3. Next\n"
-            script_example = r"2s@^.*$@# 2. New\n# 3. Next"
-            script_example += r"\n@" if source_terminators == {"NONE"} else "@"
-            example_label = "Single-command"
-            if len(data["changes"]) > 1:
-                script_example += "\n" + r"5s@^@prefix\n@"
-                example_label = "Batch"
-            rule += (
-                f"Original selected-line terminators: {', '.join(line_endings)}.\n"
-                f"First-command example input line: {example_original!r}; "
-                f"replacement_text: {example_replacement!r}.\n"
-                f"{example_label} example: experience.content.sed(r'''{script_example}'''). "
-                "Each command occupies one physical script line, "
-                "including its final closing @. Within replacement text, write every LF as "
-                "literal \\n. A real LF starts the next command only AFTER the closing @. "
-                "Prefer the requested original line number as an address before s. For example, "
-                "7s@^.*$@new@ replaces line 7; 7s@^@prefix@ inserts before line 7's text. "
-                "Use the actual start_line. start_line == end_line means replace the entire "
-                "line with ^.*$; end_line == start_line - 1 means insert before it with ^. "
-                "For a whole-line replacement, use replacement_text in ONE substitution after "
-                "applying the line-terminator rule below; do not first reset the line and then "
-                "append to it. "
-                "Put ALL changes to content in ONE sed call. Separate commands with real "
-                "newlines inside a raw triple-quoted string; each command needs a distinct "
-                "positive original line address. Never issue a second sed call for this field. "
-                "Each command is line-oriented, not a multi-line search. Only the pattern is "
-                "a regex; keep dots and parentheses literal in replacement_text. Use @ as delimiter: "
-                "s@pattern@replacement@. Escape any literal @ inside either part; / is ordinary "
-                "text with this delimiter. Escape literal & as \\& and encode linefeeds as \\n. "
-            )
-            if "LF" in source_terminators:
-                rule += (
-                    "For a full-line replacement on a line marked LF, omit one terminal LF from "
-                    "replacement_text if present: sed already supplies that line terminator. "
-                    "Example: replacement_text new\\n uses 7s@^.*$@new@. "
-                )
-            if "NONE" in source_terminators:
-                rule += (
-                    "The selected line marked NONE has no implicit line terminator. Keep the "
-                    "ENTIRE replacement_text, including its final LF: encode that LF as \\n "
-                    "immediately before the closing @. Example: replacement_text new\\n uses "
-                    "7s@^.*$@new\\n@. "
-                )
-            rule += (
-                "For prefix insertion, keep all inserted linefeeds regardless of the original "
-                "line terminator (e.g. 7s@^@prefix\\n@).\n"
-            )
-        elif mode == "overwrite":
-            rule += (
-                "First copy each supplied offset pair verbatim into separate integer variables "
-                "start_1, end_1, etc., one assignment per variable, BEFORE writing source_text. "
-                "Do not estimate or recompute offsets, including with len or enumerate. "
-                "Use the supplied values, not the numbers in the syntax example. "
-                "Then assign source_text to a string literal containing the COMPLETE original "
-                "content verbatim, without display line numbers. "
-                "Copy every original word, punctuation mark and whitespace character unchanged, "
-                "even when the wording is repetitive or awkward; "
-                "do not correct or clarify source_text. "
-                "source_text is not prebound; "
-                "do not read experience.content or use an SDK read. Keep source_text unchanged. "
-                "Build the single overwrite value with slices of source_text plus the requested "
-                "replacement strings, in original change order. All offsets below address that "
-                "same original string. Use + and slicing; do not call split, join or replace.\n"
-                "Syntax-only example; substitute the actual original and replacement text:\n"
-                "```python\n"
-                "start_1 = 1\n"
-                "end_1 = 2\n"
-                "source_text = '''abc'''\n"
-                "experience.content.overwrite(source_text[:start_1] + '''X''' + source_text[end_1:])\n"
-                "```\n"
-            )
-            original = data["original_text"]
-            offsets = [0]
-            for line in physical_lines(original):
-                offsets.append(offsets[-1] + len(line))
-            slices = [
-                f"change {index}=[{offsets[change['start_line'] - 1]}:{offsets[change['end_line']]}]"
-                for index, change in enumerate(data["changes"], 1)
-            ]
-            if slices:
-                rule += (
-                    "Original character slices (0-based, end-exclusive; changes numbered from 1): "
-                    + "; ".join(slices)
-                    + ". Empty slices are insertions. Preserve all original characters outside "
-                    "these slices.\n"
-                )
-            trailing_lfs = len(original) - len(original.rstrip("\n"))
-            rule += (
-                f"Original source_text trailing LF count: {trailing_lfs}. "
-                "Preserve that ending when copying source_text; it describes the original literal "
-                "only. Copy each replacement_text exactly, including all its leading and trailing "
-                "linefeeds. Do not trim a replacement string to match source_text's ending. "
-                "Slicing and + add no separators; the result's ending follows the pieces.\n"
-            )
-            if any(change["end_line"] >= change["start_line"] for change in data["changes"]):
-                rule += comment_rule
         instruction = instruction.replace(PERMISSIVE_EDITOR_RULE, rule)
     request = (
         "Original experience.content (display line numbers only):\n"
@@ -693,6 +471,7 @@ async def main_async(argv: list[str] | None = None) -> int:
                 "max_output_tokens_override": args.max_output_tokens,
                 "semantic_retry": False,
                 "strict_method": args.strict_method,
+                "editor_contract_source": "production",
                 "modes": modes,
                 "live_memory_io": False,
             }
@@ -720,6 +499,7 @@ async def main_async(argv: list[str] | None = None) -> int:
         "max_output_tokens_override": args.max_output_tokens,
         "semantic_retry": False,
         "strict_method": args.strict_method,
+        "editor_contract_source": "production",
         "modes": modes,
         "live_memory_io": False,
     }

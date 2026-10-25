@@ -240,6 +240,7 @@ async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
     model.get_completion_async.assert_awaited_once()
     report = json.loads(output.read_text())
     assert report["evaluation_mode"] == "model"
+    assert report["run_settings"]["editor_contract_source"] == "production"
     row = report["results"][0]
     assert row["response"] == program
     assert row["finish_reason"] == finish_reason
@@ -249,18 +250,17 @@ async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
 
 
 @pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
-def test_strict_baselines_advertise_exactly_the_required_editor(mode):
+def test_strict_method_restriction_does_not_filter_the_production_contract(mode):
     from tests.eval_edit_sed import PERMISSIVE_EDITOR_RULE
 
-    _, _, messages = build_messages(DATA, mode, strict_method=True)
+    protocol, context, messages = build_messages(DATA, mode, strict_method=True)
     prompt = messages[0]["content"]
+    assert protocol.render_contract(context) in prompt
     method = "edit()/drop()" if mode == "edit" else mode + "()"
     assert f"requires ONLY experience.content.{method}" in prompt
     assert PERMISSIVE_EDITOR_RULE not in prompt
-    for alternative in {"edit", "sed", "overwrite"} - {mode}:
-        assert f"### obj.field.{alternative}(" not in prompt
-        assert f"obj.content.{alternative}(" not in prompt
     assert f"### obj.field.{mode}(" in prompt
+    assert "### obj.field.overwrite(" in prompt
 
 
 @pytest.mark.asyncio
@@ -303,35 +303,6 @@ async def test_three_strict_arms_use_the_same_input_and_keep_editor_identity(tmp
     assert all(r["mode"] == r["method"] == r["required_method"] for r in report["results"])
 
 
-def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
-    _, _, edit = build_messages(DATA, "edit", strict_method=True)
-    _, _, sed = build_messages(DATA, "sed", strict_method=True)
-    _, _, overwrite = build_messages(DATA, "overwrite", strict_method=True)
-    assert "COMPLETE original range" in edit[0]["content"]
-    assert "terminating newline" in edit[0]["content"]
-    assert "For REPLACE, do not restore an in-range comment" in edit[0]["content"]
-    assert "even if it labels unchanged code" in edit[0]["content"]
-    assert "For REPLACE, do not restore" not in sed[0]["content"]
-    assert "For REPLACE, do not restore" in overwrite[0]["content"]
-    assert "COMPLETE original range" not in sed[0]["content"]
-    assert "COMPLETE original range" not in overwrite[0]["content"]
-    assert edit[1] == sed[1] == overwrite[1]
-
-
-def test_sed_guidance_separates_regex_from_literal_replacement_and_line_endings():
-    _, _, messages = build_messages(DATA, "sed", strict_method=True)
-    prompt = messages[0]["content"]
-    assert "Only the pattern is a regex" in prompt
-    assert "keep dots and parentheses literal in replacement_text" in prompt
-    assert "^thing[.]call[(]arg[)]$" not in prompt
-    assert "Use @ as delimiter" in prompt
-    assert "sed already supplies that line terminator" in prompt
-    assert "replacement_text new\\n uses 7s@^.*$@new@" in prompt
-    _, _, edit = build_messages(DATA, "edit", strict_method=True)
-    assert "including the LAST one" not in edit[0]["content"]
-    assert messages[1] == edit[1]
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("override,expected", [(None, 32768), (16384, 16384)])
 async def test_overwrite_output_budget_is_per_call_and_honors_cli_override(
@@ -366,82 +337,6 @@ async def test_overwrite_output_budget_is_per_call_and_honors_cli_override(
     assert model.get_completion_async.await_args.kwargs["max_tokens"] == expected
     assert cfg.vlm.max_tokens is None
     assert json.loads(output.read_text())["results"][0]["max_output_tokens"] == expected
-
-
-@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
-@pytest.mark.parametrize("insertion", [False, True])
-def test_exact_insertion_boundary_guidance_is_only_for_edit_insertions(mode, insertion):
-    data = copy.deepcopy(DATA)
-    data["changes"] = [
-        {"start_line": 1, "end_line": 0 if insertion else 1, "replacement_text": "# note\n"}
-    ]
-    _, _, messages = build_messages(data, mode, strict_method=True)
-    assert ("Keep INSERT at the exact requested boundary" in messages[0]["content"]) == (
-        mode == "edit" and insertion
-    )
-
-
-def test_overwrite_local_string_example_stays_in_existing_method_scope():
-    import ast
-
-    prompt = build_messages(DATA, "overwrite", strict_method=True)[2][0]["content"]
-    marker = (
-        "Syntax-only example; substitute the actual original and replacement text:\n```python\n"
-    )
-    example = prompt.split(marker, 1)[1].split("\n```", 1)[0]
-    tree = ast.parse(example)
-    assert [(node.targets[0].id, ast.literal_eval(node.value)) for node in tree.body[:3]] == [
-        ("start_1", 1),
-        ("end_1", 2),
-        ("source_text", "abc"),
-    ]
-    assert isinstance(tree.body[3].value.args[0], ast.BinOp)
-    assert "BEFORE writing source_text" in prompt
-    assert "Do not estimate or recompute offsets" in prompt
-    assert program_method(example) == "overwrite"
-    assert "source_text is not prebound" in prompt
-    assert "punctuation mark and whitespace character unchanged" in prompt
-    assert "do not correct or clarify source_text" in prompt
-    for mode in ("edit", "sed"):
-        assert (
-            "source_text is not prebound"
-            not in build_messages(DATA, mode, strict_method=True)[2][0]["content"]
-        )
-
-
-@pytest.mark.parametrize(
-    "original,ranges,slices",
-    [
-        ("甲\nβ", [(1, 1)], "change 1=[0:2]"),
-        ("甲\nβ", [(2, 2)], "change 1=[2:3]"),
-        ("甲\nβ", [(2, 1)], "change 1=[2:2]"),
-        ("甲\nβ", [(3, 2)], "change 1=[3:3]"),
-        ("a\r\nb", [(1, 1), (2, 2)], "change 1=[0:3]; change 2=[3:4]"),
-        ("one\n", [(2, 1)], "change 1=[4:4]"),
-        ("", [(1, 0)], "change 1=[0:0]"),
-        ("", [], None),
-    ],
-)
-def test_overwrite_character_offsets_use_original_text_not_replacement(original, ranges, slices):
-    data = {
-        "original_text": original,
-        "changes": [
-            {"start_line": start, "end_line": end, "replacement_text": "new\n"}
-            for start, end in ranges
-        ],
-    }
-    prompt = build_messages(data, "overwrite", strict_method=True)[2][0]["content"]
-    if slices is None:
-        assert "Original character slices" not in prompt
-    else:
-        assert f"{slices}. Empty slices are insertions." in prompt
-    data["changes"] = [dict(c, replacement_text="different") for c in data["changes"]]
-    assert build_messages(data, "overwrite", strict_method=True)[2][0]["content"] == prompt
-    for mode in ("edit", "sed"):
-        assert (
-            "Original character slices"
-            not in build_messages(data, mode, strict_method=True)[2][0]["content"]
-        )
 
 
 @pytest.mark.asyncio
@@ -496,64 +391,11 @@ async def test_overwrite_adjacent_literals_preserve_exact_content_without_separa
     assert result["after"] == after
 
 
-@pytest.mark.parametrize("trailing_lfs", [0, 1, 2])
-def test_overwrite_guidance_describes_only_the_original_eof(trailing_lfs):
-    data = copy.deepcopy(DATA)
-    data["original_text"] = data["original_text"].rstrip("\n") + "\n" * trailing_lfs
-    _, _, messages = build_messages(data, "overwrite", strict_method=True)
-    assert f"Original source_text trailing LF count: {trailing_lfs}." in messages[0]["content"]
-    assert "including all its leading and trailing linefeeds" in messages[0]["content"]
-    assert (
-        "Do not trim a replacement string to match source_text's ending" in messages[0]["content"]
-    )
-    _, _, edit = build_messages(data, "edit", strict_method=True)
-    assert "Original source_text trailing LF count" not in edit[0]["content"]
-    assert edit[1] == messages[1]
-
-
-@pytest.mark.parametrize("mode", ["edit", "sed"])
-def test_local_editors_keep_the_python_contract_without_unrelated_sdk_preamble(mode):
-    _, _, messages = build_messages(DATA, mode, strict_method=True)
-    _, _, overwrite = build_messages(DATA, "overwrite", strict_method=True)
-    assert "restricted DSL" in messages[0]["content"]
-    assert "for EVERY string literal" not in messages[0]["content"]
-    assert "for EVERY string literal" in overwrite[0]["content"]
-    assert messages[1] == overwrite[1]
-
-
 def test_sed_patterns_and_literal_replacements_use_the_real_engine():
     from openviking.session.memory.extraction_output_protocol.sed import substitute
 
     assert substitute("thing.call(arg)", "s@^thing[.]call[(]arg[)]$@updated@") == "updated"
     assert substitute("old", "1s@^.*$@thing.call(arg)@") == "thing.call(arg)"
-
-
-def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
-    _, _, messages = build_messages(DATA, "sed", strict_method=True)
-    prompt = messages[0]["content"]
-    assert "positive integer before s" in prompt
-    assert "distinct positive input-line addresses" in prompt
-    assert "Range addresses, semicolon-separated commands, file access, exec" in prompt
-    assert "Put ALL changes to content in ONE sed call" in prompt
-    assert (
-        "use replacement_text in ONE substitution after applying the line-terminator rule" in prompt
-    )
-    assert "do not first reset the line and then append" in prompt
-    assert "No addresses" not in prompt
-    assert "7s@^.*$@new@" in prompt
-
-
-@pytest.mark.parametrize("line,ending", [(1, "LF"), (2, "NONE"), (3, "NO_SOURCE_LINE")])
-def test_sed_target_terminators_are_read_from_source_not_replacement(line, ending):
-    data = {
-        "original_text": "first\nlast",
-        "changes": [{"start_line": line, "end_line": line - 1, "replacement_text": "new\n"}],
-    }
-    _, _, messages = build_messages(data, "sed", strict_method=True)
-    assert f"Original selected-line terminators: {line}={ending}." in messages[0]["content"]
-    data["changes"][0]["replacement_text"] = "different"
-    _, _, changed = build_messages(data, "sed", strict_method=True)
-    assert changed[0] == messages[0]
 
 
 @pytest.mark.parametrize(
@@ -570,183 +412,13 @@ def test_sed_positive_terminator_examples_use_the_native_engine(original, script
     assert substitute(original, script) == expected
 
 
-@pytest.mark.parametrize("change_count", [1, 2])
-def test_sed_example_uses_only_needed_command_separators(change_count):
-    import ast
-
-    from openviking.session.memory.extraction_output_protocol.sed import substitute
-
-    data = copy.deepcopy(DATA)
-    if change_count > 1:
-        data["changes"].append({"start_line": 4, "end_line": 4, "replacement_text": "next\n"})
-    _, _, messages = build_messages(data, "sed", strict_method=True)
-    label = "Single-command" if change_count == 1 else "Batch"
-    example = messages[0]["content"].split(f"{label} example: ", 1)[1].split("). Each", 1)[0] + ")"
-    script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
-    commands = [r"2s@^.*$@# 2. New\n# 3. Next@"]
-    expected = "one\n# 2. New\n# 3. Next\nthree\nfour\n"
-    if change_count > 1:
-        commands.append(r"5s@^@prefix\n@")
-        expected += "prefix\n"
-    assert script.splitlines() == commands
-    assert substitute("one\n# 1. Old\nthree\nfour\nfive", script) == expected + "five"
-
-
-@pytest.mark.parametrize("terminator", ["", "\n"])
-def test_sed_primary_example_preserves_the_same_target_lf_with_both_source_endings(terminator):
-    import ast
-
-    from openviking.session.memory.extraction_output_protocol.sed import substitute
-
-    data = {
-        "original_text": "one\n# 1. Old" + terminator,
-        "changes": [{"start_line": 2, "end_line": 2, "replacement_text": "new\n"}],
-    }
-    _, _, messages = build_messages(data, "sed", strict_method=True)
-    example = messages[0]["content"].split("Single-command example: ", 1)[1]
-    example = example.split("). Each", 1)[0] + ")"
-    script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
-    assert substitute(data["original_text"], script) == "one\n# 2. New\n# 3. Next\n"
-    prompt = messages[0]["content"]
-    example_input = prompt.split("First-command example input line: ", 1)[1]
-    source_literal, replacement_literal = example_input.split("; replacement_text: ", 1)
-    original = ast.literal_eval(source_literal)
-    replacement = ast.literal_eval(replacement_literal.split(".\nSingle-command example: ", 1)[0])
-    assert original == "# 1. Old" + terminator
-    assert replacement == "# 2. New\n# 3. Next\n"
-    assert substitute("one\n" + original, script) == "one\n" + replacement
-    data["changes"][0]["replacement_text"] = "different"
-    assert build_messages(data, "sed", strict_method=True)[2][0] == messages[0]
-
-
-@pytest.mark.parametrize(
-    "lines,has_lf,has_none", [([1], True, False), ([2], False, True), ([1, 2], True, True)]
-)
-def test_sed_only_shows_terminator_rules_applicable_to_selected_source(lines, has_lf, has_none):
-    data = {
-        "original_text": "old\nlast",
-        "changes": [
-            {"start_line": line, "end_line": line, "replacement_text": "new\n"} for line in lines
-        ],
-    }
-    _, _, messages = build_messages(data, "sed", strict_method=True)
-    prompt = messages[0]["content"]
-    assert ("sed already supplies that line terminator" in prompt) == has_lf
-    assert ("has no implicit line terminator" in prompt) == has_none
-    assert (r"7s@^.*$@new\n@" in prompt) == has_none
-    assert "keep all inserted linefeeds" in prompt
-
-
-def test_strict_overwrite_does_not_judge_business_validity_of_requested_text():
-    _, _, messages = build_messages(DATA, "overwrite", strict_method=True)
-    prompt = messages[0]["content"]
-    assert "Keep all still-valid existing constraints" not in prompt
-    assert "Preserve every character outside the requested changes" in prompt
-    _, _, native_contract = make_context(DATA["original_text"], "overwrite")
-    assert "Keep all still-valid existing constraints" in native_contract
-
-
-@pytest.mark.parametrize(
-    "original,start,end,full_line",
-    [
-        ("first\nlast", 1, 1, True),
-        ("first\nlast", 2, 2, False),
-        ("first\nlast", 1, 0, False),
-        ("first\nlast", 1, 2, False),
-        ("first\nlast", 3, 2, False),
-        ("first\r\nlast", 1, 1, False),
-    ],
-)
-def test_edit_example_has_a_literal_lf_only_for_complete_lf_lines(original, start, end, full_line):
-    from openviking.session.memory.extraction_output_protocol.python_protocol import _EDIT_EXAMPLE
-
-    data = {
-        "original_text": original,
-        "changes": [{"start_line": start, "end_line": end, "replacement_text": "new\n"}],
-    }
-    _, _, messages = build_messages(data, "edit", strict_method=True)
-    assert ("Whole-line replacement example" in messages[0]["content"]) == full_line
-    assert (_EDIT_EXAMPLE in messages[0]["content"]) != full_line
-    data["changes"][0]["replacement_text"] = "different"
-    _, _, changed = build_messages(data, "edit", strict_method=True)
-    assert changed[0] == messages[0]
-
-
-def test_full_line_edit_example_copies_replacement_into_a_local_before_search():
-    import ast
-
-    data = {
-        "original_text": "# old\n" + ORIGINAL,
-        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n# next\n"}],
-    }
-    prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
-    example = prompt.split("Whole-line replacement example", 1)[1].split("```python\n", 1)[1]
-    example = example.split("\n```", 1)[0]
-    tree = ast.parse(example)
-    assert tree.body[0].targets[0].id == "replacement_1"
-    assert ast.literal_eval(tree.body[0].value) == "# new\n# next\n"
-    assert "replacement_1 = (\n" in example
-    assert "one per replacement_text line" in prompt
-    assert "Copy every supplied line exactly once; do not add lines." in prompt
-    call = tree.body[1].value
-    kwargs = {item.arg: item.value for item in call.keywords}
-    assert ast.literal_eval(kwargs["search"]) == "# old\n"
-    assert isinstance(kwargs["replace"], ast.Name)
-    assert kwargs["replace"].id == "replacement_1"
-    assert "do not merge original text into it" in prompt
-    assert prompt.index("First copy replacement_text verbatim") < prompt.index("## Output Format")
-    assert prompt.count("First copy replacement_text verbatim") == 1
-
-
 @pytest.mark.asyncio
-async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk():
-    data = {
-        "original_text": "# old\n" + ORIGINAL,
-        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n# next\n"}],
-    }
-    protocol, context, messages = build_messages(data, "edit", strict_method=True)
-    example = messages[0]["content"].split("Whole-line replacement example", 1)[1]
-    code = example.split("```python\n", 1)[1].split("```", 1)[0]
-    result = await execute_program(
-        code.replace("obj.content", "experience.content") + "\nsdk.commit()",
-        protocol,
-        context,
-        required_method="edit",
-    )
-    assert result["error"] is None
-    assert result["after"] == "# new\n# next\n" + ORIGINAL
-
-
-@pytest.mark.parametrize(
-    "start,end,label",
-    [
-        (1, 0, "INSERT before original line 1"),
-        (3, 3, "REPLACE original lines 3-3 (inclusive)"),
-        (1, 2, "REPLACE original lines 1-2 (inclusive)"),
-    ],
-)
-def test_operation_labels_explain_existing_ranges_without_changing_the_task(start, end, label):
-    data = copy.deepcopy(DATA)
-    data["changes"] = [{"start_line": start, "end_line": end, "replacement_text": "new\n"}]
-    before = copy.deepcopy(data)
-    _, _, edit = build_messages(data, "edit", strict_method=True)
-    _, _, sed = build_messages(data, "sed", strict_method=True)
-    _, _, overwrite = build_messages(data, "overwrite", strict_method=True)
-    assert f"Requested operations: {label}." in edit[0]["content"]
-    assert f"Requested operations: {label}." in overwrite[0]["content"]
-    assert "Requested operations:" not in sed[0]["content"]
-    assert edit[1] == sed[1] == overwrite[1]
-    assert data == before
-
-
-@pytest.mark.asyncio
-async def test_linewise_edit_guidance_preserves_empty_string_replacements():
+async def test_local_empty_string_replacement_uses_existing_sdk():
     data = {
         "original_text": "# old\n" + ORIGINAL,
         "changes": [{"start_line": 1, "end_line": 1, "replacement_text": ""}],
     }
-    protocol, context, messages = build_messages(data, "edit", strict_method=True)
-    assert "Use an empty string for empty replacement_text." in messages[0]["content"]
+    protocol, context, _ = build_messages(data, "edit", strict_method=True)
     result = await execute_program(
         "replacement = ''\n"
         "experience.content.edit(search='# old\\n', replace=replacement)\n"
@@ -759,39 +431,65 @@ async def test_linewise_edit_guidance_preserves_empty_string_replacements():
     assert result["after"] == ORIGINAL
 
 
-@pytest.mark.parametrize(
-    "ranges,has_insertion",
-    [([(1, 1)], False), ([(1, 0)], True), ([(1, 0), (3, 3)], True), ([(1, 1), (3, 3)], False)],
-)
-def test_edit_comment_rule_moves_after_anchor_guidance_only_for_replacements(ranges, has_insertion):
-    data = copy.deepcopy(DATA)
-    data["changes"] = [
-        {"start_line": start, "end_line": end, "replacement_text": "new\n"} for start, end in ranges
-    ]
-    prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
-    comment_rule = (
-        "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
-        "even if it labels unchanged code following the range.\n"
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+@pytest.mark.parametrize("strict", [False, True])
+def test_eval_uses_complete_production_contract_verbatim(mode, strict):
+    from tests.eval_edit_sed import INSTRUCTION, PERMISSIVE_EDITOR_RULE
+
+    protocol, context, messages = build_messages(DATA, mode, strict_method=strict)
+    instruction = INSTRUCTION
+    if strict or mode == "overwrite":
+        method = "edit()/drop()" if mode == "edit" else mode + "()"
+        instruction = instruction.replace(
+            PERMISSIVE_EDITOR_RULE,
+            f"This baseline requires ONLY experience.content.{method} for writing. "
+            "Other editor methods documented in the generic SDK contract are NOT allowed "
+            "for this task. Do not switch methods when an edit is difficult.\n",
+        )
+    assert messages[0]["content"] == (
+        instruction
+        + "\n"
+        + protocol.render_contract(context)
+        + "\n"
+        + protocol.render_binding_index()
     )
-    assert prompt.count(comment_rule) == 1
-    assert (prompt.index(comment_rule) < prompt.index("For insertion, include")) == has_insertion
-    assert prompt.index(comment_rule) < prompt.index("## Output Format")
 
 
 @pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
-@pytest.mark.parametrize("insertion", [False, True])
-def test_shared_comment_rule_is_scoped_to_overwrite_replacements(mode, insertion):
-    data = copy.deepcopy(DATA)
-    data["changes"] = [
-        {"start_line": 1, "end_line": 0 if insertion else 1, "replacement_text": "# new\n"}
+def test_production_contract_changes_reach_eval_without_a_second_prompt_copy(monkeypatch, mode):
+    from openviking.session.memory.extraction_output_protocol.python_protocol import (
+        PythonExtractionOutputProtocol,
+    )
+
+    original = PythonExtractionOutputProtocol.render_contract
+    marker = "PRODUCTION_CONTRACT_REGRESSION_SENTINEL"
+
+    def render(protocol, context):
+        return original(protocol, context) + "\n" + marker
+
+    monkeypatch.setattr(PythonExtractionOutputProtocol, "render_contract", render)
+    _, _, messages = build_messages(DATA, mode, strict_method=True)
+    assert messages[0]["content"].count(marker) == 1
+
+
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+def test_eval_does_not_compute_private_editor_hints_from_the_task(mode):
+    _, _, baseline = build_messages(DATA, mode, strict_method=True)
+    changed = copy.deepcopy(DATA)
+    changed["original_text"] = "first\nlast"
+    changed["changes"] = [
+        {"start_line": 2, "end_line": 1, "replacement_text": "prefix\n"},
+        {"start_line": 2, "end_line": 2, "replacement_text": "replacement"},
     ]
-    prompt = build_messages(data, mode, strict_method=True)[2][0]["content"]
-    comment_rule = (
-        "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
-        "even if it labels unchanged code following the range.\n"
-    )
-    assert prompt.count(comment_rule) == int(
-        mode == "edit" or (mode == "overwrite" and not insertion)
-    )
-    if mode == "overwrite" and not insertion:
-        assert prompt.index(comment_rule) > prompt.index("Slicing and + add no separators")
+    original = copy.deepcopy(changed)
+    _, _, messages = build_messages(changed, mode, strict_method=True)
+    assert messages[0] == baseline[0]
+    assert messages[1] != baseline[1]
+    assert changed == original
+    for private_hint in (
+        "Original character slices",
+        "Original selected-line terminators",
+        "Original source_text trailing LF count",
+        "Requested operations:",
+    ):
+        assert private_hint not in messages[0]["content"]

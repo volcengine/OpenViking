@@ -450,3 +450,23 @@ async def test_batch_sed_keeps_atomicity_and_original_field_precondition():
     operations, error = protocol.parse(f"preferences_1.content.sed({bad_script!r})", context)
     assert operations is None and error
     assert context.read_file_contents[URI].plain_content() == original
+
+
+@pytest.mark.asyncio
+async def test_production_sed_contract_describes_and_executes_native_batch_example():
+    original = "one\nold\nthree\nfour\nfive"
+    protocol, context = _bound(original)
+    contract = protocol.render_contract(context)
+    assert "No addresses, multiple commands" not in contract
+    assert "positive integer before s" in contract
+    assert "distinct positive input-line addresses" in contract
+    assert "Range addresses, semicolon-separated commands, file access, exec" in contract
+    assert "separate commands with real newlines" in contract
+    example = contract.split("Batch example (replace obj with a bound memory): ", 1)[1]
+    example = example.split("\nOnly existing PATCH", 1)[0]
+    program = example.replace("obj.content", "preferences_1.content") + "\nsdk.commit()"
+    operations, error = protocol.parse(program, context)
+    assert error is None
+    candidate = await PatchOp(FieldType.STRING).apply_checked(original, _content_patch(operations))
+    assert candidate == "one\nnew\nthree\nfour\nprefix\nfive"
+    assert context.read_file_contents[URI].plain_content() == original
