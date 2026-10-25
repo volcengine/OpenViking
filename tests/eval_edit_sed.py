@@ -242,6 +242,19 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "even if it labels unchanged code following the range.\n"
             )
             source_lines = physical_lines(data["original_text"])
+            if (
+                source_lines
+                and not source_lines[-1].endswith("\n")
+                and any(
+                    change["start_line"] <= change["end_line"] == len(source_lines)
+                    for change in data["changes"]
+                )
+            ):
+                rule += (
+                    "The original final line has no terminating LF. When a search reaches EOF, "
+                    "do not append an LF to it. Preserve replacement_text's own final LF "
+                    "independently; it need not match search's ending.\n"
+                )
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
                 and 1 <= change["start_line"] <= len(source_lines)
