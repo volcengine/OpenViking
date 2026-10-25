@@ -1307,3 +1307,63 @@ async def test_deleting_task_releases_retained_work_status(monkeypatch):
     assert (await tracker.build_queue_status("first", **OWNER))["Semantic"]["processed"] == 0
     assert await tracker.get("second", **OWNER) is None
     assert await tracker.get("foreign", **foreign) is not None
+
+
+def test_record_outcome_retains_only_enqueue_markers_in_auth():
+    """Task stores must drop credential state once an outcome is recorded.
+
+    task.auth carries the credential state a task needed while running
+    (git-http / feishu tokens). The persistent file store's record_outcome
+    keeps only the enqueue bookkeeping markers; the MySQL path used to write
+    the full auth dict back, retaining credentials on finished tasks.
+    """
+    from openviking.service.task_store_sql import _post_outcome_auth
+
+    auth = {
+        "basic_auth": {"user": "u", "password": "p"},
+        "enqueue_complete_work_ids": ["w1", "w2"],
+    }
+    retained = _post_outcome_auth(auth)
+    assert retained == {"enqueue_complete_work_ids": ["w1", "w2"]}
+    # The markers are a copy: later mutation of the row must not leak in.
+    assert retained["enqueue_complete_work_ids"] is not auth["enqueue_complete_work_ids"]
+
+    # Credentials without markers are dropped entirely; so are empty/absent auth.
+    assert _post_outcome_auth({"basic_auth": {"user": "u", "password": "p"}}) == {}
+    assert _post_outcome_auth({}) == {}
+    assert _post_outcome_auth(None) == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["complete", "error", "cancel"])
+@pytest.mark.parametrize("with_markers", [False, True])
+async def test_record_outcome_drops_persisted_credentials(task_stores, outcome, with_markers):
+    first, second = task_stores
+    writer = TaskTracker(first)
+    auth = {"basic_auth": {"user": "u", "password": "secret"}}
+    expected_auth = {}
+    if with_markers:
+        auth["enqueue_complete_work_ids"] = ["w1", "w2"]
+        expected_auth = {"enqueue_complete_work_ids": ["w1", "w2"]}
+    if outcome == "cancel":
+        expected_auth = auth
+    task = await writer.create("parse", auth=auth, **OWNER)
+    await writer.start(task.task_id, **OWNER)
+    # Keep the task open: finalization already clears normal terminal auth.
+    await writer.register_work(task.task_id, "running", "Semantic", **OWNER)
+    await writer.start_work(task.task_id, "running", **OWNER)
+    assert (await second.get_task(task.task_id, **OWNER)).auth == auth
+
+    result = await first.record_outcome(
+        task.task_id,
+        result={"done": True} if outcome == "complete" else None,
+        error="parse failed" if outcome == "error" else None,
+        resource_id=None,
+        cancelled=outcome == "cancel",
+        **OWNER,
+    )
+    assert result.is_applied
+    persisted = await second.get_task(task.task_id, **OWNER)
+    assert persisted is not None
+    assert persisted.status is (TaskStatus.CANCELLING if outcome == "cancel" else TaskStatus.RUNNING)
+    assert persisted.auth == expected_auth
