@@ -724,3 +724,22 @@ def test_operation_labels_explain_existing_ranges_without_changing_the_task(star
     assert "Requested operations:" not in sed[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
     assert data == before
+
+
+@pytest.mark.parametrize(
+    "ranges,has_insertion",
+    [([(1, 1)], False), ([(1, 0)], True), ([(1, 0), (3, 3)], True), ([(1, 1), (3, 3)], False)],
+)
+def test_edit_comment_rule_moves_after_anchor_guidance_only_for_replacements(ranges, has_insertion):
+    data = copy.deepcopy(DATA)
+    data["changes"] = [
+        {"start_line": start, "end_line": end, "replacement_text": "new\n"} for start, end in ranges
+    ]
+    prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
+    comment_rule = (
+        "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
+        "even if it labels unchanged code following the range.\n"
+    )
+    assert prompt.count(comment_rule) == 1
+    assert (prompt.index(comment_rule) < prompt.index("For insertion, include")) == has_insertion
+    assert prompt.index(comment_rule) < prompt.index("## Output Format")

@@ -231,16 +231,21 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
         if mode == "edit":
-            if any(change["end_line"] < change["start_line"] for change in data["changes"]):
+            has_insertion = any(
+                change["end_line"] < change["start_line"] for change in data["changes"]
+            )
+            if has_insertion:
                 rule += (
                     "Keep INSERT at the exact requested boundary, even if it splits an existing "
                     "code block. Do not move it to a neighboring blank line or the end of that "
                     "block.\n"
                 )
-            rule += (
+            comment_rule = (
                 "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
                 "even if it labels unchanged code following the range.\n"
             )
+            if has_insertion:
+                rule += comment_rule
             source_lines = physical_lines(data["original_text"])
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
@@ -271,6 +276,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "overlap another edit, combine those changes into one original-snapshot edit. "
                 "Preserve the specified final newline, including at EOF.\n"
             )
+            if not has_insertion:
+                rule += comment_rule
         elif mode == "sed":
             source_lines = physical_lines(data["original_text"])
             line_endings = []
