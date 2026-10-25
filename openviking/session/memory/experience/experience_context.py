@@ -263,7 +263,8 @@ For no change, return only `sdk.commit()`."""
                     "links",
                     "backlinks",
                     "success_trajectory_refs",
-                    "_content_line_offsets",
+                    "_content_line_starts",
+                    "_content_line_ends",
                 }
         existing_content = _existing_experience_message(
             self.target_uri,
@@ -376,11 +377,13 @@ def _trajectory_comparison_messages(payload: dict[str, Any]) -> list[dict[str, A
 def _experience_read_values(memory: MemoryFile) -> dict[str, Any]:
     """Prepare one trusted read; derived offsets are metadata, never stored memory fields."""
     content = memory.plain_content()
+    offsets = source_line_offsets(content)
     return {
         **memory.to_metadata(),
         "uri": memory.uri,
         "content": content,
-        "_content_line_offsets": source_line_offsets(content),
+        "_content_line_starts": [0, *offsets],
+        "_content_line_ends": offsets,
     }
 
 
@@ -390,7 +393,8 @@ def _experience_prefetch_code(target_uri: str, *, bind_content: bool) -> str:
     if bind_content:
         code += (
             "\noriginal_content = experience['content']"
-            "\noriginal_line_offsets = experience['_content_line_offsets']"
+            "\noriginal_line_starts = experience['_content_line_starts']"
+            "\noriginal_line_ends = experience['_content_line_ends']"
         )
     return code
 
@@ -417,15 +421,23 @@ def _existing_experience_message(
         if content_binding:
             header += (
                 "`original_content` is the exact raw string, without display prefixes. "
-                "`original_line_offsets` gives each physical line start plus EOF. For 1-based "
-                "inclusive lines a..b, use original_line_offsets[a-1] and original_line_offsets[b] "
-                "as the slice boundaries; for insertion use the same boundary twice. "
-                "Build the new value from unchanged original slices and replacement text. "
-                "Use slices of the SAME original for multiple edits; do not recopy it. "
-                "For example, replacing line 2 with new+LF uses "
-                "experience.content.overwrite(original_content[:original_line_offsets[1]] + "
-                "'''new\\n''' + original_content[original_line_offsets[2]:]). "
-                "Substitute the selected lines and actual replacement text.\n\n"
+                "`original_line_starts` and `original_line_ends` are arrays indexed directly by "
+                "1-based line numbers. For inclusive lines a..b, use original_line_starts[a] "
+                "and original_line_ends[b]; do not add or subtract 1. The same formula handles "
+                "insertion when b=a-1: starts[a] equals ends[b]. ends[0] is 0 and "
+                "starts[last_line+1] is EOF. "
+                "For a replacement of inclusive lines a..b by X, build "
+                "original_content[:original_line_starts[a]] + X + "
+                "original_content[original_line_ends[b]:]. The selected old lines are removed, "
+                "even when X starts with the same text. "
+                "For two ordered, disjoint changes a..b -> X and c..d -> Y, build "
+                "original_content[:original_line_starts[a]] + X + "
+                "original_content[original_line_ends[b]:original_line_starts[c]] + Y + "
+                "original_content[original_line_ends[d]:]. "
+                "X and Y are exact replacement strings, including their own line endings. "
+                "Use the SAME original for every slice; write the complete expression once "
+                "with experience.content.overwrite(...). Do not copy old selected lines or "
+                "add separators to the replacement.\n\n"
             )
         text = (
             header + "The existing memory was read. Each Content row shows line number, "

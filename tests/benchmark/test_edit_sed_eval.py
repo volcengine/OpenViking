@@ -119,11 +119,17 @@ async def test_real_prefetch_projects_source_only_for_existing_python_updates(
             source_line_offsets,
         )
 
+        assert protocol.get_memory_eval_bindings(context)["original_line_starts"] == [
+            0,
+            *source_line_offsets(ORIGINAL),
+        ]
         assert protocol.get_memory_eval_bindings(context)[
-            "original_line_offsets"
+            "original_line_ends"
         ] == source_line_offsets(ORIGINAL)
         assert sum(m["content"].count(render_source_index(ORIGINAL)) for m in messages) == 1
-        assert any("`original_line_offsets` gives" in m["content"] for m in messages)
+        assert any(
+            "`original_line_starts` and `original_line_ends`" in m["content"] for m in messages
+        )
         code = (
             "experience.content.overwrite(original_content.replace('old', 'new', 1))\nsdk.commit()"
         )
@@ -134,7 +140,9 @@ async def test_real_prefetch_projects_source_only_for_existing_python_updates(
         assert protocol.get_memory_eval_bindings(context)["original_content"] == ORIGINAL
         assert context.read_file_contents[URI].content == ORIGINAL
     else:
-        assert not any("`original_line_offsets` gives" in m["content"] for m in messages)
+        assert not any(
+            "`original_line_starts` and `original_line_ends`" in m["content"] for m in messages
+        )
         assert "original_content" not in protocol.render_binding_index()
         assert "original_content" not in codes[0]
 
@@ -165,15 +173,15 @@ async def test_source_index_can_execute_all_frozen_edits_without_copying_the_sou
         protocol, context, _ = build_messages(case["input"], "sed")
         pieces, cursor = [], 0
         for change in case["input"]["changes"]:
-            start, end = change["start_line"] - 1, change["end_line"]
+            start, end = change["start_line"], change["end_line"]
             pieces.extend(
                 [
-                    f"original_content[original_line_offsets[{cursor}]:original_line_offsets[{start}]]",
+                    f"original_content[original_line_ends[{cursor}]:original_line_starts[{start}]]",
                     quote_sdk_string(change["replacement_text"]),
                 ]
             )
             cursor = end
-        pieces.append(f"original_content[original_line_offsets[{cursor}]:]")
+        pieces.append(f"original_content[original_line_ends[{cursor}]:]")
         program = "experience.content.overwrite(" + " + ".join(pieces) + ")\nsdk.commit()"
         result = await execute_program(program, protocol, context)
         assert result["error"] is None, (case["id"], result["error"])

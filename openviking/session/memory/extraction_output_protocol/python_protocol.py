@@ -144,6 +144,8 @@ _CONTRACT_PREAMBLE = (
     "duplicate_1.delete(replacement=canonical). Never recreate or rebind an existing object "
     "with sdk.existing().",
     "",
+    "Each local variable can be assigned only once. Build the final value in one expression, "
+    "or use a fresh variable name for each intermediate value.",
     "Available write methods for this extraction:",
 )
 
