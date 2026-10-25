@@ -16,10 +16,11 @@ def split_content_lines(content: str) -> list[str]:
 
 
 def add_line_numbers(content: str, start_line: int = 1) -> str:
+    """Add display prefixes without changing LF/CRLF or the final empty line."""
     if not content:
         return ""
     return "\n".join(
-        f"{index + start_line}\t{line}" for index, line in enumerate(split_content_lines(content))
+        f"{index + start_line}\t{line}" for index, line in enumerate(content.split("\n"))
     )
 
 
@@ -44,8 +45,9 @@ def extract_start_line_number(content: str) -> Optional[int]:
 
 
 def strip_line_numbers(content: str, aggressive: bool = False) -> str:
+    """Remove display prefixes without changing line terminators."""
     pattern = _LINE_NUMBER_PREFIX_WITH_LEADING_SPACE_RE if aggressive else _LINE_NUMBER_PREFIX_RE
-    return "\n".join(pattern.sub("", line) for line in split_content_lines(content))
+    return "\n".join(pattern.sub("", line) for line in content.split("\n"))
 
 
 def every_line_has_line_numbers(content: str) -> bool:

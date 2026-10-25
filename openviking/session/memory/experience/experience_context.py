@@ -15,6 +15,7 @@ from openviking.session.memory.experience.feedback import action_feedback_for_co
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.tools import add_tool_call_pair_to_messages
 from openviking.session.memory.utils.line_numbers import (
+    add_line_numbers,
     every_line_has_line_numbers,
     strip_line_numbers,
 )
@@ -372,7 +373,12 @@ def _existing_experience_message(
         content = result["content"]
         if every_line_has_line_numbers(content):
             content = strip_line_numbers(content)
-        text = header + "The existing memory was read.\n\n## Content\n\n" + content
+        text = (
+            header + "The existing memory was read. "
+            "Each source line is prefixed with its 1-based number and a tab for display only; "
+            "these prefixes are not part of the stored text.\n\n## Content\n\n"
+            + add_line_numbers(content)
+        )
         feedback = action_feedback_for_content(
             result.get("action_feedback"), content, config=feedback_config
         )
