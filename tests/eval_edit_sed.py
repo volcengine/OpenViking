@@ -170,7 +170,7 @@ def make_context(original: str, mode: str):
 
 
 def selected_editor_contract(mode: str) -> str:
-    """Build the selected editor contract for this isolated text-edit benchmark."""
+    """Expose only the selected editor, reusing its production description verbatim."""
     overwrite_header = "### obj.field.overwrite(new_value)"
     edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
     if mode == "edit":
@@ -308,24 +308,10 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             if len(data["changes"]) > 1:
                 script_example += "\n" + r"5s@^@prefix\n@"
                 example_label = "Batch"
-            example_context = (
-                f"First-command example input line: {example_original!r}; "
-                f"replacement_text: {example_replacement!r}.\n"
-            )
-            if (
-                len(data["changes"]) == 1
-                and data["changes"][0]["start_line"] == data["changes"][0]["end_line"]
-                and source_terminators == {"LF"}
-            ):
-                example_source = "head\n" + example_original + "tail"
-                example_after = "head\n" + example_replacement + "tail"
-                example_context = (
-                    f"Single-command example source: {example_source!r}; "
-                    f"replacement_text: {example_replacement!r}; result: {example_after!r}.\n"
-                )
             rule += (
                 f"Original selected-line terminators: {', '.join(line_endings)}.\n"
-                f"{example_context}"
+                f"First-command example input line: {example_original!r}; "
+                f"replacement_text: {example_replacement!r}.\n"
                 f"{example_label} example: experience.content.sed(r'''{script_example}'''). "
                 "Each command occupies one physical script line, "
                 "including its final closing @. Within replacement text, write every LF as "
@@ -368,12 +354,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "start_1, end_1, etc., one assignment per variable, BEFORE writing source_text. "
                 "Do not estimate or recompute offsets, including with len or enumerate. "
                 "Use the supplied values, not the numbers in the syntax example. "
-                "Then copy the COMPLETE original content verbatim into source_text, without "
-                "display line numbers. Use adjacent plain triple-single-quoted literals in "
-                "parentheses, one per physical source line. Keep each line ending inside its "
-                "literal; a blank source line contributes an LF, not an empty string. "
-                "Adjacent literals add no separators. Use an empty string for empty original "
-                "content. "
+                "Then assign source_text to a string literal containing the COMPLETE original "
+                "content verbatim, without display line numbers. "
                 "Copy every original word, punctuation mark and whitespace character unchanged, "
                 "even when the wording is repetitive or awkward; "
                 "do not correct or clarify source_text. "
@@ -386,11 +368,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "```python\n"
                 "start_1 = 1\n"
                 "end_1 = 2\n"
-                "source_text = (\n"
-                "    '''ab\\n'''\n"
-                "    '''\\n'''\n"
-                "    '''cd'''\n"
-                ")\n"
+                "source_text = '''abc'''\n"
                 "experience.content.overwrite(source_text[:start_1] + '''X''' + source_text[end_1:])\n"
                 "```\n"
             )
