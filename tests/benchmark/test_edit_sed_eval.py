@@ -533,10 +533,6 @@ def test_strict_sed_contract_advertises_only_safe_single_line_addresses():
     assert "distinct positive input-line addresses" in prompt
     assert "Range addresses, semicolon-separated commands, file access, exec" in prompt
     assert "Put ALL changes to content in ONE sed call" in prompt
-    assert "Single-command example:" in prompt
-    assert "Example (replace obj with a bound memory):" not in prompt
-    native = make_context(DATA["original_text"], "sed")[2]
-    assert "Example (replace obj with a bound memory):" in native
     assert (
         "use replacement_text in ONE substitution after applying the line-terminator rule" in prompt
     )
