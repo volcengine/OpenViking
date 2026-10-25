@@ -662,6 +662,29 @@ def test_edit_example_has_a_literal_lf_only_for_complete_lf_lines(original, star
     assert changed[0] == messages[0]
 
 
+def test_full_line_edit_example_copies_replacement_into_a_local_before_search():
+    import ast
+
+    data = {
+        "original_text": "# old\n" + ORIGINAL,
+        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n"}],
+    }
+    prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
+    example = prompt.split("Whole-line replacement example", 1)[1].split("```python\n", 1)[1]
+    example = example.split("\n```", 1)[0]
+    tree = ast.parse(example)
+    assert tree.body[0].targets[0].id == "replacement_1"
+    assert ast.literal_eval(tree.body[0].value) == "# new\n"
+    call = tree.body[1].value
+    kwargs = {item.arg: item.value for item in call.keywords}
+    assert ast.literal_eval(kwargs["search"]) == "# old\n"
+    assert isinstance(kwargs["replace"], ast.Name)
+    assert kwargs["replace"].id == "replacement_1"
+    assert "do not merge original text into it" in prompt
+    assert prompt.index("First copy replacement_text verbatim") < prompt.index("## Output Format")
+    assert prompt.count("First copy replacement_text verbatim") == 1
+
+
 @pytest.mark.asyncio
 async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk():
     data = {
