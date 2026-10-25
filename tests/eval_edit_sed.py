@@ -269,9 +269,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "or renumber comments. For insertion, include a unique "
                 "unchanged adjacent anchor in both search and replacement. If anchors would "
                 "overlap another edit, combine those changes into one original-snapshot edit. "
-                "Preserve exactly the leading and trailing linefeeds in replacement_text, "
-                "including zero. Do not add or remove them for Python quote formatting, "
-                "including at EOF.\n"
+                "Preserve the specified final newline, including at EOF.\n"
             )
         elif mode == "sed":
             source_lines = physical_lines(data["original_text"])
