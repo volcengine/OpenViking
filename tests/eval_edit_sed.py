@@ -252,10 +252,13 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 example = (
                     "Whole-line replacement example (the source line ends in LF; "
                     "use an actual existing-object binding instead of obj):\n"
+                    "First copy replacement_text verbatim into a fresh string variable. "
+                    "Use that variable alone as replace; do not merge original text into it.\n"
                     "```python\n"
-                    "obj.content.edit(search={}, replace={})\n"
+                    "replacement_1 = {}\n"
+                    "obj.content.edit(search={}, replace=replacement_1)\n"
                     "```"
-                ).format(quote_sdk_string("# old\n"), quote_sdk_string("# new\n"))
+                ).format(quote_sdk_string("# new\n"), quote_sdk_string("# old\n"))
                 contract = contract.replace(_EDIT_EXAMPLE, example)
             rule += (
                 "For each requested nonempty line range, search for the COMPLETE original range, "
