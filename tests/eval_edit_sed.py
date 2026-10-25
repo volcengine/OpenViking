@@ -251,25 +251,16 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             ):
                 rule += (
                     "First copy replacement_text verbatim into a fresh string variable. "
-                    "Use adjacent string literals in parentheses, one per replacement_text line; "
-                    "preserve each line ending and do not use commas. "
                     "Use that variable alone as replace; do not merge original text into it.\n"
                 )
                 example = (
                     "Whole-line replacement example (the source line ends in LF; "
                     "use an actual existing-object binding instead of obj):\n"
                     "```python\n"
-                    "replacement_1 = (\n"
-                    "    {}\n"
-                    "    {}\n"
-                    ")\n"
+                    "replacement_1 = {}\n"
                     "obj.content.edit(search={}, replace=replacement_1)\n"
                     "```"
-                ).format(
-                    quote_sdk_string("# new\n"),
-                    quote_sdk_string("# next\n"),
-                    quote_sdk_string("# old\n"),
-                )
+                ).format(quote_sdk_string("# new\n"), quote_sdk_string("# old\n"))
                 contract = contract.replace(_EDIT_EXAMPLE, example)
             rule += (
                 "For each requested nonempty line range, search for the COMPLETE original range, "
