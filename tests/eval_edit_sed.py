@@ -22,7 +22,6 @@ from openviking.session.memory.extraction_output_protocol.python_protocol import
     _CONTRACT_PREAMBLE,
     _EDIT_EXAMPLE,
     _FIELD_WRITE_METHODS,
-    _NESTED_STRING_GUIDANCE,
     _SED_FIELD_WRITE_METHODS,
     _extract_python_code,
     quote_sdk_string,
@@ -175,14 +174,7 @@ def selected_editor_contract(mode: str) -> str:
     overwrite_header = "### obj.field.overwrite(new_value)"
     edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
     if mode == "edit":
-        methods = (
-            "For every string literal in the outer SDK program, including local string values "
-            "and search/replace/text arguments, use plain triple-single-quoted Python strings "
-            "('''...''').",
-            _NESTED_STRING_GUIDANCE,
-            *_FIELD_WRITE_METHODS[:edit_overwrite],
-            *_FIELD_WRITE_METHODS[-1:],
-        )
+        methods = _FIELD_WRITE_METHODS[:edit_overwrite] + _FIELD_WRITE_METHODS[-1:]
     elif mode == "sed":
         methods = _SED_FIELD_WRITE_METHODS[: _SED_FIELD_WRITE_METHODS.index(overwrite_header)]
         methods = tuple(

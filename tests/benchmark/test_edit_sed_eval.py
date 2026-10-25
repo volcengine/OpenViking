@@ -795,26 +795,3 @@ def test_shared_comment_rule_is_scoped_to_overwrite_replacements(mode, insertion
     )
     if mode == "overwrite" and not insertion:
         assert prompt.index(comment_rule) > prompt.index("Slicing and + add no separators")
-
-
-@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
-def test_edit_reuses_native_quoting_for_local_strings_without_generic_json_contract(mode):
-    from openviking.session.memory.extraction_output_protocol.python_protocol import (
-        _JSON_STRING_GUIDANCE,
-        _NESTED_STRING_GUIDANCE,
-    )
-
-    _, _, messages = build_messages(DATA, mode, strict_method=True)
-    prompt = messages[0]["content"]
-    directive = (
-        "For every string literal in the outer SDK program, including local string values "
-        "and search/replace/text arguments, use plain triple-single-quoted Python strings "
-        "('''...''')."
-    )
-    assert (directive in prompt) == (mode == "edit")
-    assert prompt.count(_NESTED_STRING_GUIDANCE) == int(mode in ("edit", "overwrite"))
-    assert (_JSON_STRING_GUIDANCE in prompt) == (mode == "overwrite")
-    if mode == "edit":
-        assert prompt.index(directive) < prompt.index("### obj.field.edit")
-        assert "Do not rewrite embedded content to enforce this convention." in prompt
-    assert messages[1] == build_messages(DATA, "overwrite", strict_method=True)[2][1]
