@@ -300,7 +300,9 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     ending = "NO_SOURCE_LINE"
                 line_endings.append(f"{line}={ending}")
                 source_terminators.add(ending)
-            script_example = r"2s@^.*$@alpha\nbeta"
+            example_original = "# 1. Old" + ("" if source_terminators == {"NONE"} else "\n")
+            example_replacement = "# 2. New\n# 3. Next\n"
+            script_example = r"2s@^.*$@# 2. New\n# 3. Next"
             script_example += r"\n@" if source_terminators == {"NONE"} else "@"
             example_label = "Single-command"
             if len(data["changes"]) > 1:
@@ -308,6 +310,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 example_label = "Batch"
             rule += (
                 f"Original selected-line terminators: {', '.join(line_endings)}.\n"
+                f"First-command example input line: {example_original!r}; "
+                f"replacement_text: {example_replacement!r}.\n"
                 f"{example_label} example: experience.content.sed(r'''{script_example}'''). "
                 "Each command occupies one physical script line, "
                 "including its final closing @. Within replacement text, write every LF as "
