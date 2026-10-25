@@ -241,6 +241,12 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
                 "even if it labels unchanged code following the range.\n"
             )
+            if any(change["end_line"] >= change["start_line"] for change in data["changes"]):
+                rule += (
+                    "For REPLACE operations only: "
+                    "First copy replacement_text verbatim into a fresh string variable. "
+                    "Use that variable alone as replace; do not merge original text into it.\n"
+                )
             source_lines = physical_lines(data["original_text"])
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
@@ -249,10 +255,6 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 and not source_lines[change["start_line"] - 1].endswith("\r\n")
                 for change in data["changes"]
             ):
-                rule += (
-                    "First copy replacement_text verbatim into a fresh string variable. "
-                    "Use that variable alone as replace; do not merge original text into it.\n"
-                )
                 example = (
                     "Whole-line replacement example (the source line ends in LF; "
                     "use an actual existing-object binding instead of obj):\n"
