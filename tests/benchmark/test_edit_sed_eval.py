@@ -673,11 +673,20 @@ def test_full_line_edit_example_copies_replacement_into_a_local_before_search():
     example = prompt.split("Whole-line replacement example", 1)[1].split("```python\n", 1)[1]
     example = example.split("\n```", 1)[0]
     tree = ast.parse(example)
+    assert len(tree.body) == 2
+    before = ast.literal_eval(example.split("# Before: ", 1)[1].splitlines()[0])
+    after = ast.literal_eval(example.split("# After: ", 1)[1].splitlines()[0])
+    assert before == "# old\nkept()\n"
+    assert after == "# new\nkept()\n"
     assert tree.body[0].targets[0].id == "replacement_1"
     assert ast.literal_eval(tree.body[0].value) == "# new\n"
     call = tree.body[1].value
     kwargs = {item.arg: item.value for item in call.keywords}
     assert ast.literal_eval(kwargs["search"]) == "# old\n"
+    assert (
+        before.replace(ast.literal_eval(kwargs["search"]), ast.literal_eval(tree.body[0].value))
+        == after
+    )
     assert isinstance(kwargs["replace"], ast.Name)
     assert kwargs["replace"].id == "replacement_1"
     assert "do not merge original text into it" in prompt
