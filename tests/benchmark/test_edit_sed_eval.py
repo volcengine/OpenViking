@@ -393,7 +393,7 @@ def test_overwrite_local_string_example_stays_in_existing_method_scope():
     assert [(node.targets[0].id, ast.literal_eval(node.value)) for node in tree.body[:3]] == [
         ("start_1", 1),
         ("end_1", 2),
-        ("source_text", "abc"),
+        ("source_text", "ab\n\ncd"),
     ]
     assert isinstance(tree.body[3].value.args[0], ast.BinOp)
     assert "BEFORE writing source_text" in prompt
@@ -608,13 +608,26 @@ def test_sed_primary_example_preserves_the_same_target_lf_with_both_source_endin
     script = ast.literal_eval(ast.parse(example).body[0].value.args[0])
     assert substitute(data["original_text"], script) == "one\n# 2. New\n# 3. Next\n"
     prompt = messages[0]["content"]
-    example_input = prompt.split("First-command example input line: ", 1)[1]
-    source_literal, replacement_literal = example_input.split("; replacement_text: ", 1)
-    original = ast.literal_eval(source_literal)
-    replacement = ast.literal_eval(replacement_literal.split(".\nSingle-command example: ", 1)[0])
-    assert original == "# 1. Old" + terminator
+    if terminator:
+        example_input = prompt.split("Single-command example source: ", 1)[1]
+        source_literal, rest = example_input.split("; replacement_text: ", 1)
+        replacement_literal, result_literal = rest.split("; result: ", 1)
+        original = ast.literal_eval(source_literal)
+        replacement = ast.literal_eval(replacement_literal)
+        after = ast.literal_eval(result_literal.split(".\nSingle-command example: ", 1)[0])
+        assert original == "head\n# 1. Old\ntail"
+        assert after == "head\n# 2. New\n# 3. Next\ntail"
+        assert substitute(original, script) == after
+    else:
+        example_input = prompt.split("First-command example input line: ", 1)[1]
+        source_literal, replacement_literal = example_input.split("; replacement_text: ", 1)
+        original = ast.literal_eval(source_literal)
+        replacement = ast.literal_eval(
+            replacement_literal.split(".\nSingle-command example: ", 1)[0]
+        )
+        assert original == "# 1. Old"
+        assert substitute("one\n" + original, script) == "one\n" + replacement
     assert replacement == "# 2. New\n# 3. Next\n"
-    assert substitute("one\n" + original, script) == "one\n" + replacement
     data["changes"][0]["replacement_text"] = "different"
     assert build_messages(data, "sed", strict_method=True)[2][0] == messages[0]
 
@@ -795,3 +808,57 @@ def test_shared_comment_rule_is_scoped_to_overwrite_replacements(mode, insertion
     )
     if mode == "overwrite" and not insertion:
         assert prompt.index(comment_rule) > prompt.index("Slicing and + add no separators")
+
+
+@pytest.mark.parametrize(
+    "ranges,expected",
+    [([(1, 1)], True), ([(2, 2)], False), ([(1, 0)], False), ([(1, 1), (2, 2)], False)],
+)
+def test_sed_full_context_example_only_applies_to_one_lf_replacement(ranges, expected):
+    data = {
+        "original_text": "first\nlast",
+        "changes": [
+            {"start_line": start, "end_line": end, "replacement_text": "new\n"}
+            for start, end in ranges
+        ],
+    }
+    before = copy.deepcopy(data)
+    prompt = build_messages(data, "sed", strict_method=True)[2][0]["content"]
+    assert ("Single-command example source:" in prompt) == expected
+    data["changes"][0]["replacement_text"] = "different\n\n"
+    assert build_messages(data, "sed", strict_method=True)[2][0]["content"] == prompt
+    assert before["original_text"] == data["original_text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["\n", "", None])
+async def test_overwrite_linewise_source_preserves_blank_lines_endings_and_offsets(ending):
+    from openviking.session.memory.extraction_output_protocol.python_protocol import (
+        quote_sdk_string,
+    )
+    from tests.eval_edit_sed import physical_lines
+
+    original = (
+        ORIGINAL.replace("\nready", "\n\nready", 1).rstrip("\n") + ending
+        if ending is not None
+        else ""
+    )
+    old = 'note = tell("old")' if original else ""
+    new = 'note = tell("new")' if original else ORIGINAL
+    start = original.index(old)
+    end = start + len(old)
+    lines = physical_lines(original)
+    source_literal = (
+        "(\n" + "\n".join(quote_sdk_string(line) for line in lines) + "\n)"
+        if lines
+        else quote_sdk_string("")
+    )
+    code = (
+        f"start_1 = {start}\nend_1 = {end}\nsource_text = {source_literal}\n"
+        f"experience.content.overwrite(source_text[:start_1] + {quote_sdk_string(new)} "
+        "+ source_text[end_1:])\nsdk.commit()"
+    )
+    protocol, context, _ = make_context(original, "overwrite")
+    result = await execute_program(code, protocol, context, required_method="overwrite")
+    assert result["error"] is None
+    assert result["after"] == original[:start] + new + original[end:]
