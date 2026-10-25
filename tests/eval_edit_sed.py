@@ -14,7 +14,6 @@ from pathlib import Path
 from time import perf_counter
 
 from openviking.session.memory.dataclass import MemoryField, MemoryFile, MemoryTypeSchema
-from openviking.session.memory.experience.experience_context import _experience_prefetch_code
 from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputContext,
     create_extraction_output_protocol,
@@ -156,15 +155,14 @@ def make_context(original: str, mode: str, *, strict_method: bool = False):
         context,
         call_id="frozen_source",
         tool_name="eval",
-        params={"code": _experience_prefetch_code(URI, bind_content=True)},
+        params={"code": f"experience = sdk.read(uri={URI!r})"},
         result={
             "experience": {
                 "uri": URI,
                 "memory_type": "experiences",
                 "page_id": page_id,
                 "content": original,
-            },
-            "original_content": original,
+            }
         },
         source="offline benchmark snapshot",
     )

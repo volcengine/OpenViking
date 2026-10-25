@@ -242,13 +242,7 @@ For no change, return only `sdk.commit()`."""
         )
         messages = _trajectory_comparison_messages(payload)
         self._allowed_memory_read_uris.add(self.target_uri)
-        code = _experience_prefetch_code(
-            self.target_uri,
-            bind_content=(
-                self.exp_oid is not None
-                and get_openviking_config().memory.extraction_output_format == "python"
-            ),
-        )
+        code = f"experience = sdk.read(uri={self.target_uri!r})"
         result = await self._eval_memory(code)
         experience = result.get("experience") if isinstance(result, dict) else None
         if isinstance(experience, dict):
@@ -261,8 +255,6 @@ For no change, return only `sdk.commit()`."""
             self.target_uri,
             result.get("experience", result) if isinstance(result, dict) else result,
             feedback_config=get_openviking_config().memory.action_feedback,
-            content_binding=isinstance(result, dict)
-            and isinstance(result.get("original_content"), str),
         )
         # Present the target after the Case and before its execution evidence.
         model_messages = [
@@ -365,20 +357,8 @@ def _trajectory_comparison_messages(payload: dict[str, Any]) -> list[dict[str, A
     return messages
 
 
-def _experience_prefetch_code(target_uri: str, *, bind_content: bool) -> str:
-    """Read the fixed snapshot and, for Python updates, project its plain text via native eval."""
-    code = f"experience = sdk.read(uri={target_uri!r})"
-    if bind_content:
-        code += "\noriginal_content = experience['content']"
-    return code
-
-
 def _existing_experience_message(
-    target_uri: str,
-    result: Any,
-    *,
-    feedback_config: ActionFeedbackConfig | None = None,
-    content_binding: bool = False,
+    target_uri: str, result: Any, *, feedback_config: ActionFeedbackConfig | None = None
 ) -> str:
     header = (
         "# Existing Experience\n\n"
@@ -392,12 +372,6 @@ def _existing_experience_message(
         content = result["content"]
         if every_line_has_line_numbers(content):
             content = strip_line_numbers(content)
-        if content_binding:
-            header += (
-                "The full Content below is already available as the string variable "
-                "`original_content`. Derive a new value from this variable instead of copying "
-                "the original into a new string literal.\n\n"
-            )
         text = header + "The existing memory was read.\n\n## Content\n\n" + content
         feedback = action_feedback_for_content(
             result.get("action_feedback"), content, config=feedback_config
