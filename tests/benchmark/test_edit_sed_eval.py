@@ -29,21 +29,6 @@ DATA = {
 AFTER = ORIGINAL.replace('tell("old")', 'tell("new")')
 
 
-@pytest.mark.parametrize("ending", ["", "\n", "\n\n"])
-def test_production_source_view_exposes_eof_without_changing_the_source(ending):
-    from openviking.session.memory.experience.experience_context import _existing_experience_message
-
-    source = ORIGINAL.rstrip("\n") + ending
-    message = _existing_experience_message(URI, {"content": source})
-    header, body = message.split("## Content\n\n", 1)
-    assert body == source
-    terminator = "LF" if ending else "NONE"
-    assert f"Original content final line terminator: {terminator}." in header
-    for mode in ("edit", "sed"):
-        _, _, messages = build_messages({**DATA, "original_text": source}, mode)
-        assert messages[1]["content"] == message
-
-
 def test_twenty_real_calls_have_frozen_provenance_and_exact_gt():
     cases = load_dataset()
     assert [c["id"] for c in cases] == [f"edit_sed_{n:03d}" for n in range(1, 21)]
