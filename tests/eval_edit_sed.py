@@ -174,7 +174,12 @@ def selected_editor_contract(mode: str) -> str:
     overwrite_header = "### obj.field.overwrite(new_value)"
     edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
     if mode == "edit":
-        methods = _FIELD_WRITE_METHODS[:edit_overwrite] + _FIELD_WRITE_METHODS[-1:]
+        methods = (
+            "For search, replace and text arguments, use plain triple-single-quoted "
+            "Python strings ('''...''').",
+            *_FIELD_WRITE_METHODS[:edit_overwrite],
+            *_FIELD_WRITE_METHODS[-1:],
+        )
     elif mode == "sed":
         methods = _SED_FIELD_WRITE_METHODS[: _SED_FIELD_WRITE_METHODS.index(overwrite_header)]
         methods = tuple(
