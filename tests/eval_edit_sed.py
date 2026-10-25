@@ -250,7 +250,10 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
             if data["changes"] and all(
                 change["start_line"] == change["end_line"]
                 and 1 <= change["start_line"] <= len(source_lines)
-                and source_lines[change["start_line"] - 1].endswith("\n")
+                and (
+                    source_lines[change["start_line"] - 1].endswith("\n")
+                    or len(data["changes"]) == 1
+                )
                 and not source_lines[change["start_line"] - 1].endswith("\r\n")
                 for change in data["changes"]
             ):
@@ -262,8 +265,14 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     "Use an empty string for empty replacement_text. "
                     "Use that variable alone as replace; do not merge original text into it.\n"
                 )
+                source_ending = (
+                    "\n"
+                    if source_lines[data["changes"][0]["start_line"] - 1].endswith("\n")
+                    else ""
+                )
+                ending_label = "ends in LF" if source_ending else "has no final LF"
                 example = (
-                    "Whole-line replacement example (the source line ends in LF; "
+                    f"Whole-line replacement example (the source line {ending_label}; "
                     "use an actual existing-object binding instead of obj):\n"
                     "```python\n"
                     "replacement_1 = (\n"
@@ -275,7 +284,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 ).format(
                     quote_sdk_string("# new\n"),
                     quote_sdk_string("# next\n"),
-                    quote_sdk_string("# old\n"),
+                    quote_sdk_string("# old" + source_ending),
                 )
                 contract = contract.replace(_EDIT_EXAMPLE, example)
             rule += (
