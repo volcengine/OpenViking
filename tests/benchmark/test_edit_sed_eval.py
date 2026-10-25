@@ -562,6 +562,7 @@ def test_sed_target_terminators_are_read_from_source_not_replacement(line, endin
         ("old\nnext", "1s@^.*$@new@", "new\nnext"),
         ("old", r"1s@^.*$@new\n@", "new\n"),
         ("old\nnext", r"1s@^@prefix\n@", "prefix\nold\nnext"),
+        ("old\nnext", r"1s@^.*$@new\n@", "new\n\nnext"),
     ],
 )
 def test_sed_positive_terminator_examples_use_the_native_engine(original, script, expected):
@@ -795,3 +796,33 @@ def test_shared_comment_rule_is_scoped_to_overwrite_replacements(mode, insertion
     )
     if mode == "overwrite" and not insertion:
         assert prompt.index(comment_rule) > prompt.index("Slicing and + add no separators")
+
+
+@pytest.mark.parametrize(
+    "ranges,expected",
+    [
+        ([(1, 1)], True),
+        ([(2, 2)], False),
+        ([(1, 0)], False),
+        ([(1, 0), (2, 2)], False),
+        ([(1, 1), (2, 2)], True),
+    ],
+)
+def test_sed_separator_warning_only_describes_whole_lf_replacements(ranges, expected):
+    data = {
+        "original_text": "first\nlast",
+        "changes": [
+            {"start_line": start, "end_line": end, "replacement_text": "new\n\n"}
+            for start, end in ranges
+        ],
+    }
+    before = copy.deepcopy(data)
+    prompt = build_messages(data, "sed", strict_method=True)[2][0]["content"]
+    warning = (
+        "The retained LF already separates the replacement from the next original "
+        "line; do not add a formatting separator. "
+    )
+    assert prompt.count(warning) == int(expected)
+    for mode in ("edit", "overwrite"):
+        assert warning not in build_messages(data, mode, strict_method=True)[2][0]["content"]
+    assert data == before
