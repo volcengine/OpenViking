@@ -624,20 +624,7 @@ def test_sed_only_shows_terminator_rules_applicable_to_selected_source(lines, ha
     assert ("sed already supplies that line terminator" in prompt) == has_lf
     assert ("has no implicit line terminator" in prompt) == has_none
     assert (r"7s@^.*$@new\n@" in prompt) == has_none
-    assert "keep all inserted linefeeds" not in prompt
-
-
-@pytest.mark.parametrize(
-    "ranges,has_insertion",
-    [([], False), ([(3, 3)], False), ([(2, 1)], True), ([(2, 1), (3, 3)], True)],
-)
-def test_sed_insertion_lf_guidance_only_for_tasks_with_insertions(ranges, has_insertion):
-    data = copy.deepcopy(DATA)
-    data["changes"] = [
-        {"start_line": start, "end_line": end, "replacement_text": "new\n"} for start, end in ranges
-    ]
-    prompt = build_messages(data, "sed", strict_method=True)[2][0]["content"]
-    assert ("For prefix insertion, keep all inserted linefeeds" in prompt) == has_insertion
+    assert "keep all inserted linefeeds" in prompt
 
 
 def test_strict_overwrite_does_not_judge_business_validity_of_requested_text():

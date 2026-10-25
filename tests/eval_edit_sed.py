@@ -322,13 +322,10 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     "immediately before the closing @. Example: replacement_text new\\n uses "
                     "7s@^.*$@new\\n@. "
                 )
-            if any(change["end_line"] < change["start_line"] for change in data["changes"]):
-                rule += (
-                    "For prefix insertion, keep all inserted linefeeds regardless of the original "
-                    "line terminator (e.g. 7s@^@prefix\\n@).\n"
-                )
-            else:
-                rule += "\n"
+            rule += (
+                "For prefix insertion, keep all inserted linefeeds regardless of the original "
+                "line terminator (e.g. 7s@^@prefix\\n@).\n"
+            )
         elif mode == "overwrite":
             rule += (
                 "First copy each supplied offset pair verbatim into separate integer variables "
