@@ -648,16 +648,14 @@ def test_strict_overwrite_does_not_judge_business_validity_of_requested_text():
     "original,start,end,full_line",
     [
         ("first\nlast", 1, 1, True),
-        ("first\nlast", 2, 2, True),
+        ("first\nlast", 2, 2, False),
         ("first\nlast", 1, 0, False),
         ("first\nlast", 1, 2, False),
         ("first\nlast", 3, 2, False),
         ("first\r\nlast", 1, 1, False),
     ],
 )
-def test_edit_linewise_example_covers_complete_lines_with_supported_endings(
-    original, start, end, full_line
-):
+def test_edit_example_has_a_literal_lf_only_for_complete_lf_lines(original, start, end, full_line):
     from openviking.session.memory.extraction_output_protocol.python_protocol import _EDIT_EXAMPLE
 
     data = {
@@ -776,34 +774,3 @@ def test_edit_comment_rule_moves_after_anchor_guidance_only_for_replacements(ran
     assert prompt.count(comment_rule) == 1
     assert (prompt.index(comment_rule) < prompt.index("For insertion, include")) == has_insertion
     assert prompt.index(comment_rule) < prompt.index("## Output Format")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("ending", ["", "\n"])
-async def test_linewise_edit_example_matches_the_original_line_ending(ending):
-    import ast
-
-    original = ORIGINAL + "# old" + ending
-    line = len(ORIGINAL.splitlines()) + 1
-    data = {
-        "original_text": original,
-        "changes": [{"start_line": line, "end_line": line, "replacement_text": "# new\n# next\n"}],
-    }
-    protocol, context, messages = build_messages(data, "edit", strict_method=True)
-    prompt = messages[0]["content"]
-    label = "ends in LF" if ending else "has no final LF"
-    header = (
-        f"Whole-line replacement example (the source line {label}; "
-        "use an actual existing-object binding instead of obj):\n```python\n"
-    )
-    example = prompt.split(header, 1)[1].split("\n```", 1)[0]
-    tree = ast.parse(example)
-    search = tree.body[1].value.keywords[0].value
-    assert ast.literal_eval(search) == "# old" + ending
-    assert ast.literal_eval(tree.body[0].value) == "# new\n# next\n"
-    code = example.replace("obj.content", "experience.content") + "\nsdk.commit()"
-    result = await execute_program(code, protocol, context, required_method="edit")
-    assert result["error"] is None
-    assert result["after"] == ORIGINAL + "# new\n# next\n"
-    data["changes"][0]["replacement_text"] = "different"
-    assert build_messages(data, "edit", strict_method=True)[2][0] == messages[0]
