@@ -170,7 +170,7 @@ def make_context(original: str, mode: str):
 
 
 def selected_editor_contract(mode: str) -> str:
-    """Build the selected editor contract for this isolated text-edit benchmark."""
+    """Expose only the selected editor, reusing its production description verbatim."""
     overwrite_header = "### obj.field.overwrite(new_value)"
     edit_overwrite = _FIELD_WRITE_METHODS.index(overwrite_header)
     if mode == "edit":
@@ -337,16 +337,6 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     "replacement_text if present: sed already supplies that line terminator. "
                     "Example: replacement_text new\\n uses 7s@^.*$@new@. "
                 )
-                if any(
-                    change["start_line"] == change["end_line"]
-                    and 1 <= change["start_line"] <= len(source_lines)
-                    and source_lines[change["start_line"] - 1].endswith("\n")
-                    for change in data["changes"]
-                ):
-                    rule += (
-                        "The retained LF already separates the replacement from the next original "
-                        "line; do not add a formatting separator. "
-                    )
             if "NONE" in source_terminators:
                 rule += (
                     "The selected line marked NONE has no implicit line terminator. Keep the "
