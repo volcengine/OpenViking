@@ -786,6 +786,7 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
         AgentExperienceContextProvider,
         _trajectory_model_content,
     )
+    from openviking.session.memory.utils.line_numbers import add_line_numbers
     from openviking.session.train import Case, Rubric, Trajectory
     from openviking.session.train.components.trajectory_observation import (
         TRAJECTORY_FORMAT,
@@ -855,7 +856,7 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
         for message in messages
         if message["content"].startswith("# Existing Experience")
     )
-    assert (old.content if existing else "File not found:") in experience_message
+    assert (add_line_numbers(old.content) if existing else "File not found:") in experience_message
     assert messages[0]["content"].startswith("# Case and Trajectory Batch\n")
     assert messages[1] == {"role": "user", "content": experience_message}
     assert messages[2] == {
