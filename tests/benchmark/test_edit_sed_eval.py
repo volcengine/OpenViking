@@ -312,7 +312,7 @@ def test_edit_range_guidance_is_method_specific_and_does_not_change_the_task():
     assert "For REPLACE, do not restore an in-range comment" in edit[0]["content"]
     assert "even if it labels unchanged code" in edit[0]["content"]
     assert "For REPLACE, do not restore" not in sed[0]["content"]
-    assert "For REPLACE, do not restore" not in overwrite[0]["content"]
+    assert "For REPLACE, do not restore" in overwrite[0]["content"]
     assert "COMPLETE original range" not in sed[0]["content"]
     assert "COMPLETE original range" not in overwrite[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
@@ -400,6 +400,8 @@ def test_overwrite_local_string_example_stays_in_existing_method_scope():
     assert "Do not estimate or recompute offsets" in prompt
     assert program_method(example) == "overwrite"
     assert "source_text is not prebound" in prompt
+    assert "punctuation mark and whitespace character unchanged" in prompt
+    assert "do not correct or clarify source_text" in prompt
     for mode in ("edit", "sed"):
         assert (
             "source_text is not prebound"
@@ -774,3 +776,22 @@ def test_edit_comment_rule_moves_after_anchor_guidance_only_for_replacements(ran
     assert prompt.count(comment_rule) == 1
     assert (prompt.index(comment_rule) < prompt.index("For insertion, include")) == has_insertion
     assert prompt.index(comment_rule) < prompt.index("## Output Format")
+
+
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+@pytest.mark.parametrize("insertion", [False, True])
+def test_shared_comment_rule_is_scoped_to_overwrite_replacements(mode, insertion):
+    data = copy.deepcopy(DATA)
+    data["changes"] = [
+        {"start_line": 1, "end_line": 0 if insertion else 1, "replacement_text": "# new\n"}
+    ]
+    prompt = build_messages(data, mode, strict_method=True)[2][0]["content"]
+    comment_rule = (
+        "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
+        "even if it labels unchanged code following the range.\n"
+    )
+    assert prompt.count(comment_rule) == int(
+        mode == "edit" or (mode == "overwrite" and not insertion)
+    )
+    if mode == "overwrite" and not insertion:
+        assert prompt.index(comment_rule) > prompt.index("Slicing and + add no separators")

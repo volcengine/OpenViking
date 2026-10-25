@@ -230,6 +230,10 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 for change in data["changes"]
             ]
             rule += "Requested operations: " + "; ".join(operations) + ".\n"
+            comment_rule = (
+                "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
+                "even if it labels unchanged code following the range.\n"
+            )
         if mode == "edit":
             has_insertion = any(
                 change["end_line"] < change["start_line"] for change in data["changes"]
@@ -240,10 +244,6 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     "code block. Do not move it to a neighboring blank line or the end of that "
                     "block.\n"
                 )
-            comment_rule = (
-                "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
-                "even if it labels unchanged code following the range.\n"
-            )
             if has_insertion:
                 rule += comment_rule
             source_lines = physical_lines(data["original_text"])
@@ -355,7 +355,11 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "Do not estimate or recompute offsets, including with len or enumerate. "
                 "Use the supplied values, not the numbers in the syntax example. "
                 "Then assign source_text to a string literal containing the COMPLETE original "
-                "content verbatim, without display line numbers. source_text is not prebound; "
+                "content verbatim, without display line numbers. "
+                "Copy every original word, punctuation mark and whitespace character unchanged, "
+                "even when the wording is repetitive or awkward; "
+                "do not correct or clarify source_text. "
+                "source_text is not prebound; "
                 "do not read experience.content or use an SDK read. Keep source_text unchanged. "
                 "Build the single overwrite value with slices of source_text plus the requested "
                 "replacement strings, in original change order. All offsets below address that "
@@ -391,6 +395,8 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                 "linefeeds. Do not trim a replacement string to match source_text's ending. "
                 "Slicing and + add no separators; the result's ending follows the pieces.\n"
             )
+            if any(change["end_line"] >= change["start_line"] for change in data["changes"]):
+                rule += comment_rule
         instruction = instruction.replace(PERMISSIVE_EDITOR_RULE, rule)
     request = (
         "Original experience.content (display line numbers only):\n"
