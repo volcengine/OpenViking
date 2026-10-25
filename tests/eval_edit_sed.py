@@ -156,18 +156,24 @@ def make_context(original: str, mode: str, *, strict_method: bool = False):
     read_values = _experience_read_values(context.read_file_contents[URI])
     read_values["page_id"] = page_id
     # Register the frozen read through the existing binding mechanism; do not execute a read.
-    protocol.render_tool_result_messages(
-        context,
+    prefetch_messages = []
+    add_tool_call_pair_to_messages(
+        prefetch_messages,
         call_id="frozen_source",
         tool_name="eval",
         params={"code": _experience_prefetch_code(URI, bind_content=True)},
         result={
-            "experience": {k: v for k, v in read_values.items() if k != "_content_line_offsets"},
+            "experience": {
+                k: v
+                for k, v in read_values.items()
+                if k not in {"_content_line_starts", "_content_line_ends"}
+            },
             "original_content": original,
-            "original_line_offsets": read_values["_content_line_offsets"],
+            "original_line_starts": read_values["_content_line_starts"],
+            "original_line_ends": read_values["_content_line_ends"],
         },
-        source="offline benchmark snapshot",
     )
+    protocol.render_prefetch_messages(prefetch_messages, context)
     return protocol, context, contract
 
 
