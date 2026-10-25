@@ -115,7 +115,8 @@ str(list_or_dict) as JSON. This convention does not change field validation or e
 
 _CONTRACT_PREAMBLE = (
     "## Output Format: restricted Python memory SDK",
-    "Return only Python code, optionally wrapped in one ```python code fence.",
+    "Return exactly one final program enclosed in one ```python code fence. "
+    "Do not output explanations, drafts, multiple code blocks, or native tool-call markup.",
     "The code is interpreted as a restricted DSL and cannot access Python modules, files, or the network.",
     "The final SDK program is write-only. To inspect memories, use the available native read-only tool before returning the program. Inside eval, each SDK read/search call must be assigned to a variable; never put read/search calls in the final program. Only the system may emit sdk.existing() or sdk.error().",
     "Never return memory content as bare Markdown; all changes must be arguments to SDK calls.",
