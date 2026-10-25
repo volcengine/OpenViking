@@ -25,7 +25,7 @@ edit＋drop＋overwrite 与 sed＋overwrite。模型可像生产一样选择方�
 
 - 系统消息由生产 `render_system_message()` 组成，不裁剪 SDK/schema，不计算测试专用偏移或换行提示。
 - 原文使用生产 `_existing_experience_message()` / `render_source_index()`：显示物理行号、半开字符区间和 LF/CRLF/NONE；前缀只是展示信息，不写入正文。
-- 绑定索引由 `ExtractLoop._call_llm()` 在最后一条 user 消息追加。Python 已有 Experience 的预取同时提供 `original_content` 与 `original_line_offsets`，来源于一次真实读取及其只读投影；JSON/缺失对象不提供这些程序变量。
+- 绑定索引由 `ExtractLoop._call_llm()` 在最后一条 user 消息追加。Python 已有 Experience 的预取同时提供 `original_content`、`original_line_starts` 与 `original_line_ends`，来源于一次真实读取及其只读投影；JSON/缺失对象不提供这些程序变量。
 - 正式模型运行从配置加载完整 Experience schema（含自定义模板）及 links 开关；参考运行用仓库内置 schema。
 - 输出上限统一调用生产 resolver：CLI 覆盖 > VLM 的 `max_tokens` > 32,768，不再为 overwrite 单设默认。
 - Thinking 默认采用 `memory.trajectory_experience_thinking`；`--no-thinking` / `--thinking` 只覆盖本轮，不改 ov.conf。
@@ -41,32 +41,40 @@ edit＋drop＋overwrite 与 sed＋overwrite。模型可像生产一样选择方�
 
 离线参考解中，edit 模式 20 题使用 edit；sed 模式 7 题使用原生 sed、13 题使用已允许的 overwrite。初始构建时，其中 5 条直接 sed 参考写法触发当时的扩张大小保护，另外 8 条插入/多位置修改未提供简单原生参考写法。**这不证明不存在其他合法 sed 解，也不是模型成绩。** `references.native_sed_probe` 保留直接参考的情况；评测程序不会拿参考 overwrite 替换模型的失败输出。
 
-## 已确认的生产原文索引方案（P09）
+## 已确认的生产原文索引方案（P13）
 
 辅助信息全部由生产公共层根据**同一份原文**生成，不读取题号、修改要求或 GT：
 
 - `original_content`：未经展示前缀修改的原文字符串。
-- `original_line_offsets`：LF 分隔的物理行起点，最后一项为 EOF；采用 Python 字符索引，不是 UTF-8 字节索引。
-- 展示每行的 `[start,end)` 及 `LF / CRLF / NONE`。不归一化 CRLF，不制造结尾的虚拟空行。
-- 替换 1-based 的 `a..b` 行，用 `offsets[a-1]` 和 `offsets[b]`；插入使用同一边界。新文本的首尾换行独立保留，不能从旧文本推定。
+- `original_line_starts` / `original_line_ends`：直接用 1-based 行号取得行首/行尾的 Python 字符索引，不让模型换算下标；不是 UTF-8 字节索引。
+- 展示每行的 `[start,end)` 及 `LF / CRLF / NONE`；保留 CRLF、Unicode 和无末尾 LF，不制造虚拟末行。
+- 替换 `a..b` 行：`original_content[:original_line_starts[a]] + replacement + original_content[original_line_ends[b]:]`。
+- 在 `a` 行前插入：两边都使用 `original_line_starts[a]`。多段修改从同一原文取片段；新文本首尾换行独立保留。
+- 评测的冻结读取走生产 `add_tool_call_pair_to_messages` → `render_prefetch_messages`，包含真实 JSON 序列化/解析，不直接注入私有 Python 对象。
 
-模型仍决定改哪里、改什么。程序可用原文切片构造完整新值，再调用已有 `overwrite`；没有新增 SDK 语法、放宽执行器保护或自动修补模型输出。原文只展示一次，索引绑定不重复展示整份原文。
+公共 SDK 提示要求每个局部变量只赋值一次、只返回一个最终 Python 程序；overwrite 复用已绑定原文，删掉鼓励重新抄写原文的旧说明和示例。未新增 SDK 语法、放宽解析/门禁、自动修补模型输出或修改题库。原文只展示一次，索引绑定不重复展示整份原文。
 
-固定 Lite `doubao-seed-2-1-lite-260915`、Thinking=False、40 并发、每题5次、各组100个样本：
+固定 Lite `doubao-seed-2-1-lite-260915`、temperature=0、Thinking=False、40 并发、每题5次、各组100个样本：
 
 | 版本 / 独立运行 | edit＋overwrite | sed＋overwrite |
 |---|---:|---:|
-| 原生产基线，第1次 | 40% | 61% |
-| 原生产基线，第2次 | 40% | 53% |
-| P09，第1次 | 77% | 90% |
-| P09，独立复测 | 67% | 87% |
+| 本轮当前工作区对照 CONTROL10 | 71% | 92% |
+| P11，第1次 | 99% | 97% |
+| P11，独立复测 | 99% | 98% |
+| P13，第1次 | 99% | 100% |
+| 同版本，独立复测 | 99% | 100% |
 
-P09 两次源代码签名、模型配置、200个对应请求及参数一致；400条模型输出已使用原生执行器重放核验，41个数据资产未变。**成功输出均走 overwrite＋原文切片，不是原生 sed 达到90%。** 首次耗时约68秒，复测约100秒。
+**所选 sed＋overwrite 配置已在同版本两次完整运行达到 ≥99%。成功输出实际使用 overwrite＋原文切片，不是原生 sed 达到该分数。** 两次每轮200个样本，均使用真实模型请求/原始响应，不补跑拼分。
 
-保留记录：`result/edit_sed_eval/production_optimization_20261025/P09_common_source_index/decision.json`。
-相关提交：`a972ad9490c1e2175c3da2fbd85760fa87cd94ca`。共享工作区有前置未提交集成，提交SHA单独不代表完整实测版本；两次运行的 `source_snapshot/` 和 `metadata.json` 记录实际源码。
+两次 34 个记录文件的源码签名、模型配置、200个对应请求及参数一致；400条模型输出已通过原生执行器重放核验，41个数据资产未变。673项核心回归通过。源码快照只记录相关实现文件，不是整份仓库：未列入原始 manifest 的公共 `line_numbers.py` 另存补充快照，并核对它与已提交的 P09 完全一致。
 
-历史 C80 的93/99/100使用 Code-preview、评测专用辅助/精简提示与单方法限制。原GT计分真实，但不能代表生产或未见任务成功率。P01—P07均未确认收益并已回滚；P08语法扩展草稿未跑模型即撤回。P09通过把源文辅助落入生产取得观测提升，仍不证明完整学习/repair链路或新任务泛化。
+保留记录：`result/edit_sed_eval/production_optimization_20261026/P13_unambiguous_source_and_insert/decision.json` 和 `final_verification.json`。
+首轮：`run_20261026_024848`；复测：`run_20261026_025007`。
+当前实验代码提交：`2ff18abdd7f087deeebc73224e3e4121a4e5e336`；P11 基础提交：`625c6d72b`。共享工作区还有前置未提交集成，单个 SHA 不代表完整实测版本；以各轮 `source_snapshot/`、补充快照、`metadata.json` 和原始请求/响应为证据。原 ov.conf 未修改。
+
+历史 P09 为77/90与67/87；CONTROL10包含其他任务之后的 schema/示例改动，所以本轮提升以71/92为对照，不把其他任务的收益计入本次。P10为91/95与87/92，未确认超过对照而回滚；P12为99/98，没有超过P11而回滚。保留 P11 和本次经过完整复测确认的增量。
+
+历史 C80 的93/99/100使用 Code-preview、评测专用辅助/精简提示与单方法限制，不能直接与当前配置组对比。**当前结果仍只是冻结20题的定向编辑组件评测，不是Tau2端到端准确率，也未证明未见任务泛化或完整学习/repair链路的收益。**
 
 ## 文件
 
