@@ -372,7 +372,13 @@ def _existing_experience_message(
         content = result["content"]
         if every_line_has_line_numbers(content):
             content = strip_line_numbers(content)
-        text = header + "The existing memory was read.\n\n## Content\n\n" + content
+        terminator = "LF" if content.endswith("\n") else "NONE"
+        text = (
+            header + "The existing memory was read.\n"
+            f"Original content final line terminator: {terminator}. "
+            "An edit may change this terminator; follow the replacement value.\n\n## Content\n\n"
+            + content
+        )
         feedback = action_feedback_for_content(
             result.get("action_feedback"), content, config=feedback_config
         )
