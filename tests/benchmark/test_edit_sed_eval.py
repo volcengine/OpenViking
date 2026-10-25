@@ -724,3 +724,28 @@ def test_operation_labels_explain_existing_ranges_without_changing_the_task(star
     assert "Requested operations:" not in sed[0]["content"]
     assert edit[1] == sed[1] == overwrite[1]
     assert data == before
+
+
+@pytest.mark.parametrize(
+    "ranges,has_insertion",
+    [
+        ([(1, 1)], False),
+        ([(1, 0)], True),
+        ([(1, 0), (3, 3)], True),
+        ([(1, 1), (3, 3)], False),
+    ],
+)
+def test_edit_anchor_guidance_is_only_for_requests_with_insertions(ranges, has_insertion):
+    data = copy.deepcopy(DATA)
+    data["changes"] = [
+        {"start_line": start, "end_line": end, "replacement_text": "new\n"} for start, end in ranges
+    ]
+    phrase = "For insertion, include a unique unchanged adjacent anchor"
+    messages = build_messages(data, "edit", strict_method=True)[2]
+    assert messages[0]["content"].count(phrase) == int(has_insertion)
+    assert "search for the COMPLETE original range" in messages[0]["content"]
+    assert "Preserve the specified final newline" in messages[0]["content"]
+    for mode in ("sed", "overwrite"):
+        other = build_messages(data, mode, strict_method=True)[2]
+        assert phrase not in other[0]["content"]
+        assert messages[1:] == other[1:]
