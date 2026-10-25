@@ -282,16 +282,51 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     ending = "NO_SOURCE_LINE"
                 line_endings.append(f"{line}={ending}")
                 source_terminators.add(ending)
-            script_example = r"2s@^.*$@alpha\nbeta"
-            script_example += r"\n@" if source_terminators == {"NONE"} else "@"
+            payload_example = r"alpha\nbeta"
+            if source_terminators == {"NONE"}:
+                payload_example += r"\n"
+            script_example = "2s@^.*$@" + payload_example + "@"
             example_label = "Single-command"
             if len(data["changes"]) > 1:
                 script_example += "\n" + r"5s@^@prefix\n@"
                 example_label = "Batch"
+            example_text = (
+                f"{example_label} example: experience.content.sed(r'''{script_example}'''). "
+            )
+            if len(data["changes"]) == 1:
+                change = data["changes"][0]
+                if (
+                    change["start_line"] == change["end_line"]
+                    and 1 <= change["start_line"] <= len(source_lines)
+                    and source_lines[change["start_line"] - 1].lstrip().startswith("#")
+                ):
+                    contract = contract.replace(
+                        "For the sed script ONLY, use a raw triple-single-quoted Python string: ",
+                        "Build the sed script from raw triple-single-quoted string literals, "
+                        "optionally through local strings and +: ",
+                    )
+                    contract = contract.replace(
+                        r"Example (replace obj with a bound memory): "
+                        r"obj.content.sed(r'''s/0\.55/0.50/''')",
+                        "Example (replace obj with a bound memory):\n```python\n"
+                        "payload = r'''0.50'''\n"
+                        r"obj.content.sed(r'''s/0\.55/''' + payload + r'''/''')"
+                        "\n```",
+                    )
+                    example_text = (
+                        "First assign an encoded copy of only replacement_text to a fresh raw "
+                        "string variable. Keep its raw literal on ONE physical Python line: "
+                        "use literal \\n for embedded linefeeds, and apply the selected source "
+                        "line's terminator rule below. Do not copy the matched original text "
+                        "into that payload.\n"
+                        "Single-command example:\n```python\n"
+                        f"payload = r'''{payload_example}'''\n"
+                        "experience.content.sed(r'''2s@^.*$@''' + payload + r'''@''')\n```\n"
+                    )
             rule += (
                 f"Original selected-line terminators: {', '.join(line_endings)}.\n"
-                f"{example_label} example: experience.content.sed(r'''{script_example}'''). "
-                "Each command occupies one physical script line, "
+                + example_text
+                + "Each command occupies one physical script line, "
                 "including its final closing @. Within replacement text, write every LF as "
                 "literal \\n. A real LF starts the next command only AFTER the closing @. "
                 "Prefer the requested original line number as an address before s. For example, "
