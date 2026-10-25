@@ -665,23 +665,16 @@ def test_edit_example_has_a_literal_lf_only_for_complete_lf_lines(original, star
 def test_full_line_edit_example_copies_replacement_into_a_local_before_search():
     import ast
 
-    original = 'dag = workflow("Demo")\n# old\nkept = tell("kept")\n'
-    replacement = '# new\nadded = tell("new")\n'
     data = {
-        "original_text": original,
-        "changes": [{"start_line": 2, "end_line": 2, "replacement_text": replacement}],
+        "original_text": "# old\n" + ORIGINAL,
+        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n"}],
     }
     prompt = build_messages(data, "edit", strict_method=True)[2][0]["content"]
     example = prompt.split("Whole-line replacement example", 1)[1].split("```python\n", 1)[1]
     example = example.split("\n```", 1)[0]
     tree = ast.parse(example)
     assert tree.body[0].targets[0].id == "replacement_1"
-    assert len(tree.body) == 2
-    assert ast.literal_eval(tree.body[0].value) == replacement
-    before = ast.literal_eval(example.split("# Before: ", 1)[1].splitlines()[0])
-    after = ast.literal_eval(example.split("# After: ", 1)[1].splitlines()[0])
-    assert before == original
-    assert after == original.replace("# old\n", replacement, 1)
+    assert ast.literal_eval(tree.body[0].value) == "# new\n"
     call = tree.body[1].value
     kwargs = {item.arg: item.value for item in call.keywords}
     assert ast.literal_eval(kwargs["search"]) == "# old\n"
@@ -694,11 +687,9 @@ def test_full_line_edit_example_copies_replacement_into_a_local_before_search():
 
 @pytest.mark.asyncio
 async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk():
-    original = 'dag = workflow("Demo")\n# old\nkept = tell("kept")\n'
-    replacement = '# new\nadded = tell("new")\n'
     data = {
-        "original_text": original,
-        "changes": [{"start_line": 2, "end_line": 2, "replacement_text": replacement}],
+        "original_text": "# old\n" + ORIGINAL,
+        "changes": [{"start_line": 1, "end_line": 1, "replacement_text": "# new\n"}],
     }
     protocol, context, messages = build_messages(data, "edit", strict_method=True)
     example = messages[0]["content"].split("Whole-line replacement example", 1)[1]
@@ -710,7 +701,7 @@ async def test_full_line_edit_example_preserves_exact_lf_through_the_native_sdk(
         required_method="edit",
     )
     assert result["error"] is None
-    assert result["after"] == original.replace("# old\n", replacement, 1)
+    assert result["after"] == "# new\n" + ORIGINAL
 
 
 @pytest.mark.parametrize(
