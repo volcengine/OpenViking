@@ -400,11 +400,11 @@ def test_overwrite_local_string_example_stays_in_existing_method_scope():
     assert "Do not estimate or recompute offsets" in prompt
     assert program_method(example) == "overwrite"
     assert "source_text is not prebound" in prompt
+    assert "do not correct or clarify source_text" in prompt
     for mode in ("edit", "sed"):
-        assert (
-            "source_text is not prebound"
-            not in build_messages(DATA, mode, strict_method=True)[2][0]["content"]
-        )
+        other_prompt = build_messages(DATA, mode, strict_method=True)[2][0]["content"]
+        assert "source_text is not prebound" not in other_prompt
+        assert "do not correct or clarify source_text" not in other_prompt
 
 
 @pytest.mark.parametrize(
