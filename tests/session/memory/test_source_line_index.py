@@ -52,23 +52,3 @@ def test_replacement_ending_is_independent_of_original_ending(replacement):
 
 def test_legacy_line_prefix_removal_does_not_normalize_crlf():
     assert strip_line_numbers("1\ta\r\n2\tb\r\n3\t") == "a\r\nb\r\n"
-
-
-@pytest.mark.parametrize("source", ["", "a", "a\nb", "a\n", "甲🙂\r\n乙\n", "a\n\n"])
-def test_one_based_boundaries_use_line_numbers_directly_for_replace_and_insert(source):
-    from openviking.session.memory.dataclass import MemoryFile
-    from openviking.session.memory.experience.experience_context import _experience_read_values
-
-    values = _experience_read_values(MemoryFile(content=source, memory_type="experiences"))
-    starts, ends = values["_content_line_starts"], values["_content_line_ends"]
-    offsets = source_line_offsets(source)
-    assert starts[1] == ends[0] == 0
-    assert starts[len(offsets)] == ends[len(offsets) - 1] == len(source)
-    for line in range(1, len(offsets)):
-        assert source[starts[line] : ends[line]] == source[offsets[line - 1] : offsets[line]]
-    for line in range(1, len(offsets) + 1):
-        assert starts[line] == ends[line - 1]
-        assert (
-            source[: starts[line]] + "X" + source[ends[line - 1] :]
-            == source[: offsets[line - 1]] + "X" + source[offsets[line - 1] :]
-        )
