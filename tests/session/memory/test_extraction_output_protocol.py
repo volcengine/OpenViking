@@ -786,6 +786,7 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
         AgentExperienceContextProvider,
         _trajectory_model_content,
     )
+    from openviking.session.memory.utils.line_numbers import render_source_index
     from openviking.session.train import Case, Rubric, Trajectory
     from openviking.session.train.components.trajectory_observation import (
         TRAJECTORY_FORMAT,
@@ -855,7 +856,9 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
         for message in messages
         if message["content"].startswith("# Existing Experience")
     )
-    assert (old.content if existing else "File not found:") in experience_message
+    assert (
+        render_source_index(old.content) if existing else "File not found:"
+    ) in experience_message
     assert messages[0]["content"].startswith("# Case and Trajectory Batch\n")
     assert messages[1] == {"role": "user", "content": experience_message}
     assert messages[2] == {
@@ -2435,6 +2438,7 @@ def test_python_binding_index_only_lists_trusted_expressions_without_schema_deta
         "Existing-memory access ONLY via: "
         + ", ".join(paths)
         + ". Assign aliases before use; read unlisted memories first."
+        + " Value variables (already defined): text. Reuse these values in expressions instead of copying their text."
     )
     for text in ("PRIVATE BODY", uri, "preferences", "page_id", "unread", "failed", "fake"):
         assert text not in index

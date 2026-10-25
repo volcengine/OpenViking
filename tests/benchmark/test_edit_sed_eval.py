@@ -29,6 +29,158 @@ DATA = {
 AFTER = ORIGINAL.replace('tell("old")', 'tell("new")')
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("output_format", ["python", "json"])
+async def test_real_prefetch_projects_source_only_for_existing_python_updates(
+    monkeypatch, existing, output_format
+):
+    from types import SimpleNamespace
+
+    from openviking.session.memory.experience import experience_context as provider_module
+    from openviking.session.memory.experience.experience_context import (
+        AgentExperienceContextProvider,
+        _experience_prefetch_code,
+        _experience_read_values,
+    )
+    from openviking.session.memory.extraction_output_protocol import (
+        create_extraction_output_protocol,
+    )
+    from openviking.session.memory.tools import MemoryEvalFunction, MemoryEvalTool
+    from openviking.session.train import Case, Rubric, Trajectory
+    from openviking.session.train.components.trajectory_observation import TRAJECTORY_FORMAT
+    from tests.session.train.test_fakes import render_trajectory_template
+
+    _, context, _ = make_context(ORIGINAL, "sed")
+    if not existing:
+        context.read_file_contents.clear()
+    protocol = create_extraction_output_protocol(output_format, python_edit_mode="sed")
+    protocol.render_contract(context)
+    read_calls, codes = [], []
+
+    async def read(ctx, kwargs):
+        read_calls.append(kwargs)
+        assert kwargs == {"uri": URI}
+        if not existing:
+            return {"error": "File not found: " + URI}
+        return _experience_read_values(context.read_file_contents[URI])
+
+    evaluator = MemoryEvalTool()
+    read_spec = MemoryEvalFunction(
+        name="read",
+        signature="read(uri)",
+        description="fixed frozen snapshot",
+        allowed_arguments=frozenset({"uri"}),
+        required_arguments=frozenset({"uri"}),
+        kind="read",
+        executor=read,
+    )
+    eval_context = SimpleNamespace(
+        memory_eval_bindings={}, memory_eval_functions={"read": read_spec}
+    )
+
+    async def evaluate(code):
+        codes.append(code)
+        return await evaluator._execute_restricted(eval_context, code=code)
+
+    cfg = SimpleNamespace(memory=MemoryConfig(extraction_output_format=output_format))
+    monkeypatch.setattr(provider_module, "get_openviking_config", lambda: cfg)
+    trajectory = Trajectory(
+        name="frozen",
+        uri="viking://user/default/memories/trajectories/frozen.md",
+        outcome="failure",
+        content="# Session Context\n\n# Trajectory\n\n1. A failed action.\n",
+        metadata={"case_name": "airline_customer_service", "trajectory_format": TRAJECTORY_FORMAT},
+    )
+    trajectory.content = render_trajectory_template(trajectory)
+    provider = AgentExperienceContextProvider(
+        messages=[],
+        case=Case("airline_customer_service", "signature", {}, Rubric("r", "", [])),
+        target_uri=URI,
+        source_session_uri="viking://session/frozen",
+        exp_oid="a" * 40 if existing else None,
+        trajectories=[trajectory],
+    )
+    provider._eval_memory = evaluate
+    tool_messages = await provider.prefetch()
+    rendered = protocol.render_prefetch_messages(tool_messages, context)
+    messages = provider.format_prefetch_messages(rendered)
+    bind_content = existing and output_format == "python"
+    assert codes == [_experience_prefetch_code(URI, bind_content=bind_content)]
+    assert len(read_calls) == 1  # Projection adds no read, write or model request.
+    if bind_content:
+        assert protocol.get_memory_eval_bindings(context)["original_content"] == ORIGINAL
+        assert (
+            "Value variables (already defined): original_content" in protocol.render_binding_index()
+        )
+        assert ORIGINAL not in protocol.render_binding_index()
+        from openviking.session.memory.utils.line_numbers import (
+            render_source_index,
+            source_line_offsets,
+        )
+
+        assert protocol.get_memory_eval_bindings(context)[
+            "original_line_offsets"
+        ] == source_line_offsets(ORIGINAL)
+        assert sum(m["content"].count(render_source_index(ORIGINAL)) for m in messages) == 1
+        assert any("`original_line_offsets` gives" in m["content"] for m in messages)
+        code = (
+            "experience.content.overwrite(original_content.replace('old', 'new', 1))\nsdk.commit()"
+        )
+        result = await execute_program(code, protocol, context)
+        assert result["error"] is None and result["after"] == AFTER
+        _, error = protocol.parse("original_content = 'replacement'\nsdk.commit()", context)
+        assert error is None  # A local shadow does not mutate the trusted snapshot.
+        assert protocol.get_memory_eval_bindings(context)["original_content"] == ORIGINAL
+        assert context.read_file_contents[URI].content == ORIGINAL
+    else:
+        assert not any("`original_line_offsets` gives" in m["content"] for m in messages)
+        assert "original_content" not in protocol.render_binding_index()
+        assert "original_content" not in codes[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+async def test_eval_reuses_the_native_source_projection_without_copying_the_source(mode):
+    protocol, context, messages = build_messages(DATA, mode)
+    assert protocol.get_memory_eval_bindings(context)["original_content"] == ORIGINAL
+    assert "Value variables (already defined): original_content" in protocol.render_binding_index()
+    from openviking.session.memory.utils.line_numbers import render_source_index
+
+    assert sum(m["content"].count(render_source_index(ORIGINAL)) for m in messages) == 1
+    code = "experience.content.overwrite(original_content.replace('old', 'new', 1))\nsdk.commit()"
+    assert ORIGINAL not in code
+    result = await execute_program(code, protocol, context)
+    assert result["error"] is None and result["after"] == AFTER
+    assert context.read_file_contents[URI].content == ORIGINAL
+
+
+@pytest.mark.asyncio
+async def test_source_index_can_execute_all_frozen_edits_without_copying_the_source():
+    from openviking.session.memory.extraction_output_protocol.python_protocol import (
+        quote_sdk_string,
+    )
+
+    for case in load_dataset():
+        protocol, context, _ = build_messages(case["input"], "sed")
+        pieces, cursor = [], 0
+        for change in case["input"]["changes"]:
+            start, end = change["start_line"] - 1, change["end_line"]
+            pieces.extend(
+                [
+                    f"original_content[original_line_offsets[{cursor}]:original_line_offsets[{start}]]",
+                    quote_sdk_string(change["replacement_text"]),
+                ]
+            )
+            cursor = end
+        pieces.append(f"original_content[original_line_offsets[{cursor}]:]")
+        program = "experience.content.overwrite(" + " + ".join(pieces) + ")\nsdk.commit()"
+        result = await execute_program(program, protocol, context)
+        assert result["error"] is None, (case["id"], result["error"])
+        assert result["after"] == case["snapshot"]["after"]
+        assert context.read_file_contents[URI].content == case["input"]["original_text"]
+
+
 def test_twenty_real_calls_have_frozen_provenance_and_exact_gt():
     cases = load_dataset()
     assert [c["id"] for c in cases] == [f"edit_sed_{n:03d}" for n in range(1, 21)]

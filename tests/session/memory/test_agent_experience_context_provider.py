@@ -144,15 +144,19 @@ def test_existing_experience_errors_are_shown_without_claiming_an_existing_memor
     assert "Only an explicit not-found result permits creation" in text
 
 
-def test_existing_experience_content_is_not_json_escaped_or_line_numbered():
+def test_existing_experience_content_uses_lossless_source_index():
+    from openviking.session.memory.utils.line_numbers import render_source_index
+
     source = 'dag = workflow("示例")\nreminder = tell("Verify eligibility")'
     numbered = '1\tdag = workflow("示例")\n2\treminder = tell("Verify eligibility")'
     text = _existing_experience_message("experience", {"content": numbered})
-    assert text.endswith(source)
+    assert text.endswith(render_source_index(source))
     assert "\\n" not in text
 
 
 def test_existing_experience_feedback_is_compact_and_does_not_repeat_actions():
+    from openviking.session.memory.utils.line_numbers import render_source_index
+
     source = 'dag = workflow("review")\nfirst = tell("First instruction")\nsecond = tell("Second instruction")'
     result = {
         "content": source,
@@ -188,7 +192,7 @@ def test_existing_experience_feedback_is_compact_and_does_not_repeat_actions():
     text = _existing_experience_message(
         "experience", result, feedback_config=ActionFeedbackConfig(min_samples=11)
     )
-    assert text.endswith(source) and "action_feedback" not in text
+    assert text.endswith(render_source_index(source)) and "action_feedback" not in text
 
 
 @pytest.mark.asyncio

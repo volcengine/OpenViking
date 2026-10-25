@@ -14,6 +14,9 @@ from pathlib import Path
 from time import perf_counter
 
 from openviking.session.memory.dataclass import MemoryField, MemoryFile, MemoryTypeSchema
+from openviking.session.memory.experience.experience_context import (
+    _experience_prefetch_code, _experience_read_values,
+)
 from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputContext,
     create_extraction_output_protocol,
@@ -150,19 +153,18 @@ def make_context(original: str, mode: str, *, strict_method: bool = False):
         field_write_methods=methods,
     )
     contract = protocol.render_contract(context)
+    read_values = _experience_read_values(context.read_file_contents[URI])
+    read_values["page_id"] = page_id
     # Register the frozen read through the existing binding mechanism; do not execute a read.
     protocol.render_tool_result_messages(
         context,
         call_id="frozen_source",
         tool_name="eval",
-        params={"code": f"experience = sdk.read(uri={URI!r})"},
+        params={"code": _experience_prefetch_code(URI, bind_content=True)},
         result={
-            "experience": {
-                "uri": URI,
-                "memory_type": "experiences",
-                "page_id": page_id,
-                "content": original,
-            }
+            "experience": {k: v for k, v in read_values.items() if k != "_content_line_offsets"},
+            "original_content": original,
+            "original_line_offsets": read_values["_content_line_offsets"],
         },
         source="offline benchmark snapshot",
     )
