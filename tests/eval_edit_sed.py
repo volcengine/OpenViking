@@ -238,6 +238,7 @@ def build_messages(data: dict, mode: str, *, strict_method: bool = False):
                     "block.\n"
                 )
             rule += (
+                "The editor preserves text outside the search matches automatically.\n"
                 "For REPLACE, do not restore an in-range comment omitted from replacement_text, "
                 "even if it labels unchanged code following the range.\n"
             )

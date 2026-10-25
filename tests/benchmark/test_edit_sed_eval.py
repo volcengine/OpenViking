@@ -681,6 +681,8 @@ def test_full_line_edit_example_copies_replacement_into_a_local_before_search():
     assert isinstance(kwargs["replace"], ast.Name)
     assert kwargs["replace"].id == "replacement_1"
     assert "do not merge original text into it" in prompt
+    assert prompt.count("preserves text outside the search matches automatically") == 1
+    assert prompt.index("preserves text outside") < prompt.index("For REPLACE")
     assert prompt.index("First copy replacement_text verbatim") < prompt.index("## Output Format")
     assert prompt.count("First copy replacement_text verbatim") == 1
 
