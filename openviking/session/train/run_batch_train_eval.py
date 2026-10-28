@@ -174,6 +174,20 @@ def parse_args() -> argparse.Namespace:
         action="store_false",
         help="Keep previous result artifacts.",
     )
+    parser.add_argument(
+        "--trajectory-experience-thinking",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Override thinking for Trajectory extraction and Experience learning in this run; "
+        "when omitted, use the server configuration. Does not affect task agents or Edit repair.",
+    )
+    parser.add_argument(
+        "--python-edit-mode",
+        choices=("overwrite", "sed", "edit"),
+        default=None,
+        help="Override the Python memory editing protocol for this run; "
+        "when omitted, use memory.python_edit_mode from the server configuration.",
+    )
     return parser.parse_args()
 
 
@@ -207,6 +221,8 @@ async def main_async() -> int:
             batch_size=args.batch_size,
             concurrency=args.concurrency,
             commit_concurrency=args.commit_concurrency,
+            trajectory_experience_thinking=args.trajectory_experience_thinking,
+            python_edit_mode=args.python_edit_mode,
             commit_timeout_seconds=args.commit_timeout_seconds,
             config_path=str(Path(args.config).expanduser()) if args.config else None,
             server_url=args.server_url,

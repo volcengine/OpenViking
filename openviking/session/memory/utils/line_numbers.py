@@ -44,14 +44,34 @@ def source_line_offsets(content: str) -> list[int]:
 
 
 def render_source_index(content: str) -> str:
-    """Annotate source slices without normalizing or dropping any source character."""
+    """Number physical lines without normalizing or dropping any source character."""
     offsets = source_line_offsets(content)
     rows = []
     for number, (start, end) in enumerate(zip(offsets[:-1], offsets[1:], strict=True), 1):
         line = content[start:end]
-        ending = "CRLF" if line.endswith("\r\n") else "LF" if line.endswith("\n") else "NONE"
-        rows.append(f"{number}\t[{start},{end})\t{ending}\t{line}")
+        rows.append(f"{number}\t{line}")
     return "".join(rows)
+
+
+def source_line_ending_summary(content: str) -> str:
+    """Describe terminators once, retaining line identity for mixed endings."""
+    total = content.count("\n")
+    crlf = content.count("\r\n")
+    if not total:
+        endings = "none"
+    elif not crlf:
+        endings = "LF"
+    elif crlf == total:
+        endings = "CRLF"
+    else:
+        crlf_lines = ", ".join(
+            str(number)
+            for number, line in enumerate(content.split("\n")[:-1], 1)
+            if line.endswith("\r")
+        )
+        endings = f"mixed LF/CRLF (CRLF lines: {crlf_lines}; other terminated lines: LF)"
+    final = "yes" if content.endswith("\n") else "no"
+    return f"Line endings: {endings}. Final newline: {final}."
 
 
 def extract_start_line_number(content: str) -> Optional[int]:

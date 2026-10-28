@@ -251,7 +251,7 @@ class PatchMergeContextProvider(SessionExtractContextProvider):
 The only target is {target.target_uri}; keep the exact name {target.target_name!r}.
 The prefetched file is the latest stored version. Proposals can be based on older
 versions: apply their intended changes to the latest file while preserving unrelated
-changes and successful paths. Follow the shared Edit instructions in the output contract,
+changes and successful paths. Follow the permitted field writes in the output contract,
 using the latest source, not a stale proposal. The final content after applying
 edits must be one complete valid DAG. Return no operations if the proposals add no useful change.
 Never rename, delete, supersede, create another Experience, or merge another Case. Output restricted Python memory SDK code only.

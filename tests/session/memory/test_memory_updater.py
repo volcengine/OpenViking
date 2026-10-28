@@ -36,6 +36,7 @@ from openviking.session.memory.merge_op import (
     SearchReplaceBlock,
     StrPatch,
 )
+from openviking.session.memory.streaming_memory_updater import _operation_lock_paths
 from openviking.session.memory.utils import (
     MemoryFileUtils,
     parse_memory_file_with_fields,
@@ -695,6 +696,39 @@ class TestMemoryUpdater:
             (old_uri, "Skipped delete because batch contains unresolved upsert URIs"),
         ]
         updater._apply_delete.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_apply_operations_deletes_same_name_experience_with_case(self):
+        updater = MemoryUpdater(registry=MagicMock())
+        updater._get_viking_fs = MagicMock(return_value=MagicMock())
+        updater._apply_delete = AsyncMock()
+        updater._sync_resource_refs_for_result = AsyncMock()
+        updater._vectorize_memories = AsyncMock()
+        updater.generate_overview = AsyncMock()
+        case_uri = "viking://user/alice/memories/cases/airline_reservation.md"
+        other_uri = "viking://user/alice/memories/events/old.md"
+        operations = ResolvedOperations(
+            upsert_operations=[],
+            delete_file_contents=[
+                MemoryFile(uri=case_uri, extra_fields={"memory_type": "cases"}),
+                MemoryFile(uri=other_uri, extra_fields={"memory_type": "events"}),
+            ],
+            errors=[],
+        )
+        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
+
+        result = await updater.apply_operations(operations=operations, ctx=ctx)
+
+        experience_uri = "viking://user/alice/memories/experiences/airline_reservation.md"
+        assert result.deleted_uris == [case_uri, experience_uri, other_uri]
+        assert [call.args[0] for call in updater._apply_delete.await_args_list] == [
+            case_uri,
+            experience_uri,
+            other_uri,
+        ]
+        assert experience_uri in _operation_lock_paths(
+            operations, MagicMock(_uri_to_path=lambda uri, ctx: uri), ctx
+        )
 
     @pytest.mark.asyncio
     async def test_apply_operations_preserves_legacy_delete_suppression_for_expected_skip(self):

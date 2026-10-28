@@ -69,7 +69,7 @@ Options:
   --data-root PATH   tau2-bench data/tau2 root. Default auto-detect/TAU2_DATA_ROOT
   --config PATH      ov.conf for VikingBot/OpenViking access. Default ~/.openviking/ov.conf
   --rollout-log-dir PATH
-                     Per-rollout log directory. Overrides TAU2_ROLLOUT_LOG_DIR.
+                     Log staging directory. Overrides TAU2_ROLLOUT_LOG_DIR.
   --rollout-backend native|vikingbot
                      Rollout implementation backend. Default: vikingbot.
   --native-thread-workers N

@@ -104,12 +104,12 @@ async def test_learn_experiences_delegates_to_session_compressor():
         vikingdb=Mock(),
         session_compressor=compressor,
     )
-    uris = ["viking://user/alice/memories/trajectories/case_a/a.md"]
 
     result = await service.learn_experiences(
         ctx=_ctx(),
-        trajectory_uris=uris,
-        case_names=None,
+        case_names=["case_a"],
+        thinking=False,
+        python_edit_mode=None,
         max_cases=5,
         retry_failed=True,
         lease_seconds=120,
@@ -118,8 +118,9 @@ async def test_learn_experiences_delegates_to_session_compressor():
     assert result == {"case_count": 1, "trajectory_count": 2}
     compressor.learn_pending_experiences.assert_awaited_once_with(
         ctx=_ctx(),
-        trajectory_uris=uris,
-        case_names=None,
+        case_names=["case_a"],
+        thinking=False,
+        python_edit_mode=None,
         max_cases=5,
         retry_failed=True,
         lease_seconds=120,

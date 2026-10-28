@@ -228,6 +228,7 @@ class SearchRequest(BaseModel):
     mode: Literal["list", "context", "advice"] = "list"
     state: Optional[List[Dict[str, Any]]] = None
     experience_names: Optional[List[str]] = None
+    experience_oids: Optional[Dict[str, str]] = None
 
     query_expansion: Literal["off", "auto"] = "auto"
     max_tokens: int = Field(default=DEFAULT_MAX_TOKENS, ge=64, le=32000)
@@ -246,8 +247,8 @@ class SearchRequest(BaseModel):
         if self.mode == "advice":
             self.advice_request()
             return self
-        if {"state", "experience_names"} & self.model_fields_set:
-            raise ValueError("state and experience_names require mode='advice'")
+        if {"state", "experience_names", "experience_oids"} & self.model_fields_set:
+            raise ValueError("state, experience_names and experience_oids require mode='advice'")
         if self.mode == "list":
             error = context_only_fields_error(self.model_fields_set)
             if error:

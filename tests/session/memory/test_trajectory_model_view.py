@@ -75,12 +75,12 @@ def test_model_view_removes_identity_and_task_spec_and_keeps_failed_criteria_onl
         "outcome",
         "evaluation",
         "evaluation_criteria",
-        "experience_execution",
     }
     assert fields["outcome"] == "failure"
     assert fields["evaluation"] == {"details": trajectory.metadata["evaluation"]["details"]}
     assert fields["evaluation_criteria"] == [failed]
-    assert fields["experience_execution"] == trajectory.metadata["experience_execution"]
+    assert "experience_execution" not in fields
+    assert trajectory.metadata["experience_execution"] == original.metadata["experience_execution"]
     for name in [
         "experience_effects",
         "experience_effect_sources",
@@ -101,6 +101,8 @@ def test_model_view_removes_identity_and_task_spec_and_keeps_failed_criteria_onl
 def test_model_view_omits_internal_annotations_from_previously_rendered_headers():
     trajectory = make_trajectory()
     fields = header(trajectory.content)
+    fields["case_name"] = "case_a"
+    fields["experience_execution"] = trajectory.metadata["experience_execution"]
     fields["trajectory_uri"] = trajectory.uri
     fields["source_session_uri"] = trajectory.metadata["source_session_uri"]
     fields["experience_effects"] = trajectory.metadata["experience_effects"]
@@ -119,7 +121,9 @@ def test_model_view_omits_internal_annotations_from_previously_rendered_headers(
     assert "source_session_uri" not in header(compact)
     assert "experience_effects" not in header(compact)
     assert "experience_effect_sources" not in header(compact)
-    assert header(compact)["experience_execution"] == fields["experience_execution"]
+    assert "experience_execution" not in header(compact)
+    assert "case_name" not in header(compact)
+    assert header(persisted)["experience_execution"] == fields["experience_execution"]
     assert compact.endswith(body)
     assert header(persisted)["experience_effects"] == trajectory.metadata["experience_effects"]
     assert _trajectory_model_content(compact) == compact
@@ -146,7 +150,7 @@ def test_no_failed_criteria_does_not_invent_failures(outcome, evaluation):
     fields = header(_trajectory_model_content(trajectory.content))
     assert fields["outcome"] == outcome and "evaluation" not in fields
     assert trajectory.metadata["evaluation"] == evaluation
-    assert fields["evaluation_criteria"] == []
+    assert "evaluation_criteria" not in fields
 
 
 @pytest.mark.parametrize(
@@ -166,6 +170,16 @@ async def test_prefetch_budgets_the_compact_view_but_keeps_full_internal_traject
     trajectory = make_trajectory(
         task_text="INTERNAL_TASK_DETAILS " * 2000,
         criteria=[{"id": "passed", "passed": True, "evidence": "SUCCESS_ONLY_DETAILS " * 2000}],
+    )
+    # Simulate a stored header from before compaction; budget only its read-time view.
+    fields = header(trajectory.content)
+    fields["experience_execution"] = {"node_debug": "RUNTIME_STATE " * 2000}
+    body = trajectory.content.split("\n```\n", 1)[1]
+    trajectory.content = (
+        "# Trajectory Record\n\n```yaml\n"
+        + yaml.safe_dump(fields, sort_keys=False).rstrip()
+        + "\n```\n"
+        + body
     )
     case = Case("case_a", "service domain", {}, Rubric("r", "", []))
     target = "viking://user/u/memories/experiences/case_a.md"
@@ -206,3 +220,45 @@ async def test_prefetch_budgets_the_compact_view_but_keeps_full_internal_traject
     assert trajectory == original
     assert provider.current_trajectory_uris == {trajectory.uri}
     provider._eval_memory.assert_awaited_once_with(f"experience = sdk.read(uri={target!r})")
+
+
+def test_read_time_header_compaction_preserves_old_file_and_quoted_body():
+    fields = {
+        "case_name": "case_a",
+        "outcome": "failure",
+        "evaluation_criteria": [],
+        "experience_execution": {"case_a": {"slot_values": {"ready": True}}},
+        "evaluation": {
+            "passed": False,
+            "score": 0,
+            "details": {
+                "info": {
+                    "note": "Simulation terminated prematurely. Termination reason: max_steps",
+                    "action": {"note": "No actions to evaluate"},
+                    "communicate": {"note": "No communicate_info to evaluate"},
+                }
+            },
+        },
+    }
+    body = (
+        "# Session Context\n\nKeep exact text.\n\n# Trajectory\n\n"
+        "1. `experience_reminder` [Experience Reminder] verify_payment\n"
+        "2. `user` I saw `slot_values` and 'No actions to evaluate' in the diagnostic.\n"
+    )
+    stored = (
+        "# Trajectory Record\n\n```yaml\n"
+        + yaml.safe_dump(fields, sort_keys=False).rstrip()
+        + "\n```\n\n"
+        + body
+    )
+    original = stored
+    projected = _trajectory_model_content(stored)
+    assert header(projected) == {
+        "outcome": "failure",
+        "evaluation": {
+            "details": {"info": {"note": fields["evaluation"]["details"]["info"]["note"]}}
+        },
+    }
+    assert projected.endswith(body)
+    assert _trajectory_model_content(projected) == projected
+    assert stored == original

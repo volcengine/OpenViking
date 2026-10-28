@@ -838,8 +838,18 @@ async def test_train_from_extracted_multiple_case_memories_analyzes_bound_rollou
 
 
 @pytest.mark.asyncio
-async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch):
-    applied_operations = []
+@pytest.mark.parametrize(
+    "source_modes", [("sed", "edit"), ("edit", "sed"), (None, "overwrite"), ("overwrite", None)]
+)
+async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch, source_modes):
+    from openviking.session.memory.streaming_memory_updater import (
+        MemoryMergeGroupKey,
+        StreamingMemoryUpdater,
+        split_request_by_merge_group,
+    )
+
+    applied_requests = []
+    extraction_modes = []
     trained_cases = []
 
     class DummyRegistry:
@@ -860,7 +870,7 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch):
 
     class FakeStreamingUpdater:
         async def submit(self, request):
-            applied_operations.append(request.operations)
+            applied_requests.append(request)
             result = MemoryUpdateResult()
             result.add_written(_case_operation().uris[0])
             return SimpleNamespace(operations=request.operations, apply_result=result)
@@ -869,7 +879,12 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch):
         vikingdb=None,
         vlm_resolver=SimpleNamespace(get_vlm=AsyncMock(return_value=SimpleNamespace(model="test"))),
     )
-    compressor._get_or_create_react = lambda **kwargs: DummyOrchestrator()
+
+    def create_loop(**kwargs):
+        extraction_modes.append(kwargs["python_edit_mode"])
+        return DummyOrchestrator()
+
+    compressor._get_or_create_react = create_loop
 
     async def fake_train_from_extracted_cases(**kwargs):
         trained_cases.extend(kwargs["cases"])
@@ -902,16 +917,35 @@ async def test_v3_extract_uses_patch_merge_without_directory_lock(monkeypatch):
         AsyncMock(return_value=FakeStreamingUpdater()),
     )
 
-    contexts = await compressor.extract_long_term_memories(
-        messages=_messages(),
-        ctx=_ctx(),
-        allowed_memory_types={"cases", "profile", "trajectories"},
-    )
+    contexts = []
+    for mode in source_modes:
+        contexts.extend(
+            await compressor.extract_long_term_memories(
+                messages=_messages(),
+                ctx=_ctx(),
+                allowed_memory_types={"cases", "profile", "trajectories"},
+                python_edit_mode=mode,
+            )
+        )
 
-    assert len(applied_operations) == 1
-    assert applied_operations[0].upsert_operations[0].memory_type == "cases"
-    assert [case.name for case in trained_cases] == ["重复预订处理"]
-    assert contexts[0].uri.endswith("重复预订处理.md")
+    assert extraction_modes == list(source_modes)
+    assert len(applied_requests) == 2
+    assert all(r.operations.upsert_operations[0].memory_type == "cases" for r in applied_requests)
+    assert [case.name for case in trained_cases] == ["重复预订处理"] * 2
+    assert all(context.uri.endswith("重复预订处理.md") for context in contexts)
+
+    groups = [split_request_by_merge_group(request)[0] for request in applied_requests]
+    assert groups[0][0] == groups[1][0] == MemoryMergeGroupKey(None, "cases")
+    merge = AsyncMock(
+        return_value=ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[])
+    )
+    monkeypatch.setattr(
+        "openviking.session.memory.streaming_memory_updater.merge_memory_operations", merge
+    )
+    await StreamingMemoryUpdater()._merge_requests([request for _, request in groups])
+    merge.assert_awaited_once()
+    assert len(merge.await_args.kwargs["operations"].upsert_operations) == 2
+    assert "python_edit_mode" not in merge.await_args.kwargs
 
 
 @pytest.mark.asyncio

@@ -154,7 +154,6 @@ async def test_content_is_kept_without_heading_numbering_count_or_type_binding(c
         "case_name": "case",
         "outcome": "failure",
         "action_scores": [],
-        "action_score_sources": {},
         "evaluation_criteria": [],
     }
     assert operation.uris == [provider.targets["case"].target_uri]

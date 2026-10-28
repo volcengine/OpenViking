@@ -387,8 +387,13 @@ class _OpsMixin:
         recursive: bool = False,
         ctx: Optional[RequestContext] = None,
         lease_ref: Dict[str, Any] | None = None,
+        *,
+        lock_timeout_secs: float = 0.0,
     ) -> Dict[str, Any]:
-        """Copy a file or directory together with its vector records."""
+        """Copy a file or directory together with its vector records.
+
+        lock_timeout_secs bounds lock acquisition only; zero keeps fail-fast behavior.
+        """
         old_uri = self._normalize_transfer_uri(old_uri)
         new_uri = self._normalize_transfer_uri(new_uri)
         await self._ensure_copy_source_access(old_uri, recursive=recursive, ctx=ctx)
@@ -435,6 +440,7 @@ class _OpsMixin:
         )
         lease = await self._async_agfs.pathlock_acquire_batch(
             lock_requests,
+            timeout_secs=lock_timeout_secs,
             owner_lease_ref=lease_ref,
         )
         operation_id = uuid.uuid4().hex
@@ -685,11 +691,14 @@ class _OpsMixin:
         new_uri: str,
         ctx: Optional[RequestContext] = None,
         lease_ref: Dict[str, Any] | None = None,
+        *,
+        lock_timeout_secs: float = 0.0,
     ) -> Dict[str, Any]:
         """Move file/directory while extending an optional outer pathlock lease.
 
         Implemented as cp + rm to avoid lock files being carried by FS mv.
         On VectorDB update failure the copy is cleaned up so the source stays intact.
+        lock_timeout_secs bounds lock acquisition only; zero keeps fail-fast behavior.
         """
 
         old_uri = self._normalize_transfer_uri(old_uri)
@@ -752,6 +761,7 @@ class _OpsMixin:
         if is_dir:
             lease = await self._async_agfs.pathlock_acquire_batch(
                 self._directory_transfer_lock_requests(old_path, new_path),
+                timeout_secs=lock_timeout_secs,
                 owner_lease_ref=lease_ref,
             )
         else:
@@ -760,6 +770,7 @@ class _OpsMixin:
                     {"path": old_path, "kind": "exact"},
                     {"path": new_path, "kind": "exact"},
                 ],
+                timeout_secs=lock_timeout_secs,
                 owner_lease_ref=lease_ref,
             )
 

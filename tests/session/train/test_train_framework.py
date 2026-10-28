@@ -1515,7 +1515,10 @@ async def test_session_commit_policy_trainer_records_and_propagates_learning_exc
     client.learn_experiences = AsyncMock(side_effect=exception_type(message))
     trajectory_uri = "viking://user/default/memories/trajectories/trajectory-1.md"
     client.get_task = AsyncMock(
-        return_value={"status": "completed", "result": {"trajectory_uris": [trajectory_uri]}}
+        return_value={
+            "status": "completed",
+            "result": {"trajectory_uris": [trajectory_uri], "case_names": ["canonical_case"]},
+        }
     )
     events_path = tmp_path / "events.jsonl"
     trainer = SessionCommitPolicyTrainer(
@@ -1539,7 +1542,11 @@ async def test_session_commit_policy_trainer_records_and_propagates_learning_exc
     assert failure["incomplete"] is True
     assert failure["task_id"] is None
     client.learn_experiences.assert_awaited_once_with(
-        trajectory_uris=[trajectory_uri], max_cases=1000, wait=False
+        case_names=["canonical_case"],
+        thinking=None,
+        python_edit_mode=None,
+        max_cases=1000,
+        wait=False,
     )
 
 

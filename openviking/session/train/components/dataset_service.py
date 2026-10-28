@@ -8,8 +8,10 @@ import asyncio
 import atexit
 import json
 import logging
+import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -23,6 +25,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from openviking.session.train.components.session_logging import (
@@ -175,13 +178,14 @@ class RolloutExecution:
 
 
 class RolloutExecutionStore:
-    """Filesystem-backed execution store with zero in-memory state.
+    """Filesystem-backed execution store without retaining rollout payloads.
 
-    Execution state is represented entirely by files under a root spool
-    directory. The root directory is created under ``tempfile.gettempdir()`` by
-    default so it is automatically cleared on service restart / host reboot;
-    there is no TTL or eviction because no payloads are kept in memory beyond
-    the scope of a single request.
+    Execution state is represented by files under a root spool directory.
+    If a terminal failure cannot be persisted, retain its small metadata record
+    so clients observe the failure rather than polling a stale running file.
+    The root directory is created under ``tempfile.gettempdir()`` by default.
+    There is no TTL or eviction: full rollout payloads are only loaded for a
+    request, and unpersisted failure metadata lasts until persisted or shutdown.
 
     Directory layout::
 
@@ -209,6 +213,7 @@ class RolloutExecutionStore:
             self._owns_spool_dir = False
         spool_dir = spool_dir.expanduser().resolve()
         self._spool_dir = spool_dir
+        self._unpersisted_failures: dict[str, dict[str, Any]] = {}
         for sub in (self._RUNNING, self._COMPLETED, self._FAILED):
             (spool_dir / sub).mkdir(parents=True, exist_ok=True)
         if self._owns_spool_dir:
@@ -265,7 +270,9 @@ class RolloutExecutionStore:
 
     async def get(self, execution_id: str) -> RolloutExecution | None:
         for status in (self._COMPLETED, self._FAILED, self._RUNNING):
-            data = self._read_meta(self._path(status, execution_id))
+            data = self._unpersisted_failures.get(execution_id) if status == self._FAILED else None
+            if data is None:
+                data = self._read_meta(self._path(status, execution_id))
             if data is None:
                 continue
             rollout: Rollout | None = None
@@ -291,9 +298,14 @@ class RolloutExecutionStore:
     async def count_by_status(self) -> dict[str, int]:
         counts: dict[str, int] = {}
         for status in (self._RUNNING, self._COMPLETED, self._FAILED):
-            counts[status] = sum(
-                1 for p in (self._spool_dir / status).iterdir() if p.suffix == ".json"
-            )
+            execution_ids = {
+                p.stem for p in (self._spool_dir / status).iterdir() if p.suffix == ".json"
+            }
+            if status == self._RUNNING:
+                execution_ids.difference_update(self._unpersisted_failures)
+            elif status == self._FAILED:
+                execution_ids.update(self._unpersisted_failures)
+            counts[status] = len(execution_ids)
         return counts
 
     async def mark_completed(self, execution_id: str, rollout: Rollout) -> None:
@@ -325,6 +337,7 @@ class RolloutExecutionStore:
         }
         completed_path = self._path(self._COMPLETED, execution_id)
         _atomic_write_json(completed_path, payload)
+        self._unpersisted_failures.pop(execution_id, None)
         try:
             running_path.unlink()
         except FileNotFoundError:
@@ -356,7 +369,12 @@ class RolloutExecutionStore:
             "error": str(redact_sensitive({"error": error})["error"]),
         }
         failed_path = self._path(self._FAILED, execution_id)
-        _atomic_write_json(failed_path, payload)
+        try:
+            _atomic_write_json(failed_path, payload)
+        except OSError:
+            self._unpersisted_failures[execution_id] = payload
+            raise
+        self._unpersisted_failures.pop(execution_id, None)
         try:
             running_path.unlink()
         except FileNotFoundError:
@@ -378,9 +396,17 @@ def _cleanup_spool_dir(path: Path) -> None:
 def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     """Write JSON atomically via temp-file + rename so readers never see partial writes."""
     tmp_path = path.with_suffix(path.suffix + ".tmp")
-    with tmp_path.open("w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, default=str)
-    tmp_path.replace(path)
+    try:
+        with tmp_path.open("w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, default=str)
+        tmp_path.replace(path)
+    except BaseException:
+        # Preserve the original failure even when a full filesystem also prevents cleanup.
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def create_dataset_service_app(
@@ -391,6 +417,7 @@ def create_dataset_service_app(
     max_rollout_concurrency: int | None = None,
     rollout_thread_workers: int | None = None,
     rollout_log_dir: str | Path | None = None,
+    enable_rollout_logging: bool = False,
 ) -> FastAPI:
     """Create a generic remote dataset service from train framework components."""
 
@@ -405,7 +432,11 @@ def create_dataset_service_app(
     app.state.make_rollout_executor = make_rollout_executor
     app.state.rollout_executions = RolloutExecutionStore()
     app.state.rollout_log_dir = (
-        Path(rollout_log_dir).expanduser().absolute() if rollout_log_dir is not None else None
+        Path(rollout_log_dir).expanduser().absolute()
+        if rollout_log_dir is not None
+        else app.state.rollout_executions.spool_dir / "logs"
+        if enable_rollout_logging
+        else None
     )
     if app.state.rollout_log_dir is not None:
         install_session_log_routing()
@@ -513,6 +544,52 @@ def create_dataset_service_app(
             _cancel_rollout_execution(app, execution_id, "client_cancelled")
         return execution_to_dict(execution)
 
+    async def completed_log_path(execution_id: str) -> Path:
+        # Only a server-generated execution ID can select a log, never a request path.
+        if not re.fullmatch(r"rollout_exec_[0-9a-f]{32}", execution_id):
+            raise HTTPException(status_code=404, detail="Rollout execution not found")
+        execution = await app.state.rollout_executions.get(execution_id)
+        if execution is None or not execution.rollout_log_path:
+            raise HTTPException(status_code=404, detail="Rollout log not found")
+        if execution.status == "running" or execution_id in app.state.rollout_tasks:
+            raise HTTPException(status_code=409, detail="Rollout log is still being written")
+        path = Path(execution.rollout_log_path)
+        root = app.state.rollout_log_dir
+        if root is None or path.parent.resolve() != root.resolve() or path.is_symlink():
+            raise HTTPException(status_code=404, detail="Rollout log not found")
+        return path
+
+    @app.get("/v1/rollouts/executions/{execution_id}/log")
+    async def read_rollout_log(execution_id: str) -> StreamingResponse:
+        path = await completed_log_path(execution_id)
+        try:
+            directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fd = os.open(
+                    path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd
+                )
+            finally:
+                os.close(directory_fd)
+        except OSError as exc:
+            raise HTTPException(status_code=404, detail="Rollout log not found") from exc
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise HTTPException(status_code=404, detail="Rollout log not found")
+
+        async def chunks():
+            with os.fdopen(fd, "rb") as stream:
+                while chunk := stream.read(64 * 1024):
+                    yield chunk
+
+        return StreamingResponse(chunks(), media_type="text/plain")
+
+    @app.delete("/v1/rollouts/executions/{execution_id}/log")
+    async def release_rollout_log(execution_id: str) -> dict[str, str]:
+        # The client acknowledges only after its run-owned copy is on disk.
+        path = await completed_log_path(execution_id)
+        path.unlink(missing_ok=True)
+        return {"status": "released"}
+
     return app
 
 
@@ -565,12 +642,6 @@ async def _run_rollout_execution(
             error_text = str(
                 redact_sensitive({"error": f"{type(error).__name__}: {error}"})["error"]
             )
-            logger.error(
-                "rollout execution failed execution_id=%s case=%s error=%s",
-                execution_id,
-                case.name,
-                error_text,
-            )
             try:
                 await app.state.rollout_executions.mark_failed(execution_id, error_text)
             except Exception:
@@ -580,6 +651,12 @@ async def _run_rollout_execution(
                     "rollout execution mark_failed itself failed execution_id=%s",
                     execution_id,
                 )
+            logger.error(
+                "rollout execution failed execution_id=%s case=%s error=%s",
+                execution_id,
+                case.name,
+                error_text,
+            )
         finally:
             timer.cancel()
             app.state.rollout_tasks.pop(execution_id, None)

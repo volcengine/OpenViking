@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import httpx
+import pytest
 
 
-async def test_learn_experiences_delegates_explicit_trajectory_batch(
+async def test_learn_experiences_delegates_explicit_case_selection(
     client: httpx.AsyncClient,
     service,
     monkeypatch,
@@ -24,20 +25,17 @@ async def test_learn_experiences_delegates_explicit_trajectory_batch(
         }
 
     monkeypatch.setattr(service.agent_evolution, "learn_experiences", fake_learn)
-    uris = [
-        "viking://user/default/memories/trajectories/case_a/a.md",
-        "viking://user/default/memories/trajectories/case_a/b.md",
-    ]
 
     response = await client.post(
         "/api/v1/agent-evolution/experiences/learn",
-        json={"trajectory_uris": uris, "lease_seconds": 120},
+        json={"case_names": ["case_a"], "thinking": False, "lease_seconds": 120},
     )
 
     assert response.status_code == 200
     assert response.json()["result"]["applied_count"] == 1
-    assert captured["trajectory_uris"] == uris
-    assert captured["case_names"] is None
+    assert "trajectory_uris" not in captured
+    assert captured["case_names"] == ["case_a"]
+    assert captured["thinking"] is False
     assert captured["lease_seconds"] == 120
 
 
@@ -214,12 +212,11 @@ async def test_learn_experiences_background_task_exposes_live_progress(
     import asyncio
 
     entered, finish = asyncio.Event(), asyncio.Event()
-    uri = "viking://user/default/memories/trajectories/case_a/a.md"
     partial = {"total": 2, "completed": 1, "running": 1, "applied": 1, "no_op": 0, "failed": 0}
     final = {**partial, "completed": 2, "running": 0, "no_op": 1}
 
     async def learn(**kwargs):
-        assert kwargs["trajectory_uris"] == [uri]
+        assert kwargs["case_names"] == ["case_a"]
         await kwargs["on_progress"](partial)
         entered.set()
         await finish.wait()
@@ -231,7 +228,7 @@ async def test_learn_experiences_background_task_exposes_live_progress(
     )
     response = await client.post(
         "/api/v1/agent-evolution/experiences/learn",
-        json={"trajectory_uris": [uri], "wait": False},
+        json={"case_names": ["case_a"], "wait": False},
     )
     assert response.status_code == 200
     task_id = response.json()["result"]["task_id"]
@@ -326,8 +323,8 @@ async def test_pipeline_sdk_task_progress_roundtrip(client, service, monkeypatch
             pass
 
     async def learn(**kwargs):
-        assert kwargs["trajectory_uris"] == uris
-        assert kwargs["case_names"] is None  # No broad scan of other pending records.
+        assert "trajectory_uris" not in kwargs
+        assert kwargs["case_names"] == ["case_a"]  # No broad scan of unrelated Cases.
         progress = {"total": 1, "completed": 0, "running": 1, "applied": 0, "no_op": 0, "failed": 0}
         await kwargs["on_progress"](progress)
         await finish.wait()
@@ -356,7 +353,7 @@ async def test_pipeline_sdk_task_progress_roundtrip(client, service, monkeypatch
         apply_result=PolicyApplyResult(
             updated_policy_set=policies,
             metadata={
-                "commit_results": [{"trajectory_uris": uris}],
+                "commit_results": [{"trajectory_uris": uris, "case_names": ["case_a"]}],
             },
         ),
     )
@@ -443,3 +440,100 @@ async def test_commit_completes_after_lenient_trajectory_failure_and_keeps_archi
         ctx=session.ctx,
     )
     assert "Hello, this is a test message." in archived
+
+
+@pytest.mark.parametrize("thinking", [0, 1, "true", "false", [], {}])
+async def test_learning_rejects_nonboolean_thinking(client, thinking):
+    response = await client.post(
+        "/api/v1/agent-evolution/experiences/learn",
+        json={"case_names": ["case_a"], "thinking": thinking},
+    )
+    assert response.status_code == 400
+
+
+async def test_learning_rejects_removed_trajectory_selector(client):
+    response = await client.post(
+        "/api/v1/agent-evolution/experiences/learn",
+        json={"case_names": ["case_a"], "trajectory_uris": []},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("thinking", [None, False, True])
+@pytest.mark.parametrize("edit_mode", [None, "overwrite", "sed", "edit"])
+async def test_commit_returns_case_names_and_forwards_only_scoped_thinking(
+    service, monkeypatch, thinking, edit_mode
+):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from openviking.message import TextPart
+    from openviking.server.identity import RequestContext, Role
+    from openviking.service.task_tracker import get_task_tracker
+    from openviking.session.train import Case, Rubric
+    from openviking_cli.session.user_id import UserIdentifier
+
+    ctx = RequestContext(user=UserIdentifier.the_default_user("test_user"), role=Role.USER)
+    session = await service.sessions.create(ctx, session_id="scoped-thinking")
+    session.add_message("user", [TextPart("Task request")])
+    session._agent_evolution_enabled_provider = AsyncMock(return_value=True)
+    compressor = session._session_compressor
+    extract = AsyncMock(
+        return_value=SimpleNamespace(
+            contexts=[],
+            cases=[Case("canonical_case", "signature", {}, Rubric("rubric", "", []))],
+            case_uri_by_name={},
+            memory_diff=None,
+        )
+    )
+    monkeypatch.setattr(compressor, "_extract_user_memories", extract)
+    uri = "viking://user/test_user/memories/trajectories/canonical_case/inbox/t.md"
+    training = AsyncMock(return_value={"case_names": ["canonical_case"], "trajectory_uris": [uri]})
+    monkeypatch.setattr(compressor, "train_from_extracted_cases", training)
+    policy = {"memory_types": ["cases", "trajectories"], "working_memory": {"enabled": False}}
+    if thinking is not None:
+        policy["trajectory_experience_thinking"] = thinking
+    if edit_mode is not None:
+        policy["python_edit_mode"] = edit_mode
+    submission = await session.commit_async(memory_policy=policy)
+
+    async def terminal_task():
+        while True:
+            task = await get_task_tracker().get(submission["task_id"])
+            if task.status.value in {"completed", "failed", "cancelled"}:
+                return task
+            await asyncio.sleep(0.01)
+
+    task = await asyncio.wait_for(terminal_task(), 5)
+    assert task.status.value == "completed"
+    training.assert_awaited_once()
+    assert training.await_args.kwargs["thinking"] is thinking
+    assert training.await_args.kwargs["python_edit_mode"] == edit_mode
+    assert extract.await_args.kwargs["python_edit_mode"] == edit_mode
+    assert extract.await_args.kwargs["extract_thinking"] is False
+    assert task.result["case_names"] == ["canonical_case"]
+    assert task.result["trajectory_uris"] == [uri]
+
+
+@pytest.mark.parametrize("mode", ["overwrite", "sed", "edit"])
+async def test_learning_forwards_edit_mode(client, service, monkeypatch, mode):
+    from unittest.mock import AsyncMock
+
+    learn = AsyncMock(return_value={})
+    monkeypatch.setattr(service.agent_evolution, "learn_experiences", learn)
+    response = await client.post(
+        "/api/v1/agent-evolution/experiences/learn",
+        json={"case_names": ["case"], "python_edit_mode": mode},
+    )
+    assert response.status_code == 200
+    assert learn.await_args.kwargs["python_edit_mode"] == mode
+
+
+@pytest.mark.parametrize("mode", ["both"])
+async def test_learning_rejects_invalid_edit_mode(client, mode):
+    response = await client.post(
+        "/api/v1/agent-evolution/experiences/learn",
+        json={"case_names": ["case"], "python_edit_mode": mode},
+    )
+    assert response.status_code == 400

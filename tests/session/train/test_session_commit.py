@@ -142,9 +142,12 @@ async def test_cancelled_commit_batch_does_not_print_a_completion_summary(
 
 
 @pytest.mark.asyncio
-async def test_create_session_retries_without_attempt_limit_and_caps_backoff(commit_retry, capsys):
+@pytest.mark.parametrize("error_type", [httpx.ReadError, httpx.ConnectError])
+async def test_create_session_retries_without_attempt_limit_and_caps_backoff(
+    commit_retry, capsys, error_type
+):
     state = commit_retry
-    state.client.create_session.side_effect = [httpx.ReadError("") for _ in range(17)] + [None]
+    state.client.create_session.side_effect = [error_type("") for _ in range(17)] + [None]
 
     result = await state.trainer._commit_one(state.rollout, 0)
 
@@ -200,10 +203,13 @@ async def test_create_session_checks_uncertain_outcome_before_recreating(
 
 
 @pytest.mark.asyncio
-async def test_create_session_retries_read_errors_during_reconciliation(commit_retry):
+@pytest.mark.parametrize("error_type", [httpx.ReadError, httpx.ConnectError])
+async def test_create_session_retries_transport_errors_during_reconciliation(
+    commit_retry, error_type
+):
     state = commit_retry
-    state.client.create_session.side_effect = httpx.ReadError("")
-    state.client.get_session.side_effect = [httpx.ReadError("") for _ in range(4)] + [{}]
+    state.client.create_session.side_effect = error_type("")
+    state.client.get_session.side_effect = [error_type("") for _ in range(4)] + [{}]
 
     result = await state.trainer._commit_one(state.rollout, 0)
 
@@ -281,9 +287,12 @@ async def test_create_session_retry_propagates_cancellation(commit_retry, method
 
 
 @pytest.mark.asyncio
-async def test_create_session_can_be_cancelled_while_backing_off(commit_retry, monkeypatch):
+@pytest.mark.parametrize("error_type", [httpx.ReadError, httpx.ConnectError])
+async def test_create_session_can_be_cancelled_while_backing_off(
+    commit_retry, monkeypatch, error_type
+):
     state = commit_retry
-    state.client.create_session.side_effect = httpx.ReadError("")
+    state.client.create_session.side_effect = error_type("")
     sleeping = asyncio.Event()
 
     async def wait(delay):
@@ -306,13 +315,16 @@ async def test_create_session_can_be_cancelled_while_backing_off(commit_retry, m
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["batch_add_messages", "commit_session"])
-async def test_create_session_retry_does_not_replay_later_commit_stages(commit_retry, method):
+@pytest.mark.parametrize("error_type", [httpx.ReadError, httpx.ConnectError])
+async def test_create_session_retry_does_not_replay_later_commit_stages(
+    commit_retry, method, error_type
+):
     state = commit_retry
-    getattr(state.client, method).side_effect = httpx.ReadError("")
+    getattr(state.client, method).side_effect = error_type("")
 
     result = await state.trainer._commit_one(state.rollout, 0)
 
-    assert result["error"] == "ReadError: "
+    assert result["error"] == f"{error_type.__name__}: "
     assert result["task_status"] == "failed"
     state.client.create_session.assert_awaited_once()
     getattr(state.client, method).assert_awaited_once()
@@ -322,14 +334,17 @@ async def test_create_session_retry_does_not_replay_later_commit_stages(commit_r
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["missing", "created", "late_create"])
-async def test_create_session_retry_handles_real_http_client_errors(commit_retry, outcome):
+@pytest.mark.parametrize("error_type", [httpx.ReadError, httpx.ConnectError])
+async def test_create_session_retry_handles_real_http_client_errors(
+    commit_retry, outcome, error_type
+):
     requests = []
     session_id = "retry-session"
 
     async def handle(request):
         requests.append(request.method)
         if len(requests) == 1:
-            raise httpx.ReadError("", request=request)
+            raise error_type("", request=request)
         error = None
         if requests == ["POST", "GET"] and outcome != "created":
             error = "NOT_FOUND"
@@ -431,6 +446,7 @@ async def test_wait_task_returns_terminal_status_after_read_error(commit_retry, 
         PermissionDeniedError("denied"),
         UnauthenticatedError("unauthenticated"),
         httpx.ReadTimeout("timed out"),
+        httpx.ConnectError("connection failed"),
     ],
 )
 async def test_wait_task_does_not_retry_other_errors(commit_retry, after_read_error, error):

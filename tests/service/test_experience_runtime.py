@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -29,18 +30,19 @@ from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
 EXPERIENCE = "viking://user/u/memories/experiences/order.md"
 EXPERIENCE_TWO = "viking://user/u/memories/experiences/order-two.md"
 PROGRAM = """dag = workflow("Check an order")
-known = ask("Order ID?")
-done = call("query_order")
-known.then(done)"""
+known = ask("Do you confirm the identified order?")
+done = call("query_order", result="Was the order found?")
+known.if_true(done)"""
 TELL_PROGRAM = """dag = workflow("Remind about an order")
 relevant = check("Is the user asking about an order?")
 reminder = tell("Verify the complete order total before acting")
-relevant.then(reminder)"""
+relevant.if_true(reminder)"""
 
 
 class MemoryFS:
     def __init__(self):
         self.files = {}
+        self.snapshots = {}
         self.find_calls = []
         self.find_memories = [SimpleNamespace(uri=EXPERIENCE)]
         self.lock = asyncio.Lock()
@@ -58,6 +60,18 @@ class MemoryFS:
 
     async def release(self, lease):
         self.lock.release()
+
+    async def commit(self, *, paths, message, ctx):
+        snapshot = dict(self.files)
+        oid = hashlib.sha1(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+        self.snapshots[oid] = snapshot
+        return {"result": "created", "commit_oid": oid}
+
+    async def show(self, oid, *, path, ctx):
+        key = self._uri_to_path(path, ctx)
+        if oid not in self.snapshots or key not in self.snapshots[oid]:
+            raise FileNotFoundError(path)
+        return self.snapshots[oid][key].encode("utf-8")
 
     async def read_file(self, uri, ctx):
         key = self._uri_to_path(uri, ctx)
@@ -106,12 +120,13 @@ async def test_each_request_uses_current_template_and_context(env):
     model.get_completion_async.return_value = '{"slot_values":{}}'
     service = ExperienceRuntime(fs, resolver)
     first = await service.advance("viking://session/s1", request(), ctx)
-    assert first.actions[0].provider.question == "Order ID?"
+    assert first.actions[0].provider.question == "Do you confirm the identified order?"
     await fs.write_file(
         EXPERIENCE,
         MemoryFileUtils.write(
             MemoryFile(
-                content=PROGRAM.replace("Order ID?", "New question"), memory_type="experiences"
+                content=PROGRAM.replace("Do you confirm the identified order?", "New question"),
+                memory_type="experiences",
             )
         ),
         ctx,
@@ -515,8 +530,8 @@ async def test_ack_endpoint_is_removed(env, monkeypatch):
             'a = check("A holds")\n'
             'b = check("B holds")\n'
             "either = any_of(a, b)\n"
-            'order = call("query_order", "Use the current order ID")\n'
-            "either.then(order)",
+            'order = call("query_order", "Use the current order ID", result="Was the order found?")\n'
+            "either.if_true(order)",
             {"a": True},
         ),
     ],
@@ -701,21 +716,23 @@ def test_sync_http_client_forwards_explicit_advice_query(options, expected_thres
 
 
 @pytest.mark.asyncio
-async def test_direct_slot_filling_cannot_override_local_or_logic(env):
+@pytest.mark.parametrize("join", ["any_of", "all_of"])
+async def test_direct_slot_filling_cannot_override_local_join_logic(env, join):
     ctx, fs, model, resolver = env
-    program = """dag = workflow("Alternative conditions")
+    program = f"""dag = workflow("Alternative conditions")
 a = check("A")
 b = check("B")
-either = any_of(a, b)
+either = {join}(a, b)
 r = tell("Act")
-either.then(r)"""
+either.if_true(r)"""
     fs.files[fs._uri_to_path(EXPERIENCE, ctx)] = MemoryFileUtils.write(
         MemoryFile(content=program, memory_type="experiences")
     )
     runtime = ExperienceRuntime(fs, resolver)
     for values, expected in [
         ({"either": True, "r": True}, []),
-        ({"a": True, "either": False}, ["r"]),
+        ({"a": True, "either": False}, ["r"] if join == "any_of" else []),
+        ({"a": True, "b": True, "either": False}, ["r"]),
         ({"a": False, "b": False, "either": True}, []),
     ]:
         model.get_completion_async.return_value = json.dumps({"slot_values": values})
@@ -732,6 +749,72 @@ either.then(r)"""
         assert 3 not in result.executed_nodes
         model.get_completion_async.assert_awaited_once()
         assert (
-            "Never emit values for AnyOfNode"
+            "Never emit values for AllOfNode, AnyOfNode"
             in model.get_completion_async.await_args.kwargs["messages"][0]["content"]
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["check", "ask", "call"])
+@pytest.mark.parametrize("enum", [False, True])
+async def test_advance_preserves_business_values_independently_of_provider(env, provider, enum):
+    ctx, fs, model, resolver = env
+    question = '"What is the eligibility?"' if enum else '"Is this booking eligible?"'
+    args = (
+        f'"lookup_booking", "Use the current booking", result={question}'
+        if provider == "call"
+        else question
+    )
+    if enum:
+        args += ', choices={"yes": "Eligible", "no": "Not eligible"}'
+    source = f"""dag = workflow("Typed business evidence")
+value = {provider}({args})
+yes = tell("Review eligibility")
+no = tell("Review ineligibility")
+"""
+    source += (
+        'value.case("yes", yes)\nvalue.case("no", no)'
+        if enum
+        else "value.if_true(yes)\nvalue.if_false(no)"
+    )
+    await fs.write_file(
+        EXPERIENCE,
+        MemoryFileUtils.write(MemoryFile(content=source, memory_type="experiences")),
+        ctx,
+    )
+    negative = "no" if enum else False
+    model.get_completion_async.return_value = json.dumps({"slot_values": {"value": negative}})
+    service = ExperienceRuntime(fs, resolver)
+    result = await service.advance("viking://session/s1", request(), ctx)
+    assert result.slot_values == {"value": negative}
+    assert [a.slot_name for a in result.actions] == ["no"]
+    assert result.completed_nodes[0].slot_value == negative
+
+    # A later request with no answer/result is unknown, not a negative/default value.
+    model.get_completion_async.return_value = '{"slot_values":{}}'
+    result = await service.advance("viking://session/s1", request(), ctx)
+    assert result.slot_values == {}
+    if provider == "check":
+        assert result.actions == [] and result.waiting_for_context == [1]
+    else:
+        assert [a.slot_name for a in result.actions] == ["value"]
+        assert result.actions[0].value_schema.type == ("enum" if enum else "boolean")
+        if enum:
+            assert "Not eligible" in result.actions[0].description
+
+
+@pytest.mark.asyncio
+async def test_direct_slot_request_uses_shared_decision_rules_once(env):
+    from openviking.service.experience_dag_decider import DAG_VALUE_RULES
+
+    ctx, fs, model, resolver = env
+    model.get_completion_async.return_value = '{"slot_values":{}}'
+    await ExperienceRuntime(fs, resolver).advance("viking://session/s1", request(), ctx)
+
+    model.get_completion_async.assert_awaited_once()
+    messages = model.get_completion_async.await_args.kwargs["messages"]
+    assert messages[0]["content"].count(DAG_VALUE_RULES) == 1
+    assert '"slot_values"' in messages[0]["content"]
+    assert '"answers"' not in messages[0]["content"]
+    assert "joins are computed locally" in messages[0]["content"]
+    assert DAG_VALUE_RULES not in messages[1]["content"]

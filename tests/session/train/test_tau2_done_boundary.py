@@ -25,11 +25,26 @@ from openviking.session.train.run_batch_train_eval import parse_args
 
 
 @pytest.fixture
-def gym(monkeypatch):
+def gym_factory(monkeypatch):
+    def create():
+        return _make_gym(monkeypatch)
+
+    return create
+
+
+@pytest.fixture
+def gym(gym_factory):
+    return gym_factory()
+
+
+def _make_gym(monkeypatch):
+    from tau2.data_model.message import AssistantMessage
+
     calls = []
     raw = SimpleNamespace(
-        _orchestrator=None,
+        _orchestrator=SimpleNamespace(agent=SimpleNamespace(is_stop=lambda message: False)),
         _get_orchestrator=lambda: SimpleNamespace(run=lambda: None),
+        transfer_result="Transfer successful",
         replies=iter([("Please add two checked bags.", False), ("###STOP###", True)]),
     )
     done_schema = {
@@ -52,8 +67,15 @@ def gym(monkeypatch):
         calls.append(action)
         if action.startswith("{"):
             name = json.loads(action)["name"]
-            assert name != "done", "Premature done must never reach the simulator"
-            return "tool: updated", 0.0, name == "transfer_to_human_agents", False, {}
+            if name == "done":
+                return "tool: stale observation", 0.0, True, False, {}
+            if name == "transfer_to_human_agents":
+                # A successful transfer is NOT a terminal step in real Tau2 Gym.
+                return f"tool: {raw.transfer_result}", 0.0, False, False, {}
+            return "tool: updated", 0.0, False, False, {}
+        if raw._orchestrator.agent.is_stop(AssistantMessage(role="assistant", content=action)):
+            # Gym retains the previous observation when the agent stops; it isn't a user reply.
+            return f"tool: {raw.transfer_result}", 0.0, True, False, {}
         response, terminal = next(raw.replies)
         return f"user: {response}", 0.0, terminal, False, {}
 
@@ -101,10 +123,143 @@ def test_done_still_allows_existing_terminal_states(gym, marker):
 
 def test_done_after_human_transfer_does_not_require_another_user_message(gym):
     adapter, _, calls = gym
+    assert adapter.tool_call("transfer_to_human_agents", {}) == "Transfer successful"
+    assert not adapter.terminated
+    assert adapter.tool_call("done", {}) == "Task Terminated"
+    assert adapter.terminated
+    assert len(calls) == 2
+
+
+def test_handoff_notice_ends_without_generating_a_user_reply(gym):
+    adapter, raw, calls = gym
+    raw.replies = iter([])  # Asking the simulator again must fail this test.
     adapter.tool_call("transfer_to_human_agents", {})
+    assert adapter.tool_call("communicate_with_user", {"content": "Transferring you now."}) == (
+        "Task Terminated"
+    )
     assert adapter.terminated
     assert adapter.tool_call("done", {}) == "Task Terminated"
-    assert len(calls) == 1
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("result", ["Error: Transfer failed", "Transfer unsuccessful", ""])
+def test_unsuccessful_transfer_does_not_allow_done(gym, result):
+    adapter, raw, calls = gym
+    raw.transfer_result = result
+    adapter.tool_call("transfer_to_human_agents", {})
+    assert not adapter.terminated
+    assert adapter.tool_call("done", {}).startswith("Error: USER_CONVERSATION_ACTIVE")
+    assert adapter.tool_call("communicate_with_user", {"content": "Let me try again."}) == (
+        "Please add two checked bags."
+    )
+    assert not adapter.terminated
+    assert len(calls) == 2
+
+
+def test_handoff_state_is_isolated_and_reset(gym_factory):
+    transferred, _, _ = gym_factory()
+    other, _, _ = gym_factory()
+    transferred.tool_call("transfer_to_human_agents", {})
+    assert other.tool_call("done", {}).startswith("Error: USER_CONVERSATION_ACTIVE")
+    assert other.tool_call("communicate_with_user", {"content": "Anything else?"}) == (
+        "Please add two checked bags."
+    )
+    assert transferred.tool_call("done", {}) == "Task Terminated"
+
+    transferred.reset()
+    assert not transferred.terminated
+    assert transferred.tool_call("done", {}).startswith("Error: USER_CONVERSATION_ACTIVE")
+    assert transferred.tool_call("communicate_with_user", {"content": "New conversation."}) == (
+        "Please add two checked bags."
+    )
+
+
+@pytest.fixture
+def real_gym(monkeypatch):
+    from tau2.data_model.message import AssistantMessage
+    from tau2.gym.gym_agent import AgentGymEnv
+    from tau2.user import user_simulator
+
+    # Keep the real tools, orchestrator and background thread; no model or judge calls.
+    generate = Mock(
+        side_effect=[AssistantMessage(role="assistant", content="Please transfer me to a human.")]
+    )
+    monkeypatch.setattr(user_simulator, "generate", generate)
+    monkeypatch.setattr(AgentGymEnv, "_get_reward", Mock(return_value=(0.0, "{}")))
+    monkeypatch.setattr(env_module, "_install_tau2_litellm_rate_limit_retry", lambda: None)
+    monkeypatch.setattr(env_module, "_install_tau2_litellm_unknown_cost_suppression", lambda: None)
+    monkeypatch.setenv("TAU2_USER_LLM", "openai/offline")
+    adapter = env_module._GymTau2BenchEnv("airline", "39")
+    try:
+        adapter.reset()
+        yield adapter, generate
+    finally:
+        # Also clean up when a regression fails an assertion before the Gym has stopped.
+        thread = adapter.env._orchestrator_thread
+        if thread is not None:
+            if thread.is_alive() and not adapter.env._simulation_done.is_set():
+                adapter.env.step(json.dumps({"name": "done", "arguments": {}}))
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("final_tool", ["communicate_with_user", "done"])
+def test_real_gym_handoff_preserves_trajectory_and_finishes_thread(real_gym, final_tool):
+    from inspect import getattr_static
+
+    from tau2.data_model.simulation import TerminationReason
+
+    adapter, generate = real_gym
+    agent_class = type(adapter.env._orchestrator.agent)
+    class_stop_handler = getattr_static(agent_class, "is_stop")
+    notice = "YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON."
+    assert adapter.tool_call("transfer_to_human_agents", {"summary": "Requested human help."}) == (
+        "Transfer successful"
+    )
+    assert not adapter.terminated
+    assert not adapter.env._simulation_done.is_set()
+    assert generate.call_count == 1
+
+    arguments = {"content": notice} if final_tool == "communicate_with_user" else {}
+    assert adapter.tool_call(final_tool, arguments) == "Task Terminated"
+    assert adapter.terminated
+    assert adapter.execution_error is None
+    assert adapter.env._simulation_done.is_set()
+    adapter.env._orchestrator_thread.join(timeout=5)
+    assert not adapter.env._orchestrator_thread.is_alive()
+    assert generate.call_count == 1  # No post-transfer user generation, even without a marker.
+    assert getattr_static(agent_class, "is_stop") is class_stop_handler
+    simulation = adapter.env._simulation_run
+    assert simulation.termination_reason == TerminationReason.AGENT_STOP
+    assert sum(m.role == "assistant" and m.content == notice for m in simulation.messages) == (
+        1 if final_tool == "communicate_with_user" else 0
+    )
+    assert not any(m.role == "user" and m.content == "###TRANSFER###" for m in simulation.messages)
+
+
+def test_real_gym_transfer_error_does_not_allow_done(real_gym):
+    adapter, generate = real_gym
+    # Missing the required summary exercises the real toolkit's error response.
+    assert adapter.tool_call("transfer_to_human_agents", {}) != "Transfer successful"
+    assert adapter.env._orchestrator.trajectory[-1].error is True
+    assert not adapter.terminated
+    assert adapter.tool_call("done", {}).startswith("Error: USER_CONVERSATION_ACTIVE")
+    assert generate.call_count == 1
+
+
+def test_real_gym_reset_restores_ordinary_done_guard(real_gym):
+    from tau2.data_model.message import AssistantMessage
+
+    adapter, generate = real_gym
+    old_agent = adapter.env._orchestrator.agent
+    adapter.tool_call("transfer_to_human_agents", {"summary": "Requested human help."})
+    assert adapter.tool_call("done", {}) == "Task Terminated"
+    generate.side_effect = [AssistantMessage(role="assistant", content="Please change my flight.")]
+    adapter.reset()
+    assert adapter.env._orchestrator.agent is not old_agent
+    assert not adapter.terminated
+    assert adapter.tool_call("done", {}).startswith("Error: USER_CONVERSATION_ACTIVE")
+    assert generate.call_count == 2
 
 
 @pytest.mark.asyncio

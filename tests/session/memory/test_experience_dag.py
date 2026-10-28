@@ -6,14 +6,14 @@ import pytest
 
 from openviking.session.memory.dataclass import MemoryFile, ResolvedOperation, ResolvedOperations
 from openviking.session.memory.experience.compiler import compile_dag
-from openviking.session.memory.experience.dag import DEFAULT_BRANCH_CHOICE, Dag, DagInstance
+from openviking.session.memory.experience.dag import Dag, DagInstance
 from openviking.session.memory.extract_loop import ExtractLoop
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 
 SOURCE = """dag = workflow("Check an order")
-order_id = ask("What is the order ID?")
-order = call("query_order", "Use order_id from context")
-order_id.then(order)"""
+order_id = ask("Do you confirm the identified order?")
+order = call("query_order", "Use order_id from context", result="Was the order found?")
+order_id.if_true(order)"""
 
 
 def dag(source: str = SOURCE) -> Dag:
@@ -47,15 +47,15 @@ def test_source_builds_internal_ids_without_handwritten_ids():
 
 def test_fanout_and_and_join_are_explicit():
     built = dag("""dag = workflow("verify cancellation")
-reservation = call("get_reservation_details")
-payment = call("get_payment_details")
-insurance = call("get_insurance_details")
+reservation = call("get_reservation_details", result="Was the reservation found?")
+payment = call("get_payment_details", result="Was the payment found?")
+insurance = call("get_insurance_details", result="Does the reservation have insurance?")
 verified = check("Payment and insurance details are both available")
-cancel = call("cancel_reservation")
-reservation.then(payment, insurance)
-payment.then(verified)
-insurance.then(verified)
-verified.then(cancel)""")
+cancel = call("cancel_reservation", result="Was the reservation cancelled?")
+reservation.if_true(payment, insurance)
+payment.if_true(verified)
+insurance.if_true(verified)
+verified.if_true(cancel)""")
 
     assert built.successors(1) == [2, 3]
     assert built.nodes[4].predecessors == [2, 3]
@@ -63,13 +63,13 @@ verified.then(cancel)""")
 
     run = instance(
         """dag = workflow("verify cancellation")
-reservation = call("get_reservation_details")
-payment = call("get_payment_details")
-insurance = call("get_insurance_details")
+reservation = call("get_reservation_details", result="Was the reservation found?")
+payment = call("get_payment_details", result="Was the payment found?")
+insurance = call("get_insurance_details", result="Does the reservation have insurance?")
 verified = check("Payment and insurance details are both available")
-reservation.then(payment, insurance)
-payment.then(verified)
-insurance.then(verified)"""
+reservation.if_true(payment, insurance)
+payment.if_true(verified)
+insurance.if_true(verified)"""
     )
     run.advance()
     run.merge_slot_values({"reservation": True})
@@ -89,7 +89,7 @@ def test_boolean_and_named_branches_use_object_references():
 eligible = check("Request is eligible")
 approve = tell("Approve request")
 transfer = tell("Transfer request")
-intent = choose("Which operation is requested?")
+intent = check("Which operation is requested?", choices={'cancel': 'Cancellation requested', 'modify': 'Modification requested', 'other': 'Another explicitly identified operation'})
 cancel = tell("Cancel")
 modify = tell("Modify")
 eligible.if_true(approve)
@@ -99,18 +99,18 @@ intent.case("modify", modify)
 intent.default(transfer)""")
 
     assert built.nodes[1].node_type == "IfElseBranch"
-    assert built.nodes[1].true_branch == 2
-    assert built.nodes[1].false_branch == 3
+    assert built.nodes[1].true_branch == [2]
+    assert built.nodes[1].false_branch == [3]
     assert built.nodes[4].node_type == "ConditionalBranch"
-    assert built.nodes[4].branch_mapping == {"cancel": 5, "modify": 6}
-    assert built.nodes[4].default_branch == 3
+    assert built.nodes[4].branch_mapping == {"cancel": [5], "modify": [6]}
+    assert built.nodes[4].default_branch == [3]
 
 
 def test_false_boolean_selects_false_branch():
     run = instance(
         """dag = workflow("Confirm cancellation")
 confirm = ask("Confirm cancellation?")
-cancel = call("cancel_reservation")
+cancel = call("cancel_reservation", result="Was the reservation cancelled?")
 stop = tell("Do not cancel")
 confirm.if_true(cancel)
 confirm.if_false(stop)"""
@@ -129,7 +129,7 @@ confirm.if_false(stop)"""
         "import os",
         "dag = workflow('x')",
         "node = ask('x')",
-        "dag = workflow('x')\nnode = ask('x')\nnode.then(unknown)",
+        "dag = workflow('x')\nnode = ask('x')\nnode.if_true(unknown)",
         "dag = workflow('x')\nnode = ask('x')\nnode.case('x', node)",
         "dag = workflow('x')\nnode = call('ask_for_advice')",
         "dag = workflow('x')\nnode = call('search_exp')",
@@ -145,7 +145,7 @@ def test_rejects_invalid_source(source):
         compile_dag(source)
 
 
-def test_ask_and_call_advance_with_boolean_completion():
+def test_ask_and_call_advance_with_declared_boolean_values():
     run = instance()
     actions, _ = run.advance()
     assert [action.slot_name for action in actions] == ["order_id"]
@@ -167,7 +167,7 @@ def test_tell_advances_only_with_true():
         """dag = workflow("Locate reservation")
 identify_target = tell("Identify the matching reservation")
 continue_work = tell("Continue with the selected reservation")
-identify_target.then(continue_work)"""
+identify_target.if_true(continue_work)"""
     )
     run.advance()
     run.merge_slot_values({"identify_target": False})
@@ -180,10 +180,10 @@ identify_target.then(continue_work)"""
     assert run.slot_values["identify_target"] is True
 
 
-def test_choose_accepts_declared_or_explicit_default_label_only():
+def test_enum_accepts_declared_values_and_routes_unmapped_values_to_default():
     run = instance(
         """dag = workflow("Route request")
-intent = choose("Which operation is requested?")
+intent = check("Which operation is requested?", choices={'cancel': 'Cancellation requested', 'modify': 'Modification requested', 'other': 'Another explicitly identified operation'})
 cancel = tell("Cancel")
 fallback = tell("Escalate")
 intent.case("cancel", cancel)
@@ -194,16 +194,16 @@ intent.default(fallback)"""
     with pytest.raises(ValueError, match="Invalid value for slot intent"):
         run.merge_slot_values({"intent": "invented"})
 
-    run.merge_slot_values({"intent": DEFAULT_BRANCH_CHOICE})
+    run.merge_slot_values({"intent": "other"})
     actions, _ = run.advance()
     assert [action.slot_name for action in actions] == ["fallback"]
 
 
-def test_choose_rejects_reserved_default_case_label():
-    with pytest.raises(ValueError, match="reserved for the default branch"):
+def test_enum_rejects_undeclared_default_case_label():
+    with pytest.raises(ValueError, match="Undeclared enum branch label"):
         compile_dag(
             """dag = workflow("Route request")
-intent = choose("Which operation is requested?")
+intent = check("Which operation is requested?", choices={'cancel': 'Cancellation requested', 'modify': 'Modification requested', 'other': 'Another explicitly identified operation'})
 fallback = tell("Escalate")
 intent.case("__default__", fallback)"""
         )
@@ -233,7 +233,7 @@ async def test_invalid_experience_does_not_block_valid_experience_operation():
     loop = object.__new__(ExtractLoop)
     valid = operation(SOURCE, name="valid")
     invalid = operation(
-        "dag = workflow('x')\nnode = ask('x')\nnode.then(missing)", page_id=2, name="invalid"
+        "dag = workflow('x')\nnode = ask('x')\nnode.if_true(missing)", page_id=2, name="invalid"
     )
     batch = ResolvedOperations(
         upsert_operations=[valid, invalid], delete_file_contents=[], errors=[]
@@ -263,8 +263,8 @@ later = check("later request")
 early = check("opening request")
 later_note = tell("later reminder")
 early_note = tell("opening reminder")
-later.then(later_note)
-early.then(early_note)""")
+later.if_true(later_note)
+early.if_true(early_note)""")
     run.merge_slot_values({"early": True, "early_note": True})
     run.advance()
     assert run.executed_nodes == [2, 4]
@@ -273,3 +273,117 @@ early.then(early_note)""")
     run.advance()
     assert run.executed_nodes == [2, 4, 1, 3]
     assert run.state == "completed"
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        'check("Eligible?")',
+        'ask("Eligible?")',
+        'call("lookup", result="Eligible?")',
+        'check("State?", choices={"a": "A", "b": "B"})',
+        'ask("State?", choices={"a": "A", "b": "B"})',
+        'call("lookup", result="State?", choices={"a": "A", "b": "B"})',
+        'tell("Review")',
+        "any_of(condition)",
+    ],
+)
+def test_then_is_rejected_instead_of_silently_rewritten(factory):
+    from openviking.session.memory.experience.compiler import normalize_dag_source
+
+    source = f"""dag = workflow("No implicit relations")
+condition = check("Applicable?")
+value = {factory}
+note = tell("Review the result")
+value.then(note)"""
+    for parse in (compile_dag, normalize_dag_source):
+        with pytest.raises(ValueError, match=r"DAG source line 5: \.then\(\) is removed"):
+            parse(source)
+
+
+@pytest.mark.parametrize(
+    ("factory", "method", "selected", "unselected"),
+    [
+        ('check("Eligible?")', "if_true", True, False),
+        ('check("Eligible?")', "if_false", False, True),
+        ('check("State?", choices={"a": "A", "b": "B"})', "case", "a", "b"),
+        ('check("State?", choices={"a": "A", "b": "B"})', "default", "b", "a"),
+    ],
+)
+@pytest.mark.parametrize("repeated_calls", [False, True])
+def test_explicit_branches_preserve_fanout_and_known_value_semantics(
+    factory, method, selected, unselected, repeated_calls
+):
+    source = f"""dag = workflow("Fanout")
+value = {factory}
+a = tell("First reminder")
+b = tell("Second reminder")
+other = tell("Other branch")
+"""
+    prefix = '"a", ' if method == "case" else ""
+    source += (
+        f"value.{method}({prefix}a)\nvalue.{method}({prefix}b)"
+        if repeated_calls
+        else f"value.{method}({prefix}a, b)"
+    )
+    opposite = {
+        "if_true": "if_false(other)",
+        "if_false": "if_true(other)",
+        "case": "default(other)",
+        "default": 'case("a", other)',
+    }[method]
+    source += f"\nvalue.{opposite}"
+    run = instance(source)
+    assert run.advance() == ([], [1])  # Unknown is neither False nor a default value.
+    run.merge_slot_values({"value": selected})
+    assert [a.slot_name for a in run.advance()[0]] == ["a", "b"]
+    run.merge_slot_values({"value": unselected})
+    assert [a.slot_name for a in run.advance()[0]] == ["other"]
+    assert Dag.from_content(run.dag.to_content()) == run.dag
+
+
+@pytest.mark.parametrize(
+    ("factory", "branches"),
+    [
+        ('check("Eligible?")', "value.if_true(note)\nvalue.if_false(note)"),
+        (
+            'check("State?", choices={"a": "A", "b": "B"})',
+            'value.case("a", note)\nvalue.default(note)',
+        ),
+    ],
+)
+def test_distinct_branches_can_share_a_target_without_duplicate_predecessors(factory, branches):
+    run = instance(f"""dag = workflow("Shared reminder")
+value = {factory}
+note = tell("Review")
+{branches}""")
+    assert run.dag.nodes[2].predecessors == [1]
+    assert run.advance() == ([], [1])
+    for value in [True, False] if "Eligible" in factory else ["a", "b"]:
+        run.merge_slot_values({"value": value})
+        assert [a.slot_name for a in run.advance()[0]] == ["note"]
+
+
+@pytest.mark.parametrize(
+    ("factory", "method"),
+    [
+        ('check("Eligible?")', "if_true"),
+        ('check("Eligible?")', "if_false"),
+        ('check("State?", choices={"a": "A", "b": "B"})', "case"),
+        ('check("State?", choices={"a": "A", "b": "B"})', "default"),
+        ('tell("Review")', "if_true"),
+    ],
+)
+@pytest.mark.parametrize("repeated_calls", [False, True])
+def test_branch_targets_must_be_distinct(factory, method, repeated_calls):
+    prefix = '"a", ' if method == "case" else ""
+    relations = (
+        f"value.{method}({prefix}note)\nvalue.{method}({prefix}note)"
+        if repeated_calls
+        else f"value.{method}({prefix}note, note)"
+    )
+    with pytest.raises(ValueError, match=f"Duplicate {method} target"):
+        dag(f"""dag = workflow("No duplicate targets")
+value = {factory}
+note = tell("Review")
+{relations}""")

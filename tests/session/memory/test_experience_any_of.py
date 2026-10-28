@@ -10,7 +10,7 @@ a = check("Situation A holds")
 b = check("Situation B holds")
 either = any_of(a, b)
 reminder = tell("Apply the scoped correction")
-either.then(reminder)"""
+either.if_true(reminder)"""
 
 
 def instance(source: str = SOURCE) -> DagInstance:
@@ -60,7 +60,9 @@ def test_any_of_uses_current_positive_inputs_and_reports_one_sufficient_witness(
 
 @pytest.mark.parametrize("confirmed", [False, True])
 def test_any_of_composes_with_ordinary_and_predecessors(confirmed):
-    run = instance(SOURCE + '\nconfirmed = check("The user confirmed")\nconfirmed.then(reminder)')
+    run = instance(
+        SOURCE + '\nconfirmed = check("The user confirmed")\nconfirmed.if_true(reminder)'
+    )
     run.merge_slot_values({"a": True, "confirmed": confirmed})
     actions, _ = run.advance()
     assert [action.slot_name for action in actions] == (["reminder"] if confirmed else [])
@@ -76,7 +78,7 @@ c = check("C")
 ab = any_of(a, b)
 abc = any_of(ab, c)
 r = tell("Act")
-abc.then(r)""")
+abc.if_true(r)""")
     run.merge_slot_values({"b": True})
     actions, waiting = run.advance()
     assert [a.slot_name for a in actions] == ["r"]
@@ -90,10 +92,10 @@ def test_unreachable_true_slot_does_not_satisfy_any_of():
 gate = check("Prerequisite")
 a = check("A")
 b = check("B")
-gate.then(a)
+gate.if_true(a)
 either = any_of(a, b)
 r = tell("Act")
-either.then(r)""")
+either.if_true(r)""")
     run.merge_slot_values({"gate": False, "a": True, "b": False})
     assert run.advance()[0] == []
     run.merge_slot_values({"gate": True})
@@ -103,14 +105,14 @@ either.then(r)""")
 
 def test_any_of_joins_selected_branch_paths_not_unselected_true_slots():
     run = instance("""dag = workflow("Alternative paths")
-route = choose("Which route?")
+route = check("Which route?", choices={'left': 'Left route applies', 'right': 'Right route applies'})
 a = check("A")
 b = check("B")
 route.case("left", a)
 route.case("right", b)
 either = any_of(a, b)
 r = tell("Act")
-either.then(r)""")
+either.if_true(r)""")
     run.merge_slot_values({"route": "left", "a": False, "b": True})
     assert run.advance()[0] == []
     run.merge_slot_values({"route": "right"})
@@ -118,7 +120,7 @@ either.then(r)""")
     conditions = run.trigger_conditions(5)
     assert conditions[0].operator == "equals"
     assert conditions[0].values == ["right"]
-    assert [item.description for item in conditions] == ["Which route?", "B"]
+    assert [item.description for item in conditions] == ["Which route? — Right route applies", "B"]
 
 
 def test_any_of_recomputes_after_completion_instead_of_latching_true():
@@ -151,14 +153,42 @@ def test_any_of_rejects_invalid_or_duplicate_inputs(expression):
 
 def test_any_of_preserves_cycle_validation():
     with pytest.raises(ValueError, match="cycle"):
-        instance(SOURCE + "\neither.then(a)")
+        instance(SOURCE + "\neither.if_true(a)")
 
 
-def test_any_of_does_not_silently_drop_branch_selector_inputs():
-    with pytest.raises(ValueError, match="branch"):
-        instance(SOURCE + "\na.if_true(reminder)")
+@pytest.mark.parametrize("a", [True, False])
+def test_any_of_preserves_boolean_branch_selector_inputs(a):
+    run = instance(SOURCE + "\na.if_true(reminder)")
+    assert run.dag.nodes[1].true_branch == [3, 4]
+    run.merge_slot_values({"a": a, "b": True})
+    actions, _ = run.advance()
+    # The reminder needs both a and either, not merely the satisfied OR join.
+    assert [action.slot_name for action in actions] == (["reminder"] if a else [])
+
+
+def test_any_of_does_not_silently_drop_enum_branch_selector_inputs():
+    with pytest.raises(ValueError, match="selected enum path nodes"):
+        instance(
+            SOURCE.replace(
+                'check("Situation A holds")', 'check("Situation", choices={"a": "A", "b": "B"})'
+            )
+            + '\na.case("a", reminder)'
+        )
+
+
+@pytest.mark.parametrize("factory", ['check("A")', 'tell("A")', "any_of(b)"])
+def test_any_of_rejects_repeated_implicit_and_explicit_edges(factory):
+    source = f"""dag = workflow("No repeated edge")
+b = check("B")
+a = {factory}
+either = any_of(a)
+r = tell("Remind")
+a.if_true(either)
+either.if_true(r)"""
+    with pytest.raises(ValueError, match="Duplicate true target on a: either"):
+        instance(source)
 
 
 def test_any_of_cannot_be_retyped_as_a_model_evaluated_branch():
     with pytest.raises(ValueError, match="any_of"):
-        instance(SOURCE.replace("either.then(reminder)", "either.if_true(reminder)"))
+        instance(SOURCE.replace("either.if_true(reminder)", "either.if_false(reminder)"))

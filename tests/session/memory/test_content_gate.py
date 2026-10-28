@@ -35,7 +35,7 @@ OTHER = "viking://user/alice/memories/records/a.md"
 SOURCE = """dag = workflow("review")
 condition = check("Current request applies")
 reminder = tell("old reminder")
-condition.then(reminder)"""
+condition.if_true(reminder)"""
 
 
 def registry():
@@ -152,7 +152,7 @@ async def test_latest_locked_content_preserves_concurrent_unrelated_change():
 @pytest.mark.asyncio
 async def test_latest_content_gate_catches_invalid_graph_despite_valid_preview():
     original = 'dag = workflow("review")\ncondition = check("ready")\nreminder = tell("old")'
-    update = patch('reminder = tell("old")', 'reminder = tell("new")\ncondition.then(reminder)')
+    update = patch('reminder = tell("old")', 'reminder = tell("new")\ncondition.if_true(reminder)')
     op = operation(update, file(original))
     assert await loop()._validate_content_gates(batch(op)) == []
     deleted = file(uri=URI.replace("case_a.md", "obsolete.md"))
@@ -339,7 +339,9 @@ async def test_concurrent_disjoint_patches_preserve_both_updates():
     assert not fs.lock.locked()
 
 
-def extraction_case(monkeypatch, responses, *, source=SOURCE, output_format="python"):
+def extraction_case(
+    monkeypatch, responses, *, source=SOURCE, output_format="python", python_edit_mode=None
+):
     from openviking.session.memory.experience.experience_context import (
         AgentExperienceContextProvider,
     )
@@ -399,9 +401,12 @@ def extraction_case(monkeypatch, responses, *, source=SOURCE, output_format="pyt
         context_provider=provider,
         isolation_handler=isolation,
         max_iterations=1,
+        python_edit_mode=python_edit_mode,
     )
     config = SimpleNamespace(
-        memory=SimpleNamespace(link_enabled=False, extraction_output_format=output_format)
+        memory=SimpleNamespace(
+            link_enabled=False, extraction_output_format=output_format, python_edit_mode="overwrite"
+        )
     )
     monkeypatch.setattr(
         "openviking.session.memory.extract_loop.get_openviking_config", lambda: config
@@ -464,7 +469,7 @@ async def test_extraction_repair_and_writer_share_the_content_gate(
     responses = [bad, (good if repaired else bad) if is_drop else repair_reply]
     if not is_drop and not repaired:
         responses.extend([bad, repair_reply])  # The regenerated Edit also gets local repair.
-    extraction, model, fs = extraction_case(monkeypatch, responses)
+    extraction, model, fs = extraction_case(monkeypatch, responses, python_edit_mode="edit")
     result, _ = await extraction.run()
     assert model.get_completion_async.await_count == len(responses)
     if not is_drop and not repaired:
@@ -505,6 +510,29 @@ async def test_extraction_repair_and_writer_share_the_content_gate(
     assert MemoryFileUtils.read(fs.files[URI], uri=URI).content == SOURCE.replace(
         "old reminder", "new reminder"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad",
+    ["experience.content.overwrite(", "experience.content.overwrite('broken(')\nsdk.commit()"],
+)
+async def test_python_overwrite_retry_uses_only_enabled_methods(monkeypatch, bad):
+    expected = SOURCE.replace("old reminder", "new reminder")
+    good = f"experience.content.overwrite({expected!r})\nsdk.commit()"
+    extraction, model, fs = extraction_case(monkeypatch, [bad, good])
+    result, _ = await extraction.run()
+    assert model.get_completion_async.await_count == 2
+    messages = model.get_completion_async.await_args_list[1].kwargs["messages"]
+    for message in messages:
+        text = message.get("content", "")
+        assert "obj.content.edit(" not in text
+        assert "### obj.field.sed" not in text
+        assert "### obj.field.drop" not in text
+    assert result.upsert_operations[0].memory_fields["content"] == expected
+    applied = await updater(fs).apply_operations(result, CTX)
+    assert not applied.errors
+    assert MemoryFileUtils.read(fs.files[URI], uri=URI).content == expected
 
 
 @pytest.mark.asyncio
@@ -612,7 +640,7 @@ async def test_patch_formats_share_fuzzy_preview_and_locked_write(
             }
         )
     extraction, model, fs = extraction_case(
-        monkeypatch, [response], source=source, output_format=output_format
+        monkeypatch, [response], source=source, output_format=output_format, python_edit_mode="edit"
     )
     result, _ = await extraction.run()
     model.get_completion_async.assert_awaited_once()
@@ -682,7 +710,7 @@ async def test_fuzzy_edit_does_not_rebase_over_a_concurrently_changed_field():
 async def test_fuzzy_match_still_requires_a_valid_final_dag():
     change = patch(
         'reminder = tell("old reminder")   ',
-        'reminder = tell("new reminder")\nmissing.then(reminder)',
+        'reminder = tell("new reminder")\nmissing.if_true(reminder)',
     )
     candidate = operation(change, file())
     errors = await loop()._validate_content_gates(batch(candidate))

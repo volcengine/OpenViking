@@ -4,6 +4,7 @@ import pytest
 
 from openviking.session.memory.utils.line_numbers import (
     render_source_index,
+    source_line_ending_summary,
     source_line_offsets,
     strip_line_numbers,
 )
@@ -33,13 +34,35 @@ def test_source_index_preserves_every_character_and_has_no_phantom_eof_line(sour
     recovered = []
     for number, (start, end) in enumerate(zip(offsets[:-1], offsets[1:], strict=True), 1):
         line = source[start:end]
-        ending = "CRLF" if line.endswith("\r\n") else "LF" if line.endswith("\n") else "NONE"
-        prefix = f"{number}\t[{start},{end})\t{ending}\t"
+        prefix = f"{number}\t"
         assert rendered.startswith(prefix + line)
         recovered.append(rendered[len(prefix) : len(prefix) + len(line)])
         rendered = rendered[len(prefix) + len(line) :]
     assert rendered == ""
     assert "".join(recovered) == source
+
+
+@pytest.mark.parametrize(
+    "source,endings,final",
+    [
+        ("", "none", "no"),
+        ("a", "none", "no"),
+        ("a\n", "LF", "yes"),
+        ("a\nb", "LF", "no"),
+        ("a\r\nb\r\n", "CRLF", "yes"),
+        ("a\r\nb", "CRLF", "no"),
+        ("a\rb\u2028c", "none", "no"),
+        ("a\r\nb\n", "mixed LF/CRLF (CRLF lines: 1; other terminated lines: LF)", "yes"),
+        (
+            "a\nb\r\nc\r\nlast",
+            "mixed LF/CRLF (CRLF lines: 2, 3; other terminated lines: LF)",
+            "no",
+        ),
+        ("\n\r\n", "mixed LF/CRLF (CRLF lines: 2; other terminated lines: LF)", "yes"),
+    ],
+)
+def test_source_line_ending_summary_preserves_eof_and_mixed_line_identity(source, endings, final):
+    assert source_line_ending_summary(source) == f"Line endings: {endings}. Final newline: {final}."
 
 
 @pytest.mark.parametrize("replacement", ["B", "B\n", "B\r\n", "B\n\n", ""])

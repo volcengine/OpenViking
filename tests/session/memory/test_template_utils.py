@@ -109,3 +109,23 @@ def test_yaml_filter_is_available_during_template_variable_analysis():
     template = "{{ present | to_yaml }} {{ missing | to_yaml }}"
     assert TemplateUtils.find_missing_variables(template, {"present": {}}) == {"missing"}
     assert TemplateUtils.referenced_variables(template) == {"present", "missing"}
+
+
+def test_trajectory_header_filter_is_shared_without_expanding_account_permissions():
+    import pytest
+    import yaml
+
+    from openviking.session.memory.utils.content_template import (
+        ContentTemplateError,
+        validate_content_template,
+    )
+    from openviking.session.memory.utils.template_utils import trajectory_record_header
+
+    fields = {"outcome": "unknown", "case_name": "case", "experience_execution": {"nodes": []}}
+    template = "{{ record | trajectory_record_header | to_yaml }}"
+    assert yaml.safe_load(
+        TemplateUtils.render(template, {"record": fields})
+    ) == trajectory_record_header(fields)
+    assert TemplateUtils.find_missing_variables(template, {}) == {"record"}
+    with pytest.raises(ContentTemplateError, match="unsupported_filter"):
+        validate_content_template("{{ core_truths | trajectory_record_header }}", "soul")

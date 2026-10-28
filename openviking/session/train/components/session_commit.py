@@ -18,7 +18,7 @@ import httpx
 
 from openviking.session.train.components.progress import format_label, run_with_progress
 from openviking.session.train.components.session_analyzer import (
-    experience_execution_from_runtime,
+    _experience_execution_from_rollout,
 )
 from openviking.session.train.context import PipelineContext
 from openviking.session.train.domain import (
@@ -55,6 +55,8 @@ class SessionCommitPolicyTrainer:
     poll_interval_seconds: float = 2.0
     timeout_seconds: float | None = None
     commit_concurrency: int = 20
+    trajectory_experience_thinking: bool | None = None
+    python_edit_mode: str | None = None
     show_progress: bool = False
     progress_label: str = "session-commit"
     event_recorder: Any | None = None
@@ -218,6 +220,11 @@ class SessionCommitPolicyTrainer:
                 if isinstance(task_result, dict)
                 else []
             )
+            case_names = (
+                list(task_result.get("case_names", []) or [])
+                if isinstance(task_result, dict)
+                else []
+            )
             if task_error:
                 print(
                     f"[session_commit] failed stage={stage} session_id={session_id} "
@@ -240,6 +247,7 @@ class SessionCommitPolicyTrainer:
                 score=_rollout_score(rollout),
                 error=task_error,
                 trajectory_uris=trajectory_uris,
+                case_names=case_names,
             )
             return {
                 "index": index,
@@ -253,6 +261,7 @@ class SessionCommitPolicyTrainer:
                 "score": _rollout_score(rollout),
                 "error": task_error,
                 "trajectory_uris": trajectory_uris,
+                "case_names": case_names,
             }
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
@@ -291,7 +300,7 @@ class SessionCommitPolicyTrainer:
             }
 
     async def _create_session(self, session_id: str) -> None:
-        """Retry read failures, reconciling a possibly successful create by its fixed ID."""
+        """Retry read/connect failures, reconciling a possible create by its fixed ID."""
         retry_delay = 0.5
         check_existing = False
         while True:
@@ -306,7 +315,12 @@ class SessionCommitPolicyTrainer:
                 try:
                     await self.client.create_session(
                         session_id=session_id,
-                        options={"memory_policy": _training_commit_memory_policy()},
+                        options={
+                            "memory_policy": _training_commit_memory_policy(
+                                self.trajectory_experience_thinking,
+                                python_edit_mode=self.python_edit_mode,
+                            )
+                        },
                     )
                 except AlreadyExistsError:
                     if not check_existing:
@@ -314,7 +328,7 @@ class SessionCommitPolicyTrainer:
                     # The original POST may have finished after the reconciliation GET.
                     await self.client.get_session(session_id)
                 return
-            except httpx.ReadError:
+            except (httpx.ReadError, httpx.ConnectError):
                 check_existing = True
                 delay = random.uniform(retry_delay / 2, retry_delay)
                 await asyncio.sleep(delay)
@@ -444,11 +458,18 @@ def _rollout_event_fields(
     }
 
 
-def _training_commit_memory_policy() -> dict[str, Any]:
-    return {
+def _training_commit_memory_policy(
+    thinking: bool | None = None, *, python_edit_mode: str | None = None
+) -> dict[str, Any]:
+    policy = {
         "memory_types": list(_TRAINING_COMMIT_MEMORY_TYPES),
         "working_memory": {"enabled": False},
     }
+    if thinking is not None:
+        policy["trajectory_experience_thinking"] = thinking
+    if python_edit_mode is not None:
+        policy["python_edit_mode"] = python_edit_mode
+    return policy
 
 
 def _analysis_from_rollout(rollout: Rollout) -> RolloutAnalysis:
@@ -646,9 +667,7 @@ def _evaluation_payload_json(rollout: Rollout) -> str:
     return json.dumps(
         {
             "evaluation": _evaluation_payload(rollout.evaluation),
-            "experience_execution": experience_execution_from_runtime(
-                dict(rollout.metadata or {}).get("dag_runtime")
-            ),
+            "experience_execution": _experience_execution_from_rollout(rollout),
         },
         ensure_ascii=False,
         indent=2,

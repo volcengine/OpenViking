@@ -145,7 +145,7 @@ async def test_sdk_chained_edits_are_one_original_snapshot_batch():
     uri = "viking://user/alice/memories/preferences/editor.md"
     source = "alpha\nbeta\nkeep"
     context = _context([_preference_schema()], files=[_existing_preference(uri, "editor", source)])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     operations, error = protocol.parse(
         "preferences_1.content.edit(search='alpha', replace='beta')"
@@ -201,6 +201,6 @@ def test_pi_error_and_retry_instructions_use_sdk_parameter_names(pairs, expected
     assert "old_text" not in message and "new_text" not in message
     assert "old text" not in message
     for output_format in ("python", "json"):
-        protocol = create_extraction_output_protocol(output_format)
+        protocol = create_extraction_output_protocol(output_format, python_edit_mode="edit")
         repair = protocol.render_patch_repair([{"field": "content", "error": message}])
         assert '"old_text"' not in repair and '"new_text"' not in repair

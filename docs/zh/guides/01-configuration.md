@@ -1398,6 +1398,35 @@ RAGFS 默认使用 Rust binding 模式，通过 Rust 实现直接访问文件系
 }
 ```
 
+##### Python 记忆字段编辑模式
+
+Python 字符串字段写入默认仅开放 `overwrite()`，`memory.python_edit_mode` 默认值为
+`"overwrite"`。不配置时不会开放 `edit()`、`drop()`、`sed()`；仍可显式选择 `"edit"`
+（edit/drop/overwrite）或 `"sed"`（sed/overwrite）。现有显式设置及请求覆盖继续生效。
+配置修改按正常流程重启服务后生效，JSON 输出协议不受影响。
+
+```json
+{
+  "memory": {
+    "extraction_output_format": "python",
+    "python_edit_mode": "overwrite"
+  }
+}
+```
+
+对读取工具返回的已有对象，提交完整的新字段值：
+
+```python
+memory_1.content.overwrite('''完整的新正文，包含所有需要保留的原文。''')
+sdk.commit()
+```
+
+局部修改也必须保留范围外的内容。Experience 预取提供 `src`、`starts`、`ends`，可用切片
+拼出完整新值而不重抄原文。create/set、计数器等字段更新、对象删除和链接按原有规则工作。
+
+这只是默认选择的改变，不会强制禁止已有的显式 edit/sed 配置。
+
+
 ##### Session Auto Commit 配置
 
 `memory.session_auto_commit` 用于控制服务端 session 自动 commit 的全局行为。
@@ -1682,6 +1711,7 @@ openviking-server --config /path/to/ov.conf
 | `version` | 已废弃且会被忽略。OpenViking 始终使用 v3 记忆抽取链路；已有配置中保留该字段仍可正常加载，不会报错。 | `"v3"` |
 | `custom_templates_dir` | 自定义 memory templates 目录。设置后会在内置模板之外加载该目录中的模板。 | `""` |
 | `extraction_enabled` | session commit 时是否执行长期记忆抽取。 | `true` |
+| `trajectory_experience_thinking` | Trajectory 提取（含 action 反馈）及 Experience 学习/合并的 thinking 开关，设为 `false` 关闭。不控制 Edit repair（始终关闭）、普通记忆/Skill 抽取、DAG 判定或 Tau2 Agent/User 的 thinking。修改后重启生效。 | `true` |
 | `session_skill_extraction_enabled` | session commit 时是否同时抽取可复用 skill 到当前用户的 skill 目录。 | `false` |
 | `link_enabled` | 记忆抽取是否写入和解析 memory links。 | `false` |
 | `session_auto_commit` | 服务端 session 自动 commit 的全局控制项。该配置属于 `memory` 段，不属于 `server` 段；详见 [Session Auto Commit 配置](#session-auto-commit-配置)。 | 见上文 |

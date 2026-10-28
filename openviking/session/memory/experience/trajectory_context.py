@@ -61,13 +61,6 @@ class TrajectoryTarget:
             for item in self.case.get("rubric", {}).get("criteria", [])
         ]
 
-    @property
-    def action_score_sources(self) -> dict[str, dict[str, Any]]:
-        return {
-            item["id"]: {key: item[key] for key in ("experience_uri", "slot_name", "instruction")}
-            for item in self.injected_actions
-        }
-
 
 class AgentTrajectoryContextProvider(SessionExtractContextProvider):
     """Phase 1 provider: extract trajectories and optional session skills."""
@@ -166,9 +159,8 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                 "System rules in source_steps are context, not dialogue steps; do not emit "
                 "a step such as 'user received the policy'. Genuine user policy quotations "
                 "and assistant explanations remain dialogue. "
-                "Assess each supplied injected action in action_scores; keep steps factual. "
-                "Use 1 for supported user-goal benefit or -1 for supported side effects. "
-                "Otherwise omit score and explain why; do not use 0 or null."
+                "Assess each supplied injected action using the action_scores field rules; "
+                "keep steps factual."
             )
         return (
             language_instruction
@@ -298,7 +290,7 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                 for error in validate_external_rubric_results(criteria, target.external_evaluation)
             )
             scores = normalize_action_scores(
-                operation.memory_fields.get("action_scores", []), target.action_score_sources
+                operation.memory_fields.get("action_scores", []), target.injected_actions
             )
             operation.memory_fields.update(
                 {
@@ -306,7 +298,6 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                     "outcome": target.outcome,
                     "action_scores": scores,
                     "evaluation_criteria": criteria,
-                    "action_score_sources": target.action_score_sources,
                 }
             )
             operation.uris = [target.target_uri]

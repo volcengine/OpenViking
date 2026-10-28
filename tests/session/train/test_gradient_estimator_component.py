@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -100,7 +101,7 @@ def operations(name="case_a", **fields):
                 uris=[f"{ROOT}/{name}.md"],
                 memory_fields={
                     "experience_name": name,
-                    "content": 'dag = workflow("cancel")\ncancel = call("cancel", "duplicate")',
+                    "content": 'dag = workflow("cancel")\ncancel = call("cancel", "duplicate", result="Was the cancellation completed?")',
                     **fields,
                 },
             )
@@ -126,6 +127,8 @@ def mock_extract_loop(result):
 
 
 async def estimate(estimator, item):
+    if estimator.viking_fs is None:
+        estimator.viking_fs = SimpleNamespace(exists=AsyncMock(return_value=False))
     return await estimator.estimate(
         item,
         ExperienceSet(root_uri=ROOT, policies=[]),
@@ -212,7 +215,7 @@ async def test_candidate_copying_session_entity_ids_into_reminder_is_rejected(mo
                     'b = check("B")\n'
                     "either = any_of(a, b)\n"
                     'r = tell("Only modify XEHM4B and 59XX6W unless the user adds another")\n'
-                    "either.then(r)"
+                    "either.if_true(r)"
                 )
             )
         ),
@@ -297,13 +300,18 @@ async def test_concurrent_sessions_propose_same_case_without_waiting_for_trials(
 
 
 @pytest.mark.asyncio
-async def test_estimator_wires_session_provider_into_extract_loop(monkeypatch):
+@pytest.mark.parametrize("thinking", [False, True])
+@pytest.mark.parametrize("override", [None, False, True])
+async def test_estimator_wires_session_provider_into_extract_loop(monkeypatch, thinking, override):
     from types import SimpleNamespace
 
     from openviking.server.identity import RequestContext, Role
     from openviking.session.train.components import gradient_estimator as module
     from openviking_cli.session.user_id import UserIdentifier
 
+    monkeypatch.setattr(
+        module.get_openviking_config().memory, "trajectory_experience_thinking", thinking
+    )
     recorded = []
 
     class Loop:
@@ -314,13 +322,15 @@ async def test_estimator_wires_session_provider_into_extract_loop(monkeypatch):
             return await validated_operations(recorded[0]["context_provider"], operations()), []
 
     monkeypatch.setattr(module, "ExtractLoop", Loop)
-    fs = SimpleNamespace()
+    fs = SimpleNamespace(exists=AsyncMock(return_value=False))
     ctx = RequestContext(user=UserIdentifier("default", "u"), role=Role.ROOT)
     resolver = SimpleNamespace(get_vlm=AsyncMock(return_value=SimpleNamespace(model="test")))
     estimator = ExperienceGradientEstimator(viking_fs=fs, vlm_resolver=resolver)
     result = await estimator.estimate(
-        analysis(), ExperienceSet(ROOT, []), ExperienceGradientContext(ctx, [])
+        analysis(), ExperienceSet(ROOT, []), ExperienceGradientContext(ctx, [], thinking=override)
     )
+    assert recorded[0]["thinking"] is (thinking if override is None else override)
+    assert module.get_openviking_config().memory.trajectory_experience_thinking is thinking
     provider = recorded[0]["context_provider"]
     assert [schema.memory_type for schema in provider.get_memory_schemas(ctx)] == ["experiences"]
     assert provider.case.name == result[0].target_name

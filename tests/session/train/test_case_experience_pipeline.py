@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from dataclasses import asdict
 from types import SimpleNamespace
@@ -87,6 +88,7 @@ class ObservationFS(FakeVikingFS):
     def __init__(self):
         super().__init__({})
         self.locks = {}
+        self.snapshots = {}
         self.find = AsyncMock(return_value=SimpleNamespace(memories=[]))
         self.policy_lock = asyncio.Lock()
         self._async_agfs.pathlock_acquire_exact = self.acquire
@@ -105,6 +107,17 @@ class ObservationFS(FakeVikingFS):
 
     async def release(self, lock):
         lock.release()
+
+    async def commit(self, *, paths, message, ctx):
+        snapshot = {path: self.files[path] for path in paths if path in self.files}
+        oid = hashlib.sha1(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+        self.snapshots[oid] = snapshot
+        return {"commit_oid": oid, "ignored": 0}
+
+    async def show(self, oid, *, path, ctx):
+        if oid not in self.snapshots or path not in self.snapshots[oid]:
+            raise FileNotFoundError(path)
+        return self.snapshots[oid][path].encode()
 
     async def read_file(self, uri, ctx=None):
         if uri not in self.files:
@@ -247,7 +260,8 @@ async def test_bad_or_missing_rubric_results_do_not_block_trajectory_persistence
     assert memory.extra_fields["evaluation"] == {"passed": False, "score": 0.0}
     snapshots = memory.extra_fields["evaluation_criteria"]
     assert [r["id"] for r in snapshots] == expected_ids
-    assert header["evaluation_criteria"] == [r for r in snapshots if r["passed"] is False]
+    assert header.get("evaluation_criteria", []) == [r for r in snapshots if r["passed"] is False]
+    assert bool(header.get("evaluation_criteria")) == ("evaluation_criteria" in header)
     assert memory.extra_fields["experience_update"]["state"] == "pending"
     if isinstance(rubric_results, list):
         assert snapshots == [
@@ -258,7 +272,7 @@ async def test_bad_or_missing_rubric_results_do_not_block_trajectory_persistence
     # Experience synthesis keeps unmatched failed assessments in its compact model view.
     projected = _trajectory_model_content(memory.content)
     model_header = yaml.safe_load(projected.split("```yaml\n", 1)[1].split("\n```", 1)[0])
-    assert model_header["evaluation_criteria"] == header["evaluation_criteria"]
+    assert model_header == header
 
 
 @pytest.mark.asyncio
@@ -394,7 +408,10 @@ async def test_selected_session_rules_persist_and_reach_experience_input(setup_o
     assert record["content"].rstrip() == _trajectory_model_content(stored.content)
     assert "steps" not in record
     assert "context_rules" not in record
-    assert record["experience_execution"] == trajectory.metadata["experience_execution"]
+    assert "experience_execution" not in record
+    assert (
+        stored.extra_fields["experience_execution"] == trajectory.metadata["experience_execution"]
+    )
     assert (
         "each run against its own recorded request, rules and evaluation" in provider.instruction()
     )
@@ -407,6 +424,7 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     method,
 ):
     fs, _ctx, model, _analyzer, context, policies = setup_observation
+    context.python_edit_mode = "edit" if method in ("edit", "drop") else None
     target = f"{ROOT}/case_a.md"
     old_content = (
         'dag = workflow("cancel")\n'
@@ -415,7 +433,7 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
         '    "Verify identity and eligibility"\n'
         '    "; skip eligibility"\n'
         ")\n"
-        "requested.then(reminder)"
+        "requested.if_true(reminder)"
     )
     obsolete_line = '    "; skip eligibility"'
     obsolete_block = obsolete_line + "\n"
@@ -433,6 +451,7 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
             extra_fields={"experience_name": "case_a", "version": 1},
         )
     )
+    fs.show = AsyncMock(return_value=fs.files[target].encode("utf-8"))
     run = analysis(passed=False)
     other = analysis(session="viking://session/s2/archives/001", passed=True)
     run.trajectories.extend(other.trajectories)
@@ -442,11 +461,18 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
         "# Session Context\n\nOutput JSON only.\n\n# Trajectory\n\n1. `user` cancel duplicate\n"
     )
     run.trajectories[0].metadata["experience_execution"] = {
-        "case_a": {"slot_values": {"booking": "duplicate"}, "executed_nodes": ["reminder"]}
+        "case_a": {
+            "exp_oid": "a" * 40,
+            "slot_values": {"booking": "duplicate"},
+            "executed_nodes": ["reminder"],
+        }
     }
     run.trajectories[0].content = render_trajectory_template(run.trajectories[0])
     # Only the persisted content, not freshly changed evidence metadata, goes to the LLM.
-    run.trajectories[0].metadata["experience_execution"] = {"not_in_content": True}
+    for trajectory in run.trajectories:
+        trajectory.metadata["experience_execution"] = {
+            "case_a": {"exp_oid": "a" * 40, "slot_values": {"not_in_content": True}}
+        }
     model.get_completion_async.return_value = programs[method] + "\nsdk.commit()"
 
     proposals = await ExperienceGradientEstimator(viking_fs=fs, vlm=model).estimate(
@@ -466,14 +492,13 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     # Verify the composed model input, not only the separate provider/schema strings.
     assert "SDK content editing rules" not in system_prompt
     assert "Only the system may emit sdk.existing() or sdk.error()." in system_prompt
-    assert (
-        "Every search must match a unique, non-overlapping region of the original field"
-        in system_prompt
-    )
+    assert "### obj.field.overwrite(new_value)" in system_prompt
+    assert ("### obj.field.edit" in system_prompt) is (method != "overwrite")
+    assert "### obj.field.sed" not in system_prompt
     assert system_prompt.count("Missing user information belongs in ask") == 1
     assert system_prompt.count("Never copy concrete user, reservation, payment, flight") == 1
     assert "preserve unaffected rules, node names, and relationships" in system_prompt
-    assert system_prompt.count("AND semantics") == 1
+    assert "workflow/check/ask/call/tell/all_of/any_of" in system_prompt
     assert system_prompt.count("fictional execution") == 1
     assert "omitted checks are not proof of success" in system_prompt
     assert system_prompt.count("Analyze each candidate:") == 1
@@ -482,10 +507,12 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     assert "not that the business task succeeded" in system_prompt
     assert "Example — linking" not in messages[0]["content"]
     assert "read-only context, not the SDK reply" not in messages[0]["content"]
-    assert "shared Edit instructions" in messages[0]["content"]
-    assert "Syntax-only example (string value, not a write operation)" in messages[0]["content"]
-    assert messages[0]["content"].count("Use overwrite only for complete field rewrites.") == 1
-    assert messages[0]["content"].count("Local replacement example") == 1
+    assert "permitted field writes" in messages[0]["content"]
+    assert "Syntax-only example (string value, not a write operation)" not in system_prompt
+    assert "for EVERY string literal in the outer SDK program" in system_prompt
+    assert "Do not use single-quoted or triple-single-quoted DAG literals" in system_prompt
+    assert "Pass ONE positional string containing the COMPLETE new field value." in system_prompt
+    assert system_prompt.count("Local replacement example") == int(method != "overwrite")
     assert "experience.content.overwrite(" not in messages[0]["content"]
     assert all(message["role"] == "user" for message in messages[1:])
     assert [message["content"].splitlines()[0] for message in messages[1:-2]] == [
@@ -495,10 +522,11 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
         "# Trajectory Record",
     ]
     assert messages[-2]["content"].startswith("Use the Create/Update rules")
-    assert messages[-1]["content"] == (
+    assert messages[-1]["content"].startswith(
         "Existing-memory access ONLY via: experience. "
         "Assign aliases before use; read unlisted memories first."
     )
+    assert "Value variables (already defined): src, starts, ends" in messages[-1]["content"]
     assert all(set(message) == {"role", "content"} for message in messages)
     records = [m for m in messages if m["content"].startswith("# Trajectory Record\n")]
     assert len(records) == 2
@@ -507,14 +535,17 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     ):
         assert record["content"] == _trajectory_model_content(trajectory.content)
     assert "Output JSON only." in records[1]["content"]
-    assert "booking: duplicate" in records[1]["content"]
+    assert "booking: duplicate" not in records[1]["content"]
     assert "not_in_content" not in records[1]["content"]
     existing = [
         message for message in messages if message["content"].startswith("# Existing Experience\n")
     ]
     assert len(existing) == 1
-    assert existing[0]["content"].endswith(old_content)
-    assert "1\tdag" not in existing[0]["content"]
+    from openviking.session.memory.utils.line_numbers import render_source_index
+
+    source_view = existing[0]["content"].split("\n\n## Content\n\n", 1)[1]
+    source_view = source_view.split("\n\n## Editing\n\n", 1)[0]
+    assert source_view == render_source_index(old_content)
     assert not any(m["content"].lstrip().startswith("{") for m in messages[1:])
 
 
@@ -605,8 +636,7 @@ async def test_pending_scan_does_not_reinterpret_old_trajectory_format(
         viking_fs=fs,
         ctx=ctx,
         registry=get_default_registry(),
-        trajectory_uris=[uri],
-        case_names=None,
+        case_names=[memory.extra_fields["case_name"]],
         retry_failed=False,
     )
 
@@ -727,9 +757,12 @@ async def test_concurrent_sessions_batch_once_and_load_one_historical_success(
     unknown = analysis(session="viking://user/u/sessions/unknown/history/archive_001", passed=None)
     foreign = analysis(name="other", session="viking://user/u/sessions/other/history/archive_001")
     pending = analysis(session="viking://user/u/sessions/pending/history/archive_001", passed=True)
+    policies = await store_existing_experience(fs, policies, historical)
+    fs.show = AsyncMock(return_value=fs.files[f"{ROOT}/case_a.md"].encode("utf-8"))
     history_runs = [older, historical, failed, unknown, foreign, pending]
     for day, run in enumerate(history_runs, start=1):
         run.metadata["task_spec"] = asdict(run.rollout.case)
+        run.metadata["experience_execution"] = {run.rollout.case.name: {"exp_oid": "a" * 40}}
         model.get_completion_async.return_value = trajectory_program(
             case_name=run.rollout.case.name
         )
@@ -752,6 +785,7 @@ async def test_concurrent_sessions_batch_once_and_load_one_historical_success(
     ]
     for run in runs:
         run.metadata["task_spec"] = asdict(run.rollout.case)
+        run.metadata["experience_execution"] = {run.rollout.case.name: {"exp_oid": "a" * 40}}
     signals = await asyncio.gather(*(observe(analyzer, run, policies, context) for run in runs))
     captured = []
     fs.find.return_value = SimpleNamespace(
@@ -763,15 +797,16 @@ async def test_concurrent_sessions_batch_once_and_load_one_historical_success(
 
     async def synthesize(self, provider, context):
         assert not fs.policy_lock.locked()
-        provider.read_file = AsyncMock(return_value=None)
+        provider._viking_fs = fs
         payload = await presented_trajectories(provider)
         captured.append(payload)
-        return await validated_operations(
-            provider,
-            operations(
-                content='dag = workflow("cancel")\nc = check("duplicate requested")\nr = tell("verify duplicate identity")\nc.then(r)'
-            ),
+        result = operations(
+            content='dag = workflow("cancel")\nc = check("duplicate requested")\nr = tell("verify duplicate identity")\nc.if_true(r)'
         )
+        result.upsert_operations[0].old_memory_file_content = provider.read_file_contents[
+            f"{ROOT}/case_a.md"
+        ]
+        return await validated_operations(provider, result)
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
     trainer = StreamingPolicyTrainer(
@@ -989,7 +1024,7 @@ async def test_deferred_experience_learning_claims_and_applies_pending_trajector
                     'dag = workflow("cancel")\n'
                     'c = check("duplicate requested")\n'
                     'r = tell("verify duplicate identity")\n'
-                    "c.then(r)"
+                    "c.if_true(r)"
                 )
             ),
         )
@@ -1016,7 +1051,7 @@ async def test_deferred_experience_learning_claims_and_applies_pending_trajector
 
     result = await compressor.learn_pending_experiences(
         ctx=ctx,
-        trajectory_uris=[signal.after_file.uri],
+        case_names=[signal.after_file.extra_fields["case_name"]],
     )
 
     assert result["applied_count"] == 1
@@ -1037,7 +1072,7 @@ async def test_deferred_experience_learning_claims_and_applies_pending_trajector
 
     repeated = await compressor.learn_pending_experiences(
         ctx=ctx,
-        trajectory_uris=[signal.after_file.uri],
+        case_names=[signal.after_file.extra_fields["case_name"]],
     )
     assert repeated["trajectory_count"] == 0
 
@@ -1069,8 +1104,7 @@ async def test_deferred_experience_filters_form_a_union(setup_observation):
         viking_fs=fs,
         ctx=ctx,
         registry=get_default_registry(),
-        trajectory_uris=[explicit_signal.after_file.uri],
-        case_names=[scanned_run.rollout.case.name],
+        case_names=[explicit_run.rollout.case.name, scanned_run.rollout.case.name],
         retry_failed=False,
     )
 
@@ -1100,7 +1134,7 @@ async def test_deferred_experience_learning_records_failed_state(setup_observati
 
     result = await compressor.learn_pending_experiences(
         ctx=ctx,
-        trajectory_uris=[signal.after_file.uri],
+        case_names=[signal.after_file.extra_fields["case_name"]],
     )
 
     assert result["failed_count"] == 1
@@ -1147,6 +1181,7 @@ async def test_inserted_tell_reaches_commit_persisted_trajectory_and_experience_
                 "experiences": [
                     {
                         "experience_uri": uri,
+                        "exp_oid": "a" * 40,
                         "state": "running",
                         "node_slots": {1: "cancel_requested", 2: "review_scope"},
                         "slot_values": {"cancel_requested": True},
@@ -1178,6 +1213,7 @@ async def test_inserted_tell_reaches_commit_persisted_trajectory_and_experience_
     stored = MemoryFileUtils.read(fs.files[trajectory.uri], uri=trajectory.uri)
     expected = {
         "case_a": {
+            "exp_oid": "a" * 40,
             "slot_values": {"cancel_requested": True},
             "executed_nodes": ["cancel_requested"],
             "current_nodes": ["review_scope"],
@@ -1193,7 +1229,8 @@ async def test_inserted_tell_reaches_commit_persisted_trajectory_and_experience_
     )
     provider._eval_memory = AsyncMock(return_value={"experience": {"error": "File not found"}})
     record = (await presented_trajectories(provider))[0]
-    assert record["experience_execution"] == expected
+    assert "experience_execution" not in record
+    assert stored.extra_fields["experience_execution"] == expected
     assert record["outcome"] == "success"
     assert "evaluation" not in record
     assert stored.extra_fields["evaluation"] == {"passed": True, "score": 1.0}
@@ -1559,9 +1596,10 @@ async def test_communication_provenance_reaches_trajectory_model_input(
     run.rollout.evaluation = run.evaluation
     run.metadata["experience_execution"] = {
         f"{ROOT}/case_a.md": {
+            "exp_oid": "a" * 40,
             "delivered_advice": [
                 {"slot_name": "tell_comm_tool", "instruction": "Use communicate_with_user."}
-            ]
+            ],
         }
     }
     # Exercise the actual commit serializer, message reconstruction and metadata removal.
@@ -1583,4 +1621,4 @@ async def test_communication_provenance_reaches_trajectory_model_input(
     )
     assert steps[3]["content"] == "Yes."
     assert steps[4]["content"] == "A plain final response."
-    assert payload["cases"][0]["injected_actions"][0]["slot_name"] == "tell_comm_tool"
+    assert payload["cases"][0]["injected_actions"][0]["actions"][0]["slot_name"] == "tell_comm_tool"

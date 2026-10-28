@@ -8,7 +8,7 @@ from copy import deepcopy
 from unittest.mock import AsyncMock
 
 import pytest
-from test_content_gate import CTX, SOURCE, URI, Store, batch, file, operation, registry
+from test_content_gate import CTX, SOURCE, URI, Store, batch, file, operation, patch, registry
 from test_extraction_output_protocol import _bind, _context
 
 from openviking.session.memory.dataclass import MemoryFile
@@ -31,16 +31,34 @@ def source(*, slot="reminder", instruction="old reminder", uri=URI):
     return {"experience_uri": uri, "slot_name": slot, "instruction": instruction}
 
 
+def supplied(*sources):
+    execution = {}
+    for item in sources:
+        execution.setdefault(item["experience_uri"], {"delivered_advice": []})[
+            "delivered_advice"
+        ].append(item)
+    return injected_actions(execution)
+
+
 def trajectory(name="t1", *, score=1, sources=None, evidence="Observed action-specific evidence."):
-    sources = {"A1": source()} if sources is None else sources
-    scores = [
-        {"id": alias, "evidence": evidence, **({"score": score} if score is not None else {})}
-        for alias in sources
-    ]
+    sources = [source()] if sources is None else sources
+    groups = {}
+    for item in sources:
+        groups.setdefault(item["experience_uri"], []).append(
+            {
+                "slot_name": item["slot_name"],
+                "evidence": evidence,
+                **({"score": score} if score is not None else {}),
+            }
+        )
     return MemoryFile(
         uri=f"viking://user/alice/memories/trajectories/case_a/{name}.md",
         memory_type="trajectories",
-        extra_fields={"action_scores": scores, "action_score_sources": sources},
+        extra_fields={
+            "action_scores": [
+                {"experience_uri": uri, "actions": actions} for uri, actions in groups.items()
+            ]
+        },
     )
 
 
@@ -65,7 +83,7 @@ def action_stats(fs, slot="reminder"):
     return stats(fs)["actions"][slot]
 
 
-def test_aliases_are_per_injected_action_not_experience_or_proposed_node():
+def test_injected_actions_use_slots_and_only_actually_delivered_texts():
     a = {"slot_name": "first", "instruction": "check scope"}
     b = {"slot_name": "second", "instruction": "check payment"}
     assert injected_actions(
@@ -78,8 +96,13 @@ def test_aliases_are_per_injected_action_not_experience_or_proposed_node():
             }
         }
     ) == [
-        {"id": "A1", "experience_uri": URI, **a},
-        {"id": "A2", "experience_uri": URI, **b},
+        {
+            "experience_uri": URI,
+            "actions": [
+                {"slot_name": "first", "instructions": ["check scope"]},
+                {"slot_name": "second", "instructions": ["check payment"]},
+            ],
+        }
     ]
     assert injected_actions({URI: {"actions": [a], "executed_nodes": ["first"]}}) == []
 
@@ -91,40 +114,42 @@ def test_aliases_are_per_injected_action_not_experience_or_proposed_node():
         None,
         {},
         [],
-        [{"id": "A999", "score": 1, "evidence": "unknown"}],
-        [{"id": "A1", "score": True, "evidence": "boolean is not a score"}],
-        [{"id": "A1", "score": 0, "evidence": "not allowed"}],
-        [{"id": "A1", "score": 1}],
-        [{"id": "A1", "score": -2, "evidence": "outside scale"}],
+        [{"slot_name": "unknown", "score": 1, "evidence": "unknown"}],
+        [{"slot_name": "reminder", "score": True, "evidence": "boolean is not a score"}],
+        [{"slot_name": "reminder", "score": 0, "evidence": "not allowed"}],
+        [{"slot_name": "reminder", "score": 1}],
+        [{"slot_name": "reminder", "score": -2, "evidence": "outside scale"}],
         [
-            {"id": "A1", "score": 1, "evidence": "first"},
-            {"id": "A1", "score": -1, "evidence": "duplicate"},
+            {"slot_name": "reminder", "score": 1, "evidence": "first"},
+            {"slot_name": "reminder", "score": -1, "evidence": "duplicate"},
         ],
     ],
 )
 def test_bad_or_missing_scores_remain_unscored_without_blocking(value):
-    result = normalize_action_scores(value, {"A1": source()})
-    assert len(result) == 1 and result[0]["id"] == "A1"
-    assert "score" not in result[0]
+    raw = [{"experience_uri": URI, "actions": value}] if isinstance(value, list) else value
+    result = normalize_action_scores(raw, supplied(source()))
+    assert len(result) == 1 and result[0]["experience_uri"] == URI
+    action = result[0]["actions"][0]
+    assert action["slot_name"] == "reminder" and "score" not in action
     assert "null" not in json.dumps(result)
 
 
 def test_scores_accept_yaml_binary_values_and_unscored_evidence():
     result = normalize_action_scores(
-        """
-- id: A1
-  score: 1
-  evidence: |
-    Corrected the selected value after the reminder.
-- id: A2
-  score: -1
-  evidence: The action repeated an already completed check.
-- id: A3
-  evidence: The suggestion was not followed; usefulness is unknown.
-""",
-        {"A1": source(), "A2": source(slot="other"), "A3": source(slot="third")},
+        f'''- experience_uri: "{URI}"
+  actions:
+  - slot_name: reminder
+    score: 1
+    evidence: Corrected the selected value after the reminder.
+  - slot_name: other
+    score: -1
+    evidence: The reminder caused a redundant check that blocked the requested change.
+  - slot_name: third
+    evidence: The suggestion was not followed; usefulness is unknown.
+''',
+        supplied(source(), source(slot="other"), source(slot="third")),
     )
-    assert [x.get("score", "unscored") for x in result] == [1, -1, "unscored"]
+    assert [x.get("score", "unscored") for x in result[0]["actions"]] == [1, -1, "unscored"]
     assert "null" not in json.dumps(result)
 
 
@@ -164,9 +189,7 @@ async def test_statistics_use_normal_writer_and_are_idempotent(fs, monkeypatch):
 async def test_concurrent_new_and_duplicate_feedback_does_not_lose_counts(fs):
     scores = (1, -1, None)
     values = [
-        trajectory(
-            f"t{i}", score=scores[i % 3], sources={"A1": source(instruction=f"reminder {i}")}
-        )
+        trajectory(f"t{i}", score=scores[i % 3], sources=[source(instruction=f"reminder {i}")])
         for i in range(18)
     ]
     await asyncio.gather(*(record(fs, value) for value in values * 2))
@@ -179,10 +202,8 @@ async def test_concurrent_new_and_duplicate_feedback_does_not_lose_counts(fs):
 
 @pytest.mark.asyncio
 async def test_two_actions_in_one_experience_get_independent_scores(fs):
-    value = trajectory(
-        sources={"A1": source(), "A2": source(slot="other", instruction="different action")}
-    )
-    value.extra_fields["action_scores"][1]["score"] = -1
+    value = trajectory(sources=[source(), source(slot="other", instruction="different action")])
+    value.extra_fields["action_scores"][0]["actions"][1]["score"] = -1
     await record(fs, value)
     assert action_stats(fs)["useful_count"] == 1
     assert action_stats(fs)["not_useful_count"] == 0
@@ -191,53 +212,175 @@ async def test_two_actions_in_one_experience_get_independent_scores(fs):
 
 
 @pytest.mark.asyncio
-async def test_changed_instruction_keeps_cumulative_slot_feedback(fs):
-    await record(fs, trajectory("old"))
-    new_source = SOURCE.replace("old reminder", "new reminder")
+@pytest.mark.parametrize("use_patch", [False, True])
+async def test_changed_instruction_resets_only_its_counts_and_evidence(fs, use_patch):
+    original = SOURCE + '\nother = tell("Keep this reminder")\ncondition.if_true(other)'
+    fs.files[URI] = MemoryFileUtils.write(file(source=original))
+    values = [
+        trajectory(
+            f"old_{index}",
+            score=score,
+            sources=[source(), source(slot="other", instruction="Keep this reminder")],
+        )
+        for index, score in enumerate((1, -1, None))
+    ]
+    for value in values:
+        await record(fs, value)
+    before = stats(fs)
+    historical = {value.uri: fs.files[value.uri] for value in values}
+    write_count = len(fs.writes)
+    updated_source = original.replace("old reminder", "new reminder")
     updater = MemoryUpdater(registry=registry())
     updater._viking_fs = fs
-    await updater.apply_operations(batch(operation(new_source)), CTX)
-    visible = action_feedback_for_content(stats(fs), new_source, config=SINGLE_SAMPLE)
-    assert visible["unchanged"][0]["feedback"] == "positive 100.0% (1/1)"
-    assert "instruction" not in json.dumps(visible)
-    await record(
-        fs, trajectory("new", score=-1, sources={"A1": source(instruction="new reminder")})
+
+    result = await updater.apply_operations(
+        batch(operation(patch() if use_patch else updated_source)), CTX
     )
-    # Late feedback for an earlier instruction still belongs to this slot.
-    old = trajectory("late_old")
-    await record(fs, old)
-    await record(fs, old)
-    assert set(stats(fs)["actions"]) == {"reminder"}
-    assert "instruction" not in action_stats(fs) and "slot_name" not in action_stats(fs)
-    visible = action_feedback_for_content(stats(fs), new_source, config=SINGLE_SAMPLE)
-    assert set(visible) == {"revise"}
-    assert visible["revise"][0]["feedback"] == "negative 33.3% (1/3)"
-    assert action_stats(fs)["useful_count"] == 2 and action_stats(fs)["not_useful_count"] == 1
-    assert "instruction" not in json.dumps(visible)
-    assert "observed_trajectories" not in json.dumps(visible)
+
+    assert not result.errors
+    assert fs.writes[write_count:] == [URI]  # DAG and reset are one locked file write.
+    assert stats(fs) == {"schema_version": 2, "actions": {"other": before["actions"]["other"]}}
+    assert all(fs.files[uri] == raw for uri, raw in historical.items())
+    assert "new reminder" in MemoryFileUtils.read(fs.files[URI], uri=URI).content
+    assert (
+        action_feedback_for_content(stats(fs), updated_source, config=SINGLE_SAMPLE)["revise"][0][
+            "slot_name"
+        ]
+        == "other"
+    )
+
+    await record(fs, values[0])  # The existing processed marker still prevents duplicate feedback.
+    assert "reminder" not in stats(fs)["actions"]
+    await record(fs, trajectory("new", score=-1, sources=[source(instruction="new reminder")]))
+    assert action_stats(fs)["useful_count"] == action_stats(fs)["unscored_count"] == 0
+    assert action_stats(fs)["not_useful_count"] == 1
+    assert set(action_stats(fs)["examples"]) == {"not_useful"}
+    assert action_stats(fs)["examples"]["not_useful"]["trajectory_uri"] == trajectory("new").uri
+    assert action_stats(fs, "other") == before["actions"]["other"]
 
 
 @pytest.mark.asyncio
-async def test_renamed_slot_starts_independent_counts_and_hides_removed_slot(fs):
+@pytest.mark.parametrize(
+    "updated_source",
+    [
+        SOURCE,
+        "# Comment only\n" + SOURCE,
+        SOURCE.replace('"', "'").replace(" = ", "  =  "),
+        "\n".join(
+            [
+                SOURCE.splitlines()[0],
+                SOURCE.splitlines()[2],
+                SOURCE.splitlines()[1],
+                SOURCE.splitlines()[3],
+            ]
+        ),
+        SOURCE.replace("Current request applies", "A different condition applies"),
+        SOURCE.replace('workflow("review")', 'workflow("updated description")'),
+        SOURCE + '\nother = tell("An independent action")',
+    ],
+    ids=[
+        "identical",
+        "comment",
+        "formatting",
+        "node-order",
+        "condition",
+        "description",
+        "new-action",
+    ],
+)
+async def test_unchanged_action_preserves_feedback_on_other_dag_changes(fs, updated_source):
+    await record(fs, trajectory())
+    before = stats(fs)
+    updater = MemoryUpdater(registry=registry())
+    updater._viking_fs = fs
+
+    result = await updater.apply_operations(batch(operation(updated_source)), CTX)
+
+    assert not result.errors
+    assert stats(fs) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ('ask("Original question")', 'ask("New question")'),
+        (
+            'call("lookup", "Use confirmed input", result="Was the record found?")',
+            'call("search", "Use confirmed input", result="Was the record found?")',
+        ),
+        (
+            'call("lookup", "Original input", result="Was the record found?")',
+            'call("lookup", "New input", result="Was the record found?")',
+        ),
+        ('tell("Original question")', 'ask("Original question")'),
+        ('tell("old reminder")', 'check("old reminder")'),
+    ],
+    ids=["ask-question", "call-tool", "call-parameters", "provider-type", "action-to-check"],
+)
+async def test_action_provider_changes_reset_feedback(fs, before, after):
+    original = SOURCE.replace('tell("old reminder")', before)
+    fs.files[URI] = MemoryFileUtils.write(file(source=original))
+    await record(fs, trajectory())
+    updater = MemoryUpdater(registry=registry())
+    updater._viking_fs = fs
+
+    result = await updater.apply_operations(batch(operation(original.replace(before, after))), CTX)
+
+    assert not result.errors
+    assert stats(fs) == {"schema_version": 2, "actions": {}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rename", [False, True])
+async def test_removed_or_renamed_action_drops_its_feedback(fs, rename):
     await record(fs, trajectory("old"))
-    renamed = SOURCE.replace("reminder = tell", "renamed = tell").replace(
-        "condition.then(reminder)", "condition.then(renamed)"
+    changed = (
+        SOURCE.replace("reminder = tell", "renamed = tell").replace(
+            "condition.if_true(reminder)", "condition.if_true(renamed)"
+        )
+        if rename
+        else SOURCE.split("reminder = tell")[0]
     )
-    assert action_feedback_for_content(stats(fs), renamed, config=SINGLE_SAMPLE) == {}
-    await record(fs, trajectory("new", score=-1, sources={"A1": source(slot="renamed")}))
-    assert set(stats(fs)["actions"]) == {"reminder", "renamed"}
-    visible = action_feedback_for_content(stats(fs), renamed, config=SINGLE_SAMPLE)
-    assert set(visible) == {"revise"}
-    assert visible["revise"][0]["slot_name"] == "renamed"
-    assert visible["revise"][0]["feedback"] == "negative 100.0% (1/1)"
+    updater = MemoryUpdater(registry=registry())
+    updater._viking_fs = fs
+
+    result = await updater.apply_operations(batch(operation(changed)), CTX)
+
+    assert not result.errors
+    assert stats(fs)["actions"] == {}
+    if rename:
+        await record(fs, trajectory("new", score=-1, sources=[source(slot="renamed")]))
+        assert set(stats(fs)["actions"]) == {"renamed"}
+        assert action_stats(fs, "renamed")["not_useful_count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["validation", "write"])
+async def test_failed_action_update_does_not_clear_feedback(fs, monkeypatch, failure):
+    await record(fs, trajectory())
+    before = dict(fs.files)
+    updater = MemoryUpdater(registry=registry())
+    updater._viking_fs = fs
+    content = SOURCE.replace("old reminder", "new reminder")
+    if failure == "validation":
+        content += "\ninvalid python!"
+    else:
+        monkeypatch.setattr(fs, "write_file", AsyncMock(side_effect=OSError("write failed")))
+
+    result = await updater.apply_operations(batch(operation(content)), CTX)
+
+    assert result.errors
+    assert fs.files == before
+    assert not fs.lock.locked()
 
 
 @pytest.mark.asyncio
 async def test_same_slot_in_different_experiences_is_isolated(fs):
     other_uri = URI.replace("case_a.md", "case_b.md")
     fs.files[other_uri] = MemoryFileUtils.write(file(uri=other_uri))
-    value = trajectory(sources={"A1": source(), "A2": source(uri=other_uri)})
-    value.extra_fields["action_scores"][1]["score"] = -1
+    value = trajectory(sources=[source(), source(uri=other_uri)])
+    value.extra_fields["action_scores"][1]["actions"][0]["score"] = -1
     await record(fs, value)
     await record(fs, value)
     other = MemoryFileUtils.read(fs.files[other_uri], uri=other_uri).extra_fields["action_feedback"]
@@ -248,19 +391,24 @@ async def test_same_slot_in_different_experiences_is_isolated(fs):
 
 
 @pytest.mark.asyncio
-async def test_multiple_injected_texts_in_one_trajectory_accumulate_by_slot(fs):
-    actions = injected_actions(
-        {URI: {"delivered_advice": [source(), source(instruction="new reminder"), source()]}}
-    )
-    assert [a["id"] for a in actions] == ["A1", "A2"]
+async def test_multiple_injected_texts_in_one_trajectory_are_scored_once_per_slot(fs):
+    actions = supplied(source(), source(instruction="new reminder"), source())
+    assert actions == [
+        {
+            "experience_uri": URI,
+            "actions": [
+                {"slot_name": "reminder", "instructions": ["old reminder", "new reminder"]}
+            ],
+        }
+    ]
     value = trajectory(
-        sources={a["id"]: {k: v for k, v in a.items() if k != "id"} for a in actions}
+        score=-1, evidence="The first wording blocked progress; the later wording helped."
     )
-    value.extra_fields["action_scores"][1]["score"] = -1
     await record(fs, value)
     await record(fs, value)
     assert set(stats(fs)["actions"]) == {"reminder"}
-    assert action_stats(fs)["useful_count"] == action_stats(fs)["not_useful_count"] == 1
+    assert action_stats(fs)["not_useful_count"] == 1
+    assert action_stats(fs)["useful_count"] == 0
     assert "observed_trajectories" not in stats(fs)
     assert len(action_feedback_for_content(stats(fs), SOURCE, config=SINGLE_SAMPLE)["revise"]) == 1
 
@@ -273,15 +421,18 @@ async def test_unscored_feedback_does_not_count_as_not_useful(fs):
 
 
 @pytest.mark.asyncio
-async def test_feedback_and_dag_update_preserve_each_other(fs):
+async def test_feedback_and_unrelated_dag_update_preserve_each_other(fs):
     updater = MemoryUpdater(registry=registry())
     updater._viking_fs = fs
     result, _ = await asyncio.gather(
-        updater.apply_operations(batch(operation(SOURCE.replace("old", "new"))), CTX),
+        updater.apply_operations(
+            batch(operation(SOURCE.replace('workflow("review")', 'workflow("updated review")'))),
+            CTX,
+        ),
         record(fs, trajectory()),
     )
     assert not result.errors
-    assert "new reminder" in MemoryFileUtils.read(fs.files[URI], uri=URI).content
+    assert "updated review" in MemoryFileUtils.read(fs.files[URI], uri=URI).content
     assert action_stats(fs)["useful_count"] == 1
 
 
@@ -310,7 +461,7 @@ async def test_missing_experience_is_not_recreated_and_unattributed_history_is_n
     fs.files.clear()
     assert (await record(fs, trajectory()))["skipped_uris"] == [URI]
     assert URI not in fs.files
-    assert await record(fs, trajectory(sources={})) == {"updated_uris": [], "skipped_uris": []}
+    assert await record(fs, trajectory(sources=[])) == {"updated_uris": [], "skipped_uris": []}
 
 
 @pytest.mark.asyncio
@@ -390,15 +541,20 @@ def test_json_output_cannot_write_system_feedback_metadata():
 
 
 @pytest.mark.asyncio
-async def test_invalid_saved_sources_cannot_write(fs):
-    for sources in (
-        {"A1": source(uri=URI.replace("experiences", "records"))},
-        [],
-        {"A1": source(), "A2": source()},
+async def test_invalid_saved_scores_cannot_write(fs):
+    action = {"slot_name": "reminder", "score": 1, "evidence": "observed"}
+    group = {"experience_uri": URI, "actions": [action]}
+    for scores in (
+        [{"experience_uri": URI.replace("experiences", "records"), "actions": [action]}],
+        {},
+        [group, group],
+        [{"experience_uri": URI, "actions": [action, action]}],
+        [{"experience_uri": URI, "actions": [{**action, "score": True}]}],
+        [{"id": "A1", "score": 1, "evidence": "old format requires migration"}],
     ):
         value = trajectory()
-        value.extra_fields["action_score_sources"] = sources
-        with pytest.raises(ValueError, match="sources"):
+        value.extra_fields["action_scores"] = scores
+        with pytest.raises(ValueError, match="action_scores"):
             await record(fs, value)
     assert not fs.writes and not fs.lock.locked()
 
@@ -439,7 +595,10 @@ async def test_cancelled_write_releases_lock_and_can_retry(fs, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_policy_snapshot_does_not_overwrite_newer_feedback(fs):
+@pytest.mark.parametrize("change_action", [False, True])
+async def test_policy_snapshot_preserves_newer_feedback_only_for_unchanged_actions(
+    fs, change_action
+):
     from openviking.session.train.components.policy_updater import MemoryFilePolicyUpdater
     from openviking.session.train.domain import Policy, PolicyPlanItem, PolicySet, PolicyUpdatePlan
 
@@ -467,13 +626,21 @@ async def test_policy_snapshot_does_not_overwrite_newer_feedback(fs):
                 target_name="case_a",
                 target_uri=URI,
                 before_content=before.content,
-                after_content=before.content.replace("old reminder", "new reminder"),
+                after_content=(
+                    before.content.replace("old reminder", "new reminder")
+                    if change_action
+                    else before.content + "\n# unchanged action"
+                ),
             )
         ]
     )
     result = await MemoryFilePolicyUpdater(viking_fs=fs).apply(plan, snapshot, CTX)
     assert not result.errors
-    assert action_stats(fs)["useful_count"] == 2
+    if change_action:
+        assert stats(fs)["actions"] == {}
+        assert result.updated_policy_set.policies[0].metadata["action_feedback"]["actions"] == {}
+    else:
+        assert action_stats(fs)["useful_count"] == 2
     assert "observed_trajectories" not in stats(fs)
 
 
@@ -481,28 +648,33 @@ def test_nested_score_yaml_is_unscored_without_blocking():
     import sys
 
     depth = sys.getrecursionlimit() + 10
-    result = normalize_action_scores("[" * depth + "0" + "]" * depth, {"A1": source()})
-    assert result == [{"id": "A1", "evidence": ""}]
+    result = normalize_action_scores("[" * depth + "0" + "]" * depth, supplied(source()))
+    assert result == [
+        {"experience_uri": URI, "actions": [{"slot_name": "reminder", "evidence": ""}]}
+    ]
 
 
 @pytest.mark.asyncio
 async def test_feedback_view_matches_ask_call_and_tell_actions(fs):
     program = (
         'dag = workflow("review")\n'
-        'question = ask("Which record?")\n'
-        'lookup = call("get_record", "Use the confirmed identifier")\n'
+        'question = ask("Do you confirm the identified record?")\n'
+        'lookup = call("get_record", "Use the confirmed identifier", result="Was the record found?")\n'
         'hint = tell("Review the result")\n'
-        "question.then(lookup)\nlookup.then(hint)"
+        "question.if_true(lookup)\nlookup.if_true(hint)"
     )
     fs.files[URI] = MemoryFileUtils.write(file(source=program))
     value = trajectory(
-        sources={
-            "A1": source(slot="question", instruction="Ask the user: Which record?"),
-            "A2": source(
-                slot="lookup", instruction="Call get_record: Use the confirmed identifier"
+        sources=[
+            source(
+                slot="question", instruction="Ask the user: Do you confirm the identified record?"
             ),
-            "A3": source(slot="hint", instruction="Review the result"),
-        }
+            source(
+                slot="lookup",
+                instruction="Call get_record: Use the confirmed identifier; determine: Was the record found?",
+            ),
+            source(slot="hint", instruction="Review the result"),
+        ]
     )
     await record(fs, value)
     visible = action_feedback_for_content(stats(fs), program, config=SINGLE_SAMPLE)
@@ -588,7 +760,7 @@ def test_feedback_groups_order_by_ratio_and_cap_each_group():
         condition=(0, 100, 0),
     )
     content = 'dag = workflow("review")\ncondition = check("scope")\n' + "\n".join(
-        f'{slot} = tell("instruction")\ncondition.then({slot})'
+        f'{slot} = tell("instruction")\ncondition.if_true({slot})'
         for slot in state["actions"]
         if slot not in {"removed", "condition"}
     )
@@ -668,7 +840,7 @@ def test_feedback_display_config_round_trip():
 
 
 @pytest.mark.asyncio
-async def test_normal_experience_update_drops_old_ledgers_without_resetting_feedback(fs):
+async def test_normal_experience_update_drops_old_ledgers_and_resets_changed_action(fs):
     await record(fs, trajectory())
     previous = MemoryFileUtils.read(fs.files[URI], uri=URI)
     previous.extra_fields["source_sessions"] = [{"source_session_uri": "old-session"}]
@@ -705,7 +877,7 @@ async def test_normal_experience_update_drops_old_ledgers_without_resetting_feed
     ]
     assert fs.files[trajectory().uri] == trajectory_before
     assert "observed_trajectories" not in stored.extra_fields["action_feedback"]
-    assert action_stats(fs)["useful_count"] == 1
+    assert stats(fs)["actions"] == {}
     assert "new reminder" in stored.content
 
 
@@ -750,3 +922,113 @@ async def test_experience_write_drops_incoming_history_index_and_only_source_lin
     assert [(link["to_uri"], link["link_type"]) for link in stored.links] == [
         (URI.replace("experiences", "records"), "derived_from")
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["ask", "call"])
+async def test_action_result_schema_changes_reset_feedback(fs, provider):
+    args = '"What is the record state?"'
+    if provider == "call":
+        args = f'"lookup_record", "Use the current record", result={args}'
+    before = f'{provider}({args}, choices={{"ready": "Ready", "waiting": "Waiting"}})'
+    after = before.replace('"waiting": "Waiting"', '"waiting": "Waiting for approval"')
+    original = SOURCE.replace('tell("old reminder")', before)
+    fs.files[URI] = MemoryFileUtils.write(file(source=original))
+    await record(fs, trajectory())
+    updater = MemoryUpdater(registry=registry())
+    updater._viking_fs = fs
+
+    result = await updater.apply_operations(batch(operation(original.replace(before, after))), CTX)
+
+    assert not result.errors
+    assert stats(fs) == {"schema_version": 2, "actions": {}}
+
+
+def test_normalized_scores_use_supplied_uri_and_slot_pairs_without_source_text():
+    other_uri = URI.replace("case_a.md", "case_b.md")
+    expected = supplied(source(), source(uri=other_uri))
+    value = [
+        {
+            "experience_uri": other_uri,
+            "actions": [{"slot_name": "reminder", "score": -1, "evidence": "Wrong option."}],
+        },
+        {
+            "experience_uri": URI,
+            "actions": [
+                {"slot_name": "invented", "score": -1, "evidence": "Untrusted slot."},
+                {
+                    "slot_name": "reminder",
+                    "score": 1,
+                    "evidence": "  Helped complete the request.  ",
+                    "instruction": "The model must not rewrite the source text.",
+                    "id": "A999",
+                },
+            ],
+        },
+        {
+            "experience_uri": "viking://user/other/memories/experiences/invented.md",
+            "actions": [{"slot_name": "reminder", "score": -1, "evidence": "Untrusted URI."}],
+        },
+    ]
+    original = deepcopy((expected, value))
+    assert normalize_action_scores(value, expected) == [
+        {
+            "experience_uri": URI,
+            "actions": [
+                {"slot_name": "reminder", "score": 1, "evidence": "Helped complete the request."}
+            ],
+        },
+        {
+            "experience_uri": other_uri,
+            "actions": [{"slot_name": "reminder", "score": -1, "evidence": "Wrong option."}],
+        },
+    ]
+    assert (expected, value) == original
+
+
+def test_duplicate_slot_scores_across_groups_do_not_poison_another_slot():
+    expected = supplied(source(), source(slot="other"))
+    value = [
+        {
+            "experience_uri": URI,
+            "actions": [{"slot_name": "reminder", "score": 1, "evidence": "first"}],
+        },
+        {
+            "experience_uri": URI,
+            "actions": [
+                {"slot_name": "reminder", "score": -1, "evidence": "duplicate"},
+                {"slot_name": "other", "score": 1, "evidence": "independent contribution"},
+            ],
+        },
+    ]
+    assert normalize_action_scores(value, expected) == [
+        {
+            "experience_uri": URI,
+            "actions": [
+                {"slot_name": "reminder", "evidence": ""},
+                {"slot_name": "other", "score": 1, "evidence": "independent contribution"},
+            ],
+        }
+    ]
+
+
+def test_injected_action_variants_preserve_all_texts_without_mutating_runtime():
+    other_uri = URI.replace("case_a.md", "case_b.md")
+    execution = {
+        URI: {"delivered_advice": [source(), source(instruction="new reminder"), source()]},
+        other_uri: {"delivered_advice": [source(uri=other_uri, instruction="another Experience")]},
+    }
+    before = deepcopy(execution)
+    assert injected_actions(execution) == [
+        {
+            "experience_uri": URI,
+            "actions": [
+                {"slot_name": "reminder", "instructions": ["old reminder", "new reminder"]}
+            ],
+        },
+        {
+            "experience_uri": other_uri,
+            "actions": [{"slot_name": "reminder", "instructions": ["another Experience"]}],
+        },
+    ]
+    assert execution == before

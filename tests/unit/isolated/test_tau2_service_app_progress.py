@@ -53,7 +53,8 @@ def test_tau2_service_disables_rollout_progress_by_default(monkeypatch):
     app = service_app.create_app(rollout_backend="native")
     executor = app["make_rollout_executor"]({"rollout_backend": "vikingbot", "max_iterations": 5})
 
-    assert app["rollout_log_dir"] == service_app.DEFAULT_ROLLOUT_LOG_DIR
+    assert app["rollout_log_dir"] is None
+    assert app["enable_rollout_logging"] is True
     assert isinstance(executor, FakeExecutor)
     assert calls[-1]["factory"]["backend"] == "vikingbot"
     assert calls[-1]["factory"]["options"]["max_iterations"] == 5

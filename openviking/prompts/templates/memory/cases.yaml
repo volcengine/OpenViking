@@ -21,7 +21,7 @@ description: |
   This update associates the execution with the Case so it can contribute a Trajectory;
   do not return an empty operation for a match.
   Update changed domain, description or rubric fields on the loaded Case using the normal
-  edit/drop/overwrite field operations.
+  field write methods listed in the output contract.
   Count only matched Cases, not all search results. Use sdk.create_cases only for a new domain
   target, never for an existing one, and set execution_count=1 for its first execution.
   When merging Case patches, sum their execution_count deltas once for each final Case rather
@@ -109,12 +109,16 @@ fields:
       JSON list of domain-wide evaluation criteria, each with exactly id and description strings.
       Extract only explicit external rubrics, evaluation/acceptance criteria defined in context,
       or success conditions explicitly stated by the user.
-      Normalize wording and deduplicate without changing meaning, conditions, thresholds or scope.
+      Normalize descriptions and deduplicate without changing meaning, conditions, thresholds or scope.
       Do not infer criteria from ordinary business rules, tool descriptions, outcomes/errors,
       Experience advice or assistant reasoning. Existing memories alone are not authority.
-      Only explicit definitions may authorize adding, changing or removing criteria; keep stable IDs.
-      Without explicit new definitions, leave an existing rubric unchanged; use [] for a new Case.
-      Keep task-specific answers, identifiers and scores in Trajectories, not domain-wide criteria.
+      When the input Session supplies a criterion name/ID, copy it verbatim as id, including a
+      rubric criterion name or external evaluation criterion_name. Do not translate, normalize or add suffixes.
+      During extraction and merging, the supplied name takes precedence over a model-invented ID for the same criterion.
+      Only invent a stable ID when an explicitly defined criterion has no supplied name/ID.
+      Only explicit definitions may authorize adding, changing or removing criteria.
+      Otherwise leave an existing rubric unchanged; use [] for a new Case.
+      Keep task-specific answers, entity identifiers and scores in Trajectories, not domain-wide criteria.
       Example shape only: [{"id":"respect_scope","description":"Only perform changes the user authorized."}]
       Each Trajectory evaluates these criteria and stores its own definition/result snapshot.
     merge_op: patch

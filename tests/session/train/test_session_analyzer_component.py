@@ -38,7 +38,9 @@ async def test_session_analysis_persists_trajectory_and_preserves_raw_evidence(a
         Case("case_a", "cancel", {}, Rubric("r", "", [])),
         [Message(id="m", role="user", parts=[TextPart(text="cancel")])],
         "p0",
-        metadata={"experience_execution": {"exp": {"executed_nodes": ["identify"]}}},
+        metadata={
+            "experience_execution": {"exp": {"exp_oid": "a" * 40, "executed_nodes": ["identify"]}}
+        },
     )
     messages = deepcopy(rollout.messages)
     result = await analyzer.analyze(rollout, context)
@@ -52,10 +54,12 @@ async def test_session_analysis_persists_trajectory_and_preserves_raw_evidence(a
     assert result.metadata["experience_execution"]["exp"]["executed_nodes"] == ["identify"]
     assert result.metadata["source_session_uri"] == context.source_archive_uri
     before = dict(fs.files)
-    cached = await analyzer.analyze(rollout, context)
-    assert cached.trajectories[0].uri == result.trajectories[0].uri
-    assert fs.files == before
-    model.get_completion_async.assert_awaited_once()
+    # Each analysis creates fresh factual evidence, but keeps the executed version.
+    repeated = await analyzer.analyze(rollout, context)
+    assert repeated.trajectories[0].uri != result.trajectories[0].uri
+    assert all(fs.files[uri] == content for uri, content in before.items())
+    assert repeated.trajectories[0].metadata["experience_execution"]["exp"]["exp_oid"] == "a" * 40
+    assert model.get_completion_async.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -192,6 +196,7 @@ async def test_optional_skill_extraction_exposes_only_skill_schema(monkeypatch):
     result = await SessionRolloutAnalyzer(
         viking_fs=fs, vlm=SimpleNamespace()
     ).extract_session_skills(messages=[], ctx=ctx)
+    assert observed[0]["thinking"] is False
     assert [s.memory_type for s in observed[0]["context_provider"].get_memory_schemas(ctx)] == [
         "session_skills"
     ]

@@ -31,6 +31,7 @@ from openviking.session.train.interfaces import SemanticGradient
 from openviking.session.train.utils import first_uri, safe_int
 from openviking.telemetry import tracer
 from openviking_cli.utils import get_logger
+from openviking_cli.utils.config import get_openviking_config
 
 logger = get_logger(__name__)
 
@@ -41,6 +42,8 @@ class PatchMergePolicyOptimizerContext:
 
     request_context: RequestContext
     messages: list[Message] = field(default_factory=list)
+    thinking: bool | None = None
+    python_edit_mode: str | None = None
 
 
 @dataclass(slots=True)
@@ -196,7 +199,15 @@ class PatchMergePolicyOptimizer:
             context_provider=provider,
             isolation_handler=isolation_handler,
             max_iterations=1,
-            thinking=self.memory_type == "experiences",
+            python_edit_mode=context.python_edit_mode,
+            thinking=(
+                self.memory_type in {"trajectories", "experiences"}
+                and (
+                    context.thinking
+                    if context.thinking is not None
+                    else get_openviking_config().memory.trajectory_experience_thinking
+                )
+            ),
         )
         operations, _ = await orchestrator.run()
         if self.memory_type == "experiences" and operations is not None:

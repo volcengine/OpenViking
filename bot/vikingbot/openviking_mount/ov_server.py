@@ -1162,6 +1162,7 @@ class VikingClient:
         *,
         query: str,
         experience_names: list[str] | None = None,
+        experience_oids: dict[str, str] | None = None,
         limit: int = 3,
         score_threshold: float | None = 0.15,
     ) -> Dict[str, Any]:
@@ -1173,6 +1174,7 @@ class VikingClient:
                 "mode": "advice",
                 "state": state,
                 "experience_names": experience_names or [],
+                "experience_oids": experience_oids or {},
                 "score_threshold": score_threshold,
             },
         )

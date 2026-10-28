@@ -35,7 +35,14 @@ def envelope(request):
 
 
 @pytest.mark.parametrize("name", ["tau2_airline_train_5", "support_suite_question_42"])
-def test_projection_removes_control_identity_and_preserves_business_and_rubric_evidence(name):
+@pytest.mark.parametrize(
+    "criterion_name",
+    ["tau2_reward", "{name}_criterion", "criterion_1", "验收-得分 V1", "  Reward-V1  "],
+)
+def test_projection_removes_control_identity_and_preserves_business_and_rubric_evidence(
+    name, criterion_name
+):
+    criterion_name = criterion_name.format(name=name)
     case = Case(
         name=name,
         task_signature=f"{name}:signature:trial:7",
@@ -50,11 +57,7 @@ def test_projection_removes_control_identity_and_preserves_business_and_rubric_e
         rubric=Rubric(
             f"{name}_rubric",
             "Confirm before changing reservations.",
-            [
-                RubricCriterion(
-                    f"{name}_criterion", "The authorized change was performed.", True, 0.75
-                )
-            ],
+            [RubricCriterion(criterion_name, "The authorized change was performed.", True, 0.75)],
         ),
         metadata={"train_trial": 7, "original_case_name": name, "private_note": "control_only"},
     )
@@ -63,7 +66,7 @@ def test_projection_removes_control_identity_and_preserves_business_and_rubric_e
         0.0,
         [
             CriterionResult(
-                f"{name}_criterion",
+                criterion_name,
                 False,
                 0.0,
                 ["Reservation was not cancelled."],
@@ -87,7 +90,9 @@ def test_projection_removes_control_identity_and_preserves_business_and_rubric_e
     assert len(documents) == 2
     text = "\n".join(documents)
     for identifier in (
-        name,
+        f'"{name}"',
+        f"{name}:signature:trial:7",
+        f'"{name}_rubric"',
         "identity_only_split",
         "identity_only_dataset",
         "identity_only_task_id",
@@ -103,6 +108,7 @@ def test_projection_removes_control_identity_and_preserves_business_and_rubric_e
             "description": case.rubric.description,
             "criteria": [
                 {
+                    "name": criterion_name,
                     "description": case.rubric.criteria[0].description,
                     "required": True,
                     "weight": 0.75,
@@ -111,7 +117,6 @@ def test_projection_removes_control_identity_and_preserves_business_and_rubric_e
         },
     }
     expected_report = asdict(evaluation)
-    expected_report["criterion_results"][0].pop("criterion_name")
     expected_report["criterion_results"][0]["description"] = case.rubric.criteria[0].description
     assert report["external_evaluation"] == expected_report
     assert "experience_execution" not in text
@@ -129,18 +134,22 @@ def test_projection_does_not_scrub_identifiers_from_actual_business_text():
     assert _case_rubric_model_evidence(None, None) == []
 
 
-def test_evaluation_without_task_retains_results_without_inventing_criterion_descriptions():
+@pytest.mark.parametrize("criterion_name", ["tau2_reward", "private_task_label", "验收-得分 V1"])
+def test_evaluation_without_task_retains_results_without_inventing_criterion_descriptions(
+    criterion_name,
+):
     evaluation = RubricEvaluation(
         False,
         0.0,
         [
-            CriterionResult("private_task_label", False, 0.0, ["Incomplete"], ["Record unchanged"]),
+            CriterionResult(criterion_name, False, 0.0, ["Incomplete"], ["Record unchanged"]),
         ],
         [],
     )
     report = json.loads(_case_rubric_model_evidence(None, evaluation)[0])["external_evaluation"]
     assert report["criterion_results"] == [
         {
+            "criterion_name": criterion_name,
             "passed": False,
             "score": 0.0,
             "feedback": ["Incomplete"],
@@ -148,7 +157,90 @@ def test_evaluation_without_task_retains_results_without_inventing_criterion_des
             "metadata": {},
         }
     ]
-    assert evaluation.criterion_results[0].criterion_name == "private_task_label"
+    assert evaluation.criterion_results[0].criterion_name == criterion_name
+
+
+def test_explicit_rubric_names_are_preserved_without_an_evaluation():
+    case = Case(
+        "task",
+        "signature",
+        {},
+        Rubric(
+            "rubric",
+            "Explicit acceptance criteria.",
+            [
+                RubricCriterion("tau2_reward", "The environment reward is 1.0.", True, 1.0),
+                RubricCriterion("Confirm-Before-Write", "Confirm changes first.", False, 0.5),
+            ],
+        ),
+    )
+    before = asdict(case)
+    (document,) = _case_rubric_model_evidence(case, None)
+    assert json.loads(document)["rubric"]["criteria"] == [
+        {key: item[key] for key in ("name", "description", "required", "weight")}
+        for item in before["rubric"]["criteria"]
+    ]
+    assert asdict(case) == before
+
+
+@pytest.mark.parametrize("name_fields", [{}, {"name": None}, {"name": ""}, {"name": "   "}])
+def test_unnamed_session_criteria_are_not_given_synthetic_names_or_cross_linked(name_fields):
+    criteria = [
+        {**name_fields, "description": "Confirm before changing the reservation."},
+        {**name_fields, "description": "Complete the authorized change."},
+    ]
+    result_name = {"criterion_name": name_fields["name"]} if "name" in name_fields else {}
+    results = [
+        {**result_name, "passed": False, "score": 0.0, "evidence": ["No confirmation."]},
+        {**result_name, "passed": True, "score": 1.0, "evidence": ["Record updated."]},
+    ]
+    case_payload = {
+        "protocol": "openviking.batch_train.case_spec.v1",
+        "case": {
+            "name": "task",
+            "task_signature": "task signature",
+            "input": {},
+            "rubric": {"criteria": criteria},
+        },
+    }
+    controls = [
+        Message(
+            id="case",
+            role="system",
+            parts=[
+                TextPart(
+                    text="# OpenViking Batch Training CaseSpec v1\n" + json.dumps(case_payload)
+                )
+            ],
+        ),
+        Message(
+            id="evaluation",
+            role="user",
+            parts=[
+                TextPart(
+                    text="# OpenViking OutcomeEvaluation\n"
+                    + json.dumps(
+                        {
+                            "evaluation": {"criterion_results": results},
+                        }
+                    )
+                )
+            ],
+        ),
+    ]
+    before = [asdict(message) for message in controls]
+    case = _training_case_from_first_message(controls)
+    evaluation = _training_evaluation_from_messages(controls)
+    assert all(not item.name.strip() for item in case.rubric.criteria)
+    assert all(not item.criterion_name.strip() for item in evaluation.criterion_results)
+    requirements, report = map(json.loads, _case_rubric_model_evidence(case, evaluation))
+    assert [item["description"] for item in requirements["rubric"]["criteria"]] == [
+        item["description"] for item in criteria
+    ]
+    assert all(not item["name"].strip() for item in requirements["rubric"]["criteria"])
+    # Two unnamed criteria must not be joined by an empty name, borrowing the last description.
+    assert report["external_evaluation"] == asdict(evaluation)
+    assert [asdict(message) for message in controls] == before
 
 
 @pytest.mark.asyncio

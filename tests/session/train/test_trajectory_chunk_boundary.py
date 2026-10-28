@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections import Counter
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from test_case_experience_pipeline import setup_observation as setup_observation
 from test_external_case_learning import cases as cases
 from test_external_case_learning import learn, states
 from test_gradient_estimator_component import ROOT, operations, validated_operations
 
+from openviking.session.memory.extraction_output_protocol.base import ExtractionOutputProtocolError
 from openviking.session.train import ExperienceGradientEstimator
 from openviking.session.train.components.trajectory_lifecycle import trajectory_archive_uri
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cases", [(1, 240)], indirect=True)
-async def test_second_batch_failure_leaves_208_trajectories_unclaimed(cases, monkeypatch):
+@pytest.mark.parametrize("error_type", [ExtractionOutputProtocolError, OSError])
+async def test_content_failure_continues_but_system_error_leaves_tail_unclaimed(
+    cases, monkeypatch, error_type
+):
     cases.compressor.streaming_trainer_config.max_gradients_per_update = 16
     untouched = {r.uri: cases.fs.files[r.uri] for r in cases.records[32:]}
     batches = []
@@ -29,11 +33,7 @@ async def test_second_batch_failure_leaves_208_trajectories_unclaimed(cases, mon
         current = states(cases)
         offset = (len(batches) - 1) * 16
         assert batches[-1] == {r.uri for r in cases.records[offset : offset + 16]}
-        assert Counter(s["state"] for s in current) == (
-            {"processing": 16, "pending": 224}
-            if len(batches) == 1
-            else {"applied": 16, "processing": 16, "pending": 208}
-        )
+        assert all(s["state"] == "processing" for s in current[offset : offset + 16])
         assert all(s["attempts"] == 0 and s["batch_id"] is None for s in current[offset + 16 :])
         if len(batches) == 1:
             return await validated_operations(
@@ -43,24 +43,40 @@ async def test_second_batch_failure_leaves_208_trajectories_unclaimed(cases, mon
                     content='dag = workflow("case")\nr = tell("chunk zero completed")',
                 ),
             )
-        messages = provider.format_prefetch_messages(await provider.prefetch())
-        assert "chunk zero completed" in json.dumps(messages)
-        raise ValueError("Could not find the exact text")
+        assert "chunk zero completed" in cases.fs.files[f"{ROOT}/case_0.md"]
+        if len(batches) == 2:
+            # Identical text must not make an infrastructure error recoverable.
+            raise error_type("Could not find the exact text")
+        return None
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
     result = await asyncio.wait_for(learn(cases), timeout=10)
-    assert len(batches) == 2
+    recoverable = error_type is ExtractionOutputProtocolError
+    assert len(batches) == (15 if recoverable else 2)
     assert result["failed_count"] == 1
-    assert result["trajectory_count"] == 32
+    assert result["trajectory_count"] == (240 if recoverable else 32)
     assert result["written_experience_uris"] == [f"{ROOT}/case_0.md"]
-    assert result["results"][0]["plan_metadata"]["chunk_count"] == 1
+    item = result["results"][0]
+    assert item["state"] == "failed"
+    assert item["plan_metadata"]["chunk_count"] == (14 if recoverable else 1)
+    assert item["failed_chunks"] == [
+        {
+            "chunk_index": 1,
+            "exp_oid": None,
+            "error_type": error_type.__name__,
+            "error": "Could not find the exact text",
+            "trajectory_uris": [r.uri for r in cases.records[16:32]],
+        }
+    ]
     current = states(cases)
-    assert [s["state"] for s in current] == ["applied"] * 16 + ["failed"] * 16 + ["pending"] * 208
-    assert [s["attempts"] for s in current] == [1] * 32 + [0] * 208
+    tail = "no_op" if recoverable else "pending"
+    assert [s["state"] for s in current] == ["applied"] * 16 + ["failed"] * 16 + [tail] * 208
+    assert [s["attempts"] for s in current] == [1] * 32 + [int(recoverable)] * 208
     assert len({s["batch_id"] for s in current[:16]}) == 1
     assert len({s["batch_id"] for s in current[16:32]}) == 1
     assert current[0]["batch_id"] != current[16]["batch_id"]
-    assert all(cases.fs.files[uri] == before for uri, before in untouched.items())
+    if not recoverable:
+        assert all(cases.fs.files[uri] == before for uri, before in untouched.items())
     assert all(r.uri not in cases.fs.files for r in cases.records[:16])
     assert all(trajectory_archive_uri(r.uri) in cases.fs.files for r in cases.records[:16])
     cases.fs.commit.assert_awaited_once()
@@ -68,29 +84,29 @@ async def test_second_batch_failure_leaves_208_trajectories_unclaimed(cases, mon
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cases", [(1, 5)], indirect=True)
-async def test_resubmission_processes_pending_tail_not_failed_batch(cases, monkeypatch):
+async def test_resubmission_retries_older_failures_before_newer_pending(cases, monkeypatch):
     calls = []
 
     async def synthesize(estimator, provider, context):
         calls.append(set(provider.current_trajectory_uris))
         if len(calls) == 2:
-            raise ValueError("second batch failed")
+            raise ExtractionOutputProtocolError("second batch failed")
         return None
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
     first = await asyncio.wait_for(learn(cases), timeout=3)
-    assert first["trajectory_count"] == 4 and first["failed_count"] == 1
-    assert [s["state"] for s in states(cases)] == ["no_op", "no_op", "failed", "failed", "pending"]
-    second = await asyncio.wait_for(learn(cases), timeout=3)
-    assert second["trajectory_count"] == 1 and second["no_op_count"] == 1
-    assert calls[-1] == {cases.records[-1].uri}
-    assert [s["attempts"] for s in states(cases)] == [1] * 5
+    assert first["trajectory_count"] == 5 and first["failed_count"] == 1
     assert [s["state"] for s in states(cases)] == ["no_op", "no_op", "failed", "failed", "no_op"]
-    # Retry failed work only when explicitly requested; do not relearn completed work.
-    third = await asyncio.wait_for(learn(cases, retry_failed=True), timeout=3)
-    assert third["trajectory_count"] == 2 and third["no_op_count"] == 1
-    assert calls[-1] == {r.uri for r in cases.records[2:4]}
+    second = await asyncio.wait_for(learn(cases), timeout=3)
+    assert second["trajectory_count"] == 2 and second["no_op_count"] == 1
+    assert calls[-1:] == [{r.uri for r in cases.records[2:4]}]
+    assert second["results"][0]["plan_metadata"]["chunk_count"] == 1
     assert [s["attempts"] for s in states(cases)] == [1, 1, 2, 2, 1]
+    assert [s["state"] for s in states(cases)] == ["no_op"] * 5
+    # Even explicit retry cannot relearn already completed records.
+    third = await asyncio.wait_for(learn(cases, retry_failed=True), timeout=3)
+    assert third["trajectory_count"] == 0
+    assert len(calls) == 4
 
 
 @pytest.mark.asyncio
@@ -161,7 +177,10 @@ async def test_archive_failure_does_not_claim_tail_or_relearn_terminal_batch(cas
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cases", [(1, 5)], indirect=True)
-async def test_partial_claim_failure_does_not_touch_unclaimed_records(cases, monkeypatch):
+@pytest.mark.parametrize("error_type", [OSError, ExtractionOutputProtocolError])
+async def test_partial_claim_failure_does_not_touch_unclaimed_records(
+    cases, monkeypatch, error_type
+):
     synthesize = AsyncMock(return_value=None)
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
     original = cases.compressor._write_trajectory_update_state
@@ -169,7 +188,7 @@ async def test_partial_claim_failure_does_not_touch_unclaimed_records(cases, mon
 
     async def write_state(**kwargs):
         if kwargs["state"] == "processing" and kwargs["memory"].uri == blocked_uri:
-            raise OSError("claim unavailable")
+            raise error_type("claim unavailable")
         return await original(**kwargs)
 
     cases.compressor._write_trajectory_update_state = write_state
@@ -182,7 +201,12 @@ async def test_partial_claim_failure_does_not_touch_unclaimed_records(cases, mon
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cases", [(2, 5)], indirect=True)
-async def test_failure_stops_only_its_case_and_short_tail_flushes_immediately(cases, monkeypatch):
+@pytest.mark.parametrize(
+    "error_type", [OSError, PermissionError, httpx.ConnectError, RuntimeError, ValueError]
+)
+async def test_failure_stops_only_its_case_and_short_tail_flushes_immediately(
+    cases, monkeypatch, error_type
+):
     calls = Counter()
     sizes = {"case_0": [], "case_1": []}
 
@@ -191,7 +215,7 @@ async def test_failure_stops_only_its_case_and_short_tail_flushes_immediately(ca
         calls[name] += 1
         sizes[name].append(len(provider.current_trajectory_uris))
         if name == "case_0" and calls[name] == 2:
-            raise ValueError("case zero second batch failed")
+            raise error_type("case zero second batch failed")
         return None
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
@@ -213,3 +237,227 @@ async def test_failure_stops_only_its_case_and_short_tail_flushes_immediately(ca
     )
     assert cases.compressor.streaming_trainer_config.max_gradients_per_update == 2
     assert cases.compressor.streaming_trainer_config.max_wait_seconds == 3600
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cases", [(1, 2)], indirect=True)
+async def test_failed_batch_retries_on_later_invocations_up_to_three_total_claims(
+    cases, monkeypatch
+):
+    attempts = []
+    fail = True
+
+    async def synthesize(estimator, provider, context):
+        attempts.append(set(provider.current_trajectory_uris))
+        if fail:
+            raise ExtractionOutputProtocolError("persistent edit failure")
+        return None
+
+    monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
+    original_evidence = [r.content for r in cases.records]
+    for attempt in range(1, 4):
+        result = await asyncio.wait_for(learn(cases), timeout=3)
+        assert result["failed_count"] == 1 and result["trajectory_count"] == 2
+        assert len(attempts) == attempt  # Never retries its own failed batch in this invocation.
+        assert [s["attempts"] for s in states(cases)] == [attempt] * 2
+        assert [s["state"] for s in states(cases)] == ["failed"] * 2
+        assert all("persistent edit failure" in s["error"] for s in states(cases))
+        assert all(r.uri in cases.fs.files for r in cases.records)
+
+    before = dict(cases.fs.files)
+    result = await asyncio.wait_for(learn(cases), timeout=3)
+    assert result["trajectory_count"] == result["case_count"] == 0
+    assert len(attempts) == 3 and cases.fs.files == before
+
+    # Explicit retry bypasses only the attempt limit and can still finish and archive.
+    fail = False
+    result = await asyncio.wait_for(learn(cases, retry_failed=True), timeout=3)
+    assert result["trajectory_count"] == 2 and result["no_op_count"] == 1
+    assert len(attempts) == 4
+    assert [s["state"] for s in states(cases)] == ["no_op"] * 2
+    assert [s["attempts"] for s in states(cases)] == [4] * 2
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+    for record, content in zip(cases.records, original_evidence, strict=True):
+        assert record.uri not in cases.fs.files
+        archived = MemoryFileUtils.read(cases.fs.files[trajectory_archive_uri(record.uri)])
+        assert archived.content == content
+    assert (await learn(cases, retry_failed=True))["trajectory_count"] == 0
+    assert len(attempts) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cases", [(1, 5)], indirect=True)
+async def test_failed_retry_stops_this_case_without_claiming_later_records(cases, monkeypatch):
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+    failed = cases.records[:4]
+    pending = cases.records[-1]
+    for memory in failed:
+        memory.extra_fields["experience_update"].update(state="failed", attempts=1)
+        cases.fs.files[memory.uri] = MemoryFileUtils.write(memory)
+    batches = []
+
+    async def synthesize(estimator, provider, context):
+        batches.append(set(provider.current_trajectory_uris))
+        if batches[-1] == {pending.uri}:
+            return None
+        raise ValueError("retry still fails")
+
+    monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
+    result = await asyncio.wait_for(learn(cases), timeout=3)
+    assert batches == [{r.uri for r in failed[:2]}]
+    assert result["trajectory_count"] == 2 and result["failed_count"] == 1
+    assert [s["attempts"] for s in states(cases)] == [2, 2, 1, 1, 0]
+    assert [s["state"] for s in states(cases)] == ["failed"] * 4 + ["pending"]
+    assert pending.uri in cases.fs.files
+    assert trajectory_archive_uri(pending.uri) not in cases.fs.files
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cases", [(1, 5)], indirect=True)
+async def test_eligible_states_share_chronological_batches(cases, monkeypatch):
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+    for memory, state, attempts in zip(
+        cases.records,
+        ["failed", "pending", "processing", "failed", "pending"],
+        [1, 0, 1, 2, 0],
+        strict=True,
+    ):
+        memory.extra_fields["experience_update"].update(
+            state=state, attempts=attempts, lease_until="2000-01-01T00:00:00+00:00"
+        )
+        cases.fs.files[memory.uri] = MemoryFileUtils.write(memory)
+    batches = []
+
+    async def synthesize(estimator, provider, context):
+        batches.append(set(provider.current_trajectory_uris))
+        return None
+
+    monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
+    result = await asyncio.wait_for(learn(cases), timeout=3)
+    assert batches == [
+        {r.uri for r in cases.records[:2]},
+        {r.uri for r in cases.records[2:4]},
+        {cases.records[4].uri},
+    ]
+    assert result["trajectory_count"] == 5 and result["no_op_count"] == 1
+    assert [s["attempts"] for s in states(cases)] == [2, 1, 2, 3, 1]
+    assert [s["state"] for s in states(cases)] == ["no_op"] * 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cases", [(1, 3)], indirect=True)
+async def test_old_output_failure_does_not_block_newer_work_before_attempt_limit(
+    cases, monkeypatch
+):
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+    cases.compressor.streaming_trainer_config.max_gradients_per_update = 1
+    oldest = cases.records[0]
+    oldest.extra_fields["experience_update"].update(state="failed", attempts=1)
+    cases.fs.files[oldest.uri] = MemoryFileUtils.write(oldest)
+    batches = []
+
+    async def synthesize(estimator, provider, context):
+        batches.append(set(provider.current_trajectory_uris))
+        if oldest.uri in batches[-1]:
+            raise ExtractionOutputProtocolError("oldest record keeps failing")
+        return None
+
+    monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
+    for attempt in [2, 3]:
+        result = await asyncio.wait_for(learn(cases), timeout=3)
+        assert result["failed_count"] == 1
+        assert result["trajectory_count"] == (3 if attempt == 2 else 1)
+        assert [s["attempts"] for s in states(cases)] == [attempt, 1, 1]
+        assert [s["state"] for s in states(cases)] == ["failed", "no_op", "no_op"]
+    result = await asyncio.wait_for(learn(cases), timeout=3)
+    assert result["trajectory_count"] == result["case_count"] == 0
+    assert batches == [
+        {oldest.uri},
+        {cases.records[1].uri},
+        {cases.records[2].uri},
+        {oldest.uri},
+    ]
+    assert [s["state"] for s in states(cases)] == ["failed", "no_op", "no_op"]
+    assert [s["attempts"] for s in states(cases)] == [3, 1, 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cases", [(1, 6)], indirect=True)
+async def test_multiple_output_failures_are_reported_even_when_last_batch_succeeds(
+    cases, monkeypatch
+):
+    batches = []
+    progress = []
+
+    async def synthesize(estimator, provider, context):
+        batches.append(set(provider.current_trajectory_uris))
+        if len(batches) <= 2:
+            raise ExtractionOutputProtocolError(f"invalid generated batch {len(batches)}")
+        return None
+
+    async def report(value):
+        progress.append(value)
+
+    monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
+    result = await asyncio.wait_for(learn(cases, on_progress=report), timeout=3)
+    assert len(batches) == 3
+    assert result["trajectory_count"] == 6
+    assert result["failed_count"] == 1 and result["no_op_count"] == 0
+    item = result["results"][0]
+    assert item["error"] == "invalid generated batch 2"
+    assert [chunk["chunk_index"] for chunk in item["failed_chunks"]] == [0, 1]
+    assert [chunk["error"] for chunk in item["failed_chunks"]] == [
+        "invalid generated batch 1",
+        "invalid generated batch 2",
+    ]
+    assert item["plan_metadata"]["chunk_count"] == 1
+    assert [s["state"] for s in states(cases)] == ["failed"] * 4 + ["no_op"] * 2
+    assert [s["attempts"] for s in states(cases)] == [1] * 6
+    assert progress[-1] == {
+        "total": 1,
+        "completed": 1,
+        "running": 0,
+        "applied": 0,
+        "no_op": 0,
+        "failed": 1,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cases", [(1, 6)], indirect=True)
+async def test_failure_state_write_error_stops_after_recoverable_output_error(cases, monkeypatch):
+    calls = 0
+    original_write = cases.compressor._write_trajectory_update_state
+
+    async def synthesize(estimator, provider, context):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise ExtractionOutputProtocolError("invalid generated candidate")
+        return None
+
+    async def write_state(**kwargs):
+        if kwargs["state"] == "failed" and kwargs["memory"].uri == cases.records[2].uri:
+            raise OSError("failure state storage unavailable")
+        return await original_write(**kwargs)
+
+    monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
+    cases.compressor._write_trajectory_update_state = write_state
+    result = await asyncio.wait_for(learn(cases), timeout=3)
+    assert calls == 2
+    assert result["failed_count"] == 1 and result["trajectory_count"] == 4
+    assert "invalid generated candidate" in result["results"][0]["error"]
+    assert "failure state storage unavailable" in result["results"][0]["error"]
+    assert [s["state"] for s in states(cases)] == [
+        "no_op",
+        "no_op",
+        "processing",
+        "failed",
+        "pending",
+        "pending",
+    ]
+    assert [s["attempts"] for s in states(cases)] == [1, 1, 1, 1, 0, 0]

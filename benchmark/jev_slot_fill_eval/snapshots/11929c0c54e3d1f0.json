@@ -1,0 +1,369 @@
+{
+  "run": "run_airline_20261023_113144",
+  "epoch": 1,
+  "dag_source": "dag = workflow(\"Remind agent about key policy checks for booking/cancellation/modification\")\n\n# 检查是否计划使用多个旅行证书预订单个预订\nmultiple_certificates_in_single_booking = check(\"The agent is about to book a single reservation and plans to use more than one travel certificate for payment\")\n\n# 提醒每个预订最多使用一个旅行证书\nremind_certificate_limit = tell(\"Before booking, ensure each reservation uses at most one travel certificate, one credit card, and up to three gift cards. Do not use multiple travel certificates for the same reservation.\")\n\n# 检查是否在更新预订数据库前列出操作细节并获取用户确认\npre_update_confirmation_check = check(\"The agent is about to take an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information) and has not yet listed the action details and obtained explicit user confirmation (yes)\")\n\n# 提醒更新预订数据库前必须获取用户确认\nremind_pre_update_confirmation = tell(\"Before taking any action that updates the booking database, list all the action details clearly and obtain explicit user confirmation (yes) to proceed.\")\n\n# 检查是否在未验证取消规则的情况下调用取消预订\ncancel_rule_check_missing = check(\"The agent is about to call cancel_reservation but has not verified that the cancellation meets all applicable rules (e.g., booking within last 24hrs, airline-cancelled flight, business flight, travel insurance covering the cancellation reason; no portion of flight flown)\")\n\n# 提醒取消前验证所有取消规则\nremind_cancel_rules = tell(\"Before calling cancel_reservation, verify all applicable cancellation rules are satisfied (check booking timing, flight status, trip type, insurance coverage, and that no portion of the flight has been flown). The API does not validate these rules for you.\")\n\n# 检查用户是否请求更改乘客数量\npassenger_count_change_requested = check(\"The user requests adding or removing passengers from a reservation, i.e., changing the number of passengers\")\n\n# 提醒不能更改乘客数量并在必要时转接人工\nremind_passenger_count_rule = tell(\"You cannot modify the number of passengers on a reservation (neither add nor remove). If the user insists on changing passenger count, transfer them to a human agent only if the request cannot be handled otherwise.\")\n\n# 检查是否计划为同一预订的不同航段设置不同舱位\nmixed_cabin_requested = check(\"The user requests changing cabin class for only some flight segments of a reservation, or the agent is about to apply different cabin classes to different segments of the same reservation\")\n\n# 提醒舱位必须在同一预订的所有航段保持一致\nremind_uniform_cabin = tell(\"Cabin class must remain the same across all flight segments of the same reservation. Changing cabin for just one flight segment is not possible.\")\n\n# 检查是否在处理退款时未优先使用原始支付方式\nrefund_payment_check = check(\"The agent is about to process a refund for a reservation change or cancellation and selects a payment method other than the original payment method without explicit user instruction to do so\")\n\n# 提醒退款默认到原始支付方式\nremind_refund_payment = tell(\"Refunds should be processed to the original payment method by default. Only use a different payment method for refund if the user explicitly instructs to do so.\")\n\n# 检查是否在升级/更改舱位时未正确计算价格差异\ncabin_price_calculation_check = check(\"The agent is about to calculate or communicate a price difference for a cabin class change without verifying current flight prices for all segments and multiplying by the correct number of passengers\")\n\n# 提醒正确计算舱位变更价格差异\nremind_cabin_price_calculation = tell(\"When calculating price difference for cabin class change, verify current prices for all flight segments in the new cabin, multiply by the number of passengers, and compare to the original total to get the correct difference. Double-check calculations before communicating to the user.\")\n\n# 检查是否在计算/沟通价格变更时遗漏关键数值\ncritical_value_communication_check = check(\"The agent is about to calculate or communicate any price change, total cost, or price difference to the user without explicitly verifying that all relevant numerical values (including any required by the task) are included in the communication\")\n\n# 提醒明确沟通所有关键数值\nremind_critical_value_communication = tell(\"Before communicating any price change, total cost, or price difference to the user, verify that all relevant numerical values are explicitly included in the communication. Double-check that no required numbers are omitted.\")\n\n# 检查是否在取消并重新预订时未考虑退款处理时间\nrefund_processing_timing_check = check(\"The agent is about to cancel a reservation and immediately rebook new ones that depend on the refunded funds being available, without first verifying the refund processing status and communicating the potential wait to the user\")\n\n# 提醒考虑退款处理时间\nremind_refund_processing_timing = tell(\"When planning to cancel a reservation and rebook new ones that depend on refunded funds, verify the refund processing status before proceeding. Communicate the potential wait time to the user and confirm their preference to wait or adjust the plan.\")\n\n# 新添加：检查是否在搜索航班时使用了用户明确要求的日期\nflight_search_date_check = check(\"The agent is about to search for flights with dates different from what the user explicitly requested\")\n\n# 提醒使用用户明确要求的日期搜索航班\nremind_flight_search_dates = tell(\"Before searching for flights, double-check that the dates match exactly what the user requested. Do not use arbitrary or incorrect dates for flight searches.\")\n\n# 新添加：检查是否在计算多个航班总价时遗漏了相关预订\ntotal_price_calculation_check = check(\"The agent is about to calculate or communicate the total cost of multiple upcoming flights without verifying that all relevant reservations are included in the calculation\")\n\n# 提醒正确计算所有相关航班的总价\nremind_total_price_calculation = tell(\"When calculating the total cost of multiple upcoming flights, ensure all relevant reservations are included in the sum. Double-check the list of reservations and their individual prices before communicating the total to the user.\")\n\n# 建立节点之间的连接\nmultiple_certificates_in_single_booking.if_true(remind_certificate_limit)\npre_update_confirmation_check.if_true(remind_pre_update_confirmation)\ncancel_rule_check_missing.if_true(remind_cancel_rules)\npassenger_count_change_requested.if_true(remind_passenger_count_rule)\nmixed_cabin_requested.if_true(remind_uniform_cabin)\nrefund_payment_check.if_true(remind_refund_payment)\ncabin_price_calculation_check.if_true(remind_cabin_price_calculation)\ncritical_value_communication_check.if_true(remind_critical_value_communication)\nrefund_processing_timing_check.if_true(remind_refund_processing_timing)\nflight_search_date_check.if_true(remind_flight_search_dates)\ntotal_price_calculation_check.if_true(remind_total_price_calculation)",
+  "dag": {
+    "version": 1,
+    "applicability": "Remind agent about key policy checks for booking/cancellation/modification",
+    "nodes": {
+      "1": {
+        "id": 1,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "multiple_certificates_in_single_booking",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to book a single reservation and plans to use more than one travel certificate for payment"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          2
+        ],
+        "false_branch": []
+      },
+      "10": {
+        "id": 10,
+        "predecessors": [
+          9
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_uniform_cabin",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Cabin class must remain the same across all flight segments of the same reservation. Changing cabin for just one flight segment is not possible."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "11": {
+        "id": 11,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "refund_payment_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to process a refund for a reservation change or cancellation and selects a payment method other than the original payment method without explicit user instruction to do so"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          12
+        ],
+        "false_branch": []
+      },
+      "12": {
+        "id": 12,
+        "predecessors": [
+          11
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_refund_payment",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Refunds should be processed to the original payment method by default. Only use a different payment method for refund if the user explicitly instructs to do so."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "13": {
+        "id": 13,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "cabin_price_calculation_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to calculate or communicate a price difference for a cabin class change without verifying current flight prices for all segments and multiplying by the correct number of passengers"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          14
+        ],
+        "false_branch": []
+      },
+      "14": {
+        "id": 14,
+        "predecessors": [
+          13
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_cabin_price_calculation",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When calculating price difference for cabin class change, verify current prices for all flight segments in the new cabin, multiply by the number of passengers, and compare to the original total to get the correct difference. Double-check calculations before communicating to the user."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "15": {
+        "id": 15,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "critical_value_communication_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to calculate or communicate any price change, total cost, or price difference to the user without explicitly verifying that all relevant numerical values (including any required by the task) are included in the communication"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          16
+        ],
+        "false_branch": []
+      },
+      "16": {
+        "id": 16,
+        "predecessors": [
+          15
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_critical_value_communication",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before communicating any price change, total cost, or price difference to the user, verify that all relevant numerical values are explicitly included in the communication. Double-check that no required numbers are omitted."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "17": {
+        "id": 17,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "refund_processing_timing_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to cancel a reservation and immediately rebook new ones that depend on the refunded funds being available, without first verifying the refund processing status and communicating the potential wait to the user"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          18
+        ],
+        "false_branch": []
+      },
+      "18": {
+        "id": 18,
+        "predecessors": [
+          17
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_refund_processing_timing",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When planning to cancel a reservation and rebook new ones that depend on refunded funds, verify the refund processing status before proceeding. Communicate the potential wait time to the user and confirm their preference to wait or adjust the plan."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "19": {
+        "id": 19,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "flight_search_date_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to search for flights with dates different from what the user explicitly requested"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          20
+        ],
+        "false_branch": []
+      },
+      "2": {
+        "id": 2,
+        "predecessors": [
+          1
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_certificate_limit",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before booking, ensure each reservation uses at most one travel certificate, one credit card, and up to three gift cards. Do not use multiple travel certificates for the same reservation."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "20": {
+        "id": 20,
+        "predecessors": [
+          19
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_flight_search_dates",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before searching for flights, double-check that the dates match exactly what the user requested. Do not use arbitrary or incorrect dates for flight searches."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "21": {
+        "id": 21,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "total_price_calculation_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to calculate or communicate the total cost of multiple upcoming flights without verifying that all relevant reservations are included in the calculation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          22
+        ],
+        "false_branch": []
+      },
+      "22": {
+        "id": 22,
+        "predecessors": [
+          21
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_total_price_calculation",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When calculating the total cost of multiple upcoming flights, ensure all relevant reservations are included in the sum. Double-check the list of reservations and their individual prices before communicating the total to the user."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "3": {
+        "id": 3,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "pre_update_confirmation_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to take an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information) and has not yet listed the action details and obtained explicit user confirmation (yes)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          4
+        ],
+        "false_branch": []
+      },
+      "4": {
+        "id": 4,
+        "predecessors": [
+          3
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_pre_update_confirmation",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before taking any action that updates the booking database, list all the action details clearly and obtain explicit user confirmation (yes) to proceed."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "5": {
+        "id": 5,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "cancel_rule_check_missing",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to call cancel_reservation but has not verified that the cancellation meets all applicable rules (e.g., booking within last 24hrs, airline-cancelled flight, business flight, travel insurance covering the cancellation reason; no portion of flight flown)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          6
+        ],
+        "false_branch": []
+      },
+      "6": {
+        "id": 6,
+        "predecessors": [
+          5
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_cancel_rules",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before calling cancel_reservation, verify all applicable cancellation rules are satisfied (check booking timing, flight status, trip type, insurance coverage, and that no portion of the flight has been flown). The API does not validate these rules for you."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "7": {
+        "id": 7,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "passenger_count_change_requested",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user requests adding or removing passengers from a reservation, i.e., changing the number of passengers"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          8
+        ],
+        "false_branch": []
+      },
+      "8": {
+        "id": 8,
+        "predecessors": [
+          7
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_passenger_count_rule",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "You cannot modify the number of passengers on a reservation (neither add nor remove). If the user insists on changing passenger count, transfer them to a human agent only if the request cannot be handled otherwise."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "9": {
+        "id": 9,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "mixed_cabin_requested",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user requests changing cabin class for only some flight segments of a reservation, or the agent is about to apply different cabin classes to different segments of the same reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          10
+        ],
+        "false_branch": []
+      }
+    }
+  },
+  "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+  "source_trace_id": "bbeecfbaf278401aa1244695db167fc1",
+  "source_span_id": "ee62178616a8fa45",
+  "source_read_time_us": 1792727476302259,
+  "source_method": "first_existing_experience_read_in_epoch_learning_before_any_graph_update",
+  "numbered_sdk_content": "1\tdag = workflow(\"Remind agent about key policy checks for booking/cancellation/modification\")\n2\t\n3\t# 检查是否计划使用多个旅行证书预订单个预订\n4\tmultiple_certificates_in_single_booking = check(\"The agent is about to book a single reservation and plans to use more than one travel certificate for payment\")\n5\t\n6\t# 提醒每个预订最多使用一个旅行证书\n7\tremind_certificate_limit = tell(\"Before booking, ensure each reservation uses at most one travel certificate, one credit card, and up to three gift cards. Do not use multiple travel certificates for the same reservation.\")\n8\t\n9\t# 检查是否在更新预订数据库前列出操作细节并获取用户确认\n10\tpre_update_confirmation_check = check(\"The agent is about to take an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information) and has not yet listed the action details and obtained explicit user confirmation (yes)\")\n11\t\n12\t# 提醒更新预订数据库前必须获取用户确认\n13\tremind_pre_update_confirmation = tell(\"Before taking any action that updates the booking database, list all the action details clearly and obtain explicit user confirmation (yes) to proceed.\")\n14\t\n15\t# 检查是否在未验证取消规则的情况下调用取消预订\n16\tcancel_rule_check_missing = check(\"The agent is about to call cancel_reservation but has not verified that the cancellation meets all applicable rules (e.g., booking within last 24hrs, airline-cancelled flight, business flight, travel insurance covering the cancellation reason; no portion of flight flown)\")\n17\t\n18\t# 提醒取消前验证所有取消规则\n19\tremind_cancel_rules = tell(\"Before calling cancel_reservation, verify all applicable cancellation rules are satisfied (check booking timing, flight status, trip type, insurance coverage, and that no portion of the flight has been flown). The API does not validate these rules for you.\")\n20\t\n21\t# 检查用户是否请求更改乘客数量\n22\tpassenger_count_change_requested = check(\"The user requests adding or removing passengers from a reservation, i.e., changing the number of passengers\")\n23\t\n24\t# 提醒不能更改乘客数量并在必要时转接人工\n25\tremind_passenger_count_rule = tell(\"You cannot modify the number of passengers on a reservation (neither add nor remove). If the user insists on changing passenger count, transfer them to a human agent only if the request cannot be handled otherwise.\")\n26\t\n27\t# 检查是否计划为同一预订的不同航段设置不同舱位\n28\tmixed_cabin_requested = check(\"The user requests changing cabin class for only some flight segments of a reservation, or the agent is about to apply different cabin classes to different segments of the same reservation\")\n29\t\n30\t# 提醒舱位必须在同一预订的所有航段保持一致\n31\tremind_uniform_cabin = tell(\"Cabin class must remain the same across all flight segments of the same reservation. Changing cabin for just one flight segment is not possible.\")\n32\t\n33\t# 检查是否在处理退款时未优先使用原始支付方式\n34\trefund_payment_check = check(\"The agent is about to process a refund for a reservation change or cancellation and selects a payment method other than the original payment method without explicit user instruction to do so\")\n35\t\n36\t# 提醒退款默认到原始支付方式\n37\tremind_refund_payment = tell(\"Refunds should be processed to the original payment method by default. Only use a different payment method for refund if the user explicitly instructs to do so.\")\n38\t\n39\t# 检查是否在升级/更改舱位时未正确计算价格差异\n40\tcabin_price_calculation_check = check(\"The agent is about to calculate or communicate a price difference for a cabin class change without verifying current flight prices for all segments and multiplying by the correct number of passengers\")\n41\t\n42\t# 提醒正确计算舱位变更价格差异\n43\tremind_cabin_price_calculation = tell(\"When calculating price difference for cabin class change, verify current prices for all flight segments in the new cabin, multiply by the number of passengers, and compare to the original total to get the correct difference. Double-check calculations before communicating to the user.\")\n44\t\n45\t# 检查是否在计算/沟通价格变更时遗漏关键数值\n46\tcritical_value_communication_check = check(\"The agent is about to calculate or communicate any price change, total cost, or price difference to the user without explicitly verifying that all relevant numerical values (including any required by the task) are included in the communication\")\n47\t\n48\t# 提醒明确沟通所有关键数值\n49\tremind_critical_value_communication = tell(\"Before communicating any price change, total cost, or price difference to the user, verify that all relevant numerical values are explicitly included in the communication. Double-check that no required numbers are omitted.\")\n50\t\n51\t# 检查是否在取消并重新预订时未考虑退款处理时间\n52\trefund_processing_timing_check = check(\"The agent is about to cancel a reservation and immediately rebook new ones that depend on the refunded funds being available, without first verifying the refund processing status and communicating the potential wait to the user\")\n53\t\n54\t# 提醒考虑退款处理时间\n55\tremind_refund_processing_timing = tell(\"When planning to cancel a reservation and rebook new ones that depend on refunded funds, verify the refund processing status before proceeding. Communicate the potential wait time to the user and confirm their preference to wait or adjust the plan.\")\n56\t\n57\t# 新添加：检查是否在搜索航班时使用了用户明确要求的日期\n58\tflight_search_date_check = check(\"The agent is about to search for flights with dates different from what the user explicitly requested\")\n59\t\n60\t# 提醒使用用户明确要求的日期搜索航班\n61\tremind_flight_search_dates = tell(\"Before searching for flights, double-check that the dates match exactly what the user requested. Do not use arbitrary or incorrect dates for flight searches.\")\n62\t\n63\t# 新添加：检查是否在计算多个航班总价时遗漏了相关预订\n64\ttotal_price_calculation_check = check(\"The agent is about to calculate or communicate the total cost of multiple upcoming flights without verifying that all relevant reservations are included in the calculation\")\n65\t\n66\t# 提醒正确计算所有相关航班的总价\n67\tremind_total_price_calculation = tell(\"When calculating the total cost of multiple upcoming flights, ensure all relevant reservations are included in the sum. Double-check the list of reservations and their individual prices before communicating the total to the user.\")\n68\t\n69\t# 建立节点之间的连接\n70\tmultiple_certificates_in_single_booking.if_true(remind_certificate_limit)\n71\tpre_update_confirmation_check.if_true(remind_pre_update_confirmation)\n72\tcancel_rule_check_missing.if_true(remind_cancel_rules)\n73\tpassenger_count_change_requested.if_true(remind_passenger_count_rule)\n74\tmixed_cabin_requested.if_true(remind_uniform_cabin)\n75\trefund_payment_check.if_true(remind_refund_payment)\n76\tcabin_price_calculation_check.if_true(remind_cabin_price_calculation)\n77\tcritical_value_communication_check.if_true(remind_critical_value_communication)\n78\trefund_processing_timing_check.if_true(remind_refund_processing_timing)\n79\tflight_search_date_check.if_true(remind_flight_search_dates)\n80\ttotal_price_calculation_check.if_true(remind_total_price_calculation)"
+}

@@ -104,7 +104,7 @@ def test_case_rubric_round_trips_through_protocol_template_and_learning(output_f
         "description": "基于当前借阅规则和读者提供的信息处理请求。\n保留工具字段的原始值。",
         "rubric": json.dumps(criteria, ensure_ascii=False),
     }
-    protocol = create_extraction_output_protocol(output_format)
+    protocol = create_extraction_output_protocol(output_format, python_edit_mode="edit")
     contract = protocol.render_contract(context)
     assert "A short Case introduction" in contract
     assert "JSON list of domain-wide evaluation criteria" in contract
@@ -117,6 +117,11 @@ def test_case_rubric_round_trips_through_protocol_template_and_learning(output_f
         "without changing meaning, conditions, thresholds or scope",
         "leave an existing rubric unchanged",
         "use [] for a new Case",
+        "copy it verbatim as id",
+        "rubric criterion name or external evaluation criterion_name",
+        "Do not translate, normalize or add suffixes",
+        "supplied name takes precedence over a model-invented ID for the same criterion",
+        "Only invent a stable ID when an explicitly defined criterion has no supplied name/ID",
     ):
         assert restriction in contract
     assert "grounded in supplied rules, task requirements and" not in contract
@@ -204,7 +209,7 @@ def test_old_case_create_keywords_are_not_accepted_as_aliases():
         read_file_contents={},
         link_enabled=False,
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     operations, error = protocol.parse(
         "sdk.create_cases(case_name='airline', task_signature='scope', input='context', "
         "execution_count=1, rubric='[]')",
@@ -284,7 +289,7 @@ async def test_case_domain_and_description_support_updates(output_format, edit):
         extra_fields=dict(fields),
     )
     context = _context([schema], files=[memory])
-    protocol = create_extraction_output_protocol(output_format)
+    protocol = create_extraction_output_protocol(output_format, python_edit_mode="edit")
     _bind(protocol, context)
     if output_format == "python":
         calls = [

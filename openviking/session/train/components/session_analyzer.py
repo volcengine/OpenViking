@@ -28,6 +28,7 @@ from openviking.session.memory.experience.trajectory_context import (
     TrajectoryTarget,
     trajectory_source_steps,
 )
+from openviking.session.memory.experience.version import validate_exp_oid
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.memory_updater import ExtractContext, MemoryUpdater
@@ -52,6 +53,7 @@ from openviking.session.train.interfaces import RolloutEvaluator
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import tracer
 from openviking.utils.tags import merge_search_tags
+from openviking_cli.utils.config import get_openviking_config
 
 
 @dataclass(slots=True)
@@ -62,6 +64,8 @@ class SessionAnalyzerContext:
     include_session_skills: bool = False
     source_archive_uri: str = ""
     memory_registry: MemoryTypeRegistry | None = None
+    thinking: bool | None = None
+    python_edit_mode: str | None = None
 
 
 @dataclass(slots=True)
@@ -239,7 +243,12 @@ class SessionRolloutAnalyzer:
             ctx=ctx,
             context_provider=provider,
             isolation_handler=isolation,
-            thinking=True,
+            python_edit_mode=context.python_edit_mode,
+            thinking=(
+                context.thinking
+                if context.thinking is not None
+                else get_openviking_config().memory.trajectory_experience_thinking
+            ),
         ).run()
         errors = await provider.validate_resolved_operations(operations)
         if errors:
@@ -421,7 +430,7 @@ class SessionRolloutAnalyzer:
             ctx=ctx,
             context_provider=provider,
             isolation_handler=isolation,
-            thinking=True,
+            thinking=False,
         )
         operations, _ = await orchestrator.run()
         if operations is None:
@@ -452,6 +461,7 @@ def experience_execution_from_runtime(runtime: Any) -> dict[str, dict[str, Any]]
 
     snapshot_fields = (
         "state",
+        "exp_oid",
         "revision",
         "slot_values",
         "slot_evidence",
@@ -470,7 +480,14 @@ def experience_execution_from_runtime(runtime: Any) -> dict[str, dict[str, Any]]
         experience_uri = str(event.get("experience_uri") or "").strip()
         if not experience_uri:
             continue
+        if "exp_oid" not in event and experience_uri not in snapshots and event.get("error"):
+            # Failed recall is not an executed Experience baseline.
+            continue
         snapshot = snapshots.setdefault(experience_uri, {})
+        if event.get("exp_oid") not in (None, ""):
+            oid = validate_exp_oid(event["exp_oid"])
+            if "exp_oid" in snapshot and snapshot["exp_oid"] != oid:
+                raise ValueError(f"Experience OID changed during rollout: {experience_uri}")
         node_slots = node_slots_by_experience.setdefault(experience_uri, {})
         for node_id, slot_name in dict(event.get("node_slots") or {}).items():
             try:
@@ -489,6 +506,8 @@ def experience_execution_from_runtime(runtime: Any) -> dict[str, dict[str, Any]]
             experience_uri.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
         )
         for field_name in snapshot_fields:
+            if field_name == "exp_oid" and event.get(field_name) in (None, ""):
+                continue
             if field_name in event:
                 snapshot[field_name] = event[field_name]
         if event.get("delivered_advice"):

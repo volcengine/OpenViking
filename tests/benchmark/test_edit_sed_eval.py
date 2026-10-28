@@ -6,10 +6,14 @@ from collections import Counter
 
 import pytest
 
+from openviking.models.vlm.base import VLMResponse
+from openviking_cli.utils.config.memory_config import MemoryConfig
 from tests.eval_edit_sed import (
     DEFAULT_DATASET,
     URI,
     build_messages,
+    bundled_schema,
+    call_production,
     digest,
     execute_program,
     load_dataset,
@@ -109,9 +113,11 @@ async def test_real_prefetch_projects_source_only_for_existing_python_updates(
     assert codes == [_experience_prefetch_code(URI, bind_content=bind_content)]
     assert len(read_calls) == 1  # Projection adds no read, write or model request.
     if bind_content:
-        assert protocol.get_memory_eval_bindings(context)["original_content"] == ORIGINAL
+        assert protocol.get_memory_eval_bindings(context)["src"] == ORIGINAL
+        assert "Value variables (already defined): src" in protocol.render_binding_index()
         assert (
-            "Value variables (already defined): original_content" in protocol.render_binding_index()
+            "experience.content.overwrite(src[:starts[a]] + X + src[ends[b]:])"
+            in protocol.render_binding_index()
         )
         assert ORIGINAL not in protocol.render_binding_index()
         from openviking.session.memory.utils.line_numbers import (
@@ -119,44 +125,42 @@ async def test_real_prefetch_projects_source_only_for_existing_python_updates(
             source_line_offsets,
         )
 
-        assert protocol.get_memory_eval_bindings(context)["original_line_starts"] == [
+        assert protocol.get_memory_eval_bindings(context)["starts"] == [
             0,
             *source_line_offsets(ORIGINAL),
         ]
-        assert protocol.get_memory_eval_bindings(context)[
-            "original_line_ends"
-        ] == source_line_offsets(ORIGINAL)
+        assert protocol.get_memory_eval_bindings(context)["ends"] == source_line_offsets(ORIGINAL)
         assert sum(m["content"].count(render_source_index(ORIGINAL)) for m in messages) == 1
-        assert any(
-            "`original_line_starts` and `original_line_ends`" in m["content"] for m in messages
-        )
-        code = (
-            "experience.content.overwrite(original_content.replace('old', 'new', 1))\nsdk.commit()"
-        )
+        assert any("`starts` and `ends`" in m["content"] for m in messages)
+        code = "experience.content.overwrite(src.replace('old', 'new', 1))\nsdk.commit()"
         result = await execute_program(code, protocol, context)
         assert result["error"] is None and result["after"] == AFTER
-        _, error = protocol.parse("original_content = 'replacement'\nsdk.commit()", context)
+        _, error = protocol.parse("src = 'replacement'\nsdk.commit()", context)
         assert error is None  # A local shadow does not mutate the trusted snapshot.
-        assert protocol.get_memory_eval_bindings(context)["original_content"] == ORIGINAL
+        assert protocol.get_memory_eval_bindings(context)["src"] == ORIGINAL
         assert context.read_file_contents[URI].content == ORIGINAL
     else:
-        assert not any(
-            "`original_line_starts` and `original_line_ends`" in m["content"] for m in messages
-        )
-        assert "original_content" not in protocol.render_binding_index()
-        assert "original_content" not in codes[0]
+        assert not any("`starts` and `ends`" in m["content"] for m in messages)
+        assert "Bound-source pattern" not in protocol.render_binding_index()
+        assert "src" not in protocol.render_binding_index()
+        assert "src" not in codes[0]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
 async def test_eval_reuses_the_native_source_projection_without_copying_the_source(mode):
     protocol, context, messages = build_messages(DATA, mode)
-    assert protocol.get_memory_eval_bindings(context)["original_content"] == ORIGINAL
-    assert "Value variables (already defined): original_content" in protocol.render_binding_index()
+    bindings = protocol.get_memory_eval_bindings(context)
+    assert {"src", "starts", "ends"} <= bindings.keys()
+    for old_name in ("original_content", "original_line_starts", "original_line_ends"):
+        assert old_name not in bindings
+        assert all(old_name not in message["content"] for message in messages)
+    assert protocol.get_memory_eval_bindings(context)["src"] == ORIGINAL
+    assert "Value variables (already defined): src" in protocol.render_binding_index()
     from openviking.session.memory.utils.line_numbers import render_source_index
 
     assert sum(m["content"].count(render_source_index(ORIGINAL)) for m in messages) == 1
-    code = "experience.content.overwrite(original_content.replace('old', 'new', 1))\nsdk.commit()"
+    code = "experience.content.overwrite(src.replace('old', 'new', 1))\nsdk.commit()"
     assert ORIGINAL not in code
     result = await execute_program(code, protocol, context)
     assert result["error"] is None and result["after"] == AFTER
@@ -170,23 +174,88 @@ async def test_source_index_can_execute_all_frozen_edits_without_copying_the_sou
     )
 
     for case in load_dataset():
-        protocol, context, _ = build_messages(case["input"], "sed")
+        protocol, context, _ = build_messages(case["input"], "overwrite")
         pieces, cursor = [], 0
         for change in case["input"]["changes"]:
             start, end = change["start_line"], change["end_line"]
             pieces.extend(
                 [
-                    f"original_content[original_line_ends[{cursor}]:original_line_starts[{start}]]",
+                    f"src[ends[{cursor}]:starts[{start}]]",
                     quote_sdk_string(change["replacement_text"]),
                 ]
             )
             cursor = end
-        pieces.append(f"original_content[original_line_ends[{cursor}]:]")
+        pieces.append(f"src[ends[{cursor}]:]")
         program = "experience.content.overwrite(" + " + ".join(pieces) + ")\nsdk.commit()"
-        result = await execute_program(program, protocol, context)
+        result = await execute_program(program, protocol, context, required_method="overwrite")
         assert result["error"] is None, (case["id"], result["error"])
         assert result["after"] == case["snapshot"]["after"]
         assert context.read_file_contents[URI].content == case["input"]["original_text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+@pytest.mark.parametrize("strict", [False, True])
+async def test_overwrite_example_uses_real_source_bindings_when_available(mode, strict):
+    protocol, context, messages = build_messages(DATA, mode, strict_method=strict)
+    pattern = "experience.content.overwrite(src[:starts[{a}]] + {X} + src[ends[{b}]:])"
+    available = "overwrite" in protocol.field_write_methods
+    assert (pattern.format(a="a", b="b", X="X") in protocol.render_binding_index()) == available
+    assert ("X replaces ALL selected text" in protocol.render_binding_index()) == available
+    assert ("Full-value example (source has no final LF)" in messages[0]["content"]) == available
+    if available:
+        code = pattern.format(a=3, b=3, X=repr('note = tell("new")\n')) + "\nsdk.commit()"
+        result = await execute_program(code, protocol, context, required_method="overwrite")
+        assert result["error"] is None and result["after"] == AFTER
+
+
+@pytest.mark.parametrize("missing", ["experience", "src", "starts", "ends"])
+def test_overwrite_example_does_not_advertise_missing_source_bindings(missing):
+    protocol, context, _ = make_context(ORIGINAL, "overwrite")
+    protocol._result_bindings.pop(missing)
+    assert "Bound-source pattern" not in protocol.render_binding_index()
+    assert "Full-value example (source has no final LF)" in protocol.render_contract(context)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["\n", "\r\n", ""])
+@pytest.mark.parametrize(
+    "start,end,replacement",
+    [
+        (2, 2, ""),
+        (4, 4, 'note = tell("new")\n'),
+        (2, 1, "# inserted\n"),
+        (6, 5, "\n# appended\n"),
+    ],
+    ids=["delete", "replace", "insert", "append"],
+)
+async def test_short_source_bindings_preserve_exact_text(ending, start, end, replacement):
+    newline = "\r\n" if ending == "\r\n" else "\n"
+    original = (
+        newline.join(
+            [
+                'dag = workflow("Support")',
+                "# old \u6ce8\u91ca",
+                'ready = check("Ready")',
+                'note = tell("old")',
+                "ready.if_true(note)",
+            ]
+        )
+        + ending
+    )
+    protocol, context, _ = make_context(original, "overwrite")
+    tail = f"starts[{start}]" if end < start else f"ends[{end}]"
+    code = (
+        f"experience.content.overwrite(src[:starts[{start}]] + {replacement!r} + src[{tail}:])\n"
+        "sdk.commit()"
+    )
+    result = await execute_program(code, protocol, context, required_method="overwrite")
+    lines = original.splitlines(keepends=True)
+    expected = "".join(lines[: start - 1]) + replacement + "".join(lines[end:])
+    assert result["error"] is None
+    assert result["after"] == expected
+    assert protocol.get_memory_eval_bindings(context)["src"] == original
+    assert context.read_file_contents[URI].content == original
 
 
 def test_twenty_real_calls_have_frozen_provenance_and_exact_gt():
@@ -223,7 +292,7 @@ async def test_all_frozen_reference_programs_produce_the_exact_gt(mode):
 def test_current_mode_contract_and_input_only_reach_model(mode):
     case = load_dataset()[0]
     protocol, context, messages = build_messages(case["input"], mode)
-    assert len(messages) == 2
+    assert len(messages) == 3
     assert messages[0]["role"] == "system"
     assert messages[1]["role"] == "user"
     assert "historical_failure" not in messages[1]["content"]
@@ -236,6 +305,27 @@ def test_current_mode_contract_and_input_only_reach_model(mode):
     excluded = "### obj.field.sed" if mode == "edit" else "### obj.field.edit"
     assert expected in messages[0]["content"]
     assert excluded not in messages[0]["content"]
+
+
+@pytest.mark.parametrize("strict_method", [False, True])
+def test_sed_model_input_reuses_incremental_preference_without_overwrite_directive(strict_method):
+    protocol, context, messages = build_messages(DATA, "sed", strict_method=strict_method)
+    preference = "Prefer sed() for incremental updates to existing text."
+    assert preference in protocol.render_contract(context)
+    assert messages[0]["content"].count(preference) == 1
+    assert "experience.content.overwrite(" not in messages[1]["content"]
+    assert "For a permitted full-field write" in messages[1]["content"]
+    assert "starts" in messages[1]["content"]
+    if strict_method:
+        assert protocol.field_write_methods == ("sed",)
+        assert (
+            "This invocation only permits sed() for string-field edits;" in messages[0]["content"]
+        )
+        assert "do not use overwrite(), edit(), drop()" in messages[0]["content"]
+        assert "### obj.field.overwrite" not in messages[0]["content"]
+    else:
+        assert protocol.field_write_methods == ("sed", "overwrite")
+        assert "Use overwrite() only when" in messages[0]["content"]
 
 
 @pytest.mark.asyncio
@@ -365,8 +455,8 @@ async def test_reference_report_is_explicit_and_wrong_final_text_is_not_accepted
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("finish_reason,expected_exit", [("stop", 0), ("length", 1)])
-async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
+@pytest.mark.parametrize("finish_reason,expected_exit", [("stop", 0), ("length", 0)])
+async def test_model_path_uses_native_response_handling_and_keeps_raw_outputs(
     tmp_path, monkeypatch, finish_reason, expected_exit
 ):
     from types import SimpleNamespace
@@ -377,15 +467,18 @@ async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
 
     case = load_dataset()[0]
     program = case["snapshot"]["references"]["edit"]["program"]
+    usage = {"prompt_tokens": 321, "completion_tokens": 25, "total_tokens": 346}
     model = SimpleNamespace(
         get_completion_async=AsyncMock(
-            return_value=SimpleNamespace(
-                content=program, finish_reason=finish_reason, tool_calls=[]
+            return_value=VLMResponse(
+                content=program,
+                finish_reason=finish_reason,
+                usage={**usage, "prompt_tokens_details": SimpleNamespace(cached_tokens=10)},
             )
         )
     )
     cfg = SimpleNamespace(
-        memory=SimpleNamespace(link_enabled=False),
+        memory=MemoryConfig(link_enabled=False, trajectory_experience_thinking=False),
         vlm=SimpleNamespace(model="offline-model-stub", get_vlm_instance=lambda: model),
     )
     monkeypatch.setattr(config_module, "get_openviking_config", lambda: cfg)
@@ -395,8 +488,9 @@ async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
     assert rc == expected_exit
     kwargs = model.get_completion_async.await_args.kwargs
     assert kwargs["thinking"] is False
-    assert kwargs["tools"] == []
-    assert kwargs["max_tokens"] is None
+    assert kwargs["tools"] is None
+    assert kwargs["tool_choice"] is None
+    assert kwargs["max_tokens"] == 32768
     model.get_completion_async.assert_awaited_once()
     report = json.loads(output.read_text())
     assert report["evaluation_mode"] == "model"
@@ -404,21 +498,21 @@ async def test_model_path_disables_thinking_and_keeps_failed_raw_outputs(
     row = report["results"][0]
     assert row["response"] == program
     assert row["finish_reason"] == finish_reason
+    assert row["usage"] == usage
     assert row["model_elapsed_seconds"] >= 0
     assert row["queue_seconds"] >= 0
-    assert row["correct"] is (finish_reason == "stop")
+    assert row["correct"] is True
+    assert row["request"] == kwargs["messages"]
+    assert row["request"][-1]["role"] == "user"
+    assert "Existing-memory access ONLY via" in row["request"][-1]["content"]
+    assert "Existing-memory access ONLY via" not in row["request"][0]["content"]
 
 
 @pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
 def test_strict_method_restriction_is_rendered_by_the_production_protocol(mode):
-    from tests.eval_edit_sed import PERMISSIVE_EDITOR_RULE
-
     protocol, context, messages = build_messages(DATA, mode, strict_method=True)
     prompt = messages[0]["content"]
     assert protocol.render_contract(context) in prompt
-    method = "edit()/drop()" if mode == "edit" else mode + "()"
-    assert f"requires ONLY experience.content.{method}" in prompt
-    assert PERMISSIVE_EDITOR_RULE not in prompt
     assert f"### obj.field.{mode}(" in prompt
     expected = {"edit", "drop"} if mode == "edit" else {mode}
     assert set(protocol.field_write_methods) == expected
@@ -429,9 +523,13 @@ def test_strict_method_restriction_is_rendered_by_the_production_protocol(mode):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["edit", "sed"])
 async def test_strict_native_editor_does_not_accept_overwrite(mode):
-    protocol, context, _ = make_context(ORIGINAL, mode)
+    protocol, context, _ = make_context(ORIGINAL, mode, strict_method=True)
+    program = f"experience.content.overwrite({AFTER!r})\nsdk.commit()"
+    operations, error = protocol.parse(program, context)
+    assert operations is None
+    assert "field.overwrite() is disabled" in error
     result = await execute_program(
-        f"experience.content.overwrite({AFTER!r})\nsdk.commit()",
+        program,
         protocol,
         context,
         required_method=mode,
@@ -467,9 +565,12 @@ async def test_three_strict_arms_use_the_same_input_and_keep_editor_identity(tmp
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("override,expected", [(None, 32768), (16384, 16384)])
-async def test_overwrite_output_budget_is_per_call_and_honors_cli_override(
-    tmp_path, monkeypatch, override, expected
+@pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
+@pytest.mark.parametrize(
+    "configured,override,expected", [(None, None, 32768), (8192, None, 8192), (8192, 16384, 16384)]
+)
+async def test_output_budget_uses_extraction_resolution_for_every_mode(
+    tmp_path, monkeypatch, mode, configured, override, expected
 ):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -480,25 +581,25 @@ async def test_overwrite_output_budget_is_per_call_and_honors_cli_override(
     case = load_dataset()[0]
     program = f"experience.content.overwrite({case['snapshot']['after']!r})\nsdk.commit()"
     model = SimpleNamespace(
-        get_completion_async=AsyncMock(
-            return_value=SimpleNamespace(content=program, finish_reason="stop", tool_calls=[])
-        )
+        max_tokens=configured,
+        get_completion_async=AsyncMock(return_value=VLMResponse(content=program)),
     )
     cfg = SimpleNamespace(
-        memory=SimpleNamespace(link_enabled=False),
+        memory=MemoryConfig(link_enabled=False, trajectory_experience_thinking=False),
         vlm=SimpleNamespace(
-            model="offline-model-stub", max_tokens=None, get_vlm_instance=lambda: model
+            model="offline-model-stub", max_tokens=configured, get_vlm_instance=lambda: model
         ),
     )
     monkeypatch.setattr(config_module, "get_openviking_config", lambda: cfg)
     monkeypatch.setattr(OpenVikingConfigSingleton, "initialize", lambda **kwargs: cfg)
     output = tmp_path / "report.json"
-    args = ["--mode", "overwrite", "--case-id", case["id"], "--output", str(output)]
+    args = ["--mode", mode, "--case-id", case["id"], "--output", str(output)]
     if override is not None:
         args.extend(["--max-output-tokens", str(override)])
     assert await main_async(args) == 0
     assert model.get_completion_async.await_args.kwargs["max_tokens"] == expected
-    assert cfg.vlm.max_tokens is None
+    assert cfg.vlm.max_tokens == configured
+    assert model.max_tokens == configured
     assert json.loads(output.read_text())["results"][0]["max_output_tokens"] == expected
 
 
@@ -617,25 +718,11 @@ async def test_local_empty_string_replacement_uses_existing_sdk():
 @pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
 @pytest.mark.parametrize("strict", [False, True])
 def test_eval_uses_complete_production_contract_verbatim(mode, strict):
-    from tests.eval_edit_sed import INSTRUCTION, PERMISSIVE_EDITOR_RULE
+    from tests.eval_edit_sed import INSTRUCTION
 
     protocol, context, messages = build_messages(DATA, mode, strict_method=strict)
-    instruction = INSTRUCTION
-    if strict or mode == "overwrite":
-        method = "edit()/drop()" if mode == "edit" else mode + "()"
-        instruction = instruction.replace(
-            PERMISSIVE_EDITOR_RULE,
-            f"This baseline requires ONLY experience.content.{method} for writing. "
-            "Other editor methods documented in the generic SDK contract are NOT allowed "
-            "for this task. Do not switch methods when an edit is difficult.\n",
-        )
-    assert messages[0]["content"] == (
-        instruction
-        + "\n"
-        + protocol.render_contract(context)
-        + "\n"
-        + protocol.render_binding_index()
-    )
+    assert messages[0] == protocol.render_system_message(INSTRUCTION, context)
+    assert "Existing-memory access ONLY via" not in messages[0]["content"]
 
 
 @pytest.mark.parametrize("mode", ["edit", "sed", "overwrite"])
@@ -676,3 +763,158 @@ def test_eval_does_not_compute_private_editor_hints_from_the_task(mode):
         "Requested operations:",
     ):
         assert private_hint not in messages[0]["content"]
+
+
+def test_real_experience_schema_and_source_view_reach_the_model():
+    from openviking.session.memory.experience.experience_context import _existing_experience_message
+
+    protocol, context, messages = build_messages(DATA, "sed")
+    assert context.schemas[0] == bundled_schema()
+    assert "experience_name" in messages[0]["content"]
+    assert "A reusable guidance DAG" in messages[0]["content"]
+    assert messages[1] == {
+        "role": "user",
+        "content": _existing_experience_message(URI, {"content": ORIGINAL}, content_binding=True),
+    }
+    from openviking.session.memory.utils.line_numbers import render_source_index
+
+    assert render_source_index(ORIGINAL) in messages[1]["content"]
+    assert set(protocol.field_write_methods) == {"sed", "overwrite"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response_kind", ["normal", "string", "length", "malformed", "empty", "tools"]
+)
+async def test_model_eval_delegates_once_to_native_request_and_parser(monkeypatch, response_kind):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    import openviking.session.memory.extract_loop as loop_module
+    from openviking.models.vlm.base import ToolCall
+    from openviking.session.memory.extract_loop import ExtractLoop
+
+    code = "experience.content.sed(r's/old/new/')\nsdk.commit()"
+    response = {
+        "normal": VLMResponse(content=code),
+        "string": code,
+        "length": VLMResponse(content=code, finish_reason="length"),
+        "malformed": VLMResponse(content="experience.content.sed("),
+        "empty": None,
+        "tools": VLMResponse(tool_calls=[ToolCall(id="unexpected", name="eval", arguments={})]),
+    }[response_kind]
+    model = SimpleNamespace(get_completion_async=AsyncMock(return_value=response))
+    protocol, context, messages = build_messages(DATA, "sed")
+    frozen_messages = copy.deepcopy(messages)
+    native = ExtractLoop._call_llm
+    boundary_calls = []
+
+    async def call(loop, history):
+        boundary_calls.append(loop)
+        return await native(loop, history)
+
+    monkeypatch.setattr(ExtractLoop, "_call_llm", call)
+    monkeypatch.setattr(loop_module, "get_viking_fs", Mock(side_effect=AssertionError("live I/O")))
+    parse = Mock(wraps=protocol.parse)
+    monkeypatch.setattr(protocol, "parse", parse)
+    row = {"response": None}
+    result = await call_production(
+        model,
+        "stub",
+        protocol,
+        context,
+        messages,
+        row,
+        thinking=False,
+        max_output_tokens=None,
+        required_method=None,
+    )
+    assert len(boundary_calls) == 1
+    model.get_completion_async.assert_awaited_once()
+    request = model.get_completion_async.await_args.kwargs
+    assert (
+        row["request"]
+        == request["messages"]
+        == [*messages, {"role": "user", "content": protocol.render_binding_index()}]
+    )
+    assert row["request_parameters"] == {
+        "tools": None,
+        "tool_choice": None,
+        "thinking": False,
+        "max_tokens": 32768,
+    }
+    assert messages == frozen_messages
+    assert context.read_file_contents[URI].content == ORIGINAL
+    assert parse.call_count == (0 if response_kind in {"empty", "tools"} else 1)
+    assert (result["after"] == AFTER) == (response_kind in {"normal", "string", "length"})
+    assert row["response"] == (
+        response if isinstance(response, str) else getattr(response, "content", None)
+    )
+    if response_kind == "tools":
+        assert result["stage"] == "unexpected_tools"
+        assert row["tool_calls"] == [{"id": "unexpected", "name": "eval", "arguments": {}}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "configured_thinking,override,expected",
+    [
+        (False, None, False),
+        (True, None, True),
+        (True, "--no-thinking", False),
+        (False, "--thinking", True),
+    ],
+)
+async def test_default_run_uses_configured_capabilities_schema_and_thinking(
+    tmp_path, monkeypatch, configured_thinking, override, expected
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from openviking_cli.utils import config as config_module
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+
+    # A custom schema must reach the request as it would in production, not be replaced
+    # by the bundled schema or the former one-field benchmark schema.
+    template = tmp_path / "schemas"
+    template.mkdir()
+    (template / "experiences.yaml").write_text(
+        "memory_type: experiences\ndescription: CUSTOM_SCHEMA_PARITY_SENTINEL\n"
+        "directory: viking://user/default/memories/experiences\n"
+        "filename_template: '{{ experience_name }}.md'\nfields:\n"
+        "  - {name: experience_name, type: string, merge_op: immutable}\n"
+        "  - {name: content, type: string, merge_op: patch}\n"
+    )
+    case = load_dataset()[0]
+    code = f"experience.content.overwrite({case['snapshot']['after']!r})\nsdk.commit()"
+    model = SimpleNamespace(get_completion_async=AsyncMock(return_value=VLMResponse(content=code)))
+    cfg = SimpleNamespace(
+        memory=MemoryConfig(
+            python_edit_mode="overwrite",
+            trajectory_experience_thinking=configured_thinking,
+            custom_templates_dir=str(template),
+            link_enabled=True,
+        ),
+        vlm=SimpleNamespace(model="offline-stub", get_vlm_instance=lambda: model),
+    )
+    monkeypatch.setattr(config_module, "get_openviking_config", lambda: cfg)
+    monkeypatch.setattr(OpenVikingConfigSingleton, "initialize", lambda **kwargs: cfg)
+    output = tmp_path / "report.json"
+    args = ["--case-id", case["id"], "--output", str(output)]
+    if override:
+        args.append(override)
+    assert await main_async(args) == 0
+    request = model.get_completion_async.await_args.kwargs
+    assert request["thinking"] is expected
+    assert "CUSTOM_SCHEMA_PARITY_SENTINEL" in request["messages"][0]["content"]
+    report = json.loads(output.read_text())
+    assert report["run_settings"]["profile"] == "production_capabilities"
+    assert report["run_settings"]["coverage"] == "directed_edit_single_request"
+    assert report["run_settings"]["thinking_override"] == (None if override is None else expected)
+    row = report["results"][0]
+    assert row["mode"] == "overwrite"
+    assert row["required_method"] == "overwrite"
+    assert row["field_write_methods"] == ["overwrite"]
+    assert row["method"] == "overwrite" and row["correct"]
+    assert report["by_mode"]["overwrite"]["native_editor_correct"] == 0
+    assert cfg.memory.trajectory_experience_thinking is configured_thinking

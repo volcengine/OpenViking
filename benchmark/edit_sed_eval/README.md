@@ -19,13 +19,14 @@
 
 ### 以生产能力为主评测，单方法仅作诊断
 
-不指定 `--mode` 时读取 `memory.python_edit_mode`。`--mode both` 对比两种生产配置：
+不指定 `--mode` 时读取 `memory.python_edit_mode`，默认仅开放 overwrite；显式 edit/sed 配置仍可用。
+`--mode both` 对比两种显式编辑器配置：
 edit＋drop＋overwrite 与 sed＋overwrite。模型可像生产一样选择方法，不强制只用 sed/edit；
 分别统计 `methods`、`native_editor_correct` 与 `overwrite_correct`，不能把整段重写的成功称为“原生 sed 正确率”。
 
 - 系统消息由生产 `render_system_message()` 组成，不裁剪 SDK/schema，不计算测试专用偏移或换行提示。
-- 原文使用生产 `_existing_experience_message()` / `render_source_index()`：显示物理行号、半开字符区间和 LF/CRLF/NONE；前缀只是展示信息，不写入正文。
-- 绑定索引由 `ExtractLoop._call_llm()` 在最后一条 user 消息追加。Python 已有 Experience 的预取同时提供 `original_content`、`original_line_starts` 与 `original_line_ends`，来源于一次真实读取及其只读投影；JSON/缺失对象不提供这些程序变量。
+- 原文使用生产 `_existing_experience_message()` / `render_source_index()`：每行仅显示物理行号和原文，不显示字符区间或换行标签。LF/CRLF 与末尾是否换行集中说明；混合换行额外列出 CRLF 行号。行号只是展示信息，不写入正文。
+- 绑定索引由 `ExtractLoop._call_llm()` 在最后一条 user 消息追加。Python 已有 Experience 的预取同时提供 `src`、`starts` 与 `ends`，来源于一次真实读取及其只读投影；JSON/缺失对象不提供这些程序变量。
 - 正式模型运行从配置加载完整 Experience schema（含自定义模板）及 links 开关；参考运行用仓库内置 schema。
 - 输出上限统一调用生产 resolver：CLI 覆盖 > VLM 的 `max_tokens` > 32,768，不再为 overwrite 单设默认。
 - Thinking 默认采用 `memory.trajectory_experience_thinking`；`--no-thinking` / `--thinking` 只覆盖本轮，不改 ov.conf。
@@ -43,13 +44,15 @@ edit＋drop＋overwrite 与 sed＋overwrite。模型可像生产一样选择方�
 
 ## 已确认的生产原文索引方案（P13）
 
+下面使用当前短名 `src` / `starts` / `ends`；历史 P13 报告保存的是改名前的 `original_content` / `original_line_starts` / `original_line_ends`。运行时仅提供短名，不提供旧名别名；索引语义不变。
+
 辅助信息全部由生产公共层根据**同一份原文**生成，不读取题号、修改要求或 GT：
 
-- `original_content`：未经展示前缀修改的原文字符串。
-- `original_line_starts` / `original_line_ends`：直接用 1-based 行号取得行首/行尾的 Python 字符索引，不让模型换算下标；不是 UTF-8 字节索引。
-- 展示每行的 `[start,end)` 及 `LF / CRLF / NONE`；保留 CRLF、Unicode 和无末尾 LF，不制造虚拟末行。
-- 替换 `a..b` 行：`original_content[:original_line_starts[a]] + replacement + original_content[original_line_ends[b]:]`。
-- 在 `a` 行前插入：两边都使用 `original_line_starts[a]`。多段修改从同一原文取片段；新文本首尾换行独立保留。
+- `src`：未经展示前缀修改的原文字符串。
+- `starts` / `ends`：直接用 1-based 行号取得行首/行尾的 Python 字符索引，不让模型换算下标；不是 UTF-8 字节索引。
+- 当前展示仅保留行号与原文，换行信息集中说明；保留 CRLF、Unicode 和无末尾 LF，不制造虚拟末行。历史 P13 报告仍保留当时的逐行字符区间和换行标签。
+- 替换 `a..b` 行：`src[:starts[a]] + replacement + src[ends[b]:]`。
+- 在 `a` 行前插入：两边都使用 `starts[a]`。多段修改从同一原文取片段；新文本首尾换行独立保留。
 - 评测的冻结读取走生产 `add_tool_call_pair_to_messages` → `render_prefetch_messages`，包含真实 JSON 序列化/解析，不直接注入私有 Python 对象。
 
 公共 SDK 提示要求每个局部变量只赋值一次、只返回一个最终 Python 程序；overwrite 复用已绑定原文，删掉鼓励重新抄写原文的旧说明和示例。未新增 SDK 语法、放宽解析/门禁、自动修补模型输出或修改题库。原文只展示一次，索引绑定不重复展示整份原文。
@@ -75,6 +78,43 @@ edit＋drop＋overwrite 与 sed＋overwrite。模型可像生产一样选择方�
 历史 P09 为77/90与67/87；CONTROL10包含其他任务之后的 schema/示例改动，所以本轮提升以71/92为对照，不把其他任务的收益计入本次。P10为91/95与87/92，未确认超过对照而回滚；P12为99/98，没有超过P11而回滚。保留 P11 和本次经过完整复测确认的增量。
 
 历史 C80 的93/99/100使用 Code-preview、评测专用辅助/精简提示与单方法限制，不能直接与当前配置组对比。**当前结果仍只是冻结20题的定向编辑组件评测，不是Tau2端到端准确率，也未证明未见任务泛化或完整学习/repair链路的收益。**
+
+## 短名与 overwrite-only 验证（2026-10-26）
+
+将原文绑定缩短为 `src` / `starts` / `ends` 后，使用 `--mode overwrite --strict-method --no-thinking --trials 5 --concurrency 40` 运行完整20题。模型为 `doubao-seed-2-1-lite-260915`；100次全部使用 overwrite，最终正文逐字符匹配 GT，正确率 **100/100**。请求仅开放 overwrite，无 sed/edit/drop 方法文档，无语义重试或真实记忆写入，原 ov.conf 未修改。
+
+报告：`result/edit_sed_eval/overwrite_short_20261026_9ae4Oq/report.json`；相关实测源码在同目录 `source_snapshot/`。这是一次冻结题库评测，不证明未见任务泛化；题库仍无纯删除请求，删除及 LF/CRLF/无末尾换行边界由新增单元测试覆盖。
+
+## 简化原文展示复测（2026-10-26）
+
+去掉逐行字符区间和换行标签，改为行号加原文，并集中说明换行格式和末尾是否换行。相同模型、20题各5次、40并发、Thinking=False、overwrite-only，结果 **96/100**，上轮完整行元数据展示为100/100。100条均使用overwrite；同题模型请求除原文展示消息外，其余消息及调用参数相同。
+
+4次失败：001题两次多出一个换行；012题一次漏掉原有关系行，另一次把局部片段作为完整正文提交，被DAG内容门禁拒绝。没有修复重试或补跑拼分。原文展示消息平均从25,138.1字符减到22,757.5字符；单轮结果不足以保证简化无损，当前实现按用户要求保留简化展示。
+
+报告：`result/edit_sed_eval/compact_source_20261026_GfOi9N/report.json`；同目录保存编辑前副本与实测源码。559项相关回归通过，包含字符保真、CRLF/混合换行、空文和EOF边界验证。
+
+## 压缩拼接提示复测（2026-10-26）
+
+保留简化行展示，用三个固定切片配方替换原有长说明，强调提交完整字段、逐字保留完整替换文本、不额外添加换行。相同模型和参数运行100次overwrite-only，结果 **98/100**，前轮为96/100；无语义重试或补跑拼分。剩余失败：014题一次自行将切片边界减1导致DAG语法错误；003题一次输出解释和多个代码块，未通过格式校验。
+
+全部实际请求除原文消息中的这段说明外与前轮一致。用本地 `cl100k_base` 与 `o200k_base` 两种编码器比较，每次输入都少41 token；含失败输出的整轮输入加输出估算分别减少790和800 token。评测已支持保存响应的标量usage，但当前纯文本调用未透传usage，本轮该字段为空；这些差额是离线估算，不能冒充Doubao实际计费token。
+
+报告与token对照：`result/edit_sed_eval/compact_splice_prompt_20261026_TOfr3Y/report.json`、`token_budget.json`；同目录保留改前和实测源码。560项相关回归通过；单轮提升不证明未见任务泛化或稳定恢复到100%。
+
+## 持续优化终验（G14，2026-10-26）
+
+保留 `src` / `starts` / `ends` 以及仅行号加正文的简化展示，没有恢复逐行字符区间或换行标签。编辑说明移到原文之后；真实预取完成后的绑定索引在 overwrite 可用且完整 source 绑定存在时，给出完整的 `experience.content.overwrite(src[:starts[a]] + X + src[ends[b]:])` / `sdk.commit()` 示例，并明确 X 替换全部选中文本，不添加旧注释或额外换行。没有改动解析执行、内容门禁或评分。
+
+同一最终 G14 版本、同一 Lite 模型、Thinking=False、40并发、20题各5次：
+
+| 独立运行 | 精确匹配 GT | 实际方法 |
+|---|---:|---|
+| G14 首轮 | 100/100 | overwrite 100次 |
+| G14 独立复测 | 100/100 | overwrite 100次 |
+
+最终审计核对两轮全部请求与参数、源码/配置指纹、冻结题库，并用生产执行器重放全部200条原始输出，均精确匹配 GT。每次输入按 `cl100k_base` / `o200k_base` 估算比98%基线分别少1/2 token；这不是供应商计费token。570项相关回归及格式/lint检查通过。未更改 ov.conf，未提交代码，也未写入真实记忆。
+
+所有探索结果保留在 `result/edit_sed_eval/overwrite_goal_20261026_tdKLKA/`；G03和G04曾首轮100、复测98，没有被当作最终成功。最终证据为 `G14/report.json`、`G14/repeat/report.json`、`G14/completion_audit.json` 及对应 `manifest.json`、`token_budget.json`。这是固定20题的组件验证，不是完整学习链路或未见任务的100%保证。
 
 ## 文件
 

@@ -6,11 +6,18 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from typing import Any
 
+from openviking.session.memory.experience.version import (
+    resolve_trajectory_baselines,
+    trajectory_exp_oid,
+)
 from openviking.session.train.components.gradient_estimator import (
     ExperienceGradientContext,
     ExperienceGradientEstimator,
 )
-from openviking.session.train.components.policy_optimizer import case_experience_plan_items
+from openviking.session.train.components.policy_optimizer import (
+    PatchMergePolicyOptimizer,
+    case_experience_plan_items,
+)
 from openviking.session.train.components.trajectory_observation import (
     ObservationGradient,
     find_successful_trajectory,
@@ -43,6 +50,15 @@ class TrajectoryExperienceOptimizer:
             if any(g.target_name != first.target_name for g in group):
                 raise ValueError("Observation batch contains conflicting Case identities")
             current = {t.uri: t for g in group for t in g.analysis.trajectories}
+            await resolve_trajectory_baselines(
+                [(target, t.metadata) for t in current.values()],
+                self.viking_fs,
+                context.request_context,
+            )
+            oids = {trajectory_exp_oid(t.metadata) for t in current.values()}
+            if len(oids) != 1:
+                raise ValueError("Observation batch mixes exp_oid for the same Case")
+            exp_oid = next(iter(oids))
             history = await self._history(
                 first,
                 context.request_context,
@@ -61,6 +77,8 @@ class TrajectoryExperienceOptimizer:
                 context.request_context,
                 [],
                 memory_registry=self.memory_registry,
+                thinking=getattr(context, "thinking", None),
+                python_edit_mode=getattr(context, "python_edit_mode", None),
                 metadata={
                     EXPERIENCE_SOURCE_CONTEXTS_KEY: [self._source_context(t) for t in trajectories]
                 },
@@ -68,6 +86,27 @@ class TrajectoryExperienceOptimizer:
             proposals = await self.estimator.estimate(analysis, policy_set, gradient_context)
             gates.extend(proposal.metadata["experience_proposal_gate"] for proposal in proposals)
             case_items = []
+            latest = next((p for p in policy_set.policies if p.uri == target), None)
+            baseline = proposals[0].before_file if proposals else None
+            if proposals and (
+                (baseline is None) != (latest is None)
+                or (
+                    baseline is not None
+                    and latest is not None
+                    and baseline.content != latest.content
+                )
+            ):
+                # Extract against the executed OID; reconcile its delta with live state
+                # using the existing patch merger, never relabel the historical proposal.
+                merger = PatchMergePolicyOptimizer(
+                    viking_fs=self.viking_fs,
+                    vlm=self.estimator.vlm,
+                    vlm_resolver=self.estimator.vlm_resolver,
+                    memory_registry=self.memory_registry,
+                )
+                merged = await merger.plan(proposals, policy_set, context)
+                case_items.extend(merged.items)
+                proposals = []
             # The estimator produced a complete DAG against the observed target version.
             # The deterministic plan retains its base version for commit-time validation.
             for proposal in proposals:
@@ -92,6 +131,10 @@ class TrajectoryExperienceOptimizer:
             comparisons.append(
                 {
                     "case_name": first.target_name,
+                    "exp_oid": exp_oid,
+                    "inferred_baseline_count": sum(
+                        "experience_baseline" in t.metadata for t in current.values()
+                    ),
                     "current_trajectory_count": len(current),
                     "trajectory_uris": [t.uri for t in trajectories],
                     "outcomes": [t.outcome for t in trajectories],

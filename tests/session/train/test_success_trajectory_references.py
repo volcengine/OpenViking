@@ -32,7 +32,7 @@ def ann_result(*runs):
     )
 
 
-DAG = 'dag = workflow("cancel")\nc = check("duplicate requested")\nr = tell("verify duplicate identity")\nc.then(r)'
+DAG = 'dag = workflow("cancel")\nc = check("duplicate requested")\nr = tell("verify duplicate identity")\nc.if_true(r)'
 TARGET = f"{ROOT}/case_a.md"
 
 

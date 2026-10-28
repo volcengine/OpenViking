@@ -10,6 +10,7 @@ from test_case_experience_pipeline import setup_observation as setup_observation
 from test_gradient_estimator_component import ROOT, analysis, operations
 
 from openviking.session.memory.dataclass import MemoryFile
+from openviking.session.memory.extraction_output_protocol.base import ExtractionOutputProtocolError
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.train import ExperienceGradientEstimator, MemoryFilePolicyUpdater
 from openviking.session.train.components.policy_optimizer import case_experience_plan_items
@@ -45,7 +46,9 @@ def harness(setup, monkeypatch, replies, *, gates=(), old=None):
 
     model.get_completion_async = AsyncMock(side_effect=complete)
     config = SimpleNamespace(
-        memory=SimpleNamespace(link_enabled=False, extraction_output_format="python")
+        memory=SimpleNamespace(
+            link_enabled=False, extraction_output_format="python", python_edit_mode="edit"
+        )
     )
     monkeypatch.setattr(
         "openviking.session.memory.extract_loop.get_openviking_config", lambda: config
@@ -86,7 +89,9 @@ async def test_identifier_gate_uses_real_extract_loop_bounded_repair(
         assert not applied.errors
         assert MemoryFileUtils.read(fs.files[TARGET], uri=TARGET).content == GOOD
     else:
-        with pytest.raises(ValueError, match="Provider operation validation failed after repair"):
+        with pytest.raises(
+            ExtractionOutputProtocolError, match="Provider operation validation failed after repair"
+        ):
             await estimator.estimate(item, policies, context)
         assert TARGET not in fs.files
     assert model.get_completion_async.await_count == 2
@@ -196,11 +201,13 @@ async def test_custom_gate_uses_existing_repair_path_without_quality_replay(
 
 @pytest.mark.asyncio
 async def test_invalid_dag_is_not_silently_discarded_after_repair(setup_observation, monkeypatch):
-    invalid = 'dag = workflow("review")\nr = tell("verify")\nmissing.then(r)'
+    invalid = 'dag = workflow("review")\nr = tell("verify")\nmissing.if_true(r)'
     estimator, item, context, policies, model, fs = harness(
         setup_observation, monkeypatch, [create(invalid), create(invalid)]
     )
-    with pytest.raises(ValueError, match="Provider operation validation failed after repair"):
+    with pytest.raises(
+        ExtractionOutputProtocolError, match="Provider operation validation failed after repair"
+    ):
         await estimator.estimate(item, policies, context)
     assert model.get_completion_async.await_count == 2
     assert TARGET not in fs.files
@@ -249,7 +256,9 @@ async def test_edit_repair_runs_before_provider_retry_and_revalidates_all_gates(
             "ExperienceIdentifierGate"
         ]
     else:
-        with pytest.raises(ValueError, match="Provider operation validation failed after repair"):
+        with pytest.raises(
+            ExtractionOutputProtocolError, match="Provider operation validation failed after repair"
+        ):
             await estimator.estimate(item, policies, context)
     # Each failed draft gets isolated repair; the existing loop bounds SDK retries.
     assert model.get_completion_async.await_count == len(responses)

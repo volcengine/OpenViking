@@ -196,7 +196,9 @@ def states(cases):
 
 async def learn(cases, **kwargs):
     return await cases.compressor.learn_pending_experiences(
-        ctx=cases.ctx, trajectory_uris=[r.uri for r in cases.records], **kwargs
+        ctx=cases.ctx,
+        case_names=list(dict.fromkeys(r.extra_fields["case_name"] for r in cases.records)),
+        **kwargs,
     )
 
 
@@ -328,9 +330,8 @@ async def test_one_case_failure_does_not_stop_other_cases(cases):
     result = await learn(cases)
     assert result["failed_count"] == 1 and result["no_op_count"] == 5
     assert sum(s["state"] == "failed" for s in states(cases)) == 2
-    assert (await learn(cases))["case_count"] == 0
     cases.compressor._learn_one_trajectory_case.side_effect = partial(noop_result, cases)
-    retried = await learn(cases, retry_failed=True)
+    retried = await learn(cases)
     assert retried["case_count"] == retried["no_op_count"] == 1
     assert sum(s["attempts"] == 2 for s in states(cases)) == 2
 
@@ -404,7 +405,7 @@ async def test_external_learning_reuses_streaming_trainer_and_serializes_finaliz
             provider,
             operations(
                 name=provider.case.name,
-                content='dag = workflow("case")\nc = check("user asks")\nr = tell("verify")\nc.then(r)',
+                content='dag = workflow("case")\nc = check("user asks")\nr = tell("verify")\nc.if_true(r)',
             ),
         )
 
@@ -598,15 +599,14 @@ async def test_later_chunk_failure_preserves_completed_state_and_snapshot_source
     else:
         cases.fs.commit.assert_not_awaited()
 
-    # Successful/no-op chunks are not retried, even when the enclosing Case failed.
-    assert (await learn(cases))["trajectory_count"] == 0
+    # Only the failed chunk is automatically retried on the next invocation.
 
     async def no_change(estimator, provider, context):
         assert provider.current_trajectory_uris == {second.uri}
         return None
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", no_change)
-    result = await asyncio.wait_for(learn(cases, retry_failed=True), timeout=2)
+    result = await asyncio.wait_for(learn(cases), timeout=2)
     assert result["trajectory_count"] == result["no_op_count"] == 1
     assert [s["state"] for s in states(cases)] == [first_state, "no_op"]
     assert [s["attempts"] for s in states(cases)] == [1, 2]
@@ -670,6 +670,15 @@ async def test_large_case_uses_old_count_chunks_and_retains_every_trajectory(cas
             ),
         )
 
+    from openviking.session.train.components.policy_optimizer import PatchMergePolicyOptimizer
+
+    async def merge(optimizer, *, gradients, policy_set, context):
+        # All these executions had no Experience. Later chunks still extract from
+        # that empty baseline, then reconcile their proposals with earlier updates.
+        assert gradients[0].before_file is None
+        return operations(name="case_0", content=gradients[0].after_file.content)
+
+    monkeypatch.setattr(PatchMergePolicyOptimizer, "_run_merge_extract_loop", merge)
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
     result = await asyncio.wait_for(learn(cases), timeout=5)
     assert result["failed_count"] == 0 and result["applied_count"] == 1

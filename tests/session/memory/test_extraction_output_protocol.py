@@ -4,8 +4,10 @@
 
 import ast
 import copy
+import io
 import json
 import re
+import tokenize
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -27,6 +29,7 @@ from openviking.session.memory.extraction_output_protocol import (
 from openviking.session.memory.extraction_output_protocol.python_protocol import (
     _NESTED_STRING_GUIDANCE,
     _identifier_alias,
+    quote_sdk_string,
 )
 from openviking.session.memory.memory_isolation_handler import RoleScope
 from openviking.session.memory.memory_type_registry import (
@@ -270,7 +273,7 @@ def test_python_contract_and_bindings_expose_only_selected_schema_fields():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim", 2)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
     bindings = _bind(protocol, context)
@@ -290,7 +293,7 @@ def test_python_contract_includes_link_rules_when_enabled(include_link_example):
     context = _context([_preference_schema()], link_enabled=True)
     assert context.include_link_example is True
     context.include_link_example = include_link_example
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
 
@@ -316,7 +319,9 @@ def test_python_contract_renders_builtin_field_descriptions_like_json(
     assert "{{ language }}" in original
     context = _context([schema], template_context={"language": language})
 
-    python_contract = create_extraction_output_protocol("python").render_contract(context)
+    python_contract = create_extraction_output_protocol(
+        "python", python_edit_mode="edit"
+    ).render_contract(context)
     json_contract = create_extraction_output_protocol("json").render_contract(context)
     json_schema = json.loads(json_contract.split("```json\n", 1)[1].split("```", 1)[0])
     model_ref = json_schema["properties"][memory_type]["items"]["$ref"].rsplit("/", 1)[1]
@@ -337,7 +342,9 @@ def test_python_field_description_keeps_dsl_patch_instructions():
     schema.fields[1].description = "Write content in {{ language.upper() }}."
     context = _context([schema], template_context={"language": "en"})
 
-    contract = create_extraction_output_protocol("python").render_contract(context)
+    contract = create_extraction_output_protocol("python", python_edit_mode="edit").render_contract(
+        context
+    )
 
     assert (
         "content [editable string: obj.field.edit/drop/overwrite]: Write content in EN." in contract
@@ -659,7 +666,7 @@ async def test_eval_loop_preserves_unknown_tool_json_reply(error):
         vlm=SimpleNamespace(model="test"), viking_fs=MagicMock(), context_provider=provider
     )
     loop._output_context = _context([_preference_schema()])
-    loop._output_protocol = create_extraction_output_protocol("python")
+    loop._output_protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     messages = []
 
     assert (
@@ -714,7 +721,7 @@ async def test_automatic_refetch_uses_unique_native_eval_pairs(output_format):
 
 def test_python_contract_omits_link_rules_when_disabled():
     context = _context([_preference_schema()], link_enabled=False)
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
 
@@ -724,7 +731,7 @@ def test_python_contract_omits_link_rules_when_disabled():
 
 def test_python_protocol_compiles_extracted_code_from_fence():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     compiled = []
 
     def record_compile(self, code):
@@ -749,7 +756,7 @@ def test_python_create_uses_fixed_case_experience_schema():
     registry.load_from_yaml(str(resolve_memory_templates_dir() / "experiences.yaml"))
     schema = registry.get("experiences")
     context = _context([schema], template_context={"language": "en"})
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
     operations, error = protocol.parse(
@@ -771,7 +778,7 @@ def test_python_create_uses_fixed_case_experience_schema():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case_name", ["case_a", '案例_"fixed"'])
+@pytest.mark.parametrize("case_name", ["case_a", '案例_"fixed"', "case_\\with'''quotes"])
 @pytest.mark.parametrize(
     ("existing", "method"),
     [(False, "create"), (True, "edit"), (True, "overwrite"), (False, "noop"), (True, "noop")],
@@ -808,7 +815,7 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
         available_tools=(),
         template_context={"language": "en"},
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     provider = AgentExperienceContextProvider(
         messages=[],
         case=Case(case_name, "signature", {}, Rubric("reward", "", [])),
@@ -876,13 +883,17 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
     assert "experience.content.edit(" not in instruction
     assert instruction.count(_EXPERIENCE_DAG_EXAMPLE) == 1
     assert "read-only context, not the SDK reply" not in instruction
-    assert "shared Edit instructions in the output contract" in instruction
+    assert "permitted field writes in the output contract" in instruction
     examples = re.findall(r"```python\n(.*?)\n```", instruction, re.DOTALL)
     assert len(examples) == 1
     assert "<complete DAG source>" not in instruction
     assert "sdk.create_experiences(" in examples[0]
     assert "content='''" in examples[0]
-    assert 'dag = workflow("""' in examples[0]
+    assert 'dag = workflow("' in examples[0]
+    assert 'dag = workflow("""' not in examples[0]
+    for token in tokenize.generate_tokens(io.StringIO(examples[0]).readline):
+        if token.type == tokenize.STRING:
+            assert token.string.startswith("'''")
     assert "For no change, return only `sdk.commit()`." in instruction
     programs = {
         "create": examples[0],
@@ -915,8 +926,8 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
         assert dag_source.startswith("dag = workflow(")
         compiled = json.loads(compile_dag(dag_source))
         if method == "create":
-            assert "total_requested.then(remind_total_scope)" in dag_source
-            assert "reservations_known.then(remind_total_scope)" not in dag_source
+            assert "total_requested.if_true(remind_total_scope)" in dag_source
+            assert "reservations_known.if_true(remind_total_scope)" not in dag_source
             assert len(compiled["nodes"]) == 2
             assert "re-check which reservations" in dag_source
             assert "before or after proposed changes" in dag_source
@@ -933,7 +944,7 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
                 for node in ast.walk(ast.parse(dag_source))
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
             }
-            assert calls == {"workflow", "check", "ask", "call", "choose", "tell"}
+            assert calls == {"workflow", "check", "call", "tell"}
             assert 'call("get_record_details"' in dag_source
             assert 'classify_state.case("already_matches", review_existing_state)' in dag_source
             assert 'classify_state.case("needs_change", review_change_scope)' in dag_source
@@ -946,7 +957,7 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
     assert "do not pack a multi-step procedure" not in instruction
     assert "hypothetical Session" in instruction
     assert "as separate check -> tell subgraphs" not in instruction
-    assert "workflow/check/ask/call/choose/tell/any_of" in instruction
+    assert "workflow/check/ask/call/tell/all_of/any_of" in instruction
     assert "Do not assign its result to" in instruction
     assert "even when it is an error" in instruction
     assert "permission, network or other read error" in instruction
@@ -955,13 +966,30 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
     assert "sdk.create_experiences(...)" not in messages[-1]["content"]
 
 
+def test_experience_schema_requires_atomic_conditions_without_duplicate_split_guidance():
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(resolve_memory_templates_dir() / "experiences.yaml"))
+    schema = registry.get("experiences")
+    model = SchemaModelGenerator([schema]).create_flat_data_model(schema)
+    description = " ".join(model.model_fields["content"].description.split())
+    for rule in (
+        "one atomic Boolean fact or one enum classification",
+        "Split independently decidable conditions into separate nodes",
+        "all_of/any_of and if_true/if_false branches, not inside the question text",
+    ):
+        assert description.count(rule) == 1
+    assert "Split independent conditions into separate check nodes" not in description
+
+
 def test_experience_schema_allows_focused_node_types_and_tell_successors():
     registry = MemoryTypeRegistry(load_schemas=False)
     registry.load_from_yaml(str(resolve_memory_templates_dir() / "experiences.yaml"))
     schema = registry.get("experiences")
     context = _context([schema], template_context={"language": "en"})
 
-    contract = create_extraction_output_protocol("python").render_contract(context)
+    contract = create_extraction_output_protocol("python", python_edit_mode="edit").render_contract(
+        context
+    )
 
     assert "focused conditional guidance, not a full task plan" in contract
     assert (
@@ -981,15 +1009,21 @@ def test_experience_schema_allows_focused_node_types_and_tell_successors():
     assert "The final SDK program is write-only." in contract
     assert "the stored result must still be a complete valid DAG" in contract
     assert "Do not map every Case requirement or every observed tool call into a node" in contract
-    assert 'ask("""one specific question for information needed from the user""")' in contract
-    assert 'call("tool_name", """guidance for arguments using the current context""")' in contract
-    assert 'choose("""one classification question about the current context""")' in contract
-    assert "Generated Experiences must not use `choose(...)`" not in contract
-    assert 'selector.case("label", target)' in contract
-    assert "selector.default(target)" in contract
+    assert 'ask("one yes/no question to answer from the user\'s reply")' in contract
+    assert (
+        'call("tool_name", "argument guidance", result="one question about the successful tool result")'
+        in contract
+    )
+    assert 'choices={"label": "meaning", ...}' in contract
+    assert "choose(" not in contract
+    assert 'selector.case("label", target1, target2, ...)' in contract
+    assert "selector.default(target1, target2, ...)" in contract
+    assert ".then(" not in contract
+    assert "uses then" not in contract
+    assert "deterministic continuation" in contract
     assert "mutually exclusive cases" in contract
     assert "independent needs that can coexist" in contract
-    assert "never for missing or uncertain evidence" in contract
+    assert "never unknown information" in contract
     assert "not use `ask(...)`, `call(...)`" not in contract
     assert "do not turn that action into a DAG step" not in contract
     assert "replace obsolete action nodes" not in contract
@@ -1008,8 +1042,8 @@ def test_experience_schema_allows_focused_node_types_and_tell_successors():
     assert "DAG source belongs only inside the content string" in contract
     assert "real bindings for create/update/no-change" in contract
     assert "Example content:" not in contract
-    assert "reservations_known.then(remind_total_scope)" not in contract
-    assert "confirm_cancel.then(cancel)" not in contract
+    assert "reservations_known.if_true(remind_total_scope)" not in contract
+    assert "confirm_cancel.if_true(cancel)" not in contract
 
 
 @pytest.mark.parametrize("phase", ["synthesis", "merge"])
@@ -1056,7 +1090,9 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
     )
     provider.configure_output_context(context)
 
-    contract = create_extraction_output_protocol("python").render_contract(context)
+    contract = create_extraction_output_protocol("python", python_edit_mode="edit").render_contract(
+        context
+    )
 
     assert context.link_enabled is True
     assert "## Link Rules" in contract
@@ -1066,7 +1102,7 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
     assert _NESTED_STRING_GUIDANCE in contract
 
     instruction = provider.instruction()
-    assert "shared Edit instructions in the output contract" in instruction
+    assert "permitted field writes in the output contract" in instruction
     assert "prefer edit()/drop()" not in instruction
     assert "one complete valid DAG" in instruction
     assert "Replace the whole content field" not in instruction
@@ -1088,16 +1124,18 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
     assert "even if the same ID appears in every Trajectory" in contract
     assert "Refer to the entity by its role in the current request" in contract
     assert "preserve unaffected rules, node names, and relationships" in contract
-    assert contract.count("AND semantics") == 1
-    assert (
-        "multiple `.then(reminder)` edges require all their predecessors, not just one" in contract
-    )
-    assert "Split independent conditions into separate check nodes" in contract
+    assert contract.count("Do not connect multiple conditions directly to an ordinary node") == 1
+    assert "all_of(node_a, node_b, ...)" in contract
+    assert "both = all_of(a, b)" in contract
+    assert "ready = all_of(either, confirmed)" in contract
+    assert "one atomic Boolean fact or one enum classification" in contract
+    assert "Split independently decidable conditions into separate nodes" in contract
+    assert "all_of/any_of and if_true/if_false branches, not inside the question text" in contract
     assert "any_of(node_a, node_b, ...)" in contract
     assert "either = any_of(a, b)" in contract
     assert "(a OR b) AND confirmed" in contract
     assert "without a model call" in contract
-    assert "it does not add an alternative trigger" in contract
+    assert "connect both `either` and `confirmed` to the reminder" not in contract
     for duplicated_rule in (
         "Missing user information belongs in ask",
         "Do not repeat questions or tool calls already satisfied",
@@ -1115,9 +1153,9 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
         "trajectory's interpretation",
         "Derive a narrow runtime-observable correction or exception from differing inputs and actions",
         "A failed trajectory need not independently prove the successful comparison action",
-        "delivered before the relevant decision boundary",
-        "the corresponding failure still occurred",
-        "require a concrete decision-rule or action delta",
+        "Keep correct, applicable guidance even if ignored",
+        "Update only to fix evidence-backed flaws in content, wording, scope or timing",
+        "with a concrete decision-rule or action delta",
         "Reject paraphrases, stronger wording or extra checklists that preserve the same decision logic",
         "preserve nearby correct cases",
         "Do not invent hidden causes, unsupported policy rules or tool capabilities",
@@ -1141,17 +1179,23 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
     assert "task requirements and constraints" in contract
     assert 'not just "be careful" or "review the policy"' in contract
     assert "Do not request a full policy recap, lengthy reasoning" in contract
-    assert 'ask("""one specific question for information needed from the user""")' in contract
-    assert 'call("tool_name", """guidance for arguments using the current context""")' in contract
+    assert 'ask("one yes/no question to answer from the user\'s reply")' in contract
+    assert (
+        'call("tool_name", "argument guidance", result="one question about the successful tool result")'
+        in contract
+    )
     assert "A `tell(...)` may have successors" in contract
     assert "without waiting for the advice to be followed" in contract
-    assert 'choose("""one classification question about the current context""")' in contract
-    assert "Generated Experiences must not use `choose(...)`" not in contract
-    assert 'selector.case("label", target)' in contract
-    assert "selector.default(target)" in contract
+    assert 'choices={"label": "meaning", ...}' in contract
+    assert "choose(" not in contract
+    assert 'selector.case("label", target1, target2, ...)' in contract
+    assert "selector.default(target1, target2, ...)" in contract
+    assert ".then(" not in contract
+    assert "uses then" not in contract
+    assert "deterministic continuation" in contract
     assert "mutually exclusive cases" in contract
     assert "independent needs that can coexist" in contract
-    assert "never for missing or uncertain evidence" in contract
+    assert "never unknown information" in contract
 
 
 def test_python_trajectory_output_exposes_only_extracted_fields():
@@ -1159,7 +1203,7 @@ def test_python_trajectory_output_exposes_only_extracted_fields():
     registry.load_from_yaml(str(resolve_memory_templates_dir() / "trajectories.yaml"))
     schema = registry.get("trajectories")
     context = _context([schema], template_context={"language": "en"})
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
     operations, error = protocol.parse(
@@ -1221,7 +1265,7 @@ def test_json_protocol_uses_native_tool_messages():
 )
 def test_python_protocol_renders_search_as_native_python_result(available_tools, result):
     context = _context([_preference_schema()], available_tools=available_tools)
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     params = {"query": "editor"}
     messages = protocol.render_tool_result_messages(
         context,
@@ -1249,7 +1293,7 @@ def test_python_read_reply_is_binding_code_with_partial_content_and_metadata():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim\nKeep plugins small", 2)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     result = {
         "memory_type": "preferences",
         "topic": "editor",
@@ -1293,7 +1337,7 @@ def test_python_eval_reply_uses_requested_variable_for_existing_memory():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim", 2)]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     result = {
         "memory": {
             "memory_type": "preferences",
@@ -1327,7 +1371,7 @@ def test_python_eval_reply_uses_requested_variable_for_existing_memory():
 @pytest.mark.parametrize("failed", [False, True])
 def test_python_eval_context_uses_native_request_and_python_result(source, failed):
     context = _context([_preference_schema()], available_tools=("eval",))
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     code = '\nfirst = sdk.read_preferences(topic="editor")\nsecond = sdk.read_preferences(topic="formatting")\n'
     result = (
         {"error": "invalid program"}
@@ -1357,7 +1401,7 @@ def test_python_eval_context_uses_native_request_and_python_result(source, faile
 @pytest.mark.parametrize("params", [None, {}, {"code": None}, {"code": 123}])
 def test_python_eval_context_preserves_invalid_request_arguments(params):
     context = _context([_preference_schema()], available_tools=("eval",))
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     result = {"error": "code must be a non-empty string"}
     messages = protocol.render_tool_result_messages(
         context,
@@ -1380,7 +1424,7 @@ def test_python_eval_context_preserves_invalid_request_arguments(params):
 @pytest.mark.parametrize("source", ["prefetch", "tool call", "automatic read"])
 def test_python_eval_code_preserves_full_unbound_nested_results_without_compaction(source):
     context = _context([_preference_schema()], available_tools=("eval",))
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     result = {
         "search": [
             {"memory_type": "preferences", "content": "1\tUse Vim", "page_id": 1},
@@ -1409,7 +1453,7 @@ def test_python_eval_code_preserves_full_unbound_nested_results_without_compacti
 
 def test_python_prefetch_keeps_short_native_eval_request_without_repeating_query():
     context = _context([_preference_schema()], available_tools=("eval",))
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     conversation = "SESSION_QUERY_MARKER " + "detail " * 1000
     code = "prefetched_search = sdk.search_by_session(limit=5)"
     result = {"prefetched_search": []}
@@ -1434,7 +1478,7 @@ def test_python_prefetch_keeps_all_result_code_inside_tool_replies():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim", 2)]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     protocol.render_contract(context)
     prefetched = [{"role": "user", "content": "Conversation History"}]
     add_tool_call_pair_to_messages(
@@ -1476,7 +1520,7 @@ def test_python_prefetch_keeps_all_result_code_inside_tool_replies():
     ],
 )
 def test_python_prefetch_rejects_unbalanced_native_pairs(order, error):
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     pair = []
     add_tool_call_pair_to_messages(pair, "prefetch-1", "eval", {"code": "x = sdk.read()"}, {})
     pair.append({"role": "user", "content": "interruption"})
@@ -1491,7 +1535,7 @@ def test_python_prefetch_preserves_parallel_calls_and_reply_order():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     protocol.render_contract(context)
     pairs = []
     for i in range(2):
@@ -1536,7 +1580,7 @@ def test_python_search_results_bind_nested_objects_for_edit_delete_and_replaceme
             _existing_preference(second, "duplicate", "Duplicate Vim preference"),
         ],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     result = {
         "matches": [
             {"memory_type": "preferences", "page_id": 1, "content": "1\tUse Vim"},
@@ -1570,7 +1614,7 @@ def test_python_eval_aliases_share_one_object_and_reset_for_each_parse():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     value = {"memory_type": "preferences", "page_id": 1, "content": "1\tUse Vim"}
     _render_eval_results(protocol, context, {"first": value}, call_id="one")
     _render_eval_results(protocol, context, {"second": value}, call_id="two")
@@ -1596,7 +1640,7 @@ def test_python_eval_reassignment_uses_latest_result_and_invalidates_failed_refe
             _existing_preference(second, "formatting", "Use spaces"),
         ],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _render_eval_results(
         protocol, context, {"memory": {"memory_type": "preferences", "page_id": 1}}
     )
@@ -1614,7 +1658,7 @@ def test_python_eval_reassignment_uses_latest_result_and_invalidates_failed_refe
 
 def test_python_failed_read_name_can_be_used_for_a_new_memory():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _render_eval_results(protocol, context, {"memory": {"error": "File not found"}})
     operations, error = protocol.parse(
         "memory = sdk.create_preferences(topic='editor', content='Use Vim', score=0)", context
@@ -1649,7 +1693,7 @@ def test_python_tool_results_cannot_bind_unread_or_mismatched_memory(value):
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     messages = _render_eval_results(protocol, context, {"memory": value})
     assert "sdk.existing(" not in messages[1]["content"]
     assert _literal_tool_result(messages[1]["content"]) == {"memory": value}
@@ -1663,7 +1707,7 @@ def test_python_unreturned_cached_memory_is_not_implicitly_bound():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     messages = _render_eval_results(protocol, context, {"matches": []})
     assert messages[1]["content"] == "matches = []"
     operations, error = protocol.parse("preferences_1.delete()", context)
@@ -1675,7 +1719,7 @@ def test_python_tool_response_escapes_memory_content_without_executing_it():
     uri = "viking://user/alice/memories/preferences/editor.md"
     content = "Evan's \"editor\"\n'; __import__('os').system('never execute')\n中文\ttext"
     context = _context([_preference_schema()], files=[_existing_preference(uri, "editor", content)])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     messages = _render_eval_results(
         protocol,
         context,
@@ -1693,7 +1737,7 @@ def test_python_tool_response_escapes_memory_content_without_executing_it():
 @pytest.mark.parametrize("source", ["prefetch", "tool call", "automatic read"])
 def test_python_failed_read_is_sdk_error_with_the_requested_variable(source):
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     message = "File not found: Evan's memory\n中文"
     result = {"existing_user": {"error": message}}
     original = copy.deepcopy(result)
@@ -1715,7 +1759,7 @@ def test_python_failed_read_is_sdk_error_with_the_requested_variable(source):
 
 def test_python_eval_level_error_has_no_invented_result_variable():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     messages = protocol.render_tool_result_messages(
         context,
         call_id="bad-eval",
@@ -1730,7 +1774,7 @@ def test_python_eval_level_error_has_no_invented_result_variable():
 
 def test_python_error_hides_internal_page_id_but_keeps_diagnostics():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     result = {"memory": {"error": "Permission denied", "page_id": 7, "retryable": False}}
     messages = _render_eval_results(protocol, context, result)
     code = messages[1]["content"]
@@ -1745,7 +1789,7 @@ def test_python_existing_result_hides_page_id_and_preserves_internal_mapping():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     result = {"memory": {"memory_type": "preferences", "page_id": 1, "content": "1\tUse Vim"}}
     messages = _render_eval_results(protocol, context, result)
     code = messages[1]["content"]
@@ -1760,7 +1804,7 @@ def test_python_existing_result_hides_page_id_and_preserves_internal_mapping():
 @pytest.mark.parametrize("program", ["sdk.error('failed')", "failed = sdk.error('failed')"])
 def test_python_sdk_error_is_not_a_final_write_operation(program):
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     operations, error = protocol.parse(program, context)
     assert operations is None
     assert "sdk.error() is reserved for system-provided tool results" in error
@@ -1772,7 +1816,7 @@ def test_python_contract_uses_set_for_single_file_schema_and_create_for_collecti
         [_profile_schema(), _preference_schema()],
         role_scope=RoleScope(user_ids=["alice"], peer_ids=["bob"]),
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
 
@@ -1783,8 +1827,8 @@ def test_python_contract_uses_set_for_single_file_schema_and_create_for_collecti
         "sdk.set_profile() must appear AT MOST ONCE for each identity"
     ) in contract
     assert (
-        "Current identity peer_id='bob': exactly one "
-        "sdk.set_profile(peer_id='bob', ...) call; combine every person and section"
+        "Current identity peer_id='''bob''': exactly one "
+        "sdk.set_profile(peer_id='''bob''', ...) call; combine every person and section"
     ) in contract
     assert "Memory type rules:" in contract
     assert "User profile" in contract
@@ -1798,7 +1842,7 @@ def test_python_contract_uses_set_for_single_file_schema_and_create_for_collecti
 
 
 def test_python_reserved_existing_retry_explains_new_replacement_binding():
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     retry = protocol.render_format_retry(
         "Line 3: sdk.existing() is reserved for system-provided bindings"
@@ -1810,7 +1854,7 @@ def test_python_reserved_existing_retry_explains_new_replacement_binding():
 
 
 def test_python_string_literal_retry_pushes_outer_triple_single_quotes():
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     retry = protocol.render_format_retry("Line 33: invalid syntax. Perhaps you forgot a comma?")
 
@@ -1819,7 +1863,7 @@ def test_python_string_literal_retry_pushes_outer_triple_single_quotes():
 
 
 def test_python_non_string_syntax_error_omits_quote_guidance():
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     retry = protocol.render_format_retry("Line 3: unexpected indent")
 
@@ -1841,7 +1885,9 @@ def test_resolution_repair_matches_protocol_output_shape():
     assert "ONLY one JSON object" in json_repair
     assert "yoga_class_started" in json_repair
 
-    python_repair = create_extraction_output_protocol("python").render_resolution_repair(issues)
+    python_repair = create_extraction_output_protocol(
+        "python", python_edit_mode="edit"
+    ).render_resolution_repair(issues)
     assert "sdk.create_events" in python_repair
     assert "Output only Python code." in python_repair
     assert "JSON object" not in python_repair
@@ -1871,7 +1917,7 @@ def _kebab_schema() -> MemoryTypeSchema:
 
 def test_python_contract_aliases_non_identifier_schema_names():
     context = _context([_kebab_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
 
@@ -1883,7 +1929,7 @@ def test_python_contract_aliases_non_identifier_schema_names():
 
 def test_python_compiles_aliased_names_back_to_real_schema():
     context = _context([_kebab_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         """
@@ -1917,7 +1963,7 @@ def test_python_edits_aliased_field_on_existing_object():
         },
     )
     context = _context([_kebab_schema()], files=[existing])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     bindings = _bind(protocol, context)
     # Existing-object binding exposes the field under its identifier alias.
@@ -1955,7 +2001,7 @@ def test_python_rejects_colliding_memory_type_aliases():
     context = _context(
         [_schema_named("project-notes", ["name"]), _schema_named("project_notes", ["name"])]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     with pytest.raises(ValueError, match="same Python DSL alias"):
         protocol.render_contract(context)
@@ -1964,7 +2010,7 @@ def test_python_rejects_colliding_memory_type_aliases():
 def test_python_rejects_colliding_field_aliases():
     # 'note-body' and 'note_body' collide within one schema.
     context = _context([_schema_named("notes", ["note-body", "note_body"])])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     with pytest.raises(ValueError, match="same Python DSL alias"):
         protocol.render_contract(context)
@@ -1975,7 +2021,7 @@ def test_python_parse_rejects_colliding_aliases_without_render():
     context = _context(
         [_schema_named("project-notes", ["name"]), _schema_named("project_notes", ["name"])]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse("sdk.commit()", context)
 
@@ -1985,7 +2031,7 @@ def test_python_parse_rejects_colliding_aliases_without_render():
 
 def test_python_syntax_error_includes_offending_source_line():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     # A double-quoted summary that itself embeds a double quote ends the string
     # early; the compiler should surface the real offending line, not just the
@@ -2050,7 +2096,7 @@ def test_memory_schema_identity_fields_ignore_jinja_token_collisions():
 
 def test_python_set_single_file_memory_compiles_to_same_operations_as_json():
     context = _context([_profile_schema()])
-    python_protocol = create_extraction_output_protocol("python")
+    python_protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     json_protocol = create_extraction_output_protocol("json")
 
     python_operations, python_error = python_protocol.parse(
@@ -2069,7 +2115,7 @@ def test_python_set_single_file_memory_compiles_to_same_operations_as_json():
 
 def test_python_commit_is_optional():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     # A program without a trailing sdk.commit() is accepted as-is.
     without_commit, error = protocol.parse("sdk.set_profile(content='Engineer')", context)
@@ -2084,7 +2130,7 @@ def test_python_commit_is_optional():
 
 def test_python_rejects_create_for_single_file_and_set_for_collection():
     context = _context([_profile_schema(), _preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         "sdk.create_profile(content='Engineer')\nsdk.commit()", context
@@ -2105,7 +2151,7 @@ def test_python_rejects_repeated_single_file_set_for_same_peer_scope():
         [_profile_schema()],
         role_scope=RoleScope(user_ids=["alice"], peer_ids=["bob"]),
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         """
@@ -2124,7 +2170,7 @@ sdk.commit()
 
 def test_python_rejects_repeated_single_file_set_for_self_scope():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         """
@@ -2144,7 +2190,7 @@ def test_python_allows_one_single_file_set_per_peer_scope():
         [_profile_schema()],
         role_scope=RoleScope(user_ids=["alice"], peer_ids=["bob", "carol"]),
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         """
@@ -2164,7 +2210,7 @@ sdk.commit()
 
 def test_python_create_compiles_to_same_operations_as_json():
     context = _context([_preference_schema()])
-    python_protocol = create_extraction_output_protocol("python")
+    python_protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     json_protocol = create_extraction_output_protocol("json")
 
     python_operations, python_error = python_protocol.parse(
@@ -2201,7 +2247,7 @@ sdk.commit()
 def test_python_create_avoids_existing_page_id_collisions():
     context = _context([_preference_schema()])
     context.page_id_map.register_new_page_id("viking://existing/100.md", 100)
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         "sdk.create_preferences(topic='editor', content='Use Vim', score=1)\nsdk.commit()",
@@ -2218,7 +2264,7 @@ def test_python_protocol_includes_dynamic_peer_id_field():
         [schema],
         role_scope=RoleScope(user_ids=["alice"], peer_ids=["bob", "carol"]),
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
     operations, error = protocol.parse(
@@ -2245,7 +2291,7 @@ def test_python_existing_binding_exposes_but_does_not_update_dynamic_peer_id():
         files=[memory_file],
         role_scope=RoleScope(user_ids=["alice"], peer_ids=["bob", "carol"]),
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     bindings = _bind(protocol, context)
     operations, error = protocol.parse(
@@ -2266,7 +2312,7 @@ def test_python_existing_updates_emit_patch_blocks_and_accumulate_sum_delta():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim\nDark theme\nTabs", 10)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2304,7 +2350,7 @@ def test_python_patch_preserves_unescaped_markers_in_blocks():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "<<<<<<< literal", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2326,7 +2372,7 @@ def test_python_field_edit_chain_emits_blocks_in_order():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim\nDark theme", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2351,7 +2397,7 @@ def test_python_field_overwrite_replaces_whole_field():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim\nDark theme", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2381,7 +2427,7 @@ def test_python_field_update_is_rejected_without_compatibility_alias(code):
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim\nDark theme", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(code, context)
@@ -2392,7 +2438,7 @@ def test_python_field_update_is_rejected_without_compatibility_alias(code):
 
 
 def test_python_overwrite_guidance_explains_loss_and_preservation():
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     contract = protocol.render_contract(_context([_preference_schema()]))
     repair = protocol.render_patch_repair([])
 
@@ -2413,7 +2459,7 @@ def test_python_binding_index_only_lists_trusted_expressions_without_schema_deta
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "PRIVATE BODY", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     memory = {"memory_type": "preferences", "page_id": 1, "content": "PRIVATE BODY"}
     key = "quote'\\key"
     protocol.render_tool_result_messages(
@@ -2457,7 +2503,7 @@ def test_python_binding_index_refreshes_and_ignores_draft_aliases():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     empty = protocol.render_binding_index()
     assert "ONLY via: (none)." in empty
     assert len(empty) < 150
@@ -2548,7 +2594,7 @@ def test_python_field_edit_emits_block_even_when_search_absent():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2570,7 +2616,7 @@ def test_python_field_edit_rejects_literal_field_placeholder():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2591,7 +2637,7 @@ def test_python_field_edit_emits_block_regardless_of_uniqueness():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim\nUse Vim", 0)],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2617,7 +2663,7 @@ def test_python_field_edit_and_drop_are_standalone_statements(operation: str):
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim\nDark theme")],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(f"x = {operation}\nsdk.commit()", context)
@@ -2645,7 +2691,7 @@ def test_python_delete_replacement_and_links_compile_with_page_id_remapping(incl
         link_enabled=True,
     )
     context.include_link_example = include_link_example
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2684,7 +2730,7 @@ def test_python_update_after_delete_restores_object_and_delete_after_update_disc
         "viking://user/alice/memories/preferences/second.md", "second", "old two"
     )
     context = _context([_preference_schema()], files=[first, second])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2771,7 +2817,7 @@ sdk.commit()
 )
 def test_python_rejects_invalid_or_unsafe_programs(program: str, message: str):
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(program, context)
 
@@ -2784,7 +2830,7 @@ def test_python_ignores_delete_for_existing_add_only_memory():
         "viking://user/alice/memories/preferences/editor.md", "editor", "Use Vim"
     )
     context = _context([_preference_schema(operation_mode="add_only")], files=[memory_file])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse("preferences_1.delete()\nsdk.commit()", context)
@@ -2802,7 +2848,7 @@ def test_python_ignores_add_only_delete_when_another_schema_enables_deletes():
         [_preference_schema(operation_mode="add_only"), _project_schema()],
         files=[memory_file],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse("preferences_1.delete()\nsdk.commit()", context)
@@ -2817,7 +2863,7 @@ def test_python_keeps_valid_create_after_ignored_add_only_delete():
         "viking://user/alice/memories/preferences/editor.md", "editor", "Use Vim"
     )
     context = _context([_preference_schema(operation_mode="add_only")], files=[memory_file])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     contract = protocol.render_contract(context)
     _bind(protocol, context)
 
@@ -2848,7 +2894,7 @@ def test_python_fills_missing_hidden_immutable_field_from_schema_default():
         "viking://user/alice/memories/preferences/editor.md", "editor", "Use Vim"
     )
     context = _context([schema], files=[memory_file])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2864,7 +2910,7 @@ def test_python_aliases_non_identifier_memory_type_instead_of_raising():
     schema = _preference_schema()
     schema.memory_type = "user-preferences"
     context = _context([schema])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     contract = protocol.render_contract(context)
     assert "sdk.set_user_preferences(" in contract or "sdk.create_user_preferences(" in contract
@@ -2873,7 +2919,7 @@ def test_python_aliases_non_identifier_memory_type_instead_of_raising():
 
 def test_python_accepts_one_fence_with_surrounding_text():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse("```python\nsdk.commit()\n```", context)
     assert error is None
@@ -2895,7 +2941,7 @@ def test_python_accepts_trace_style_explanation_around_program():
             )
         ],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(
@@ -2928,7 +2974,7 @@ The program above applies the requested update.""",
 def test_python_read_search_errors_keep_native_tools_available_for_retry(
     call: str, error_fragment: str
 ):
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     context = _context([_preference_schema()])
 
     operations, error = protocol.parse(
@@ -2951,7 +2997,7 @@ def test_python_sdk_read_error_takes_priority_over_reassigning_existing_binding(
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim")],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse(f"preferences_1 = sdk.read({uri!r})\nsdk.commit()", context)
@@ -2967,7 +3013,7 @@ def test_python_object_read_error_keeps_native_tools_available_for_retry():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "Use Vim")],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     operations, error = protocol.parse("preferences_1.read()\nsdk.commit()", context)
@@ -2986,7 +3032,7 @@ def test_python_object_read_error_keeps_native_tools_available_for_retry():
 )
 def test_python_rejects_multiple_fences(program: str):
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(program, context)
     assert operations is None
@@ -3003,7 +3049,7 @@ def test_python_rejects_multiple_fences(program: str):
 )
 def test_python_accepts_single_recoverable_fence_variants(program: str):
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(program, context)
 
@@ -3013,7 +3059,7 @@ def test_python_accepts_single_recoverable_fence_variants(program: str):
 
 def test_python_unclosed_fence_still_rejects_truncated_python():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse("```python\npreferences_1.update(", context)
 
@@ -3023,7 +3069,7 @@ def test_python_unclosed_fence_still_rejects_truncated_python():
 
 def test_python_rejects_bare_markdown_with_actionable_error():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         "# Caroline\n- Transgender woman (as of 2023-06-09)", context
@@ -3045,7 +3091,7 @@ def test_python_accepts_update_only_program_with_markdown_content():
         [_preference_schema()],
         files=[_existing_preference(uri, "editor", "# Editor\n- Use Vim")],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
 
     program = (
@@ -3066,7 +3112,7 @@ def test_python_accepts_update_only_program_with_markdown_content():
 
 def test_python_rejects_huge_string_multiplication_before_allocation():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         'sdk.set_profile(content="x" * 1_000_000_000)\nsdk.commit()',
@@ -3079,7 +3125,7 @@ def test_python_rejects_huge_string_multiplication_before_allocation():
 
 def test_python_rejects_huge_string_multiplication_reversed_operands():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         'sdk.set_profile(content=1_000_000_000 * "x")\nsdk.commit()',
@@ -3092,7 +3138,7 @@ def test_python_rejects_huge_string_multiplication_reversed_operands():
 
 def test_python_allows_small_string_repetition():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         "sdk.set_profile(content='ab' * 3)\nsdk.commit()",
@@ -3105,7 +3151,7 @@ def test_python_allows_small_string_repetition():
 
 def test_python_rejects_multiplication_between_two_non_literals():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     # Multiplying a non-literal local value by a non-literal local value has
     # no bounded literal to repeat and must not be evaluated.
@@ -3120,7 +3166,7 @@ def test_python_rejects_multiplication_between_two_non_literals():
 
 def test_python_rejects_numeric_multiplication():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     # Number * number cannot repeat a literal and is useless for memory content.
     operations, error = protocol.parse(
@@ -3134,7 +3180,7 @@ def test_python_rejects_numeric_multiplication():
 
 def test_python_rejects_huge_join_before_allocation():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         'sdk.set_profile(content="".join(["xxxxxxxxxx"] * 200_000))\nsdk.commit()',
@@ -3147,7 +3193,7 @@ def test_python_rejects_huge_join_before_allocation():
 
 def test_python_rejects_huge_replace_before_allocation():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     # 'x' occurs 1000 times; replacing each with a 10000-char string would
     # inflate the result to ~10MB. The projected-size check must reject it
@@ -3163,7 +3209,7 @@ def test_python_rejects_huge_replace_before_allocation():
 
 def test_python_allows_small_replace():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         'sdk.set_profile(content="a-b-c".replace("-", " "))\nsdk.commit()',
@@ -3176,7 +3222,7 @@ def test_python_allows_small_replace():
 
 def test_python_rejects_fstring_width_format_spec():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     # A width format spec turns a small integer literal into a huge padded string
     # with no repeat operator; format specs are disallowed.
@@ -3191,7 +3237,7 @@ def test_python_rejects_fstring_width_format_spec():
 
 def test_python_allows_plain_fstring():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     operations, error = protocol.parse(
         'name = "Ada"\nsdk.set_profile(content=f"# {name}")\nsdk.commit()',
@@ -3204,7 +3250,7 @@ def test_python_allows_plain_fstring():
 
 def test_python_rejects_string_percent_formatting():
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
 
     # "%1000001s" % "x" pads to ~1M chars via a width field, no repeat operator.
     operations, error = protocol.parse(
@@ -3220,7 +3266,7 @@ def test_python_rejects_string_percent_formatting():
 def test_output_contract_does_not_inject_source_provenance_fields(memory_type):
     schema = _preference_schema().model_copy(update={"memory_type": memory_type})
     context = _context([schema])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     assert "source_turn_ids" not in protocol.render_contract(context)
     assert "source_turn_ids" not in json.dumps(context.operations_model.model_json_schema())
     operations, error = protocol.parse(
@@ -3235,7 +3281,7 @@ def test_python_local_aliases_share_canonical_object_without_duplicate_updates()
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _render_eval_results(
         protocol,
         context,
@@ -3263,7 +3309,7 @@ def test_python_local_alias_delete_is_emitted_once():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     operations, error = protocol.parse(
         "first = preferences_1\nsecond = first\nsecond.delete()",
@@ -3276,7 +3322,7 @@ def test_python_local_alias_delete_is_emitted_once():
 
 def test_python_new_object_alias_preserves_single_create_intent():
     context = _context([_preference_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     operations, error = protocol.parse(
         "created = sdk.create_preferences(topic='editor', content='Use Vim', score=0)\n"
         "alias = created\nalias.content.overwrite('Use Emacs')",
@@ -3303,7 +3349,7 @@ def test_python_aliases_do_not_relax_name_identity_or_execution_guards(code):
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     operations, error = protocol.parse(code, context)
     assert operations is None and error
@@ -3311,7 +3357,7 @@ def test_python_aliases_do_not_relax_name_identity_or_execution_guards(code):
 
 
 def test_python_alias_contract_explains_same_object_not_copy():
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     contract = protocol.render_contract(_context([_preference_schema()]))
     assert "alias = existing_1" in contract
     assert "do not create or copy memories" in contract
@@ -3322,7 +3368,7 @@ def test_python_alias_preserves_existing_immutable_field_behavior():
     context = _context(
         [_preference_schema()], files=[_existing_preference(uri, "editor", "Use Vim")]
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     operations, error = protocol.parse(
         "alias = preferences_1\nalias.topic.overwrite('different_identity')\n"
@@ -3338,7 +3384,7 @@ def test_python_alias_preserves_existing_immutable_field_behavior():
 
 @pytest.mark.parametrize("repair", [False, True])
 def test_python_nested_quote_guidance_example_preserves_inner_code(repair):
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     context = _context([_preference_schema()])
     instruction = (
         protocol.render_format_retry("Line 5: invalid Python syntax: invalid character '：'")
@@ -3347,7 +3393,10 @@ def test_python_nested_quote_guidance_example_preserves_inner_code(repair):
     )
 
     assert "Inside an outer '''...''' SDK string" in instruction
-    assert 'inner """ delimiters need no escaping' in instruction
+    assert '"..." for new single-line embedded Python/DAG text literals' in instruction
+    assert 'use """...""" only for genuinely multiline text' in instruction
+    assert "Neither double-quote delimiter needs escaping" in instruction
+    assert "different valid outer delimiter" not in instruction
     assert r"Escape each literal ''' as \'\'\'" in instruction
     assert r"each literal backslash as \\" in instruction
     assert "Escape trailing single quotes" in instruction
@@ -3357,18 +3406,30 @@ def test_python_nested_quote_guidance_example_preserves_inner_code(repair):
     if repair:
         assert "rather than deleting or rewriting valid content" in instruction
     else:
-        assert "Use a triple-single-quoted string ('''...''')" in instruction
+        assert "for EVERY string literal in the outer SDK program" in instruction
+        assert "including names, IDs, dictionary keys" in instruction
         assert "use f'''...''' only when interpolation is needed" in instruction
-        assert "not a restriction on other valid Python quote styles" in instruction
+        assert "not a restriction on other valid Python quote styles" not in instruction
     examples = re.findall(r"```python\n(.*?)\n```", instruction, re.DOTALL)
-    example = next(code for code in examples if code.startswith("content_text = "))
-    assert example.startswith("content_text = '''")
+    example = next(code for code in examples if "obj.content.edit(" in code)
+    assert "content_text = " not in instruction
+    assert "Editor: Vim" not in instruction
     assert '\\"' not in example
     outer = ast.parse(example)
-    assert isinstance(outer.body[0], ast.Assign)
-    inner = ast.literal_eval(outer.body[0].value)
-    assert inner == 'note = """first line\nsecond line"""'
-    ast.parse(inner)
+    call = outer.body[0].value
+    fields = {keyword.arg: ast.literal_eval(keyword.value) for keyword in call.keywords}
+    assert fields == {
+        "search": 'note = "Check the amount."',
+        "replace": 'note = "Check the amount and payment method."',
+    }
+    for inner in fields.values():
+        ast.parse(inner)
+    for token in tokenize.generate_tokens(io.StringIO(example).readline):
+        if token.type == tokenize.STRING:
+            assert token.string.startswith("'''")
+    if not repair:
+        assert instruction.count(example.strip()) == 1
+        assert instruction.index("### obj.field.edit") < instruction.index(example.strip())
 
 
 @pytest.mark.parametrize("delimiter", ["'''", '"""'])
@@ -3388,7 +3449,7 @@ def test_python_nested_quote_guidance_example_preserves_inner_code(repair):
     ],
 )
 def test_python_escaped_triple_quoted_content_round_trips(content, delimiter, prefix):
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     context = _context([_preference_schema()])
     # Escape only inside the outer string, including quotes touching its closing delimiter.
     # Other valid delimiters remain accepted, not just the preferred triple-single quotes.
@@ -3407,7 +3468,7 @@ def test_python_escaped_triple_quoted_content_round_trips(content, delimiter, pr
 
 
 def test_python_unescaped_nested_quotes_stay_invalid_and_receive_escape_guidance():
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     context = _context([_preference_schema()])
     inner = 'dag = workflow("example")\nreminder = tell("""中文：第一行\n第二行""")\n'
     program = (
@@ -3423,7 +3484,8 @@ def test_python_unescaped_nested_quotes_stay_invalid_and_receive_escape_guidance
     assert error in instruction
     assert "quote delimiter closed the surrounding string early" in instruction
     assert "Inside an outer '''...''' SDK string" in instruction
-    assert "different valid outer delimiter, escape that delimiter instead" in instruction
+    assert "different valid outer delimiter" not in instruction
+    assert "for every outer string literal, even names and one-liners" in instruction
     # Rendering guidance must not weaken parsing or silently rewrite an invalid program.
     again, repeated_error = protocol.parse(program, context)
     assert again is None
@@ -3435,7 +3497,7 @@ def test_outer_triple_single_f_string_interpolates_without_changing_inner_quotes
 sdk.create_preferences(topic="nested", score=1,
     content=f\'\'\'note = """{label}: 用户说了 "yes"。保留 {{braces}}。"""\'\'\')
 sdk.commit()'''
-    operations, error = create_extraction_output_protocol("python").parse(
+    operations, error = create_extraction_output_protocol("python", python_edit_mode="edit").parse(
         program, _context([_preference_schema()])
     )
 
@@ -3454,7 +3516,7 @@ async def test_outer_quote_convention_preserves_old_source_in_search_and_drop(me
         "viking://user/alice/memories/preferences/quotes.md", "quotes", content
     )
     context = _context([_preference_schema()], files=[memory])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     # Only escape the transport delimiter; the original single-quoted source is the anchor.
     anchor = old_source.replace("'''", r"\'\'\'")
@@ -3501,7 +3563,7 @@ def test_trajectory_prompt_template_uses_outer_triple_single_quotes():
     assert "context_rules='''" in program
     assert "steps='''" in program
     assert "# Session Context" not in program and "# Trajectory" not in program
-    operations, error = create_extraction_output_protocol("python").parse(
+    operations, error = create_extraction_output_protocol("python", python_edit_mode="edit").parse(
         program + "\nsdk.commit()",
         _context([registry.get("trajectories")], template_context={"language": "en"}),
     )
@@ -3547,7 +3609,7 @@ def test_experience_schema_allows_local_edits_and_full_replacement(operation):
         extra_fields={"experience_name": "case_a"},
     )
     context = _context([registry.get("experiences")], files=[old])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     replacement = 'dag = workflow("review")\nr = tell("new reminder")'
     statement = {
@@ -3680,7 +3742,7 @@ def test_python_eval_bindings_expose_only_visible_fields_and_are_snapshots():
     memory = _existing_preference(uri, "editor", "Use Vim")
     memory.extra_fields.update(source_extraction_id="private", last_update_trace_id="private")
     context = _context([_preference_schema()], files=[memory])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     before = dict(memory.extra_fields)
     snapshot = protocol.get_memory_eval_bindings(context)
@@ -3796,7 +3858,7 @@ def test_known_case_can_be_selected_without_any_memory_write():
         files=[MemoryFile(uri=uri, memory_type="cases", content="", extra_fields=fields)],
         template_context={"language": "en"},
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     operations, error = protocol.parse("sdk.commit(cases=[cases_1])", context)
     assert error is None
@@ -3823,11 +3885,13 @@ def test_staged_experience_example_routes_without_repeating_satisfied_steps(bran
     run = DagInstance(experience_uri="viking://user/u/memories/experiences/example.md", dag=graph)
     assert run.advance()[0] == []  # No evidence yet: do not ask or call anything.
     run.merge_slot_values({"change_requested": True})
-    assert [action.slot_name for action in run.advance()[0]] == ["identify_target"]
+    assert run.advance()[0] == []
+    assert run.current_nodes == [2]
     run.merge_slot_values({"identify_target": True})
     assert [action.slot_name for action in run.advance()[0]] == ["inspect_record"]
     run.merge_slot_values({"inspect_record": True})
-    assert [action.slot_name for action in run.advance()[0]] == ["classify_state"]
+    assert run.advance()[0] == []
+    assert run.current_nodes == [4]
     run.merge_slot_values({"classify_state": branch})
     assert [action.slot_name for action in run.advance()[0]] == [reminder]
 
@@ -3869,7 +3933,9 @@ def test_staged_experience_example_routes_without_repeating_satisfied_steps(bran
 def test_raw_json_strings_preserve_json_escapes_without_changing_field_types(json_text, expected):
     context = _context([_profile_schema()])
     program = f"payload = r'''{json_text}'''\nsdk.set_profile(content=payload)"
-    operations, error = create_extraction_output_protocol("python").parse(program, context)
+    operations, error = create_extraction_output_protocol("python", python_edit_mode="edit").parse(
+        program, context
+    )
     assert error is None
     content = operations.model_dump()["profile"][0]["content"]
     assert content == json_text
@@ -3902,7 +3968,9 @@ def test_yaml_rubric_and_action_scores_preserve_string_fields():
         action_scores=r'''[{"id": "A1", "score": 1, "evidence": "Corrected the selected value."}]'''
 )
 sdk.commit()"""
-    operations, error = create_extraction_output_protocol("python").parse(program, context)
+    operations, error = create_extraction_output_protocol("python", python_edit_mode="edit").parse(
+        program, context
+    )
     assert error is None
     result = operations.model_dump()["trajectories"][0]
     assert isinstance(result["evaluation_criteria"], str)
@@ -3938,7 +4006,7 @@ def test_raw_json_strings_can_update_an_existing_field(write):
         [_preference_schema()],
         files=[_existing_preference(uri, "options", '{"old": true}')],
     )
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
     program = r"""payload = r'''{"new": true, "quote": "Say \"yes\"."}'''"""
     operations, error = protocol.parse(program + "\n" + write, context)
@@ -3950,7 +4018,7 @@ def test_raw_json_strings_can_update_an_existing_field(write):
 @pytest.mark.parametrize("repair", [False, True])
 def test_raw_json_string_guidance_and_example_use_existing_python_syntax(repair):
     context = _context([_profile_schema()])
-    protocol = create_extraction_output_protocol("python")
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     contract = (
         protocol.render_format_retry("invalid string")
         if repair
@@ -3978,7 +4046,7 @@ def test_raw_json_strings_preserve_case_rubric_string_schema():
     registry.load_from_yaml(str(resolve_memory_templates_dir() / "cases.yaml"))
     schema = registry.get("cases")
     context = _context([schema], template_context={"language": "en"})
-    operations, error = create_extraction_output_protocol("python").parse(
+    operations, error = create_extraction_output_protocol("python", python_edit_mode="edit").parse(
         'sdk.create_cases(case_name="case", domain="Task", description=\'\'\'Context\'\'\', execution_count=1,\n            rubric=r\'\'\'[\n                {"id": "confirmation", "description": "Obtain an explicit \\"yes\\" before acting."}\n            ]\'\'\')',
         context,
     )
@@ -3992,8 +4060,79 @@ def test_raw_json_strings_preserve_case_rubric_string_schema():
 
 
 def test_sdk_json_dumps_is_not_available():
-    operations, error = create_extraction_output_protocol("python").parse(
+    operations, error = create_extraction_output_protocol("python", python_edit_mode="edit").parse(
         "sdk.set_profile(content=sdk.json_dumps({}))", _context([_profile_schema()])
     )
     assert operations is None
     assert "unknown SDK method sdk.json_dumps()" in error
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "case_a",
+        '案例_"fixed"',
+        "case_with'''quotes",
+        "\\'\n\r\t\x00",
+        "trailing'",
+        '"""text"""',
+    ],
+)
+def test_prompt_sdk_string_literal_preserves_its_value(value):
+    literal = quote_sdk_string(value)
+    assert literal.startswith("'''") and literal.endswith("'''")
+    assert ast.literal_eval(literal) == value
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_experience_dag_examples_use_ordinary_double_quotes(staged):
+    from openviking.session.memory.experience.compiler import compile_dag
+    from openviking.session.memory.experience.experience_context import (
+        _EXPERIENCE_DAG_EXAMPLE,
+        _EXPERIENCE_STAGED_DAG_EXAMPLE,
+    )
+
+    source = _EXPERIENCE_STAGED_DAG_EXAMPLE if staged else _EXPERIENCE_DAG_EXAMPLE
+    compile_dag(source)
+    literals = [
+        token.string
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.STRING
+    ]
+    assert literals
+    assert all(literal.startswith('"') and not literal.startswith('"""') for literal in literals)
+
+
+def test_experience_quote_contract_distinguishes_outer_and_inner_strings():
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(resolve_memory_templates_dir() / "experiences.yaml"))
+    context = _context([registry.get("experiences")], template_context={"language": "en"})
+    contract = create_extraction_output_protocol("python", python_edit_mode="edit").render_contract(
+        context
+    )
+    assert "for EVERY string literal in the outer SDK program" in contract
+    assert "Do not use single-quoted or triple-single-quoted DAG literals" in contract
+    assert '"..." for single-line text, or """...""" only for genuinely multiline text' in contract
+    assert "Preserve existing source text verbatim" in contract
+    assert 'start with `dag = workflow("...")`' in contract
+    assert 'start with `dag = workflow("""...""")`' not in contract
+
+
+def test_shared_sdk_code_examples_use_outer_triple_single_quotes():
+    context = _context(
+        [_profile_schema(), _preference_schema()],
+        role_scope=RoleScope(user_ids=["alice"], peer_ids=["bob"]),
+    )
+    contract = create_extraction_output_protocol("python", python_edit_mode="edit").render_contract(
+        context
+    )
+    examples = re.findall(r"^```python\n(.*?)^```", contract, re.DOTALL | re.MULTILINE)
+    assert examples
+    for example in examples:
+        # Link examples use placeholder factory names; tokenize without executing them.
+        for token in tokenize.generate_tokens(io.StringIO(example).readline):
+            if token.type == tokenize.STRING:
+                assert token.string.startswith(("'''", "r'''", "f'''"))
+    assert "peer_id='''bob'''" in contract
+    assert "link_type='''related_to'''" in contract

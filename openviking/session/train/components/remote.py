@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import tempfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -16,9 +19,11 @@ from openviking.session.train.components.dataset_service import (
     case_from_dict,
     case_to_dict,
     policy_set_to_dict,
+    redact_sensitive,
     rollout_from_dict,
 )
 from openviking.session.train.components.progress import run_with_progress
+from openviking.session.train.components.session_logging import rollout_session_log_path
 from openviking.session.train.context import ExecutionContext
 from openviking.session.train.domain import (
     Case,
@@ -121,6 +126,7 @@ class RemoteRolloutExecutor:
     show_progress: bool = False
     progress_label: str = "rollout"
     on_rollout_complete: Any | None = None
+    rollout_log_dir: Path | None = None
 
     def __post_init__(self) -> None:
         if self.concurrency <= 0:
@@ -133,6 +139,8 @@ class RemoteRolloutExecutor:
             raise ValueError("execution_timeout_seconds must be > 0")
         if self.missing_execution_grace_seconds <= 0:
             raise ValueError("missing_execution_grace_seconds must be > 0")
+        if self.rollout_log_dir is not None:
+            self.rollout_log_dir = Path(self.rollout_log_dir).expanduser().absolute()
 
     async def execute(
         self,
@@ -195,29 +203,124 @@ class RemoteRolloutExecutor:
         execution_id = _require_execution_id(execution_data, case=case)
         log_path = execution_data.get("rollout_log_path")
         log_hint = f"; rollout_log_path={log_path}" if log_path else ""
+        rollout = None
+        failure = None
         try:
             # A stalled polling HTTP request must not extend the execution budget.
-            return await asyncio.wait_for(
+            rollout = await asyncio.wait_for(
                 self._poll_execution(client, execution_id, case=case),
                 timeout=self.execution_timeout_seconds,
             )
-        except (TimeoutError, asyncio.CancelledError) as failure:
+        except (TimeoutError, asyncio.CancelledError) as exc:
             try:
                 response = await asyncio.wait_for(
                     client.post(f"/v1/rollouts/executions/{execution_id}/cancel"),
                     timeout=min(5.0, self.request_timeout_seconds),
                 )
                 response.raise_for_status()
-            except Exception as exc:
+            except Exception as cancel_error:
                 logger.warning(
-                    "Could not cancel rollout %s: %s: %s", execution_id, type(exc).__name__, exc
+                    "Could not cancel rollout %s: %s: %s",
+                    execution_id,
+                    type(cancel_error).__name__,
+                    cancel_error,
                 )
-            if isinstance(failure, TimeoutError):
-                raise TimeoutError(
+            failure = (
+                TimeoutError(
                     f"rollout execution {execution_id} timed out for case {case.name} "
                     f"after {self.execution_timeout_seconds}s{log_hint}"
-                ) from failure
-            raise
+                )
+                if isinstance(exc, TimeoutError)
+                else exc
+            )
+        except Exception as exc:
+            failure = exc
+
+        local_log = None
+        if self.rollout_log_dir is not None and log_path:
+            local_log = await self._archive_log(client, execution_id, case, context)
+        if failure is not None:
+            if local_log and isinstance(failure, (RuntimeError, TimeoutError)):
+                failure.args = (f"{failure}; archived_rollout_log_path={local_log}",)
+            raise failure
+        assert rollout is not None
+        if local_log is not None:
+            rollout.metadata["rollout_log_path"] = local_log
+        return rollout
+
+    async def _archive_log(
+        self,
+        client: httpx.AsyncClient,
+        execution_id: str,
+        case: Case,
+        context: ExecutionContext,
+    ) -> str | None:
+        """Collect a closed log into this run, then acknowledge the server copy."""
+        assert self.rollout_log_dir is not None
+        target = Path(
+            rollout_session_log_path(
+                self.rollout_log_dir,
+                execution_id=execution_id,
+                case_name=redact_sensitive(case.name),
+                metadata=redact_sensitive(context.metadata),
+            )
+        )
+        temporary = None
+        archived = False
+        endpoint = f"/v1/rollouts/executions/{execution_id}/log"
+        timeout_seconds = 600.0
+        stage = "collect"
+        try:
+            # Cancellation can precede the server's finally blocks. Wait for a closed
+            # log without removing a live writer or extending cleanup indefinitely.
+            async def download():
+                nonlocal temporary, archived
+                while True:
+                    async with client.stream("GET", endpoint, timeout=timeout_seconds) as response:
+                        if response.status_code == 404:
+                            return
+                        if response.status_code != 409:
+                            response.raise_for_status()
+                            target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                            with tempfile.NamedTemporaryFile(
+                                dir=target.parent, prefix=".rollout-log-", delete=False
+                            ) as output:
+                                temporary = Path(output.name)
+                                async for chunk in response.aiter_bytes(64 * 1024):
+                                    output.write(chunk)
+                                output.flush()
+                                os.fsync(output.fileno())
+                            os.replace(temporary, target)
+                            archived = True
+                            return
+                    await asyncio.sleep(0.05)
+
+            await asyncio.wait_for(download(), timeout=timeout_seconds)
+            if archived:
+                stage = "release"
+                response = await asyncio.wait_for(
+                    client.delete(endpoint, timeout=timeout_seconds), timeout=timeout_seconds
+                )
+                response.raise_for_status()
+        except Exception as exc:
+            # Logging is diagnostic: keep the original result and any server copy
+            # when archiving/acknowledgment fails (including a full client disk).
+            logger.warning(
+                "Could not collect/release rollout log %s: "
+                "stage=%s timeout=%ss error_type=%s error=%r",
+                execution_id,
+                stage,
+                timeout_seconds,
+                type(exc).__name__,
+                str(exc),
+            )
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Could not remove partial rollout log %s", execution_id)
+        return str(target) if archived else None
 
     async def _poll_execution(
         self,

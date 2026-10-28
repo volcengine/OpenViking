@@ -773,6 +773,16 @@ class MemoryUpdateResult:
         )
 
 
+def case_experience_uri(uri: str) -> str | None:
+    """Return the same-name Experience URI of a Case URI, else None."""
+    # ponytail: mirrors the cases/experiences filename templates ({name}.md);
+    # resolve through the registry if those templates ever diverge.
+    head, sep, name = str(uri).rpartition("/memories/cases/")
+    if not sep or not name.endswith(".md") or "/" in name:
+        return None
+    return f"{head}/memories/experiences/{name}"
+
+
 def _same_batch_delete_conflict_key(uri: str) -> str:
     """Match retained/deleted targets conservatively for case-insensitive storage."""
 
@@ -1163,6 +1173,16 @@ class MemoryUpdater:
             except Exception as e:
                 tracer.error(f"Failed to delete memory {delete_uri}", e)
                 result.add_error(delete_uri, e)
+                continue
+            # An Experience is bound to its Case by name; never leave it recallable alone.
+            experience_uri = case_experience_uri(delete_uri)
+            if experience_uri:
+                try:
+                    await self._apply_delete(experience_uri, ctx, lease_ref=lease_ref)
+                    result.add_deleted(experience_uri)
+                except Exception as e:
+                    tracer.error(f"Failed to delete Case Experience {experience_uri}", e)
+                    result.add_error(experience_uri, e)
 
         await self._sync_resource_refs_for_result(result, ctx, lease_ref=lease_ref)
 
@@ -1334,6 +1354,15 @@ class MemoryUpdater:
                 for key, val in old_content.extra_fields.items():
                     if key not in schema_field_names and key not in metadata and val is not None:
                         metadata[key] = val
+
+            if memory_type == "experiences" and old_content and "action_feedback" in metadata:
+                from openviking.session.memory.experience.feedback import (
+                    reset_changed_action_feedback,
+                )
+
+                metadata["action_feedback"] = reset_changed_action_feedback(
+                    metadata["action_feedback"], old_content.plain_content(), metadata["content"]
+                )
 
             metadata["version"] = next_memory_version(old_content)
 

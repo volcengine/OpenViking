@@ -1,0 +1,432 @@
+{
+  "run": "run_airline_20261023_153828",
+  "epoch": 4,
+  "epoch_start": "2026-10-23T08:51:24.860160+00:00",
+  "snapshot_commit": "5179d97d6eaaa2a08b37bc8f8dfa4b052836cbd8",
+  "snapshot_time": 1792745481,
+  "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+  "memory_blob_oid": "5a7a42586c96f78c2767d6d059fe5e35367eeb92",
+  "dag_source": "dag = workflow(\"Airline customer service guidance\")\n\n# Rule 1: Before database update, list details and obtain explicit confirmation\nupdating_db = check(\"The agent is about to perform an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)\")\nconfirm_updates = tell(\"Before executing any action that updates the booking database, list all proposed action details clearly and obtain explicit user confirmation (the user must reply 'yes' to proceed).\")\nupdating_db.if_true(confirm_updates)\n\n# Rule 2: Only one tool call at a time, no simultaneous user response\ntool_called = check(\"The agent is about to call a tool\")\nsingle_tool_only = tell(\"Only make one tool call at a time. If you make a tool call, do not respond to the user simultaneously. If you respond to the user, do not make a tool call at the same time.\")\ntool_called.if_true(single_tool_only)\n\n# Rule 3: Booking payment limits\nbooking = check(\"The agent is about to book a new flight reservation\")\nbooking_split = check(\"The user is requesting to split a booking into multiple separate reservations to use multiple certificates\")\npayment_limits = tell(\"When booking a flight: each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile.\")\nremind_split_payment = tell(\"When booking multiple separate reservations: 1. Each individual reservation still must follow the per-reservation payment limits (max one certificate, one credit card, three gift cards). 2. List the payment breakdown clearly for each separate reservation before confirming the plan. 3. Always obtain explicit user confirmation for the full plan before booking any of the separate reservations.\")\nbooking.if_true(payment_limits)\nbooking_split.if_true(remind_split_payment)\n\n# Rule 4: Cabin consistency\nchanging_cabin = check(\"The agent is about to change the cabin class for a reservation\")\ncabin_consistent = tell(\"Cabin class must remain the same across all flights in the same reservation; changing cabin for just one flight segment is not allowed.\")\nchanging_cabin.if_true(cabin_consistent)\n\n# Rule 5: Cancellation eligibility check\ncanceling = check(\"The agent is about to cancel a flight reservation OR upgrade a reservation's cabin class to make it eligible for cancellation\")\ncheck_cancel_eligibility = tell(\"\"\"Before calling the cancellation API OR upgrading a reservation to make it eligible for cancellation:\n1. Verify if the reservation is already eligible for cancellation without upgrade: no portion of the flight has been flown, and at least one of the following is true: booking made within last 24 hrs, flight cancelled by airline, business flight, or user has travel insurance with covered cancellation reason.\n2. If the user explicitly requests to upgrade a basic economy reservation to business then cancel it (and the upgrade is allowed: no flights flown, cabin can be changed without changing flights), do not refuse that request solely because the goal is to cancel—obtain explicit user confirmation for the upgrade and cancellation plan first.\n3. For any reservation being upgraded, keep the original flight numbers and dates—do not change the flights themselves, only the cabin class.\n4. The API does not check these rules for you, so you must make sure the rules apply before calling the API.\n5. Only proceed with cancellation if the reservation is *currently* eligible (or the user explicitly requested the upgrade to make it eligible, after confirming the plan).\n6. For a reservation with travel insurance, cancel it only if the user's stated reason is covered by the insurance (e.g., health or weather); do NOT cancel it for \"personal things\" or \"other\" reasons that are not covered.\"\"\")\ncanceling.if_true(check_cancel_eligibility)\n\n# Rule 6: Communicate all required information\ncommunicating = check(\"The agent is about to send a message to the user summarizing changes, confirmations, or results\")\ncommunicate_all = tell(\"When communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language. Ensure all relevant information (including any specific numbers, amounts, or details required by the environment) is clearly communicated to the user in your summary messages.\")\ncommunicating.if_true(communicate_all)\n\n# Rule 7: Do not transfer to human agent when eligible actions are still possible\ntransferring = check(\"The agent is about to transfer the user to a human agent\")\ncheck_transfer_needed = tell(\"You should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. If there are eligible reservations that can be cancelled (or other eligible actions that can be performed), first offer to perform those eligible actions and obtain user confirmation before considering transfer. Do not transfer solely because the user also requests ineligible actions; perform the eligible ones first.\")\ntransferring.if_true(check_transfer_needed)\n\n# Rule 8: When upgrading cabin class for a valid travel reason, keep original flights\nupgrading_for_travel = check(\"The agent is about to upgrade a reservation's cabin class for a valid travel reason (or for user-requested cancellation eligibility)\")\nkeep_original_flights = tell(\"When upgrading cabin class, keep the original flight numbers and dates—do not change the flights themselves, only the cabin class.\")\nupgrading_for_travel.if_true(keep_original_flights)\n\n# Rule 9: Communicate all requested totals to the user, including all upcoming flights\nrequested_totals = check(\"The user has requested the total cost of one or more upcoming flights/reservations, or has asked about other upcoming flights and their total cost\")\ncommunicate_totals = tell(\"\"\"When the user asks for information about upcoming flights (including totals, other upcoming flights, or flight costs):\n1. First collect and list *all* upcoming flights (exclude any with dates already passed) from the user's reservation list.\n2. Calculate and communicate both the initial total upcoming flight cost (before any cancellations/modifications) and the final total upcoming flight cost (after any cancellations/modifications) clearly to the user, using *only each reservation's total cost verbatim from get_reservation_details* for the sum; do not include past flights or use any prices other than the reservation's total cost.\n3. Ensure all numeric values (individual flight costs, initial total, final total, any intermediate totals, reservation totals) are communicated verbatim as they appear in tool results or calculations—do not omit, round, or modify them.\n4. If you previously calculated a specific total (e.g., 1628), make sure to include that exact number in your message to the user.\n5. When listing upcoming flights, include each reservation's total cost verbatim from get_reservation_details.\n6. When summing totals, show the exact sum of the verbatim reservation totals (e.g., 296 + 624 + 402 + 306 = 1628) and include that exact sum in your message.\n7. Do not skip communicating any numeric total that the user requested or that is relevant to the upcoming flight summary.\n8. If you have to search for additional flights to calculate a total, do that first before communicating the total to the user.\n9. Always double-check that you included all required numeric values in your summary message to avoid missing any (e.g., 1628).\"\"\")\nrequested_totals.if_true(communicate_totals)\n\n# Rule 10: Do not transfer to human agent when user asks about travel insurance change fees; handle directly\ntransfer_for_insurance_question = check(\"The agent is about to transfer the user to a human agent solely because the user asked about travel insurance change fees or fee waivers, and there are still eligible actions to perform\")\navoid_transfer_for_insurance = tell(\"Do not transfer the user to a human agent solely because the user asked about travel insurance change fees or fee waivers. First, perform all eligible actions (e.g., flight changes, cancellations, baggage updates) that are within your scope, and answer the user's question about fees directly using the available information. Only transfer to a human agent if the request is otherwise ineligible and no eligible actions remain.\")\ntransfer_for_insurance_question.if_true(avoid_transfer_for_insurance)\n\n# Rule 11: Do not transfer to human agent when basic economy can be cancelled or upgraded for valid travel reason\ntransfer_for_basic_economy = check(\"The agent is about to transfer the user to a human agent solely because the reservation is basic economy, but cancellation is eligible or cabin upgrade is possible for a valid travel reason or user request\")\navoid_transfer_for_basic_economy = tell(\"Do not transfer the user to a human agent solely because the reservation is basic economy. If the reservation is eligible for cancellation (e.g., booked within last 24 hours, business flight, user has travel insurance with covered reason), offer to cancel it first. If the user wants to change flights and basic economy cannot be modified, offer to cancel and rebook (if eligible) or upgrade cabin for a valid travel reason first. If the user explicitly requests to upgrade basic economy to business then cancel (and the upgrade is allowed), do not refuse solely to prevent cancellation—obtain explicit confirmation first. Only transfer to a human agent if no eligible actions remain.\")\ntransfer_for_basic_economy.if_true(avoid_transfer_for_basic_economy)\n\n# Rule 12: When booking flights for a \"cheapest business class\" request, always select the cheapest available flight for each segment\nbooking_cheapest_business = check(\"The user has requested to book the cheapest business class round trip without changing dates, or to rebook after cancellation for that purpose\")\nselect_cheapest_flights = tell(\"\"\"When the user requests the cheapest business class round trip (or to book flights as part of such a request):\n1. For each flight segment required by the request, search all available flights (direct and one-stop) and select the *cheapest available business class flight* for that segment on the required date.\n2. When listing flight options to the user, explicitly state which flight is the cheapest.\n3. When booking, use the cheapest flight selection you identified—do not use a more expensive flight (e.g., HAT021 when HAT100 is cheaper) for any segment.\n4. When calculating totals for the user, use the prices from the cheapest flight selection.\n5. If you have already searched flights and identified the cheapest option for a segment, re-use that cheapest flight when booking—do not re-select a more expensive flight by mistake.\"\"\")\nbooking_cheapest_business.if_true(select_cheapest_flights)",
+  "dag": {
+    "version": 1,
+    "applicability": "Airline customer service guidance",
+    "nodes": {
+      "1": {
+        "id": 1,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "updating_db",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to perform an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          2
+        ],
+        "false_branch": []
+      },
+      "10": {
+        "id": 10,
+        "predecessors": [
+          9
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "cabin_consistent",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Cabin class must remain the same across all flights in the same reservation; changing cabin for just one flight segment is not allowed."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "11": {
+        "id": 11,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "canceling",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to cancel a flight reservation OR upgrade a reservation's cabin class to make it eligible for cancellation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          12
+        ],
+        "false_branch": []
+      },
+      "12": {
+        "id": 12,
+        "predecessors": [
+          11
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "check_cancel_eligibility",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before calling the cancellation API OR upgrading a reservation to make it eligible for cancellation:\n1. Verify if the reservation is already eligible for cancellation without upgrade: no portion of the flight has been flown, and at least one of the following is true: booking made within last 24 hrs, flight cancelled by airline, business flight, or user has travel insurance with covered cancellation reason.\n2. If the user explicitly requests to upgrade a basic economy reservation to business then cancel it (and the upgrade is allowed: no flights flown, cabin can be changed without changing flights), do not refuse that request solely because the goal is to cancel—obtain explicit user confirmation for the upgrade and cancellation plan first.\n3. For any reservation being upgraded, keep the original flight numbers and dates—do not change the flights themselves, only the cabin class.\n4. The API does not check these rules for you, so you must make sure the rules apply before calling the API.\n5. Only proceed with cancellation if the reservation is *currently* eligible (or the user explicitly requested the upgrade to make it eligible, after confirming the plan).\n6. For a reservation with travel insurance, cancel it only if the user's stated reason is covered by the insurance (e.g., health or weather); do NOT cancel it for \"personal things\" or \"other\" reasons that are not covered."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "13": {
+        "id": 13,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "communicating",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to send a message to the user summarizing changes, confirmations, or results"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          14
+        ],
+        "false_branch": []
+      },
+      "14": {
+        "id": 14,
+        "predecessors": [
+          13
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "communicate_all",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language. Ensure all relevant information (including any specific numbers, amounts, or details required by the environment) is clearly communicated to the user in your summary messages."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "15": {
+        "id": 15,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "transferring",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to transfer the user to a human agent"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          16
+        ],
+        "false_branch": []
+      },
+      "16": {
+        "id": 16,
+        "predecessors": [
+          15
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "check_transfer_needed",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "You should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. If there are eligible reservations that can be cancelled (or other eligible actions that can be performed), first offer to perform those eligible actions and obtain user confirmation before considering transfer. Do not transfer solely because the user also requests ineligible actions; perform the eligible ones first."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "17": {
+        "id": 17,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "upgrading_for_travel",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to upgrade a reservation's cabin class for a valid travel reason (or for user-requested cancellation eligibility)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          18
+        ],
+        "false_branch": []
+      },
+      "18": {
+        "id": 18,
+        "predecessors": [
+          17
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "keep_original_flights",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When upgrading cabin class, keep the original flight numbers and dates—do not change the flights themselves, only the cabin class."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "19": {
+        "id": 19,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "requested_totals",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user has requested the total cost of one or more upcoming flights/reservations, or has asked about other upcoming flights and their total cost"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          20
+        ],
+        "false_branch": []
+      },
+      "2": {
+        "id": 2,
+        "predecessors": [
+          1
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "confirm_updates",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before executing any action that updates the booking database, list all proposed action details clearly and obtain explicit user confirmation (the user must reply 'yes' to proceed)."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "20": {
+        "id": 20,
+        "predecessors": [
+          19
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "communicate_totals",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When the user asks for information about upcoming flights (including totals, other upcoming flights, or flight costs):\n1. First collect and list *all* upcoming flights (exclude any with dates already passed) from the user's reservation list.\n2. Calculate and communicate both the initial total upcoming flight cost (before any cancellations/modifications) and the final total upcoming flight cost (after any cancellations/modifications) clearly to the user, using *only each reservation's total cost verbatim from get_reservation_details* for the sum; do not include past flights or use any prices other than the reservation's total cost.\n3. Ensure all numeric values (individual flight costs, initial total, final total, any intermediate totals, reservation totals) are communicated verbatim as they appear in tool results or calculations—do not omit, round, or modify them.\n4. If you previously calculated a specific total (e.g., 1628), make sure to include that exact number in your message to the user.\n5. When listing upcoming flights, include each reservation's total cost verbatim from get_reservation_details.\n6. When summing totals, show the exact sum of the verbatim reservation totals (e.g., 296 + 624 + 402 + 306 = 1628) and include that exact sum in your message.\n7. Do not skip communicating any numeric total that the user requested or that is relevant to the upcoming flight summary.\n8. If you have to search for additional flights to calculate a total, do that first before communicating the total to the user.\n9. Always double-check that you included all required numeric values in your summary message to avoid missing any (e.g., 1628)."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "21": {
+        "id": 21,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "transfer_for_insurance_question",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to transfer the user to a human agent solely because the user asked about travel insurance change fees or fee waivers, and there are still eligible actions to perform"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          22
+        ],
+        "false_branch": []
+      },
+      "22": {
+        "id": 22,
+        "predecessors": [
+          21
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "avoid_transfer_for_insurance",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Do not transfer the user to a human agent solely because the user asked about travel insurance change fees or fee waivers. First, perform all eligible actions (e.g., flight changes, cancellations, baggage updates) that are within your scope, and answer the user's question about fees directly using the available information. Only transfer to a human agent if the request is otherwise ineligible and no eligible actions remain."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "23": {
+        "id": 23,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "transfer_for_basic_economy",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to transfer the user to a human agent solely because the reservation is basic economy, but cancellation is eligible or cabin upgrade is possible for a valid travel reason or user request"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          24
+        ],
+        "false_branch": []
+      },
+      "24": {
+        "id": 24,
+        "predecessors": [
+          23
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "avoid_transfer_for_basic_economy",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Do not transfer the user to a human agent solely because the reservation is basic economy. If the reservation is eligible for cancellation (e.g., booked within last 24 hours, business flight, user has travel insurance with covered reason), offer to cancel it first. If the user wants to change flights and basic economy cannot be modified, offer to cancel and rebook (if eligible) or upgrade cabin for a valid travel reason first. If the user explicitly requests to upgrade basic economy to business then cancel (and the upgrade is allowed), do not refuse solely to prevent cancellation—obtain explicit confirmation first. Only transfer to a human agent if no eligible actions remain."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "25": {
+        "id": 25,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking_cheapest_business",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user has requested to book the cheapest business class round trip without changing dates, or to rebook after cancellation for that purpose"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          26
+        ],
+        "false_branch": []
+      },
+      "26": {
+        "id": 26,
+        "predecessors": [
+          25
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "select_cheapest_flights",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When the user requests the cheapest business class round trip (or to book flights as part of such a request):\n1. For each flight segment required by the request, search all available flights (direct and one-stop) and select the *cheapest available business class flight* for that segment on the required date.\n2. When listing flight options to the user, explicitly state which flight is the cheapest.\n3. When booking, use the cheapest flight selection you identified—do not use a more expensive flight (e.g., HAT021 when HAT100 is cheaper) for any segment.\n4. When calculating totals for the user, use the prices from the cheapest flight selection.\n5. If you have already searched flights and identified the cheapest option for a segment, re-use that cheapest flight when booking—do not re-select a more expensive flight by mistake."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "3": {
+        "id": 3,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "tool_called",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to call a tool"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          4
+        ],
+        "false_branch": []
+      },
+      "4": {
+        "id": 4,
+        "predecessors": [
+          3
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "single_tool_only",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Only make one tool call at a time. If you make a tool call, do not respond to the user simultaneously. If you respond to the user, do not make a tool call at the same time."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "5": {
+        "id": 5,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to book a new flight reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          7
+        ],
+        "false_branch": []
+      },
+      "6": {
+        "id": 6,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking_split",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user is requesting to split a booking into multiple separate reservations to use multiple certificates"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          8
+        ],
+        "false_branch": []
+      },
+      "7": {
+        "id": 7,
+        "predecessors": [
+          5
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "payment_limits",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When booking a flight: each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "8": {
+        "id": 8,
+        "predecessors": [
+          6
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_split_payment",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When booking multiple separate reservations: 1. Each individual reservation still must follow the per-reservation payment limits (max one certificate, one credit card, three gift cards). 2. List the payment breakdown clearly for each separate reservation before confirming the plan. 3. Always obtain explicit user confirmation for the full plan before booking any of the separate reservations."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "9": {
+        "id": 9,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "changing_cabin",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to change the cabin class for a reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          10
+        ],
+        "false_branch": []
+      }
+    }
+  }
+}

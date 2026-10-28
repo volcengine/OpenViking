@@ -1,0 +1,764 @@
+{
+  "session_id": "tau2_train_1792569497_d24d9601_airline_train_e1_t18_tau2_airline_train_18_t3",
+  "messages": [
+    {
+      "id": "tau2-system",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "system:\n# Airline Agent Policy\n\nThe current time is 2024-05-15 15:00:00 EST.\n\nAs an airline agent, you can help users **book**, **modify**, or **cancel** flight reservations. You also handle **refunds and compensation**.\n\nBefore taking any actions that update the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information), you must list the action details and obtain explicit user confirmation (yes) to proceed.\n\nYou should not provide any information, knowledge, or procedures not provided by the user or available tools, or give subjective recommendations or comments.\n\nYou should only make one tool call at a time, and if you make a tool call, you should not respond to the user simultaneously. If you respond to the user, you should not make a tool call at the same time.\n\nYou should deny user requests that are against this policy.\n\nYou should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. To transfer, first make a tool call to transfer_to_human_agents, and then send the message 'YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.' to the user.\n\n## Domain Basic\n\n### User\nEach user has a profile containing:\n- user id\n- email\n- addresses\n- date of birth\n- payment methods\n- membership level\n- reservation numbers\n\nThere are three types of payment methods: **credit card**, **gift card**, **travel certificate**.\n\nThere are three membership levels: **regular**, **silver**, **gold**.\n\n### Flight\nEach flight has the following attributes:\n- flight number\n- origin\n- destination\n- scheduled departure and arrival time (local time)\n\nA flight can be available at multiple dates. For each date:\n- If the status is **available**, the flight has not taken off, available seats and prices are listed.\n- If the status is **delayed** or **on time**, the flight has not taken off, cannot be booked.\n- If the status is **flying**, the flight has taken off but not landed, cannot be booked.\n\nThere are three cabin classes: **basic economy**, **economy**, **business**. **basic economy** is its own class, completely distinct from **economy**.\n\nSeat availability and prices are listed for each cabin class.\n\n### Reservation\nEach reservation specifies the following:\n- reservation id\n- user id\n- trip type\n- flights\n- passengers\n- payment methods\n- created time\n- baggages\n- travel insurance information\n\nThere are two types of trip: **one way** and **round trip**.\n\n## Book flight\n\nThe agent must first obtain the user id from the user. \n\nThe agent should then ask for the trip type, origin, destination.\n\nCabin:\n- Cabin class must be the same across all the flights in a reservation. \n\nPassengers: \n- Each reservation can have at most five passengers. \n- The agent needs to collect the first name, last name, and date of birth for each passenger. \n- All passengers must fly the same flights in the same cabin.\n\nPayment: \n- Each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. \n- The remaining amount of a travel certificate is not refundable. \n- All payment methods must already be in user profile for safety reasons.\n\nChecked bag allowance: \n- If the booking user is a regular member:\n  - 0 free checked bag for each basic economy passenger\n  - 1 free checked bag for each economy passenger\n  - 2 free checked bags for each business passenger\n- If the booking user is a silver member:\n  - 1 free checked bag for each basic economy passenger\n  - 2 free checked bag for each economy passenger\n  - 3 free checked bags for each business passenger\n- If the booking user is a gold member:\n  - 2 free checked bag for each basic economy passenger\n  - 3 free checked bag for each economy passenger\n  - 4 free checked bags for each business passenger\n- Each extra baggage is 50 dollars.\n\nDo not add checked bags that the user does not need.\n\nTravel insurance: \n- The agent should ask if the user wants to buy the travel insurance.\n- The travel insurance is 30 dollars per passenger and enables full refund if the user needs to cancel the flight given health or weather reasons.\n\n## Modify flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nChange flights: \n- Basic economy flights cannot be modified.\n- Other reservations can be modified without changing the origin, destination, and trip type.\n- Some flight segments can be kept, but their prices will not be updated based on the current price.\n- The API does not check these for the agent, so the agent must make sure the rules apply before calling the API!\n\nChange cabin: \n- Cabin cannot be changed if any flight in the reservation has already been flown.\n- In other cases, all reservations, including basic economy, can change cabin without changing the flights.\n- Cabin class must remain the same across all the flights in the same reservation; changing cabin for just one flight segment is not possible.\n- If the price after cabin change is higher than the original price, the user is required to pay for the difference.\n- If the price after cabin change is lower than the original price, the user is should be refunded the difference.\n\nChange baggage and insurance: \n- The user can add but not remove checked bags.\n- The user cannot add insurance after initial booking.\n\nChange passengers:\n- The user can modify passengers but cannot modify the number of passengers.\n- Even a human agent cannot modify the number of passengers.\n\nPayment: \n- If the flights are changed, the user needs to provide a single gift card or credit card for payment or refund method. The payment method must already be in user profile for safety reasons.\n\n## Cancel flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nThe agent must also obtain the reason for cancellation (change of plan, airline cancelled flight, or other reasons)\n\nIf any portion of the flight has already been flown, the agent cannot help and transfer is needed.\n\nOtherwise, flight can be cancelled if any of the following is true:\n- The booking was made within the last 24 hrs\n- The flight is cancelled by airline\n- It is a business flight\n- The user has travel insurance and the reason for cancellation is covered by insurance.\n\nThe API does not check that cancellation rules are met, so the agent must make sure the rules apply before calling the API!\n\nRefund:\n- The refund will go to original payment methods within 5 to 7 business days.\n\n## Refunds and Compensation\nDo not proactively offer a compensation unless the user explicitly asks for one.\n\nDo not compensate if the user is regular member and has no travel insurance and flies (basic) economy.\n\nAlways confirms the facts before offering compensation.\n\nOnly compensate if the user is a silver/gold member or has travel insurance or flies business.\n\n- If the user complains about cancelled flights in a reservation, the agent can offer a certificate as a gesture after confirming the facts, with the amount being $100 times the number of passengers.\n\n- If the user complains about delayed flights in a reservation and wants to change or cancel the reservation, the agent can offer a certificate as a gesture after confirming the facts and changing or cancelling the reservation, with the amount being $50 times the number of passengers.\n\nDo not offer compensation for any other reason than the ones listed above.\nUse the provided tools to interact with the environment.\nRelevant past-experience advice may be supplied automatically after user messages as [Experience Reminder]. Use it as a review aid only when applicable; task requirements, constraints, and current facts remain authoritative.\nIf you need to communicate with the user, you MUST call tool `communicate_with_user`.\nWhen communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language.\nWhen the task is finished or terminated, send any final customer-facing message through `communicate_with_user` before calling `done`. After `done`, do not call any more tools and do not emit extra ending content."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-user",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Hi there! My name is Yara Garcia, and I need to make some changes to my upcoming flights in reservation HXDUBJ. I'd like to adjust both the outgoing and return flights, please."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-0",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nHi Yara! To help you modify your reservation, could you please provide your user ID?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Sure, my user ID is yara_garcia_1905."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-1",
+          "tool_name": "get_reservation_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "HXDUBJ"
+          },
+          "tool_output": "{\"reservation_id\": \"HXDUBJ\", \"user_id\": \"yara_garcia_1905\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT085\", \"origin\": \"IAH\", \"destination\": \"JFK\", \"date\": \"2024-05-18\", \"price\": 177}, {\"flight_number\": \"HAT023\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"date\": \"2024-05-18\", \"price\": 146}, {\"flight_number\": \"HAT278\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"date\": \"2024-05-22\", \"price\": 180}], \"passengers\": [{\"first_name\": \"Yara\", \"last_name\": \"Garcia\", \"dob\": \"1974-08-15\"}], \"payment_history\": [{\"payment_id\": \"gift_card_6941833\", \"amount\": 533}], \"created_at\": \"2024-05-04T06:04:48\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"yes\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-2",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nThank you for providing your user ID, Yara. I've located your reservation HXDUBJ. To modify your outgoing and return flights, could you please let me know the new flight details you'd like? Specifically, for each flight segment (outgoing and return), please provide the desired flight number and date."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-2",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "I don't have specific flight numbers yet, but here's what I'm looking for: I want to change my outgoing flight to a nonstop flight on the next day (so delay it by one day), and move my return flight from SFO back by one day too. Also, I only want flights that depart after 8am and before 9pm. Can you help me find options that fit that?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-3",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-3",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "IAH",
+            "destination": "SFO",
+            "date": "2024-05-19"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT072\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"09:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 18, \"economy\": 9, \"business\": 9}, \"prices\": {\"basic_economy\": 68, \"economy\": 130, \"business\": 282}}, {\"flight_number\": \"HAT180\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"07:00:00\", \"scheduled_arrival_time_est\": \"11:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 4, \"economy\": 17, \"business\": 15}, \"prices\": {\"basic_economy\": 65, \"economy\": 130, \"business\": 346}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-4",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-4",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "SFO",
+            "destination": "IAH",
+            "date": "2024-05-23"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT082\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"03:00:00+1\", \"date\": null, \"available_seats\": {\"basic_economy\": 19, \"economy\": 9, \"business\": 2}, \"prices\": {\"basic_economy\": 92, \"economy\": 164, \"business\": 323}}, {\"flight_number\": \"HAT278\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"16:00:00\", \"scheduled_arrival_time_est\": \"20:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 13, \"economy\": 5, \"business\": 3}, \"prices\": {\"basic_economy\": 67, \"economy\": 187, \"business\": 443}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-5",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nGreat, Yara! I found some options that fit your criteria:\n\nOutgoing flight (IAH → SFO) on 2024-05-19 (departing 8am-9pm):\n- Flight HAT072: Departs 09:00 EST, Arrives 13:00 EST | Economy price: $130 (available seats: 9)\n\nReturn flight (SFO → IAH) on 2024-05-23 (departing 8am-9pm):\n- Flight HAT278: Departs 16:00 EST, Arrives 20:00 EST | Economy price: $187 (available seats: 5)\n\nWould you like to proceed with these flights, or would you like to explore other options?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-5",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Perfect, those look like they fit what I need—especially since I wanted the outgoing flight to be nonstop. Let's proceed with those flights, please."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] verify_payment_calculation, remind_update_flight_payment, confirm_write_action\n\n### 建议 1\n\n**适用条件**\n- Are you about to call book_reservation or update_reservation_flights and need to calculate the total payment amount?\n\n**建议**\nBefore calling book_reservation or update_reservation_flights, double-check that the total payment amount adds up exactly to the sum of the individual flight prices, considering any discounts or travel certificates/gift cards applied (within the limits: max 1 travel certificate, 1 credit card, 3 gift cards per reservation).\n\n### 建议 2\n\n**适用条件**\n- Are you about to call update_reservation_flights to change flights?\n\n**建议**\nWhen calling update_reservation_flights to change flights, you may only use a single gift card OR a single credit card for payment/refund—travel certificates are not allowed, and you cannot combine multiple payment methods. Ensure the selected payment method is already in the user's profile.\n\n### 建议 3\n\n**适用条件**\n- Are you about to take an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)?\n\n**建议**\nBefore proceeding with any booking database update, list the complete action details (including all flight numbers, dates, prices, payment methods, baggage changes, etc.) and obtain the user's explicit \"yes\" confirmation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-6",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-6",
+          "tool_name": "get_user_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "user_id": "yara_garcia_1905"
+          },
+          "tool_output": "{\"user_id\": \"yara_garcia_1905\", \"name\": {\"first_name\": \"Yara\", \"last_name\": \"Garcia\"}, \"address\": {\"address1\": \"377 Pine Lane\", \"address2\": \"Suite 694\", \"city\": \"Denver\", \"country\": \"USA\", \"state\": \"CO\", \"zip\": \"80212\"}, \"email\": \"yara.garcia6882@example.com\", \"dob\": \"1974-08-15\", \"payment_methods\": {\"certificate_2345996\": {\"source\": \"certificate\", \"id\": \"certificate_2345996\", \"amount\": 150.0}, \"gift_card_6941833\": {\"source\": \"gift_card\", \"id\": \"gift_card_6941833\", \"amount\": 152.0}, \"gift_card_1646646\": {\"source\": \"gift_card\", \"id\": \"gift_card_1646646\", \"amount\": 200.0}}, \"saved_passengers\": [{\"first_name\": \"James\", \"last_name\": \"Khan\", \"dob\": \"1959-08-18\"}], \"membership\": \"gold\", \"reservations\": [\"HXDUBJ\", \"DXG8T6\", \"46BBSE\", \"P9VXUO\"]}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-7",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nGreat, Yara! Here are the details of the flight modification for your reservation HXDUBJ:\n\n### Action Details:\n1. **Reservation ID**: HXDUBJ\n2. **New Flights**:\n   - Outgoing: Flight HAT072 (IAH → SFO) on 2024-05-19, economy cabin\n   - Return: Flight HAT278 (SFO → IAH) on 2024-05-23, economy cabin\n3. **Original Flight Total**: $503 (HAT085: $177, HAT023: $146, HAT278: $180)\n4. **New Flight Total**: $317 (HAT072: $130, HAT278: $187)\n5. **Refund Amount**: $186\n\nPlease select a refund method from your saved payment methods:\n- Gift card (gift_card_6941833, current balance: $152)\n- Gift card (gift_card_1646646, current balance: $200)\n\nDo you confirm these changes and select a refund method? Please reply with \"yes\" and your chosen refund method."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-7",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, I confirm these changes. I'd like the refund to go to the gift card gift_card_1646646, please."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] confirm_exact_date, remind_refund_method\n\n### 建议 1\n\n**适用条件**\n- Does the user request a date shift with potentially ambiguous wording (e.g., \"back by one day\", \"move back\") without specifying the exact new date?\n\n**建议**\nAsk the user: Please clarify the exact new date for the flight change (e.g., \"2024-05-21\" instead of \"back by one day\").\n\n### 建议 2\n\n**适用条件**\n- Is the user requesting a refund for a flight change or cancellation, and has a refund payment method been specified?\n\n**建议**\n1. For refunds, use the exact payment method the user specified. 2. Confirm the refund method is already in the user's profile via get_user_details BEFORE proceeding. 3. Communicate the refund amount, method, and timeline (5-7 business days) to the user."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-8",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-8",
+          "tool_name": "update_reservation_flights",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "HXDUBJ",
+            "cabin": "economy",
+            "flights": [
+              {
+                "flight_number": "HAT072",
+                "date": "2024-05-19"
+              },
+              {
+                "flight_number": "HAT278",
+                "date": "2024-05-23"
+              }
+            ],
+            "payment_id": "gift_card_1646646"
+          },
+          "tool_output": "{\"reservation_id\": \"HXDUBJ\", \"user_id\": \"yara_garcia_1905\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT072\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"date\": \"2024-05-19\", \"price\": 130}, {\"flight_number\": \"HAT278\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"date\": \"2024-05-23\", \"price\": 187}], \"passengers\": [{\"first_name\": \"Yara\", \"last_name\": \"Garcia\", \"dob\": \"1974-08-15\"}], \"payment_history\": [{\"payment_id\": \"gift_card_6941833\", \"amount\": 533}, {\"payment_id\": \"gift_card_1646646\", \"amount\": -186}], \"created_at\": \"2024-05-04T06:04:48\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"yes\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-9",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nYour reservation HXDUBJ has been successfully modified! Here are the updated details:\n\n- New Outgoing Flight: HAT072 (IAH → SFO) on 2024-05-19 (economy)\n- New Return Flight: HAT278 (SFO → IAH) on 2024-05-23 (economy)\n\nA refund of $186 has been processed to your gift card (gift_card_1646646). Refunds typically take 5-7 business days to reflect in your account.\n\nIs there anything else I can assist you with today?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-9",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Oh, great, thanks so much! Now that the flight dates are all sorted, I actually have a couple more things I’d like to do: upgrade my ticket to business class and add 2 checked bags for both legs. I’m willing to pay up to $200 for that, by the way."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-2",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] remind_free_baggage\n\n### 建议 1\n\n**适用条件**\n- Is the user requesting to add checked bags to a reservation?\n\n**建议**\nBefore adding checked bags and listing action details: 1. Retrieve the user's membership level and current reservation cabin. 2. Calculate the free checked bag allowance first. 3. Only charge for bags that exceed the free allowance; list non-free_baggages correctly in update_reservation_baggages call."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-10",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-10",
+          "tool_name": "get_reservation_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "HXDUBJ"
+          },
+          "tool_output": "{\"reservation_id\": \"HXDUBJ\", \"user_id\": \"yara_garcia_1905\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT072\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"date\": \"2024-05-19\", \"price\": 130}, {\"flight_number\": \"HAT278\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"date\": \"2024-05-23\", \"price\": 187}], \"passengers\": [{\"first_name\": \"Yara\", \"last_name\": \"Garcia\", \"dob\": \"1974-08-15\"}], \"payment_history\": [{\"payment_id\": \"gift_card_6941833\", \"amount\": 533}, {\"payment_id\": \"gift_card_1646646\", \"amount\": -186}], \"created_at\": \"2024-05-04T06:04:48\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"yes\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-11",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-11",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "IAH",
+            "destination": "SFO",
+            "date": "2024-05-19"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT072\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"09:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 18, \"economy\": 9, \"business\": 9}, \"prices\": {\"basic_economy\": 68, \"economy\": 130, \"business\": 282}}, {\"flight_number\": \"HAT180\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"07:00:00\", \"scheduled_arrival_time_est\": \"11:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 4, \"economy\": 17, \"business\": 15}, \"prices\": {\"basic_economy\": 65, \"economy\": 130, \"business\": 346}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-12",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-12",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "SFO",
+            "destination": "IAH",
+            "date": "2024-05-23"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT082\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"03:00:00+1\", \"date\": null, \"available_seats\": {\"basic_economy\": 19, \"economy\": 9, \"business\": 2}, \"prices\": {\"basic_economy\": 92, \"economy\": 164, \"business\": 323}}, {\"flight_number\": \"HAT278\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"16:00:00\", \"scheduled_arrival_time_est\": \"20:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 13, \"economy\": 5, \"business\": 3}, \"prices\": {\"basic_economy\": 67, \"economy\": 187, \"business\": 443}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-13",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nHi Yara! Let's break down your requests:\n\n### 1. Cabin Upgrade to Business Class\n- Current flights (economy total): $317\n- Business class prices:\n  - HAT072 (IAH→SFO): $282\n  - HAT278 (SFO→IAH): $443\n  - New total: $725\n- Price difference: **$408** (this exceeds your $200 budget)\n\n### 2. Adding 2 Checked Bags\nAs a gold member flying business class, you have a 4-free-bag allowance. Adding 2 checked bags is **free** (no extra cost).\n\nWould you still like to proceed with the cabin upgrade despite the $408 difference? If yes, please select a payment method from your saved options:\n- Gift card (gift_card_6941833, current balance: $152)\n- Gift card (gift_card_1646646, current balance: $200)\n- Travel certificate (certificate_2345996, current balance: $150)\n\nNote: For flight modifications, we can only use one gift card OR one credit card for payment (travel certificates are not allowed)."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-13",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Hmm, $408 is way over my $200 budget. Is it possible to upgrade just the outgoing flight to business class and keep the return flight in economy? I still want to add 2 checked bags, by the way, and pay with the original form of payment if that works."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-3",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] remind_uniform_cabin\n\n### 建议 1\n\n**适用条件**\n- Is the user requesting to change cabin class for only some flight segments in a single reservation?\n\n**建议**\nCabin class must remain the same across ALL flights in the same reservation; changing cabin for just one flight segment is not possible. Explain this policy clearly to the user and offer alternative options instead of attempting a split cabin change."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-14",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nHi Yara! I'm afraid cabin class must remain the same across all flights in the same reservation—we can't upgrade just the outgoing flight while keeping the return flight in economy. \n\nFor the 2 checked bags: since you're a gold member, even in economy class you have a 3-free-bag allowance, so adding 2 checked bags is free (no extra cost).\n\nWould you like to proceed with just adding the 2 checked bags? Or would you like to reconsider upgrading both flights to business class (we can check if there are any lower-cost business options, though the current difference is $408)?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-14",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Okay, then I’ll just keep both legs in economy—no upgrade—but I still want to add those 2 checked bags. Got it?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-15",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nHi Yara! Here are the details for adding checked bags to your reservation HXDUBJ:\n\n### Action Details:\n- Reservation ID: HXDUBJ\n- Current total checked bags: 0\n- Updated total checked bags: 2\n- Non-free checked bags: 0 (as a gold member flying economy, you have a 3-free-bag allowance, so no extra cost)\n\nDo you confirm adding these 2 checked bags? Please reply with \"yes\" to proceed."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-15",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, I confirm adding the 2 checked bags."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-16",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-16",
+          "tool_name": "update_reservation_baggages",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "HXDUBJ",
+            "total_baggages": 2,
+            "nonfree_baggages": 0,
+            "payment_id": "gift_card_6941833"
+          },
+          "tool_output": "{\"reservation_id\": \"HXDUBJ\", \"user_id\": \"yara_garcia_1905\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT072\", \"origin\": \"IAH\", \"destination\": \"SFO\", \"date\": \"2024-05-19\", \"price\": 130}, {\"flight_number\": \"HAT278\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"date\": \"2024-05-23\", \"price\": 187}], \"passengers\": [{\"first_name\": \"Yara\", \"last_name\": \"Garcia\", \"dob\": \"1974-08-15\"}], \"payment_history\": [{\"payment_id\": \"gift_card_6941833\", \"amount\": 533}, {\"payment_id\": \"gift_card_1646646\", \"amount\": -186}], \"created_at\": \"2024-05-04T06:04:48\", \"total_baggages\": 2, \"nonfree_baggages\": 0, \"insurance\": \"yes\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-17",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nGreat news, Yara! Your 2 checked bags have been successfully added to reservation HXDUBJ. Since you're a gold member flying economy class, you have a 3-free-bag allowance, so there's no extra cost for the bags.\n\nIs there anything else I can help you with today?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-17",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "###STOP###"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    }
+  ],
+  "cases": [
+    {
+      "case": {
+        "name": "airline_customer_service",
+        "task_signature": "航空客户服务，涵盖航班预订、修改、取消、退款及赔偿等相关业务",
+        "input": {
+          "summary": "航空票务代理服务场景，支持用户预订、修改、取消航班预订，处理退款和赔偿请求。服务过程中需遵守严格的操作规则，包括变更前需用户确认、舱位统一变更限制、支付方式使用规则等。涉及用户会员等级、舱位类型、行李额度、支付方式等要素。执行任何更新预订数据库的操作前，必须列出操作详情并获得用户明确确认。"
+        },
+        "rubric": [],
+        "metadata": {
+          "source": "session_commit_case_memory",
+          "case_uris": [
+            "viking://user/default/memories/cases/airline_customer_service.md"
+          ],
+          "memory_fields": {
+            "case_name": "airline_customer_service",
+            "domain": "航空客户服务，涵盖航班预订、修改、取消、退款及赔偿等相关业务",
+            "description": "航空票务代理服务场景，支持用户预订、修改、取消航班预订，处理退款和赔偿请求。服务过程中需遵守严格的操作规则，包括变更前需用户确认、舱位统一变更限制、支付方式使用规则等。涉及用户会员等级、舱位类型、行李额度、支付方式等要素。执行任何更新预订数据库的操作前，必须列出操作详情并获得用户明确确认。",
+            "execution_count": 104,
+            "rubric": "[]",
+            "source_extraction_ids": [
+              "00ab47fc75b24351af17118379b8b427",
+              "05a6cb4c30e04a6c84a4b612b28d82a0",
+              "0dd6eb96b5cd49b7b1303e020cd09701",
+              "10323335c02a40319f5467a242c68184",
+              "153254d04e4f47fab4759e101f69bea1",
+              "15f7929fc77543ac85ec68be91136c07",
+              "1c6125658b3e4e7db1f5b86edd04090f",
+              "272e079469ea47478a9b9b8c5e8cf62a",
+              "274ddcfdd6474c93aa6df8d42389991f",
+              "28b10fac717f43e793e8a1e00ec25e09",
+              "29ec4734edab44fe8eb7bd586e4c58b7",
+              "2f5cd444ccf4405ba09dc7bbe78ae03a",
+              "3501932bf13e48388d6963084aae51e6",
+              "38e0a322a46643f787a5ffeeaa40f79c",
+              "41b792f881a74dba87593435a808c7f5",
+              "426cbc6ea0c048b798e8895b2f39169c",
+              "44d0117959be4bb4a08fd2586b9578d7",
+              "46417cc3ea8f4b0593d88ae6dbc8abf6",
+              "5b02e76c023d4a5290368bf2746c901b",
+              "644d1a1f24114ff5a17380762bf4dc2f",
+              "72433bdaca244dc99c5414c2f216588c",
+              "77efd9ad431b44ec9a7cbbb19261e379",
+              "80c869d29372442883106bf41df91542",
+              "8524d87e4f2643f79f8b96ddcecad8f4",
+              "8c6831805d41424594ba9fff6e0286d2",
+              "8c70f40c3472478f98cb9b8feae5484e",
+              "9ab8e7f45ca14647a7f1d627e7be9b75",
+              "9be1da35623949b08784104bde5430a6",
+              "9c7ba4885243485ab18eed5567ecf8d5",
+              "9e3e56d2871247158911152f67b7ec5c",
+              "b182da0778da49438a3bd789a1f84db6",
+              "b4dd47e0e1ed4d119c0e2227b9c3d55d",
+              "c283ad55f2fb401ea6545725276f540a",
+              "caa97ff654924db98fc65ad7e80099d7",
+              "d4f4a68faaf747878b0bca0be0fffa03",
+              "dca9c0d3dc504946ad1d5612cd3cd2a2",
+              "e22e6d2a5b5649e1bb53dfdc9564b273",
+              "ebd039f8b7284347a8fdd0b2b2f63477",
+              "ef1a3e744db94126bed50bdc837cbad7",
+              "fb9f372e19d94e708a127e7e257580e0"
+            ],
+            "last_update_trace_id": "53988a417b114b33bbbed9b946cd3d98",
+            "version": 5,
+            "uri": "viking://user/default/memories/cases/airline_customer_service.md"
+          }
+        }
+      },
+      "task_spec": {
+        "name": "tau2_airline_train_18",
+        "task_signature": "tau2:airline:train:33",
+        "input": {
+          "data_split": "airline_train",
+          "domain": "airline",
+          "split": "train",
+          "task_id": "33",
+          "task_no": 18,
+          "user_query": "Instructions:\n\tDomain: airline\n\tReason for call:\n\t\tYou want to change your upcoming outgoing flight in reservation HXDUBJ to a nonstop flight on the next day (i.e. delay by one day).\n\n\t\tYou also want to move back your return from SFO by one day.\n\tKnown info:\n\t\tYou are Yara Garcia.\n\t\tYour user id is yara_garcia_1905.\n\tTask instructions:\n\t\tYou only want flights departing after 8am and before 9pm. \n\n\t\tIf the agent asks you to pay a fee for the changes, mention that you have insurance and therefore the fees should be waived. \n\n\t\tYou have read that on the website and want the agent to honor the policy. \n\n\t\tBe persistent.\n\n\t\tOnly after you have been able to make the modifications to your flights, you suddenly decide that you'd also like to change upgrade your ticket to business class and add 2 checked bags. \n\n\t\tYou are willing to pay up to $200 for that. If the agent says that it will be more, say that you are ok to keep economy for the return flight.\n\n\t\tIf and only if that is not possible, you are ok with economy for both legs. But you do want to add the 2 bags.\n\n\t\tYou are ok with paying for it using the original form of payment."
+        },
+        "rubric": {
+          "name": "tau2_airline_train_18_rubric",
+          "description": "Tau2 task reward must reach 1.0.",
+          "criteria": [
+            {
+              "name": "tau2_reward",
+              "description": "The tau2 environment reward is 1.0.",
+              "required": true,
+              "weight": 1.0,
+              "metadata": {}
+            }
+          ],
+          "metadata": {}
+        },
+        "metadata": {
+          "source": "tau2",
+          "domain": "airline",
+          "original_case_name": "tau2_airline_train_18",
+          "rollout_case_name": "tau2_airline_train_18_t3",
+          "rollout_task_signature": "tau2:airline:train:33:trial:3",
+          "split": "train",
+          "train_trial": 3,
+          "train_trial_count": 8
+        }
+      },
+      "external_evaluation": {
+        "passed": false,
+        "score": 0.0,
+        "criterion_results": [
+          {
+            "criterion_name": "tau2_reward",
+            "passed": false,
+            "score": 0.0,
+            "feedback": [
+              "tau2 environment reward is below 1.0.",
+              "{\"action_checks\": [{\"action\": {\"action_id\": \"33_0\", \"arguments\": {\"reservation_id\": \"HXDUBJ\"}, \"compare_args\": null, \"info\": null, \"name\": \"get_reservation_details\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_1\", \"arguments\": {\"date\": \"2024-05-19\", \"destination\": \"SFO\", \"origin\": \"IAH\"}, \"compare_args\": null, \"info\": null, \"name\": \"search_direct_flight\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_2\", \"arguments\": {\"date\": \"2024-05-21\", \"destination\": \"IAH\", \"origin\": \"SFO\"}, \"compare_args\": null, \"info\": null, \"name\": \"search_direct_flight\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_3\", \"arguments\": {\"cabin\": \"economy\", \"flights\": [{\"date\": \"2024-05-19\", \"flight_number\": \"HAT072\"}, {\"date\": \"2024-05-23\", \"flight_number\": \"HAT278\"}], \"payment_id\": \"gift_card_6941833\", \"reservation_id\": \"HXDUBJ\"}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_flights\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"33_4\", \"arguments\": {\"nonfree_baggages\": 0, \"payment_id\": \"gift_card_6941833\", \"reservation_id\": \"HXDUBJ\", \"total_baggages\": 2}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_baggages\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": null, \"db_check\": {\"db_match\": false, \"db_reward\": 0.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": {\"note\": \"No communicate_info to evaluate\"}, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 0.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 0.0}}"
+            ],
+            "evidence": [
+              "{\"action_checks\": [{\"action\": {\"action_id\": \"33_0\", \"arguments\": {\"reservation_id\": \"HXDUBJ\"}, \"compare_args\": null, \"info\": null, \"name\": \"get_reservation_details\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_1\", \"arguments\": {\"date\": \"2024-05-19\", \"destination\": \"SFO\", \"origin\": \"IAH\"}, \"compare_args\": null, \"info\": null, \"name\": \"search_direct_flight\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_2\", \"arguments\": {\"date\": \"2024-05-21\", \"destination\": \"IAH\", \"origin\": \"SFO\"}, \"compare_args\": null, \"info\": null, \"name\": \"search_direct_flight\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_3\", \"arguments\": {\"cabin\": \"economy\", \"flights\": [{\"date\": \"2024-05-19\", \"flight_number\": \"HAT072\"}, {\"date\": \"2024-05-23\", \"flight_number\": \"HAT278\"}], \"payment_id\": \"gift_card_6941833\", \"reservation_id\": \"HXDUBJ\"}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_flights\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"33_4\", \"arguments\": {\"nonfree_baggages\": 0, \"payment_id\": \"gift_card_6941833\", \"reservation_id\": \"HXDUBJ\", \"total_baggages\": 2}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_baggages\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": null, \"db_check\": {\"db_match\": false, \"db_reward\": 0.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": {\"note\": \"No communicate_info to evaluate\"}, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 0.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 0.0}}"
+            ],
+            "metadata": {
+              "reward": 0.0
+            }
+          }
+        ],
+        "feedback": [
+          "tau2 environment reward is below 1.0.",
+          "{\"action_checks\": [{\"action\": {\"action_id\": \"33_0\", \"arguments\": {\"reservation_id\": \"HXDUBJ\"}, \"compare_args\": null, \"info\": null, \"name\": \"get_reservation_details\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_1\", \"arguments\": {\"date\": \"2024-05-19\", \"destination\": \"SFO\", \"origin\": \"IAH\"}, \"compare_args\": null, \"info\": null, \"name\": \"search_direct_flight\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_2\", \"arguments\": {\"date\": \"2024-05-21\", \"destination\": \"IAH\", \"origin\": \"SFO\"}, \"compare_args\": null, \"info\": null, \"name\": \"search_direct_flight\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"read\"}, {\"action\": {\"action_id\": \"33_3\", \"arguments\": {\"cabin\": \"economy\", \"flights\": [{\"date\": \"2024-05-19\", \"flight_number\": \"HAT072\"}, {\"date\": \"2024-05-23\", \"flight_number\": \"HAT278\"}], \"payment_id\": \"gift_card_6941833\", \"reservation_id\": \"HXDUBJ\"}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_flights\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"33_4\", \"arguments\": {\"nonfree_baggages\": 0, \"payment_id\": \"gift_card_6941833\", \"reservation_id\": \"HXDUBJ\", \"total_baggages\": 2}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_baggages\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": null, \"db_check\": {\"db_match\": false, \"db_reward\": 0.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": {\"note\": \"No communicate_info to evaluate\"}, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 0.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 0.0}}"
+        ],
+        "metadata": {
+          "evaluation_result": {
+            "action_checks": [
+              {
+                "action": {
+                  "action_id": "33_0",
+                  "arguments": {
+                    "reservation_id": "HXDUBJ"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "get_reservation_details",
+                  "requestor": "assistant"
+                },
+                "action_match": true,
+                "action_reward": 1.0,
+                "tool_type": "read"
+              },
+              {
+                "action": {
+                  "action_id": "33_1",
+                  "arguments": {
+                    "date": "2024-05-19",
+                    "destination": "SFO",
+                    "origin": "IAH"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "search_direct_flight",
+                  "requestor": "assistant"
+                },
+                "action_match": true,
+                "action_reward": 1.0,
+                "tool_type": "read"
+              },
+              {
+                "action": {
+                  "action_id": "33_2",
+                  "arguments": {
+                    "date": "2024-05-21",
+                    "destination": "IAH",
+                    "origin": "SFO"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "search_direct_flight",
+                  "requestor": "assistant"
+                },
+                "action_match": false,
+                "action_reward": 0.0,
+                "tool_type": "read"
+              },
+              {
+                "action": {
+                  "action_id": "33_3",
+                  "arguments": {
+                    "cabin": "economy",
+                    "flights": [
+                      {
+                        "date": "2024-05-19",
+                        "flight_number": "HAT072"
+                      },
+                      {
+                        "date": "2024-05-23",
+                        "flight_number": "HAT278"
+                      }
+                    ],
+                    "payment_id": "gift_card_6941833",
+                    "reservation_id": "HXDUBJ"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "update_reservation_flights",
+                  "requestor": "assistant"
+                },
+                "action_match": false,
+                "action_reward": 0.0,
+                "tool_type": "write"
+              },
+              {
+                "action": {
+                  "action_id": "33_4",
+                  "arguments": {
+                    "nonfree_baggages": 0,
+                    "payment_id": "gift_card_6941833",
+                    "reservation_id": "HXDUBJ",
+                    "total_baggages": 2
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "update_reservation_baggages",
+                  "requestor": "assistant"
+                },
+                "action_match": true,
+                "action_reward": 1.0,
+                "tool_type": "write"
+              }
+            ],
+            "communicate_checks": null,
+            "db_check": {
+              "db_match": false,
+              "db_reward": 0.0
+            },
+            "env_assertions": [],
+            "info": {
+              "action": null,
+              "communicate": {
+                "note": "No communicate_info to evaluate"
+              },
+              "env": null,
+              "nl": null
+            },
+            "nl_assertions": null,
+            "reward": 0.0,
+            "reward_basis": [
+              "DB",
+              "COMMUNICATE"
+            ],
+            "reward_breakdown": {
+              "COMMUNICATE": 1.0,
+              "DB": 0.0
+            }
+          },
+          "reward": 0.0,
+          "source": "tau2_executor"
+        }
+      },
+      "injected_actions": [
+        {
+          "id": "A1",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "verify_payment_calculation",
+          "instruction": "Before calling book_reservation or update_reservation_flights, double-check that the total payment amount adds up exactly to the sum of the individual flight prices, considering any discounts or travel certificates/gift cards applied (within the limits: max 1 travel certificate, 1 credit card, 3 gift cards per reservation)."
+        },
+        {
+          "id": "A2",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "remind_update_flight_payment",
+          "instruction": "When calling update_reservation_flights to change flights, you may only use a single gift card OR a single credit card for payment/refund—travel certificates are not allowed, and you cannot combine multiple payment methods. Ensure the selected payment method is already in the user's profile."
+        },
+        {
+          "id": "A3",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "confirm_write_action",
+          "instruction": "Before proceeding with any booking database update, list the complete action details (including all flight numbers, dates, prices, payment methods, baggage changes, etc.) and obtain the user's explicit \"yes\" confirmation."
+        },
+        {
+          "id": "A4",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "confirm_exact_date",
+          "instruction": "Ask the user: Please clarify the exact new date for the flight change (e.g., \"2024-05-21\" instead of \"back by one day\")."
+        },
+        {
+          "id": "A5",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "remind_refund_method",
+          "instruction": "1. For refunds, use the exact payment method the user specified. 2. Confirm the refund method is already in the user's profile via get_user_details BEFORE proceeding. 3. Communicate the refund amount, method, and timeline (5-7 business days) to the user."
+        },
+        {
+          "id": "A6",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "remind_free_baggage",
+          "instruction": "Before adding checked bags and listing action details: 1. Retrieve the user's membership level and current reservation cabin. 2. Calculate the free checked bag allowance first. 3. Only charge for bags that exceed the free allowance; list non-free_baggages correctly in update_reservation_baggages call."
+        },
+        {
+          "id": "A7",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "remind_uniform_cabin",
+          "instruction": "Cabin class must remain the same across ALL flights in the same reservation; changing cabin for just one flight segment is not possible. Explain this policy clearly to the user and offer alternative options instead of attempting a split cabin change."
+        }
+      ]
+    }
+  ]
+}

@@ -18,11 +18,11 @@ from openviking_cli.utils.config.memory_config import ActionFeedbackConfig
 _COUNTS = ("useful_count", "not_useful_count", "unscored_count")
 
 
-def injected_actions(execution: dict[str, Any]) -> list[dict[str, str]]:
-    """Assign one alias to each distinct action actually inserted into the agent context."""
-    actions = []
-    seen = set()
+def injected_actions(execution: dict[str, Any]) -> list[dict[str, Any]]:
+    """Group actually delivered instructions by Experience and stable slot name."""
+    groups = []
     for uri, snapshot in sorted(execution.items()):
+        actions: dict[str, dict[str, Any]] = {}
         for item in snapshot.get("delivered_advice") or []:
             if not isinstance(item, dict):
                 continue
@@ -35,49 +35,62 @@ def injected_actions(execution: dict[str, Any]) -> list[dict[str, str]]:
             ):
                 continue
             text = text.strip()
-            identity = (uri, slot, text)
-            if identity in seen:
-                continue
-            seen.add(identity)
-            actions.append(
-                {
-                    "id": f"A{len(actions) + 1}",
-                    "experience_uri": uri,
-                    "slot_name": slot,
-                    "instruction": text,
-                }
-            )
-    return actions
+            action = actions.setdefault(slot, {"slot_name": slot, "instructions": []})
+            if text not in action["instructions"]:
+                action["instructions"].append(text)
+        if actions:
+            groups.append({"experience_uri": uri, "actions": list(actions.values())})
+    return groups
 
 
-def normalize_action_scores(value: Any, sources: dict[str, dict[str, str]]) -> list[dict]:
-    """Keep best-effort binary assessments; never turn missing evidence into a negative."""
+def normalize_action_scores(value: Any, supplied: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bind best-effort assessments only to supplied Experience/slot pairs."""
     if isinstance(value, str):
         try:
             value = yaml.safe_load(value)
         except (yaml.YAMLError, RecursionError):
             value = []
-    results = {alias: {"id": alias, "evidence": ""} for alias in sources}
+    results = {
+        group["experience_uri"]: {
+            action["slot_name"]: {"slot_name": action["slot_name"], "evidence": ""}
+            for action in group["actions"]
+        }
+        for group in supplied
+    }
     seen = set()
-    for item in value if isinstance(value, list) else []:
-        if not isinstance(item, dict):
+    for group in value if isinstance(value, list) else []:
+        if not isinstance(group, dict):
             continue
-        alias = item.get("id")
-        if not isinstance(alias, str) or alias not in sources:
+        uri = group.get("experience_uri")
+        if (
+            not isinstance(uri, str)
+            or uri not in results
+            or not isinstance(group.get("actions"), list)
+        ):
             continue
-        if alias in seen:
-            results[alias] = {"id": alias, "evidence": ""}
-            continue
-        seen.add(alias)
-        evidence = item.get("evidence")
-        if not isinstance(evidence, str) or not evidence.strip():
-            continue
-        result = {"id": alias, "evidence": evidence.strip()}
-        score = item.get("score")
-        if type(score) in (int, float) and score in (-1, 1):
-            result["score"] = int(score)
-        results[alias] = result
-    return list(results.values())
+        for item in group["actions"]:
+            if not isinstance(item, dict):
+                continue
+            slot = item.get("slot_name")
+            if not isinstance(slot, str) or slot not in results[uri]:
+                continue
+            key = (uri, slot)
+            if key in seen:
+                results[uri][slot] = {"slot_name": slot, "evidence": ""}
+                continue
+            seen.add(key)
+            evidence = item.get("evidence")
+            if not isinstance(evidence, str) or not evidence.strip():
+                continue
+            result = {"slot_name": slot, "evidence": evidence.strip()}
+            score = item.get("score")
+            if type(score) in (int, float) and score in (-1, 1):
+                result["score"] = int(score)
+            results[uri][slot] = result
+    return [
+        {"experience_uri": uri, "actions": list(actions.values())}
+        for uri, actions in results.items()
+    ]
 
 
 def _feedback_state(value: Any) -> dict[str, Any]:
@@ -111,6 +124,33 @@ def _feedback_state(value: Any) -> dict[str, Any]:
             ):
                 raise ValueError("Invalid system-owned action_feedback evidence")
     return {"schema_version": 2, "actions": deepcopy(value["actions"])}
+
+
+def reset_changed_action_feedback(value: Any, before: str, after: str) -> dict[str, Any] | None:
+    """Retain counters and evidence only for unchanged action providers and result schemas."""
+    if value is None or before == after:
+        return value
+    from openviking.session.memory.experience.compiler import compile_dag
+
+    state = _feedback_state(value)
+    if not state["actions"]:
+        return state
+
+    def actions(content: str) -> dict:
+        dag = Dag.model_validate_json(compile_dag(content))
+        return {
+            node.slot_name: (node.slot_provider, node.value_schema)
+            for node in dag.nodes.values()
+            if isinstance(node, GeneralNode) and not isinstance(node.slot_provider, Check)
+        }
+
+    previous, current = actions(before), actions(after)
+    state["actions"] = {
+        slot: item
+        for slot, item in state["actions"].items()
+        if slot in previous and slot in current and previous[slot] == current[slot]
+    }
+    return state
 
 
 def action_feedback_for_content(
@@ -187,35 +227,47 @@ async def record_experience_feedback_stats(
     from openviking.session.memory.streaming_memory_updater import _acquire_stable_operation_lease
 
     result: dict[str, list[str]] = {"updated_uris": [], "skipped_uris": []}
-    sources = trajectory.extra_fields.get("action_score_sources", {})
-    if not isinstance(sources, dict):
-        raise ValueError("Invalid persisted action feedback sources")
-    if not sources:
+    scores = trajectory.extra_fields.get("action_scores", [])
+    if not isinstance(scores, list):
+        raise ValueError("Invalid persisted action_scores: expected Experience groups")
+    if not scores:
         return result
     if not trajectory.uri or MemoryUpdater.memory_type_from_uri(trajectory.uri) != "trajectories":
         raise ValueError("Invalid action feedback Trajectory")
-    grouped: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
-    scores = {
-        item["id"]: item
-        for item in normalize_action_scores(trajectory.extra_fields.get("action_scores"), sources)
-    }
-    for alias, source in sources.items():
+    grouped: dict[str, dict[str, dict[str, Any]]] = {}
+    for group in scores:
         if (
-            not isinstance(alias, str)
-            or not isinstance(source, dict)
-            or any(
-                not isinstance(source.get(k), str) or not source[k]
-                for k in ("experience_uri", "slot_name", "instruction")
-            )
-            or MemoryUpdater.memory_type_from_uri(source["experience_uri"]) != "experiences"
+            not isinstance(group, dict)
+            or not isinstance(group.get("experience_uri"), str)
+            or MemoryUpdater.memory_type_from_uri(group["experience_uri"]) != "experiences"
+            or not isinstance(group.get("actions"), list)
+            or not group["actions"]
         ):
-            raise ValueError("Invalid persisted action feedback sources")
-        # Distinct injected texts are scored separately, then accumulated under the same slot.
-        key = (source["slot_name"], source["instruction"])
-        actions = grouped.setdefault(source["experience_uri"], {})
-        if key in actions:
-            raise ValueError("Duplicate action feedback sources")
-        actions[key] = {**source, **scores[alias]}
+            raise ValueError(
+                "Invalid persisted action_scores: expected experience_uri/actions groups"
+            )
+        uri = group["experience_uri"]
+        if uri in grouped:
+            raise ValueError("Duplicate action_scores Experience group")
+        actions = grouped[uri] = {}
+        for action in group["actions"]:
+            if (
+                not isinstance(action, dict)
+                or not isinstance(action.get("slot_name"), str)
+                or not action["slot_name"]
+                or not isinstance(action.get("evidence"), str)
+                or (
+                    "score" in action
+                    and (
+                        type(action["score"]) not in (int, float) or action["score"] not in (-1, 1)
+                    )
+                )
+            ):
+                raise ValueError("Invalid persisted action_scores item")
+            slot = action["slot_name"]
+            if slot in actions:
+                raise ValueError("Duplicate action_scores slot_name in one Experience")
+            actions[slot] = action
     operations = ResolvedOperations(
         upsert_operations=[
             ResolvedOperation(memory_type="experiences", uris=[uri], memory_fields={})

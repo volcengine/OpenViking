@@ -429,3 +429,257 @@ async def test_shutdown_keeps_cleanup_logs_and_closes_session(tmp_path):
         assert result["status"] == "failed" and "shutdown" in result["error"]
         assert sessions[0].stream.closed
         assert "shutdown-cleanup" in Path(result["rollout_log_path"]).read_text()
+
+
+def test_log_failures_do_not_escape_when_stderr_is_also_unwritable(monkeypatch):
+    from types import SimpleNamespace
+
+    class UnwritableStream:
+        closed = False
+
+        def write(self, text):
+            raise OSError("No space left on device")
+
+        def close(self):
+            raise OSError("No space left on device")
+
+    monkeypatch.setattr(routing, "sys", SimpleNamespace(stderr=UnwritableStream()))
+    session = routing._SessionLog("unused.log", UnwritableStream(), redact_sensitive)
+    session.write("The log must not crash the rollout")
+    session.close()
+
+
+@pytest.mark.asyncio
+async def test_remote_collects_logs_into_separate_runs_then_releases_server_copies(tmp_path):
+    app = make_app(tmp_path, LoggingExecutor(), 2)
+    remotes = [
+        RemoteRolloutExecutor(
+            "http://test", poll_interval_seconds=0.001, rollout_log_dir=tmp_path / run / "logs"
+        )
+        for run in ("run-a", "run-b")
+    ]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        try:
+            rollouts = await asyncio.gather(
+                *(
+                    r._execute_one(client, case(), policy(), ExecutionContext("test"))
+                    for r in remotes
+                )
+            )
+            for remote, rollout in zip(remotes, rollouts, strict=True):
+                path = Path(rollout.metadata["rollout_log_path"])
+                assert path.parent == remote.rollout_log_dir
+                assert path.stat().st_mode & 0o777 == 0o600
+                assert "async-marker" in path.read_text()
+                assert "rollout completed" in path.read_text()
+                recorder = RolloutArtifactRecorder(run_dir=path.parent.parent)
+                recorder.record_rollout_completion(
+                    rollout=rollout, index=0, context=ExecutionContext("test")
+                )
+                status = next(path.parent.parent.rglob("status.json"))
+                assert json.loads(status.read_text())["rollout_log_path"] == str(path)
+            assert not list((tmp_path / "logs").glob("*.log"))
+        finally:
+            await app.router.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_remote_collects_failure_log_without_changing_failure(tmp_path):
+    class FailingExecutor:
+        async def execute(self, *args):
+            raise RuntimeError("api_key=do-not-leak")
+
+    app = make_app(tmp_path, FailingExecutor())
+    remote = RemoteRolloutExecutor(
+        "http://test", poll_interval_seconds=0.001, rollout_log_dir=tmp_path / "run" / "logs"
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        try:
+            with pytest.raises(RuntimeError, match="archived_rollout_log_path=") as error:
+                await remote._execute_one(client, case(), policy(), ExecutionContext("test"))
+            path = next(remote.rollout_log_dir.glob("*.log"))
+            assert str(path) in str(error.value)
+            assert "do-not-leak" not in str(error.value) + path.read_text()
+            assert "rollout execution failed" in path.read_text()
+            assert not list((tmp_path / "logs").glob("*.log"))
+        finally:
+            await app.router.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_log_endpoints_refuse_live_logs_and_symlinks_and_release_is_idempotent(tmp_path):
+    executor = WaitingExecutor()
+    app = make_app(tmp_path, executor)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        try:
+            accepted = (await client.post("/v1/rollouts/execute", json=payload())).json()
+            endpoint = f"/v1/rollouts/executions/{accepted['execution_id']}/log"
+            assert (await client.get(endpoint)).status_code == 409
+            assert (await client.delete(endpoint)).status_code == 409
+            await client.post(f"/v1/rollouts/executions/{accepted['execution_id']}/cancel")
+            await terminal(client, accepted["execution_id"])
+            path = Path(accepted["rollout_log_path"])
+            response = await client.get(endpoint)
+            assert response.status_code == 200 and "rollout started" in response.text
+            outside = tmp_path / "outside.log"
+            outside.write_text("private")
+            path.unlink()
+            path.symlink_to(outside)
+            assert (await client.get(endpoint)).status_code == 404
+            assert (await client.delete(endpoint)).status_code == 404
+            assert outside.read_text() == "private"
+            path.unlink()
+            path.write_text("safe")
+            assert (await client.delete(endpoint)).status_code == 200
+            assert (await client.delete(endpoint)).status_code == 200
+            assert (await client.get(endpoint)).status_code == 404
+            assert (await client.get("/v1/rollouts/executions/not-an-id/log")).status_code == 404
+        finally:
+            await app.router.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["download", "disk", "ack", "collect_timeout", "release_timeout"]
+)
+async def test_log_collection_failures_preserve_server_copy_and_remove_partial_files(
+    tmp_path, monkeypatch, caplog, failure
+):
+    from openviking.session.train.components import remote as module
+
+    monkeypatch.setattr(module.logger, "handlers", [*module.logger.handlers, caplog.handler])
+    methods = []
+    request_timeouts = []
+
+    class BrokenStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"partial\n"
+            raise httpx.ReadError("broken download")
+
+    async def handle(request):
+        methods.append(request.method)
+        request_timeouts.append(request.extensions["timeout"])
+        if request.method == "DELETE":
+            if failure == "release_timeout":
+                raise TimeoutError()
+            return httpx.Response(500)
+        if failure == "collect_timeout":
+            raise TimeoutError()
+        if failure == "download":
+            return httpx.Response(200, stream=BrokenStream())
+        return httpx.Response(200, content=b"complete\n" * 20_000)
+
+    if failure == "disk":
+
+        def disk_full(_fd):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(module.os, "fsync", disk_full)
+    remote = RemoteRolloutExecutor("http://test", rollout_log_dir=tmp_path / "logs")
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://test"
+    ) as client:
+        path = await remote._archive_log(client, "exec", case(), ExecutionContext("test"))
+    assert request_timeouts == [httpx.Timeout(600.0).as_dict()] * len(methods)
+    assert not list(tmp_path.rglob(".rollout-log-*"))
+    if failure in {"ack", "release_timeout"}:
+        assert methods == ["GET", "DELETE"]
+        assert Path(path).read_bytes() == b"complete\n" * 20_000
+    else:
+        assert methods == ["GET"]  # No acknowledgment after an incomplete download/write.
+        assert path is None
+        assert not list(tmp_path.rglob("*.log"))
+    if failure.endswith("_timeout"):
+        stage = failure.removesuffix("_timeout")
+        assert (
+            f"Could not collect/release rollout log exec: stage={stage} "
+            "timeout=600.0s error_type=TimeoutError error=''"
+        ) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_remote_timeout_collects_cleanup_log_before_raising(tmp_path):
+    class SlowExecutor:
+        async def execute(self, *args):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                loguru_logger.warning("cancel-cleanup-marker")
+
+    app = make_app(tmp_path, SlowExecutor())
+    remote = RemoteRolloutExecutor(
+        "http://test", execution_timeout_seconds=0.05, rollout_log_dir=tmp_path / "run" / "logs"
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        try:
+            with pytest.raises(TimeoutError, match="archived_rollout_log_path="):
+                await remote._execute_one(client, case(), policy(), ExecutionContext("test"))
+            assert "cancel-cleanup-marker" in next(remote.rollout_log_dir.glob("*.log")).read_text()
+            assert not list((tmp_path / "logs").glob("*.log"))
+        finally:
+            await app.router.shutdown()
+
+
+def test_default_log_staging_is_process_spool_not_shared_service_directory():
+    from openviking.session.train.components.dataset_service import _cleanup_spool_dir
+
+    app = create_dataset_service_app(
+        service_name="test",
+        make_case_loader=lambda *a: None,
+        make_rollout_executor=lambda *a: None,
+        enable_rollout_logging=True,
+    )
+    try:
+        assert app.state.rollout_log_dir == app.state.rollout_executions.spool_dir / "logs"
+    finally:
+        _cleanup_spool_dir(app.state.rollout_executions.spool_dir)
+
+
+@pytest.mark.asyncio
+async def test_cancelling_remote_execution_still_collects_log_and_propagates_cancel(tmp_path):
+    executor = WaitingExecutor()
+    app = make_app(tmp_path, executor)
+    remote = RemoteRolloutExecutor(
+        "http://test", rollout_log_dir=tmp_path / "run" / "logs", poll_interval_seconds=0.001
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        try:
+            task = asyncio.create_task(
+                remote._execute_one(client, case(), policy(), ExecutionContext("test"))
+            )
+            await asyncio.wait_for(asyncio.to_thread(executor.started.wait), 2)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert executor.cleaned.is_set()
+            assert "client_cancelled" in next(remote.rollout_log_dir.glob("*.log")).read_text()
+            assert not list((tmp_path / "logs").glob("*.log"))
+        finally:
+            await app.router.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_missing_log_does_not_create_empty_local_file_or_ack(tmp_path):
+    methods = []
+
+    async def handle(request):
+        methods.append(request.method)
+        return httpx.Response(404)
+
+    remote = RemoteRolloutExecutor("http://test", rollout_log_dir=tmp_path / "run" / "logs")
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://test"
+    ) as client:
+        assert await remote._archive_log(client, "exec", case(), ExecutionContext("test")) is None
+    assert methods == ["GET"]
+    assert not remote.rollout_log_dir.exists()

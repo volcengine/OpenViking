@@ -99,11 +99,10 @@ class EditRepairResult:
 
 
 class EditRepair:
-    """Repair each invalid Edit batch; ExtractLoop owns the retry limits."""
+    """Repair invalid Edit batches without thinking; ExtractLoop owns the retry limits."""
 
-    def __init__(self, vlm: Any, *, thinking: bool, max_output_tokens: int):
+    def __init__(self, vlm: Any, *, max_output_tokens: int):
         self.vlm = vlm
-        self.thinking = thinking
         self.max_output_tokens = max_output_tokens
 
     async def repair(
@@ -241,7 +240,7 @@ class EditRepair:
                     # Empty tools exposes no capabilities but keeps VLMResponse metadata.
                     tools=[],
                     tool_choice=None,
-                    thinking=self.thinking,
+                    thinking=False,
                     max_tokens=self.max_output_tokens,
                 )
         except Exception as exc:

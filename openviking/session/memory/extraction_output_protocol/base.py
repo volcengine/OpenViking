@@ -16,7 +16,7 @@ from openviking.session.memory.dataclass import MemoryFile, MemoryTypeSchema
 
 
 class ExtractionOutputProtocolError(ValueError):
-    """A model response does not satisfy the selected output protocol."""
+    """Generated output violates parsing or candidate validation, not infrastructure."""
 
     def __init__(self, message: str, *, allow_tool_retry: bool = False) -> None:
         super().__init__(message)
@@ -46,6 +46,22 @@ class ExtractionOutputProtocol(ABC):
     """Render and parse one model-facing extraction output protocol."""
 
     name: str
+
+    def render_system_message(
+        self, instruction: str, context: ExtractionOutputContext
+    ) -> dict[str, Any]:
+        """Compose the extraction system message at the shared production boundary."""
+        return {
+            "role": "system",
+            "content": f"""
+{self.normalize_provider_instruction(instruction)}
+{self.render_reference_rules(context)}
+## Read Format Rules
+- Memory read functions accept optional `offset` (0-indexed) and `limit` arguments.
+- SDK object fields are shown as plain text.
+{self.render_contract(context)}
+        """,
+        }
 
     @abstractmethod
     def render_contract(self, context: ExtractionOutputContext) -> str:

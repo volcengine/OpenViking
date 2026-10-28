@@ -97,7 +97,7 @@ def test_restart_launcher_service_options_are_exposed_by_service_shell():
     launcher = (ROOT / "benchmark/tau2/train/restart_vikingbot_train_eval.sh").read_text()
     start_service = launcher.split("start_tau2_service() {", 1)[1].split("\n}\n", 1)[0]
     options = re.findall(r"(?m)^\s+(--[\w-]+)\s", start_service)
-    assert "--rollout-log-dir" in options
+    assert "--rollout-log-dir" not in options
     help_result = subprocess.run(
         ["bash", str(SCRIPT), "--help"],
         cwd=ROOT,

@@ -185,6 +185,13 @@ def test_python_records_create_intent_but_not_set_or_edit():
     assert error is None and not context.create_page_ids
 
 
+@pytest.fixture(autouse=True)
+def use_literal_editor(monkeypatch):
+    from openviking_cli.utils.config import get_openviking_config
+
+    monkeypatch.setattr(get_openviking_config().memory, "python_edit_mode", "edit")
+
+
 def make_loop(fs, outputs, *, max_iterations=1):
     record_schema = schema()
     extract_context = ExtractContext([])

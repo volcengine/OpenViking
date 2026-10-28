@@ -150,6 +150,8 @@ def _apply_agent_evolution_setting(
         working_memory_enabled=policy.working_memory_enabled,
         extract_max_iterations=policy.extract_max_iterations,
         extract_thinking=policy.extract_thinking,
+        trajectory_experience_thinking=policy.trajectory_experience_thinking,
+        python_edit_mode=policy.python_edit_mode,
     )
 
 
@@ -1883,6 +1885,8 @@ class Session:
         )
         contexts: List[Any] = []
         skills: List[Dict[str, Any]] = []
+        trajectory_uris: list[str] = []
+        case_names: list[str] = []
         memory_diffs: List[Dict[str, Any]] = []
         previous_diff_raw = ""
         if self._viking_fs:
@@ -1941,11 +1945,18 @@ class Session:
             if isinstance(result, dict):
                 contexts.extend(result.get("contexts", []))
                 skills.extend(result.get("session_skills", []))
+                trajectory_uris.extend(result.get("trajectory_uris", []))
+                case_names.extend(result.get("case_names", []))
             else:
                 contexts.extend(result or [])
 
-        if skills:
-            return {"contexts": contexts, "session_skills": skills}
+        if skills or trajectory_uris or case_names:
+            return {
+                "contexts": contexts,
+                "session_skills": skills,
+                "trajectory_uris": list(dict.fromkeys(trajectory_uris)),
+                "case_names": list(dict.fromkeys(case_names)),
+            }
         return contexts
 
     @tracer("session.commit.phase2", ignore_result=True, ignore_args=True)
@@ -1977,6 +1988,7 @@ class Session:
         usage_events_extracted = 0
         extracted_skill_results: list[dict] = []
         extracted_trajectory_uris: list[str] = []
+        extracted_case_names: list[str] = []
         skipped_memory_operations: list[dict[str, Any]] = []
         memory_diff_uri: Optional[str] = None
         completed_memory_steps: Dict[str, set[str]] = {}
@@ -2241,6 +2253,8 @@ class Session:
                                     extraction_context=extraction_context,
                                     extract_max_iterations=effective_policy.extract_max_iterations,
                                     extract_thinking=effective_policy.extract_thinking,
+                                    trajectory_experience_thinking=effective_policy.trajectory_experience_thinking,
+                                    python_edit_mode=effective_policy.python_edit_mode,
                                 )
 
                             if extraction_batch_limits.enabled:
@@ -2295,6 +2309,7 @@ class Session:
                                 target_contexts = list(result.get("contexts", []))
                                 target_skills = list(result.get("session_skills", []))
                                 target_trajectories = list(result.get("trajectory_uris", []))
+                                extracted_case_names.extend(result.get("case_names", []))
                             else:
                                 target_contexts = list(result or [])
                                 target_skills = []
@@ -2416,6 +2431,7 @@ class Session:
                     if isinstance(item, dict) and (item.get("uri") or item.get("root_uri"))
                 ],
                 "trajectory_uris": list(dict.fromkeys(extracted_trajectory_uris)),
+                "case_names": list(dict.fromkeys(extracted_case_names)),
                 "memory_extraction": {
                     "skipped": len(skipped_memory_operations),
                     "skipped_operations": skipped_memory_operations,

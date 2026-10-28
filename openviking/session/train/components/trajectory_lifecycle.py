@@ -111,7 +111,9 @@ async def archive_trajectory(
             await viking_fs.mkdir(
                 target_uri.rsplit("/", 1)[0], exist_ok=True, ctx=ctx, lease_ref=lock
             )
-            await viking_fs.cp(source_uri, target_uri, ctx=ctx, lease_ref=lock)
+            await viking_fs.cp(
+                source_uri, target_uri, ctx=ctx, lease_ref=lock, lock_timeout_secs=30
+            )
             archived = source.model_copy(deep=True, update={"uri": target_uri})
             for link in archived.links:
                 if "from_uri" in link:

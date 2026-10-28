@@ -60,10 +60,10 @@ def test_instruction_consolidates_trajectory_scope_without_dropping_distinct_evi
         "Trigger before the failing action",
         "not as causal proof, policy authority or a substitute for the source steps and evaluation",
         "not proof that an Ask or Call suggestion was executed",
-        "Tell nodes in executed_nodes with true slot_values",
+        "Recorded Experience Reminder steps identify where guidance entered the agent context",
         "not that the business task succeeded",
-        "later condition changes do not undo already executed reminders",
-        "or too broad may themselves need repair",
+        "Judge reminders against the surrounding steps",
+        "overly broad reminders may need repair",
     ):
         assert constraint in instruction
 
@@ -152,6 +152,40 @@ def test_existing_experience_content_uses_lossless_source_index():
     text = _existing_experience_message("experience", {"content": numbered})
     assert text.endswith(render_source_index(source))
     assert "\\n" not in text
+
+
+def test_source_splice_guidance_requires_complete_exact_replacements():
+    text = _existing_experience_message("experience", {"content": "old"}, content_binding=True)
+    assert "submit the COMPLETE field, not a fragment" in text
+    assert "Use only these src-slice formulas" in text
+    assert "never .replace() or bare numeric src offsets" in text
+    assert "Copy X/Y verbatim as complete literals" in text
+    assert "never rebuild them from old text" in text
+    assert "Check identifier spelling and newline counts before returning" in text
+    assert "Never write X/Y alone" in text
+    assert "never add or subtract 1" in text
+    assert "Return one ```python block ending with sdk.commit()" in text
+    for recipe in (
+        "src[:starts[a]] + X + src[starts[a]:]",
+        "src[:starts[a]] + X + src[ends[b]:starts[c]] + Y + src[ends[d]:]",
+    ):
+        assert recipe in text
+
+
+@pytest.mark.parametrize("source", ["", "a\n", "a\nb", "a\r\nb\r\n", "a\r\nb\nc"])
+def test_existing_experience_shows_only_line_numbers_and_one_ending_summary(source):
+    from openviking.session.memory.utils.line_numbers import (
+        render_source_index,
+        source_line_ending_summary,
+    )
+
+    text = _existing_experience_message("experience", {"content": source}, content_binding=True)
+    header, content = text.split("\n\n## Content\n\n", 1)
+    content, editing = content.rsplit("\n\n## Editing\n\n", 1)
+    assert editing.startswith("`src` is original text;")
+    assert header.count(source_line_ending_summary(source)) == 1
+    assert "[start,end)" not in header and "LF/CRLF/NONE" not in header
+    assert content == render_source_index(source)
 
 
 def test_existing_experience_feedback_is_compact_and_does_not_repeat_actions():
@@ -264,12 +298,13 @@ async def test_prefetch_reads_only_fixed_case_experience():
     assert "task_query" not in trajectory
     assert "evidence" not in trajectory
     assert "exact name" in provider.instruction()
-    assert "executed_nodes" in provider.instruction()
-    assert "slot_values" in provider.instruction()
-    assert "delivered_advice" in provider.instruction()
+    assert "executed_nodes" not in provider.instruction()
+    assert "Recorded Experience Reminder steps" in provider.instruction()
+    assert "slot_values" not in provider.instruction()
+    assert "delivered_advice" not in provider.instruction()
     assert provider.get_tools() == []
     final_instruction = result[-1]["content"]
-    assert "shared Edit instructions" in final_instruction
+    assert "permitted field writes" in final_instruction
     assert "prefetched target" in final_instruction
     assert "experience.content.edit(" not in final_instruction
     assert "experience.content.overwrite(" not in final_instruction
@@ -442,7 +477,7 @@ async def test_prefetch_does_not_promote_successful_communication_value_to_liter
     record = metadata(messages[2])
 
     assert "must_preserve_success_facts" not in record
-    assert record["evaluation_criteria"] == []
+    assert "evaluation_criteria" not in record
     assert "communicated total 1628" in messages[2]["content"]
 
 
@@ -486,7 +521,7 @@ async def test_prefetch_keeps_each_sessions_rules_with_its_own_dialogue():
     for message, trajectory in zip(messages[2:4], trajectories, strict=True):
         assert message["content"] == _trajectory_model_content(trajectory.content)
         assert "source_session_uri" not in metadata(message)
-        assert "experience_execution" in metadata(message)
+        assert "experience_execution" not in metadata(message)
 
 
 @pytest.mark.asyncio
@@ -517,9 +552,7 @@ async def test_prefetch_preserves_frozen_evidence_without_rebuilding_live_metada
     messages = provider.format_prefetch_messages(await provider.prefetch())
     assert messages[2] == {"role": "user", "content": _trajectory_model_content(trajectory.content)}
     assert messages[2]["content"].count("# Trajectory Record\n") == 1
-    assert metadata(messages[2])["experience_execution"] == {
-        "case_a": {"current_nodes": ["confirm"]}
-    }
+    assert "experience_execution" not in metadata(messages[2])
     assert "not model input" not in json.dumps(messages)
 
 

@@ -138,7 +138,7 @@ def training():
         result = (
             {"case_count": 1, "trajectory_count": 2, "applied_count": 1}
             if task_id == "learn-1"
-            else {"trajectory_uris": [f"traj:{task_id}"]}
+            else {"trajectory_uris": [f"traj:{task_id}"], "case_names": ["canonical_case"]}
         )
         return {"status": "completed", "result": result}
 
@@ -185,7 +185,11 @@ async def test_execution_error_skips_commit_but_normal_zero_and_positive_scores_
     expected_uris = metadata["trajectory_uris"]
     assert len(expected_uris) == 2
     training.client.learn_experiences.assert_awaited_once_with(
-        trajectory_uris=expected_uris, max_cases=1000, wait=False
+        case_names=["canonical_case"],
+        thinking=None,
+        python_edit_mode=None,
+        max_cases=1000,
+        wait=False,
     )
     assert result.apply_result.metadata["committed_rollout_count"] == 2
     assert result.apply_result.metadata["skipped_rollout_count"] == 1

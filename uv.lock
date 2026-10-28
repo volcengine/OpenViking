@@ -3437,6 +3437,7 @@ dependencies = [
     { name = "protobuf" },
     { name = "pydantic" },
     { name = "python-multipart" },
+    { name = "pythonsed" },
     { name = "pyyaml" },
     { name = "rapidfuzz", version = "3.14.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "rapidfuzz", version = "3.14.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -3661,6 +3662,7 @@ requires-dist = [
     { name = "python-socketio", marker = "extra == 'bot'", specifier = ">=5.16.2" },
     { name = "python-socks", extras = ["asyncio"], marker = "extra == 'bot'", specifier = ">=2.4.0" },
     { name = "python-telegram-bot", extras = ["socks"], marker = "extra == 'bot'", specifier = ">=21.0" },
+    { name = "pythonsed", specifier = "==2.1.post0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "qq-botpy", marker = "extra == 'bot'", specifier = ">=1.0.0" },
     { name = "ragas", marker = "extra == 'eval'", specifier = ">=0.1.0" },
@@ -3706,6 +3708,7 @@ requires-dist = [
     { name = "xxhash", specifier = ">=3.0.0" },
 ]
 provides-extras = ["test", "auth", "dev", "doc", "eval", "gemini", "gemini-async", "ocr", "build", "bot", "benchmark", "local-embed", "opengauss"]
+
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.0.2" }]
 
@@ -4996,6 +4999,15 @@ wheels = [
 [package.optional-dependencies]
 socks = [
     { name = "httpx", extra = ["socks"] },
+]
+
+[[package]]
+name = "pythonsed"
+version = "2.1.post0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/02/cc/ee5fafdf5e69480967d1daa40bf9e6d3530e315454eb8ed1d7876a1ec369/pythonsed-2.1.post0.tar.gz", hash = "sha256:63d2dd42406a36d5b305f7539c7ce1a5279abc9a5ec15cb29ca6dbfde13b3518", size = 231805, upload-time = "2022-09-12T20:54:48.804Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9e/ca/978781ce7e8eeff19f6d3156d207f7fa31ad8e829fa9fcb68d10e76e2847/pythonsed-2.1.post0-py2.py3-none-any.whl", hash = "sha256:26940aada1bec29b5893d7d5a3cd79243102ed2823f8209f7f19ae1e6ac14b05", size = 34309, upload-time = "2022-09-12T20:54:47.015Z" },
 ]
 
 [[package]]

@@ -1428,6 +1428,36 @@ Legacy compatibility example:
 }
 ```
 
+##### Python Memory Field Editing
+
+Python string-field writes expose only `overwrite()` by default. `memory.python_edit_mode`
+defaults to `"overwrite"`; explicit `"edit"` (edit/drop/overwrite) and `"sed"` (sed/overwrite)
+settings and request overrides remain supported. Configuration changes take effect after a
+normal service restart. JSON output is unchanged.
+
+```json
+{
+  "memory": {
+    "extraction_output_format": "python",
+    "python_edit_mode": "overwrite"
+  }
+}
+```
+
+For an existing bound memory, pass the complete new field value:
+
+```python
+memory_1.content.overwrite('''Complete new content, including all unchanged text.''')
+sdk.commit()
+```
+
+Local changes must preserve text outside the selected range. Experience prefetch supplies
+`src`, `starts`, and `ends` so a complete value can be assembled with slices without recopying
+the source. Create/set, scalar updates, object deletion, and links retain their existing rules.
+
+This changes the default selection; it does not prohibit explicit edit/sed configurations.
+
+
 ##### Session Auto Commit Configuration
 
 `memory.session_auto_commit` controls server-wide automatic session commit behavior.
@@ -1715,6 +1745,7 @@ For memory-related settings, add a `memory` section in `ov.conf`:
 | `version` | Deprecated and ignored. OpenViking always uses the v3 memory extraction pipeline; existing configs that set this field still load without error. | `"v3"` |
 | `custom_templates_dir` | Custom memory templates directory. If set, templates from this directory are loaded in addition to built-in templates. | `""` |
 | `extraction_enabled` | Whether session commit runs long-term memory extraction. | `true` |
+| `trajectory_experience_thinking` | Thinking for Trajectory extraction (including action feedback) and Experience learning/merging. Set to `false` to disable. Does not control Edit repair (always off), ordinary memory/skill extraction, DAG decisions, or Tau2 Agent/User thinking. Takes effect after restart. | `true` |
 | `session_skill_extraction_enabled` | Whether session commit also extracts reusable skills into the current user's skill directory. | `false` |
 | `link_enabled` | Whether memory extraction writes and resolves memory links. | `false` |
 | `session_auto_commit` | Server-wide automatic session commit controls. This belongs under `memory`, not under `server`; see [Session Auto Commit Configuration](#session-auto-commit-configuration). | See section above |

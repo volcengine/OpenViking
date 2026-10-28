@@ -213,3 +213,30 @@ async def test_long_term_memory_batches_follow_the_planned_limit():
         ["u3"],
     ]
     assert all(step == "long_term" for _, step, _ in recorded_batches)
+
+
+@pytest.mark.asyncio
+async def test_long_term_batches_preserve_case_names_and_trajectory_artifacts():
+    session = Session(viking_fs=None)
+    messages = [_message("u1"), _message("u2")]
+
+    async def extract(batch):
+        return {
+            "contexts": [],
+            "session_skills": [],
+            "case_names": ["canonical_shared", "canonical_" + batch[0].id],
+            "trajectory_uris": ["trajectory_" + batch[0].id],
+        }
+
+    async def record(operation, step, batch, fn):
+        return await fn()
+
+    result = await session._extract_long_term_memories_with_batching(
+        messages=messages,
+        limits=ExtractionBatchLimits(max_messages=1),
+        archive_uri="viking://user/default/sessions/s1/history/archive_001",
+        extract_batch=extract,
+        record_batch=record,
+    )
+    assert result["case_names"] == ["canonical_shared", "canonical_u1", "canonical_u2"]
+    assert result["trajectory_uris"] == ["trajectory_u1", "trajectory_u2"]

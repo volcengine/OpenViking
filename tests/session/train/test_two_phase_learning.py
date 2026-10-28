@@ -108,7 +108,7 @@ async def test_server_progress_counts_terminal_cases_not_trajectories(cases):
     task = asyncio.create_task(
         cases.compressor.learn_pending_experiences(
             ctx=cases.ctx,
-            trajectory_uris=[r.uri for r in cases.records],
+            case_names=list(dict.fromkeys(r.extra_fields["case_name"] for r in cases.records)),
             on_progress=progress,
         )
     )
@@ -176,13 +176,17 @@ async def test_remote_learner_renders_real_counts_and_keeps_commit_errors(monkey
     )
     batch = result()
     batch.apply_result.metadata["commit_results"] = [
-        {"trajectory_uris": ["traj-a", "traj-a"]},
-        {"trajectory_uris": ["do-not-learn"], "error": "commit failed"},
+        {"trajectory_uris": ["traj-a", "traj-a"], "case_names": ["case_a", "case_a"]},
+        {
+            "trajectory_uris": ["do-not-learn"],
+            "case_names": ["do_not_learn"],
+            "error": "commit failed",
+        },
     ]
     batch.apply_result.errors = ["commit failed"]
     learner = module.RemoteExperienceLearner(client=client, poll_interval_seconds=0.001)
     learned = await learner.learn([batch], _policy_set())
-    assert client.learn_experiences.await_args.kwargs["trajectory_uris"] == ["traj-a"]
+    assert client.learn_experiences.await_args.kwargs["case_names"] == ["case_a"]
     assert client.learn_experiences.await_args.kwargs["wait"] is False
     assert updates == [
         {"completed": 0, "failed": 0, "running": 2},
@@ -229,7 +233,9 @@ async def test_poll_read_errors_do_not_resubmit_learning(monkeypatch):
         ),
     )
     batch = result()
-    batch.apply_result.metadata["commit_results"] = [{"trajectory_uris": ["traj-a"]}]
+    batch.apply_result.metadata["commit_results"] = [
+        {"trajectory_uris": ["traj-a"], "case_names": ["case_a"]}
+    ]
     learned = await RemoteExperienceLearner(client).learn([batch], _policy_set())
     assert learned.apply_result.errors == []
     client.learn_experiences.assert_awaited_once()
@@ -275,7 +281,9 @@ async def test_wait_cancellation_does_not_fake_a_complete_bar(monkeypatch):
         ),
     )
     batch = result()
-    batch.apply_result.metadata["commit_results"] = [{"trajectory_uris": ["traj-a"]}]
+    batch.apply_result.metadata["commit_results"] = [
+        {"trajectory_uris": ["traj-a"], "case_names": ["case_a"]}
+    ]
     events = SimpleNamespace(record=AsyncMock())
     learner = module.RemoteExperienceLearner(
         client, poll_interval_seconds=0.001, event_recorder=events
@@ -288,7 +296,7 @@ async def test_wait_cancellation_does_not_fake_a_complete_bar(monkeypatch):
     assert done.kwargs["task_id"] == "learn-1"
     assert done.kwargs["incomplete"] is True
     assert done.kwargs["trajectory_count"] is None
-    assert done.kwargs["trigger_trajectory_count"] == 1
+    assert done.kwargs["trigger_case_count"] == 1
     assert done.kwargs["selection_mode"] == "case_inbox"
     assert done.kwargs["error"].startswith("CancelledError:")
 
@@ -309,7 +317,7 @@ async def test_incomplete_remote_task_aborts_epoch_and_retains_diagnostics(
     monkeypatch.setattr(module, "wait_for_task", wait)
     client = SimpleNamespace(learn_experiences=AsyncMock(return_value={"task_id": "learn-1"}))
     batch = result()
-    commits = [{"trajectory_uris": ["traj-a"]}]
+    commits = [{"trajectory_uris": ["traj-a"], "case_names": ["case_a"]}]
     batch.apply_result.metadata["commit_results"] = commits
     events = SimpleNamespace(record=AsyncMock())
     trainer = SimpleNamespace(train_rollouts=AsyncMock(return_value=batch))
@@ -391,7 +399,9 @@ async def test_default_learning_wait_passes_old_deadline_and_blocks_evaluation(m
     learner = RemoteExperienceLearner(client)
     assert learner.timeout_seconds is None
     batch = result()
-    batch.apply_result.metadata["commit_results"] = [{"trajectory_uris": ["traj-a"]}]
+    batch.apply_result.metadata["commit_results"] = [
+        {"trajectory_uris": ["traj-a"], "case_names": ["case_a"]}
+    ]
     runner = pipeline(SimpleNamespace(train_rollouts=AsyncMock(return_value=batch)), learner)
     runner._rollout_batch = AsyncMock(return_value=([], "snapshot"))
     runner._run_epoch_evaluation_pass = AsyncMock(return_value=None)
@@ -435,7 +445,9 @@ async def test_learning_request_errors_and_cancellation_propagate(entry, stage, 
     events = SimpleNamespace(record=AsyncMock())
     learner = RemoteExperienceLearner(client, event_recorder=events)
     batch = result()
-    batch.apply_result.metadata["commit_results"] = [{"trajectory_uris": ["traj-a"]}]
+    batch.apply_result.metadata["commit_results"] = [
+        {"trajectory_uris": ["traj-a"], "case_names": ["case_a"]}
+    ]
     trainer = SimpleNamespace(train_rollouts=AsyncMock(return_value=batch))
     runner = pipeline(trainer, learner)
     runner._rollout_batch = AsyncMock(return_value=([], "snapshot"))
@@ -511,7 +523,11 @@ async def test_commit_summary_aggregates_batches_and_does_not_use_last_batch_cou
     first, second = result(), result()
     first.apply_result.metadata = {
         "commit_results": [
-            {"task_status": "completed", "trajectory_uris": ["traj-a", "traj-b"]},
+            {
+                "task_status": "completed",
+                "trajectory_uris": ["traj-a", "traj-b"],
+                "case_names": ["case_a", "case_b"],
+            },
             {"task_status": "completed", "trajectory_uris": []},
             {"task_status": "failed", "error": "same error", "trajectory_uris": ["bad"]},
         ],
@@ -519,7 +535,7 @@ async def test_commit_summary_aggregates_batches_and_does_not_use_last_batch_cou
     }
     second.apply_result.metadata = {
         "commit_results": [
-            {"task_status": "completed", "trajectory_uris": ["traj-a"]},
+            {"task_status": "completed", "trajectory_uris": ["traj-a"], "case_names": ["case_a"]},
             {"task_status": "completed", "trajectory_uris": []},
             {"task_status": "skipped", "trajectory_uris": []},
             {"task_status": "failed", "error": "same error", "trajectory_uris": []},
@@ -550,7 +566,7 @@ async def test_commit_summary_aggregates_batches_and_does_not_use_last_batch_cou
     assert learned.apply_result.metadata["commit_summary"] == expected
     assert learned.metadata["commit_summary"] == expected
     assert learned.apply_result.errors == ["same error", "same error"]
-    assert client.learn_experiences.await_args.kwargs["trajectory_uris"] == ["traj-a", "traj-b"]
+    assert client.learn_experiences.await_args.kwargs["case_names"] == ["case_a", "case_b"]
     epoch = PipelineEpochResult(
         epoch=0,
         analyses=[],
@@ -582,7 +598,7 @@ async def test_progress_is_terminal_only_after_state_writes(cases, monkeypatch):
 
     await cases.compressor.learn_pending_experiences(
         ctx=cases.ctx,
-        trajectory_uris=[r.uri for r in cases.records],
+        case_names=list(dict.fromkeys(r.extra_fields["case_name"] for r in cases.records)),
         max_cases=2,
         on_progress=progress,
     )
@@ -592,7 +608,7 @@ async def test_progress_is_terminal_only_after_state_writes(cases, monkeypatch):
     snapshots.clear()
     await cases.compressor.learn_pending_experiences(
         ctx=cases.ctx,
-        trajectory_uris=[r.uri for r in cases.records[:4]],
+        case_names=list(dict.fromkeys(r.extra_fields["case_name"] for r in cases.records[:4])),
         on_progress=progress,
     )
     assert snapshots == [

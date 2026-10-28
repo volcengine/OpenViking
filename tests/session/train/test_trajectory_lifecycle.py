@@ -80,7 +80,15 @@ async def test_archive_keeps_creation_date_body_source_and_terminal_state(setup_
     assert "/2020/" not in memory.uri
     fs = setup[0]
     fs.ls = AsyncMock(side_effect=AssertionError("No directory scans during archive"))
+    fs.cp = AsyncMock(wraps=fs.cp)
     archived = await archive(setup, memory)
+    fs.cp.assert_awaited_once_with(
+        memory.uri,
+        trajectory_archive_uri(memory.uri),
+        ctx=setup[1],
+        lease_ref=fs.policy_lock,
+        lock_timeout_secs=30,
+    )
     assert memory.uri not in fs.files
     assert archived.uri == trajectory_archive_uri(memory.uri)
     assert f"/archive/{created:%Y/%m/%d}/" in archived.uri
@@ -196,13 +204,12 @@ async def test_discovery_visits_only_inboxes_and_resolves_old_submission_uris(se
         "case_names": None,
         "retry_failed": False,
     }
-    memories = await compressor._load_pending_trajectory_memories(trajectory_uris=None, **kwargs)
+    memories = await compressor._load_pending_trajectory_memories(**kwargs)
     assert [m.uri for m in memories] == [pending.uri]
     assert all(c.args[0] != archived.uri for c in fs.read_file.await_args_list)
     fs.ls.reset_mock()
-    memories = await compressor._load_pending_trajectory_memories(
-        trajectory_uris=[archived_source.uri], **kwargs
-    )
+    kwargs["case_names"] = [archived_source.extra_fields["case_name"]]
+    memories = await compressor._load_pending_trajectory_memories(**kwargs)
     assert [m.uri for m in memories] == [pending.uri]
     assert [call.args[0] for call in fs.ls.await_args_list] == [ROOT + "/inbox"]
 

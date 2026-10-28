@@ -21,6 +21,7 @@ from openviking.session.memory.dataclass import (
 from openviking.session.memory.extract_loop import (
     ExtractLoop,
 )
+from openviking.session.memory.extraction_output_protocol.base import ExtractionOutputProtocolError
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.merge_op import SearchReplaceBlock, StrPatch
 from openviking.session.memory.page_id_map import PageIdMap
@@ -510,7 +511,9 @@ class TestExtractLoopFinalJsonRetry:
             "openviking.session.memory.extract_loop.get_openviking_config",
             return_value=config,
         ):
-            with pytest.raises(RuntimeError, match="Final response could not be parsed"):
+            with pytest.raises(
+                ExtractionOutputProtocolError, match="Final response could not be parsed"
+            ):
                 await extract_loop.run()
 
         final_prompts = [
@@ -605,7 +608,7 @@ class TestExtractLoopFinalJsonRetry:
             extract_loop._validate_patch_operations = AsyncMock(return_value=[])
             extract_loop.finalize_operations = AsyncMock()
 
-            with pytest.raises(RuntimeError, match="failure_kind=empty_response"):
+            with pytest.raises(ExtractionOutputProtocolError, match="failure_kind=empty_response"):
                 await extract_loop.run()
 
         extract_loop.finalize_operations.assert_not_awaited()

@@ -61,9 +61,8 @@ async def search(env, runtime):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("edge", ["then", "if_true"])
-async def test_applicability_is_evaluated_afresh_without_session_writes(env, runtime, edge):
-    store(env, TELL_PROGRAM.replace("relevant.then", f"relevant.{edge}"))
+async def test_applicability_is_evaluated_afresh_without_session_writes(env, runtime):
+    store(env, TELL_PROGRAM)
     before = dict(env[1].files)
     env[1].write_file = AsyncMock(side_effect=AssertionError("server must not write"))
     env[1]._async_agfs.pathlock_acquire_exact = AsyncMock(
@@ -140,9 +139,9 @@ relevant = check("Current concern?")
 first = tell("First concern")
 later = check("Second concern?")
 second = tell("Second concern")
-relevant.then(first)
-first.then(later)
-later.then(second)""",
+relevant.if_true(first)
+first.if_true(later)
+later.if_true(second)""",
     )
     fill(env, runtime, relevant=True, later=False)
     assert [i.slot_name for i in (await search(env, runtime)).instructions] == ["first"]
@@ -208,20 +207,20 @@ async def test_tell_successors_request_information_and_tool_steps_without_execut
         env,
         """dag = workflow("Review the requested record")
 review = tell("Check which record the user means")
-identifier = ask("What is the requested record ID?")
-lookup = call("lookup_record", "Use the ID supplied by the user")
+identifier = ask("Do you confirm the identified record?")
+lookup = call("lookup_record", "Use the ID supplied by the user", result="Was the record found?")
 result = tell("Review the returned record before deciding")
-review.then(identifier)
-identifier.then(lookup)
-lookup.then(result)""",
+review.if_true(identifier)
+identifier.if_true(lookup)
+lookup.if_true(result)""",
     )
     before = dict(env[1].files)
     for values, expected in [
         (
-            {"identifier": False, "lookup": False},
+            {},
             [("review", "TellAgent"), ("identifier", "AskUser")],
         ),
-        ({"identifier": True, "lookup": False}, [("review", "TellAgent"), ("lookup", "CallTool")]),
+        ({"identifier": True}, [("review", "TellAgent"), ("lookup", "CallTool")]),
         ({"identifier": True, "lookup": True}, [("review", "TellAgent"), ("result", "TellAgent")]),
     ]:
         fill(env, runtime, **values)
@@ -239,19 +238,19 @@ lookup.then(result)""",
     [
         ("modify", 0.9, ("modify", "TellAgent")),
         ("cancel", 0.9, ("cancel", "TellAgent")),
-        ("__default__", 0.9, ("other", "TellAgent")),
-        ("__unknown__", 0.9, ("intent", "AskUser")),
-        ("modify", 0.1, ("intent", "AskUser")),
-        ("undeclared", 0.9, ("intent", "AskUser")),
+        ("other", 0.9, ("other", "TellAgent")),
+        ("__unknown__", 0.9, None),
+        ("modify", 0.1, None),
+        ("undeclared", 0.9, None),
     ],
 )
-async def test_choose_routes_known_cases_without_treating_unknown_as_default(
+async def test_enum_check_routes_known_cases_without_treating_unknown_as_default(
     env, runtime, choice, confidence, expected
 ):
     store(
         env,
         """dag = workflow("Review the current operation")
-intent = choose("Which operation is currently requested?")
+intent = check("Which operation is currently requested?", choices={'modify': 'Modification requested', 'cancel': 'Cancellation requested', 'other': 'Another explicitly identified operation'})
 modify = tell("Review modification constraints")
 cancel = tell("Review cancellation eligibility")
 other = tell("Review the rules for the other operation")
@@ -273,10 +272,13 @@ intent.default(other)""",
     result = await search(env, runtime)
 
     assert result.errors == []
-    assert [(i.slot_name, i.provider.type) for i in result.instructions] == [expected]
-    if expected[1] == "TellAgent":
+    assert [(i.slot_name, i.provider.type) for i in result.instructions] == (
+        [expected] if expected else []
+    )
+    if expected:
         condition = result.instructions[0].conditions[0]
-        assert condition.operator == ("not_in" if choice == "__default__" else "equals")
+        assert condition.operator == "equals"
+        assert condition.values == [choice]
     else:
         assert "intent" not in result.experiences[0].slot_values
     assert env[1].files == before
@@ -291,7 +293,7 @@ a = check("Situation A holds")
 b = check("Situation B holds")
 either = any_of(a, b)
 r = tell("Apply the scoped correction")
-either.then(r)""",
+either.if_true(r)""",
     )
     before = dict(env[1].files)
     model = env[2]
@@ -324,15 +326,16 @@ either.then(r)""",
 
 
 @pytest.mark.asyncio
-async def test_decider_cannot_supply_a_true_any_of_slot(env):
+@pytest.mark.parametrize("join", ["any_of", "all_of"])
+async def test_decider_cannot_supply_a_true_join_slot(env, join):
     store(
         env,
-        """dag = workflow("Either current situation")
+        f"""dag = workflow("Either current situation")
 a = check("A")
 b = check("B")
-either = any_of(a, b)
+either = {join}(a, b)
 r = tell("Act")
-either.then(r)""",
+either.if_true(r)""",
     )
     decider = SimpleNamespace(decide=AsyncMock(return_value={EXPERIENCE: {"either": True}}))
     runtime = ExperienceRuntime(env[1], env[3], dag_decider=decider)

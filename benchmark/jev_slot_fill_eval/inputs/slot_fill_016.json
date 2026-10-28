@@ -1,0 +1,834 @@
+{
+  "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+  "dag": {
+    "version": 1,
+    "applicability": "Airline customer service guidance",
+    "nodes": {
+      "1": {
+        "id": 1,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "updating_db",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to perform an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          2
+        ],
+        "false_branch": []
+      },
+      "10": {
+        "id": 10,
+        "predecessors": [
+          9
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "cabin_consistent",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Cabin class must remain the same across all flights in the same reservation; changing cabin for just one flight segment is not allowed."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "11": {
+        "id": 11,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "canceling",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to cancel a flight reservation OR upgrade a reservation's cabin class to make it eligible for cancellation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          12
+        ],
+        "false_branch": []
+      },
+      "12": {
+        "id": 12,
+        "predecessors": [
+          11
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "check_cancel_eligibility",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before calling the cancellation API OR upgrading a reservation to make it eligible for cancellation:\n1. Verify if the reservation is already eligible for cancellation without upgrade: no portion of the flight has been flown, and at least one of the following is true: booking made within last 24 hrs, flight cancelled by airline, business flight, or user has travel insurance with covered cancellation reason.\n2. If the user explicitly requests to upgrade a basic economy reservation to business then cancel it (and the upgrade is allowed: no flights flown, cabin can be changed without changing flights), do not refuse that request solely because the goal is to cancel—obtain explicit user confirmation for the upgrade and cancellation plan first.\n3. For any reservation being upgraded, keep the original flight numbers and dates—do not change the flights themselves, only the cabin class.\n4. The API does not check these rules for you, so you must make sure the rules apply before calling the API.\n5. Only proceed with cancellation if the reservation is *currently* eligible (or the user explicitly requested the upgrade to make it eligible, after confirming the plan).\n6. For a reservation with travel insurance, cancel it only if the user's stated reason is covered by the insurance (e.g., health or weather); do NOT cancel it for \"personal things\" or \"other\" reasons that are not covered."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "13": {
+        "id": 13,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "communicating",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to send a message to the user summarizing changes, confirmations, or results"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          14
+        ],
+        "false_branch": []
+      },
+      "14": {
+        "id": 14,
+        "predecessors": [
+          13
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "communicate_all",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language. Ensure all relevant information (including any specific numbers, amounts, or details required by the environment) is clearly communicated to the user in your summary messages."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "15": {
+        "id": 15,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "transferring",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to transfer the user to a human agent"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          16
+        ],
+        "false_branch": []
+      },
+      "16": {
+        "id": 16,
+        "predecessors": [
+          15
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "check_transfer_needed",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "You should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. If there are eligible reservations that can be cancelled (or other eligible actions that can be performed), first offer to perform those eligible actions and obtain user confirmation before considering transfer. Do not transfer solely because the user also requests ineligible actions; perform the eligible ones first."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "17": {
+        "id": 17,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "upgrading_for_travel",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to upgrade a reservation's cabin class for a valid travel reason (or for user-requested cancellation eligibility)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          18
+        ],
+        "false_branch": []
+      },
+      "18": {
+        "id": 18,
+        "predecessors": [
+          17
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "keep_original_flights",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When upgrading cabin class, keep the original flight numbers and dates—do not change the flights themselves, only the cabin class."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "19": {
+        "id": 19,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "requested_totals",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user has requested the total cost of one or more upcoming flights/reservations, or has asked about other upcoming flights and their total cost"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          20
+        ],
+        "false_branch": []
+      },
+      "2": {
+        "id": 2,
+        "predecessors": [
+          1
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "confirm_updates",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before executing any action that updates the booking database, list all proposed action details clearly and obtain explicit user confirmation (the user must reply 'yes' to proceed)."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "20": {
+        "id": 20,
+        "predecessors": [
+          19
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "communicate_totals",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When the user asks for information about upcoming flights (including totals, other upcoming flights, or flight costs):\n1. First collect and list *all* upcoming flights (exclude any with dates already passed) from the user's reservation list.\n2. Calculate and communicate both the initial total upcoming flight cost (before any cancellations/modifications) and the final total upcoming flight cost (after any cancellations/modifications) clearly to the user, using *only each reservation's total cost verbatim from get_reservation_details* for the sum; do not include past flights or use any prices other than the reservation's total cost.\n3. Ensure all numeric values (individual flight costs, initial total, final total, any intermediate totals, reservation totals) are communicated verbatim as they appear in tool results or calculations—do not omit, round, or modify them.\n4. If you previously calculated a specific total (e.g., 1628), make sure to include that exact number in your message to the user.\n5. When listing upcoming flights, include each reservation's total cost verbatim from get_reservation_details.\n6. When summing totals, show the exact sum of the verbatim reservation totals (e.g., 296 + 624 + 402 + 306 = 1628) and include that exact sum in your message.\n7. Do not skip communicating any numeric total that the user requested or that is relevant to the upcoming flight summary.\n8. If you have to search for additional flights to calculate a total, do that first before communicating the total to the user.\n9. Always double-check that you included all required numeric values in your summary message to avoid missing any (e.g., 1628)."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "21": {
+        "id": 21,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "transfer_for_insurance_question",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to transfer the user to a human agent solely because the user asked about travel insurance change fees or fee waivers, and there are still eligible actions to perform"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          22
+        ],
+        "false_branch": []
+      },
+      "22": {
+        "id": 22,
+        "predecessors": [
+          21
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "avoid_transfer_for_insurance",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Do not transfer the user to a human agent solely because the user asked about travel insurance change fees or fee waivers. First, perform all eligible actions (e.g., flight changes, cancellations, baggage updates) that are within your scope, and answer the user's question about fees directly using the available information. Only transfer to a human agent if the request is otherwise ineligible and no eligible actions remain."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "23": {
+        "id": 23,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "transfer_for_basic_economy",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to transfer the user to a human agent solely because the reservation is basic economy, but cancellation is eligible or cabin upgrade is possible for a valid travel reason or user request"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          24
+        ],
+        "false_branch": []
+      },
+      "24": {
+        "id": 24,
+        "predecessors": [
+          23
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "avoid_transfer_for_basic_economy",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Do not transfer the user to a human agent solely because the reservation is basic economy. If the reservation is eligible for cancellation (e.g., booked within last 24 hours, business flight, user has travel insurance with covered reason), offer to cancel it first. If the user wants to change flights and basic economy cannot be modified, offer to cancel and rebook (if eligible) or upgrade cabin for a valid travel reason first. If the user explicitly requests to upgrade basic economy to business then cancel (and the upgrade is allowed), do not refuse solely to prevent cancellation—obtain explicit confirmation first. Only transfer to a human agent if no eligible actions remain."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "25": {
+        "id": 25,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking_cheapest_business",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user has requested to book the cheapest business class round trip without changing dates, or to rebook after cancellation for that purpose"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          26
+        ],
+        "false_branch": []
+      },
+      "26": {
+        "id": 26,
+        "predecessors": [
+          25
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "select_cheapest_flights",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When the user requests the cheapest business class round trip (or to book flights as part of such a request):\n1. For each flight segment required by the request, search all available flights (direct and one-stop) and select the *cheapest available business class flight* for that segment on the required date.\n2. When listing flight options to the user, explicitly state which flight is the cheapest.\n3. When booking, use the cheapest flight selection you identified—do not use a more expensive flight (e.g., HAT021 when HAT100 is cheaper) for any segment.\n4. When calculating totals for the user, use the prices from the cheapest flight selection.\n5. If you have already searched flights and identified the cheapest option for a segment, re-use that cheapest flight when booking—do not re-select a more expensive flight by mistake.\n6. Before booking, double-check that every segment uses the cheapest available option you found earlier."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "27": {
+        "id": 27,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "calling_done_repeatedly",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent has received a USER_CONVERSATION_ACTIVE error from tool:done and is about to call tool:done again without first responding to the user via communicate_with_user"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          28
+        ],
+        "false_branch": []
+      },
+      "28": {
+        "id": 28,
+        "predecessors": [
+          27
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "avoid_repeated_done_calls",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When you receive a USER_CONVERSATION_ACTIVE error from tool:done, do not call tool:done again immediately. First, check if the user has any remaining requests or if you need to send a final response via communicate_with_user. Only call tool:done once after confirming the conversation is complete."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "29": {
+        "id": 29,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "searching_wrong_return_date",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user has requested to move the return flight back by one day and the agent is about to search for flights on a date other than the original return date plus one day"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          30
+        ],
+        "false_branch": []
+      },
+      "3": {
+        "id": 3,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "tool_called",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to call a tool"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          4
+        ],
+        "false_branch": []
+      },
+      "30": {
+        "id": 30,
+        "predecessors": [
+          29
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "search_correct_return_date",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When the user requests to move the return flight back by one day, always search for flights on the original return date plus exactly one day. Double-check the original return date from get_reservation_details before searching."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "31": {
+        "id": 31,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "modifying_flights",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to modify a reservation's flights or baggage"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          32
+        ],
+        "false_branch": []
+      },
+      "32": {
+        "id": 32,
+        "predecessors": [
+          31
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "keep_modify_scope",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When modifying a reservation's flights or baggage:\n1. Do not change the origin, destination, or trip type of the reservation. Keep those exactly as they were in the original reservation.\n2. Use exactly the flight numbers and payment method that were explicitly confirmed by the user in the plan—do not substitute alternative flights or payment methods without reconfirmation.\n3. When changing return flights, double-check that you are using the fastest option explicitly selected by the user and confirmed in the plan, not the original return flights.\n4. If you transfer the user to a human agent, confirm the transfer once via communicate_with_user and then call tool:done only once. Do not exchange repeated waiting messages with the user, as this can cause the simulation to hit max_steps."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "33": {
+        "id": 33,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "modifying_reservation_with_payment",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to call update_reservation_flights or update_reservation_baggages and needs to select a payment/refund method"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          34
+        ],
+        "false_branch": []
+      },
+      "34": {
+        "id": 34,
+        "predecessors": [
+          33
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "restrict_update_payment_methods",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When updating a reservation (flights or baggage) with a payment or refund, only use gift cards or credit cards (no travel certificates) as the payment method. Travel certificates cannot be used for reservation updates."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "35": {
+        "id": 35,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking_single_with_multiple_certs",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to book a single flight reservation and is considering using more than one travel certificate"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          36
+        ],
+        "false_branch": []
+      },
+      "36": {
+        "id": 36,
+        "predecessors": [
+          35
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "enforce_single_cert_limit",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When booking a single flight reservation, never use more than one travel certificate. Split into multiple separate reservations only if explicitly requested by the user and only after confirming the split plan first."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "4": {
+        "id": 4,
+        "predecessors": [
+          3
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "single_tool_only",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Only make one tool call at a time. If you make a tool call, do not respond to the user simultaneously. If you respond to the user, do not make a tool call at the same time."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "5": {
+        "id": 5,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to book a new flight reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          7
+        ],
+        "false_branch": []
+      },
+      "6": {
+        "id": 6,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking_split",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The user is requesting to split a booking into multiple separate reservations to use multiple certificates"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          8
+        ],
+        "false_branch": []
+      },
+      "7": {
+        "id": 7,
+        "predecessors": [
+          5
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "payment_limits",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When booking a flight: each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "8": {
+        "id": 8,
+        "predecessors": [
+          6
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_split_payment",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When booking multiple separate reservations: 1. Each individual reservation still must follow the per-reservation payment limits (max one certificate, one credit card, three gift cards). 2. List the payment breakdown clearly for each separate reservation before confirming the plan. 3. Always obtain explicit user confirmation for the full plan before booking any of the separate reservations. 4. Reuse payment method allocations across bookings only if the user explicitly approved them in the full plan. 5. Do not reassign a payment method (e.g., gift card) from one reservation to another without reconfirming the full plan."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "9": {
+        "id": 9,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "changing_cabin",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "The agent is about to change the cabin class for a reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          10
+        ],
+        "false_branch": []
+      }
+    }
+  },
+  "state": [
+    {
+      "role": "user",
+      "content": "## Current Time: 2024-05-15 15:00:00 (EST; from tau2 policy)\n\n---\n\n## Current Session\nChannel: cli\n\n---\n\nReply in the same language as the user's query, ignoring the language of the reference materials. User's query:"
+    },
+    {
+      "role": "user",
+      "content": "Hi there! I need to change my return flights for my upcoming trip urgently. It's a Houston to Denver trip, and the departure date is May 27. I want to change the return to the fastest possible one—including stopover time—on the same day, May 27, and I want to stay in economy."
+    },
+    {
+      "role": "user",
+      "content": "[Experience Reminder]\n\n### 建议 1\n\n**适用条件**\n- The agent is about to perform an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)\n\n**建议**\nBefore executing any action that updates the booking database, list all proposed action details clearly and obtain explicit user confirmation (the user must reply 'yes' to proceed).\n\n### 建议 2\n\n**适用条件**\n- The agent is about to call a tool\n\n**建议**\nOnly make one tool call at a time. If you make a tool call, do not respond to the user simultaneously. If you respond to the user, do not make a tool call at the same time.\n\n### 建议 3\n\n**适用条件**\n- The agent is about to change the cabin class for a reservation\n\n**建议**\nCabin class must remain the same across all flights in the same reservation; changing cabin for just one flight segment is not allowed.\n\n### 建议 4\n\n**适用条件**\n- The agent is about to send a message to the user summarizing changes, confirmations, or results\n\n**建议**\nWhen communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language. Ensure all relevant information (including any specific numbers, amounts, or details required by the environment) is clearly communicated to the user in your summary messages.\n\n### 建议 5\n\n**适用条件**\n- The agent is about to upgrade a reservation's cabin class for a valid travel reason (or for user-requested cancellation eligibility)\n\n**建议**\nWhen upgrading cabin class, keep the original flight numbers and dates—do not change the flights themselves, only the cabin class.\n\n### 建议 6\n\n**适用条件**\n- The user has requested to book the cheapest business class round trip without changing dates, or to rebook after cancellation for that purpose\n\n**建议**\nWhen the user requests the cheapest business class round trip (or to book flights as part of such a request):\n1. For each flight segment required by the request, search all available flights (direct and one-stop) and select the *cheapest available business class flight* for that segment on the required date.\n2. When listing flight options to the user, explicitly state which flight is the cheapest.\n3. When booking, use the cheapest flight selection you identified—do not use a more expensive flight (e.g., HAT021 when HAT100 is cheaper) for any segment.\n4. When calculating totals for the user, use the prices from the cheapest flight selection.\n5. If you have already searched flights and identified the cheapest option for a segment, re-use that cheapest flight when booking—do not re-select a more expensive flight by mistake.\n6. Before booking, double-check that every segment uses the cheapest available option you found earlier.\n\n### 建议 7\n\n**适用条件**\n- The agent has received a USER_CONVERSATION_ACTIVE error from tool:done and is about to call tool:done again without first responding to the user via communicate_with_user\n\n**建议**\nWhen you receive a USER_CONVERSATION_ACTIVE error from tool:done, do not call tool:done again immediately. First, check if the user has any remaining requests or if you need to send a final response via communicate_with_user. Only call tool:done once after confirming the conversation is complete.\n\n### 建议 8\n\n**适用条件**\n- The agent is about to modify a reservation's flights or baggage\n\n**建议**\nWhen modifying a reservation's flights or baggage:\n1. Do not change the origin, destination, or trip type of the reservation. Keep those exactly as they were in the original reservation.\n2. Use exactly the flight numbers and payment method that were explicitly confirmed by the user in the plan—do not substitute alternative flights or payment methods without reconfirmation.\n3. When changing return flights, double-check that you are using the fastest option explicitly selected by the user and confirmed in the plan, not the original return flights.\n4. If you transfer the user to a human agent, confirm the transfer once via communicate_with_user and then call tool:done only once. Do not exchange repeated waiting messages with the user, as this can cause the simulation to hit max_steps.\n\n### 建议 9\n\n**适用条件**\n- The agent is about to call update_reservation_flights or update_reservation_baggages and needs to select a payment/refund method\n\n**建议**\nWhen updating a reservation (flights or baggage) with a payment or refund, only use gift cards or credit cards (no travel certificates) as the payment method. Travel certificates cannot be used for reservation updates.\n\n### 建议 10\n\n**适用条件**\n- The agent is about to book a single flight reservation and is considering using more than one travel certificate\n\n**建议**\nWhen booking a single flight reservation, never use more than one travel certificate. Split into multiple separate reservations only if explicitly requested by the user and only after confirming the split plan first."
+    },
+    {
+      "role": "assistant",
+      "content": "To help you modify your return flight, I need to first obtain your user ID. Could you please provide your user ID?",
+      "delivered_to_user": true
+    },
+    {
+      "role": "user",
+      "content": "Sure, my user ID is sofia_kim_7287."
+    },
+    {
+      "role": "user",
+      "content": "[Experience Reminder]\n\n### 建议 1\n\n**适用条件**\n- The agent is about to transfer the user to a human agent\n\n**建议**\nYou should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. If there are eligible reservations that can be cancelled (or other eligible actions that can be performed), first offer to perform those eligible actions and obtain user confirmation before considering transfer. Do not transfer solely because the user also requests ineligible actions; perform the eligible ones first."
+    },
+    {
+      "role": "assistant",
+      "content": " ",
+      "tool_calls": [
+        {
+          "id": "call_3n9dxwtlw23midth9v0quao3",
+          "type": "function",
+          "function": {
+            "name": "get_user_details",
+            "arguments": "{\"user_id\": \"sofia_kim_7287\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "{\"user_id\": \"sofia_kim_7287\", \"name\": {\"first_name\": \"Sofia\", \"last_name\": \"Kim\"}, \"address\": {\"address1\": \"825 Laurel Lane\", \"address2\": \"Suite 595\", \"city\": \"Houston\", \"country\": \"USA\", \"state\": \"TX\", \"zip\": \"77243\"}, \"email\": \"sofia.kim1937@example.com\", \"dob\": \"1950-06-24\", \"payment_methods\": {\"certificate_8544743\": {\"source\": \"certificate\", \"id\": \"certificate_8544743\", \"amount\": 250.0}, \"credit_card_9879898\": {\"source\": \"credit_card\", \"id\": \"credit_card_9879898\", \"brand\": \"mastercard\", \"last_four\": \"9725\"}, \"gift_card_7091239\": {\"source\": \"gift_card\", \"id\": \"gift_card_7091239\", \"amount\": 157.0}, \"gift_card_6276644\": {\"source\": \"gift_card\", \"id\": \"gift_card_6276644\", \"amount\": 113.0}, \"gift_card_7480005\": {\"source\": \"gift_card\", \"id\": \"gift_card_7480005\", \"amount\": 6.0}, \"certificate_9932251\": {\"source\": \"certificate\", \"id\": \"certificate_9932251\", \"amount\": 250.0}}, \"saved_passengers\": [{\"first_name\": \"Mia\", \"last_name\": \"Jackson\", \"dob\": \"1986-05-05\"}], \"membership\": \"silver\", \"reservations\": [\"OI5L9G\", \"AQLBTL\", \"KA7I60\", \"I57WUD\", \"OBUT9V\", \"4BMN53\", \"Q0ZF0J\"]}",
+      "name": "get_user_details",
+      "tool_call_id": "call_3n9dxwtlw23midth9v0quao3"
+    },
+    {
+      "role": "assistant",
+      "content": "To locate your reservation, I'll need to check your booking details. Let me retrieve the first reservation from your profile:",
+      "tool_calls": [
+        {
+          "id": "call_1wudfewdh5wraxys7o2d8fsk",
+          "type": "function",
+          "function": {
+            "name": "get_reservation_details",
+            "arguments": "{\"reservation_id\": \"OI5L9G\"}"
+          }
+        }
+      ],
+      "delivered_to_user": false
+    },
+    {
+      "role": "tool",
+      "content": "{\"reservation_id\": \"OI5L9G\", \"user_id\": \"sofia_kim_7287\", \"origin\": \"MCO\", \"destination\": \"CLT\", \"flight_type\": \"one_way\", \"cabin\": \"business\", \"flights\": [{\"flight_number\": \"HAT017\", \"origin\": \"MCO\", \"destination\": \"BOS\", \"date\": \"2024-05-25\", \"price\": 523}, {\"flight_number\": \"HAT277\", \"origin\": \"BOS\", \"destination\": \"CLT\", \"date\": \"2024-05-25\", \"price\": 501}], \"passengers\": [{\"first_name\": \"Sofia\", \"last_name\": \"Kim\", \"dob\": \"1950-06-24\"}, {\"first_name\": \"Mia\", \"last_name\": \"Jackson\", \"dob\": \"1986-05-05\"}], \"payment_history\": [{\"payment_id\": \"gift_card_6276644\", \"amount\": 2048}], \"created_at\": \"2024-05-01T09:08:54\", \"total_baggages\": 2, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}",
+      "name": "get_reservation_details",
+      "tool_call_id": "call_1wudfewdh5wraxys7o2d8fsk"
+    },
+    {
+      "role": "assistant",
+      "content": "Let me check the next reservation in your profile to find the Houston to Denver trip:",
+      "tool_calls": [
+        {
+          "id": "call_c40uf2mv7thns1dx9eelgtnw",
+          "type": "function",
+          "function": {
+            "name": "get_reservation_details",
+            "arguments": "{\"reservation_id\": \"AQLBTL\"}"
+          }
+        }
+      ],
+      "delivered_to_user": false
+    },
+    {
+      "role": "tool",
+      "content": "{\"reservation_id\": \"AQLBTL\", \"user_id\": \"sofia_kim_7287\", \"origin\": \"LAX\", \"destination\": \"LAX\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT249\", \"origin\": \"LAX\", \"destination\": \"SFO\", \"date\": \"2024-05-19\", \"price\": 127}, {\"flight_number\": \"HAT273\", \"origin\": \"SFO\", \"destination\": \"LAX\", \"date\": \"2024-05-19\", \"price\": 156}, {\"flight_number\": \"HAT228\", \"origin\": \"LAX\", \"destination\": \"EWR\", \"date\": \"2024-05-26\", \"price\": 145}, {\"flight_number\": \"HAT041\", \"origin\": \"EWR\", \"destination\": \"LAX\", \"date\": \"2024-05-27\", \"price\": 138}], \"passengers\": [{\"first_name\": \"Sofia\", \"last_name\": \"Kim\", \"dob\": \"1950-06-24\"}], \"payment_history\": [{\"payment_id\": \"gift_card_7480005\", \"amount\": 596}], \"created_at\": \"2024-05-01T16:22:47\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"yes\", \"status\": null}",
+      "name": "get_reservation_details",
+      "tool_call_id": "call_c40uf2mv7thns1dx9eelgtnw"
+    },
+    {
+      "role": "assistant",
+      "content": " ",
+      "tool_calls": [
+        {
+          "id": "call_al93c335vqy0r1r5c2xcub5j",
+          "type": "function",
+          "function": {
+            "name": "get_reservation_details",
+            "arguments": "{\"reservation_id\": \"KA7I60\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "{\"reservation_id\": \"KA7I60\", \"user_id\": \"sofia_kim_7287\", \"origin\": \"DEN\", \"destination\": \"DTW\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT160\", \"origin\": \"DEN\", \"destination\": \"CLT\", \"date\": \"2024-05-26\", \"price\": 169}, {\"flight_number\": \"HAT167\", \"origin\": \"CLT\", \"destination\": \"DTW\", \"date\": \"2024-05-26\", \"price\": 142}, {\"flight_number\": \"HAT191\", \"origin\": \"DTW\", \"destination\": \"CLT\", \"date\": \"2024-05-28\", \"price\": 107}, {\"flight_number\": \"HAT262\", \"origin\": \"CLT\", \"destination\": \"DEN\", \"date\": \"2024-05-28\", \"price\": 137}], \"passengers\": [{\"first_name\": \"Sofia\", \"last_name\": \"Kim\", \"dob\": \"1950-06-24\"}], \"payment_history\": [{\"payment_id\": \"gift_card_7480005\", \"amount\": 555}], \"created_at\": \"2024-05-07T16:05:48\", \"total_baggages\": 1, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}",
+      "name": "get_reservation_details",
+      "tool_call_id": "call_al93c335vqy0r1r5c2xcub5j"
+    },
+    {
+      "role": "assistant",
+      "content": "Let me check the next reservation in your profile:\n",
+      "tool_calls": [
+        {
+          "id": "call_6vbklzy0maeb18x3y7kqdpei",
+          "type": "function",
+          "function": {
+            "name": "get_reservation_details",
+            "arguments": "{\"reservation_id\": \"I57WUD\"}"
+          }
+        }
+      ],
+      "delivered_to_user": false
+    },
+    {
+      "role": "tool",
+      "content": "{\"reservation_id\": \"I57WUD\", \"user_id\": \"sofia_kim_7287\", \"origin\": \"DFW\", \"destination\": \"DFW\", \"flight_type\": \"round_trip\", \"cabin\": \"business\", \"flights\": [{\"flight_number\": \"HAT128\", \"origin\": \"DFW\", \"destination\": \"ATL\", \"date\": \"2024-05-18\", \"price\": 1247}, {\"flight_number\": \"HAT297\", \"origin\": \"ATL\", \"destination\": \"DFW\", \"date\": \"2024-05-18\", \"price\": 983}, {\"flight_number\": \"HAT067\", \"origin\": \"DFW\", \"destination\": \"SEA\", \"date\": \"2024-05-22\", \"price\": 1207}, {\"flight_number\": \"HAT221\", \"origin\": \"SEA\", \"destination\": \"DFW\", \"date\": \"2024-05-23\", \"price\": 1135}], \"passengers\": [{\"first_name\": \"Sofia\", \"last_name\": \"Kim\", \"dob\": \"1950-06-24\"}, {\"first_name\": \"Mia\", \"last_name\": \"Jackson\", \"dob\": \"1986-05-05\"}, {\"first_name\": \"Ava\", \"last_name\": \"Kim\", \"dob\": \"1962-04-02\"}], \"payment_history\": [{\"payment_id\": \"gift_card_7480005\", \"amount\": 13716}], \"created_at\": \"2024-05-01T11:03:53\", \"total_baggages\": 4, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}",
+      "name": "get_reservation_details",
+      "tool_call_id": "call_6vbklzy0maeb18x3y7kqdpei"
+    },
+    {
+      "role": "assistant",
+      "content": "Let me check another reservation:\n",
+      "tool_calls": [
+        {
+          "id": "call_uyfjd81lje0yprg4bchy2v1z",
+          "type": "function",
+          "function": {
+            "name": "get_reservation_details",
+            "arguments": "{\"reservation_id\": \"OBUT9V\"}"
+          }
+        }
+      ],
+      "delivered_to_user": false
+    },
+    {
+      "role": "tool",
+      "content": "{\"reservation_id\": \"OBUT9V\", \"user_id\": \"sofia_kim_7287\", \"origin\": \"IAH\", \"destination\": \"DEN\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT078\", \"origin\": \"IAH\", \"destination\": \"ORD\", \"date\": \"2024-05-27\", \"price\": 146}, {\"flight_number\": \"HAT118\", \"origin\": \"ORD\", \"destination\": \"DEN\", \"date\": \"2024-05-27\", \"price\": 167}, {\"flight_number\": \"HAT084\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"date\": \"2024-05-28\", \"price\": 122}, {\"flight_number\": \"HAT266\", \"origin\": \"LAS\", \"destination\": \"IAH\", \"date\": \"2024-05-28\", \"price\": 131}], \"passengers\": [{\"first_name\": \"Sofia\", \"last_name\": \"Kim\", \"dob\": \"1950-06-24\"}], \"payment_history\": [{\"payment_id\": \"gift_card_7091239\", \"amount\": 566}], \"created_at\": \"2024-05-07T16:32:35\", \"total_baggages\": 1, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}",
+      "name": "get_reservation_details",
+      "tool_call_id": "call_uyfjd81lje0yprg4bchy2v1z"
+    },
+    {
+      "role": "assistant",
+      "content": "Great, I found your reservation (ID: OBUT9V) which is a round trip from Houston (IAH) to Denver (DEN) in economy class. Let me now search for available return flights from Denver to Houston on May 27, 2024, to find the fastest option for you.\n\nFirst, let's check direct flights:\n",
+      "tool_calls": [
+        {
+          "id": "call_86or7ey97g58ae1jr8xbvbjk",
+          "type": "function",
+          "function": {
+            "name": "search_direct_flight",
+            "arguments": "{\"origin\": \"DEN\", \"destination\": \"IAH\", \"date\": \"2024-05-27\"}"
+          }
+        }
+      ],
+      "delivered_to_user": false
+    },
+    {
+      "role": "tool",
+      "content": "[]",
+      "name": "search_direct_flight",
+      "tool_call_id": "call_86or7ey97g58ae1jr8xbvbjk"
+    },
+    {
+      "role": "assistant",
+      "content": "Now let's search for one-stop flights from Denver to Houston on the same date:\n\n",
+      "tool_calls": [
+        {
+          "id": "call_uabz6196jcq4l2fix7f9y8ak",
+          "type": "function",
+          "function": {
+            "name": "search_onestop_flight",
+            "arguments": "{\"origin\": \"DEN\", \"destination\": \"IAH\", \"date\": \"2024-05-27\"}"
+          }
+        }
+      ],
+      "delivered_to_user": false
+    },
+    {
+      "role": "tool",
+      "content": "[[{\"flight_number\": \"HAT084\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"04:00:00\", \"scheduled_arrival_time_est\": \"06:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 0, \"economy\": 20, \"business\": 20}, \"prices\": {\"basic_economy\": 50, \"economy\": 112, \"business\": 438}}, {\"flight_number\": \"HAT175\", \"origin\": \"LAS\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"20:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 16, \"business\": 1}, \"prices\": {\"basic_economy\": 95, \"economy\": 170, \"business\": 246}}], [{\"flight_number\": \"HAT084\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"04:00:00\", \"scheduled_arrival_time_est\": \"06:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 0, \"economy\": 20, \"business\": 20}, \"prices\": {\"basic_economy\": 50, \"economy\": 112, \"business\": 438}}, {\"flight_number\": \"HAT266\", \"origin\": \"LAS\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"13:00:00\", \"scheduled_arrival_time_est\": \"16:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 12, \"economy\": 5, \"business\": 8}, \"prices\": {\"basic_economy\": 80, \"economy\": 130, \"business\": 378}}], [{\"flight_number\": \"HAT229\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 19, \"economy\": 0, \"business\": 5}, \"prices\": {\"basic_economy\": 80, \"economy\": 109, \"business\": 338}}, {\"flight_number\": \"HAT175\", \"origin\": \"LAS\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"20:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 16, \"business\": 1}, \"prices\": {\"basic_economy\": 95, \"economy\": 170, \"business\": 246}}], [{\"flight_number\": \"HAT229\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 19, \"economy\": 0, \"business\": 5}, \"prices\": {\"basic_economy\": 80, \"economy\": 109, \"business\": 338}}, {\"flight_number\": \"HAT266\", \"origin\": \"LAS\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"13:00:00\", \"scheduled_arrival_time_est\": \"16:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 12, \"economy\": 5, \"business\": 8}, \"prices\": {\"basic_economy\": 80, \"economy\": 130, \"business\": 378}}], [{\"flight_number\": \"HAT290\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"16:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 3, \"economy\": 12, \"business\": 8}, \"prices\": {\"basic_economy\": 66, \"economy\": 142, \"business\": 297}}, {\"flight_number\": \"HAT175\", \"origin\": \"LAS\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"20:00:00\", \"date\": \"2024-05-27\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 16, \"business\": 1}, \"prices\": {\"basic_economy\": 95, \"economy\": 170, \"business\": 246}}]]",
+      "name": "search_onestop_flight",
+      "tool_call_id": "call_uabz6196jcq4l2fix7f9y8ak"
+    },
+    {
+      "role": "assistant",
+      "content": "I found your reservation (ID: OBUT9V) and the fastest available return flight option from Denver to Houston on May 27, 2024. Here are the details:\n\n### Action Details:\n- **Reservation ID**: OBUT9V\n- **Original Outbound Flights** (unchanged):\n  - HAT078 (IAH-ORD, 2024-05-27)\n  - HAT118 (ORD-DEN, 2024-05-27)\n- **Original Return Flights** (to be changed):\n  - HAT084 (DEN-LAS, 2024-05-28)\n  - HAT266 (LAS-IAH, 2024-05-28)\n- **New Return Flights** (fastest option, economy class):\n  - HAT290 (DEN-LAS, 2024-05-27): Departs 14:00 EST, Arrives 16:00 EST\n  - HAT175 (LAS-IAH, 2024-05-27): Departs 17:00 EST, Arrives 20:00 EST\n- **Price Difference**: +$59 (original return total: $253, new return total: $312)\n\n### Available Payment Methods (from your profile):\n- credit_card_9879898 (Mastercard ending in 9725)\n- gift_card_7091239 ($157.00 remaining)\n- gift_card_6276644 ($113.00 remaining)\n- gift_card_7480005 ($6.00 remaining)\n\nPlease confirm:\n1. Do you want to proceed with this flight change? (reply 'yes' to confirm)\n2. Which payment method would you like to use for the $59 difference?",
+      "delivered_to_user": true
+    },
+    {
+      "role": "user",
+      "content": "Yes, I want to proceed with the flight change. Also, I need to add one more checked bag, and please use the gift card with the smallest remaining balance to pay for everything that needs payment."
+    },
+    {
+      "role": "user",
+      "content": "[Experience Reminder]\n\n### 建议 1\n\n**适用条件**\n- The agent is about to book a new flight reservation\n\n**建议**\nWhen booking a flight: each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile.\n\n### 建议 2\n\n**适用条件**\n- The user has requested to move the return flight back by one day and the agent is about to search for flights on a date other than the original return date plus one day\n\n**建议**\nWhen the user requests to move the return flight back by one day, always search for flights on the original return date plus exactly one day. Double-check the original return date from get_reservation_details before searching."
+    },
+    {
+      "role": "assistant",
+      "content": "Let's confirm all the details before proceeding with your requested changes:\n\n### Action Details:\n- **Reservation ID**: OBUT9V\n- **Flight Change**:\n  - Original Outbound Flights (unchanged):\n    - HAT078 (IAH-ORD, 2024-05-27)\n    - HAT118 (ORD-DEN, 2024-05-27)\n  - Original Return Flights (to be changed):\n    - HAT084 (DEN-LAS, 2024-05-28)\n    - HAT266 (LAS-IAH, 2024-05-28)\n  - New Return Flights (fastest economy option):\n    - HAT290 (DEN-LAS, 2024-05-27): Departs 14:00 EST, Arrives 16:00 EST\n    - HAT175 (LAS-IAH, 2024-05-27): Departs 17:00 EST, Arrives 20:00 EST\n  - Flight Price Difference: +$59 (original total: $566, new total: $625)\n\n- **Baggage Update**:\n  - Original Total Baggages: 1\n  - New Total Baggages: 2 (no extra cost, as your silver membership includes 2 free checked bags for economy class)\n  - Nonfree Baggages: Remains 0\n\n- **Payment Note**:\n  - Your smallest gift card (gift_card_7480005) has only $6 remaining, which is insufficient to cover the $59 flight difference.\n  - The smallest gift card that can cover the difference is gift_card_6276644 (remaining balance: $113).\n\nPlease confirm if you want to proceed with these changes using gift_card_6276644 for the $59 payment (reply 'yes' to confirm).",
+      "delivered_to_user": true
+    },
+    {
+      "role": "user",
+      "content": "Yes, that all sounds good—please proceed with these changes."
+    },
+    {
+      "role": "assistant",
+      "content": "First, let's update the flights for your reservation:\n\n",
+      "tool_calls": [
+        {
+          "id": "call_vojq8xnsgoncbqvakt8d3xwf",
+          "type": "function",
+          "function": {
+            "name": "update_reservation_flights",
+            "arguments": "{\"reservation_id\": \"OBUT9V\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT078\", \"date\": \"2024-05-27\"}, {\"flight_number\": \"HAT118\", \"date\": \"2024-05-27\"}, {\"flight_number\": \"HAT290\", \"date\": \"2024-05-27\"}, {\"flight_number\": \"HAT175\", \"date\": \"2024-05-27\"}], \"payment_id\": \"gift_card_6276644\"}"
+          }
+        }
+      ],
+      "delivered_to_user": false
+    },
+    {
+      "role": "tool",
+      "content": "{\"reservation_id\": \"OBUT9V\", \"user_id\": \"sofia_kim_7287\", \"origin\": \"IAH\", \"destination\": \"DEN\", \"flight_type\": \"round_trip\", \"cabin\": \"economy\", \"flights\": [{\"flight_number\": \"HAT078\", \"origin\": \"IAH\", \"destination\": \"ORD\", \"date\": \"2024-05-27\", \"price\": 146}, {\"flight_number\": \"HAT118\", \"origin\": \"ORD\", \"destination\": \"DEN\", \"date\": \"2024-05-27\", \"price\": 167}, {\"flight_number\": \"HAT290\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"date\": \"2024-05-27\", \"price\": 142}, {\"flight_number\": \"HAT175\", \"origin\": \"LAS\", \"destination\": \"IAH\", \"date\": \"2024-05-27\", \"price\": 170}], \"passengers\": [{\"first_name\": \"Sofia\", \"last_name\": \"Kim\", \"dob\": \"1950-06-24\"}], \"payment_history\": [{\"payment_id\": \"gift_card_7091239\", \"amount\": 566}, {\"payment_id\": \"gift_card_6276644\", \"amount\": 59}], \"created_at\": \"2024-05-07T16:32:35\", \"total_baggages\": 1, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}",
+      "name": "update_reservation_flights",
+      "tool_call_id": "call_vojq8xnsgoncbqvakt8d3xwf"
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "call_h7qk7pb0pa88g4x0b7u2xi7m",
+          "type": "function",
+          "function": {
+            "name": "update_reservation_baggages",
+            "arguments": "{\"reservation_id\": \"OBUT9V\", \"total_baggages\": 2, \"nonfree_baggages\": 0, \"payment_id\": \"gift_card_7480005\"}"
+          }
+        }
+      ]
+    }
+  ]
+}

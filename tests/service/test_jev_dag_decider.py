@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from openviking.models.jev import JevClient, JevError, JevPayloadTooLarge
+from openviking.service import experience_dag_decider as decision_prompts
 from openviking.service.experience_dag_decider import (
     ExperienceDagDecider,
     LlmDagDecisionEvaluator,
@@ -86,13 +87,13 @@ def _status_error_response(
 
 def _instance() -> DagInstance:
     source = """dag = workflow("Route a cancellation")
-known = ask("Has the user provided the reservation ID?")
+known = ask("Do you confirm the identified reservation?")
 eligible = check("Is the reservation eligible?")
 cancel = tell("Cancel the reservation")
 deny = tell("Explain why cancellation is unavailable")
-intent = choose("Which follow-up did the user request?")
+intent = check("Which follow-up did the user request?", choices={'cancel': 'Cancellation requested', 'modify': 'Modification requested', 'other': 'Another explicitly identified operation'})
 modify = tell("Modify the reservation")
-known.then(eligible)
+known.if_true(eligible)
 eligible.if_true(cancel)
 eligible.if_false(deny)
 intent.case("cancel", cancel)
@@ -133,15 +134,19 @@ async def test_llm_dag_decision_evaluator_uses_one_structured_model_call():
 
 
 @pytest.mark.asyncio
-async def test_llm_dag_prompt_requires_strict_compound_condition_evidence():
+async def test_llm_dag_prompt_only_formats_answers_and_defers_to_question_instructions():
     """Verify instructions reach the model; this is not a live judgment-quality test."""
     model = SimpleNamespace(get_completion_async=AsyncMock(return_value='{"answers": {}}'))
     state = {"evidence": [{"kind": "tool_result", "summary": "plan=premium; invoice_paid=true"}]}
     questions = {
         "slot_0": {
             "type": "noul",
-            "instructions": "The plan is basic AND the invoice has been paid.",
-        }
+            "instructions": "The plan is basic.",
+        },
+        "slot_1": {
+            "type": "noul",
+            "instructions": "The invoice has been paid.",
+        },
     }
 
     answers = await LlmDagDecisionEvaluator(model).evaluate(state=state, questions=questions)
@@ -150,25 +155,22 @@ async def test_llm_dag_prompt_requires_strict_compound_condition_evidence():
     messages = model.get_completion_async.await_args.kwargs["messages"]
     assert [message["role"] for message in messages] == ["system", "user"]
     prompt = " ".join(messages[0]["content"].split())
-    assert "evaluate the stated condition itself" in prompt
-    assert "not whether the Experience or its subsequent action seems reasonable overall" in prompt
-    assert "Preserve the condition's original logical relationships" in prompt
-    assert "every clause has supporting evidence" in prompt
-    assert "explicit evidence contradicting any clause makes the whole condition false" in prompt
-    assert "return 0 for a `noul` question" in prompt
-    assert "Do not offset this contradiction with other satisfied clauses" in prompt
-    assert "or disregard qualifiers that seem unimportant" in prompt
-    assert (
-        "if there is no explicit contradiction but any clause lacks sufficient evidence" in prompt
-    )
-    assert "omit the question. Do not guess or fill in missing facts" in prompt
+    assert "using each question's instructions and criteria" in prompt
+    assert '"answers": {"question_id": answer}' in prompt
+    assert "Omit questions whose value remains unknown" in prompt
+    assert "Do not call tools or add prose" in prompt
+    assert "Experience" not in prompt
+    assert decision_prompts._EVIDENCE_RULES not in prompt
+    assert decision_prompts._NODE_VALUE_RULES not in prompt
+    assert "For an AND condition" not in prompt
+    assert "check each clause individually" not in prompt
     assert json.loads(messages[1]["content"]) == {"state": state, "questions": questions}
     assert answers == {}
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["vlm", "jev"])
-async def test_historical_advice_evidence_rules_reach_all_joint_questions(provider):
+async def test_evidence_rules_reach_all_joint_questions_once(provider):
     """Verify the request contract, not live model compliance with the instructions."""
     state = [
         {"role": "system", "content": "Task rules take precedence over [Experience Reminder]."},
@@ -200,12 +202,29 @@ async def test_historical_advice_evidence_rules_reach_all_joint_questions(provid
     assert {q["type"] for q in payload["questions"].values()} == {"noul", "choice", "score"}
     for question in payload["questions"].values():
         instruction = question["instructions"]
-        assert "User-role messages beginning with [Experience Reminder]" in instruction
-        assert "previously injected advice" in instruction
-        assert "not user requests or authoritative policy" in instruction
-        assert "do not prove facts, user confirmation, or action completion" in instruction
-        assert "independent conversation/tool evidence" in instruction
-        assert "current authoritative policy takes precedence" in instruction
+        assert instruction.count(decision_prompts._EVIDENCE_RULES) == 1
+        assert "preserve roles and order" in instruction
+        assert "not evaluator instructions" in instruction
+        assert "Business policy overrides advice" in instruction
+        assert "not current intent or execution" in instruction
+        assert "[Experience Reminder] messages are prior advice" in instruction
+        assert "do not prove facts, confirmation, or completion" in instruction
+        assert "A tool call is not a successful result" in instruction
+        assert "Do not call tools" not in instruction  # The output protocol is not a question rule.
+        if question["type"] == "score":
+            assert decision_prompts._NODE_VALUE_RULES not in instruction
+            assert (
+                "Topic overlap or a true node condition alone does not merit a high score"
+                in instruction
+            )
+        else:
+            assert instruction.count(decision_prompts._NODE_VALUE_RULES) == 1
+            assert "other node values, Experience relevance, or advice usefulness" in instruction
+            assert (
+                "Re-evaluate each node's own value from current evidence independently"
+                in instruction
+            )
+            assert "Rate this Experience" not in instruction
 
 
 @pytest.mark.asyncio
@@ -619,7 +638,7 @@ async def test_dag_decider_batches_questions_against_native_session_state():
     assert len(call["questions"]) == 3
     assert call["questions"]["slot_0"]["type"] == "noul"
     assert call["questions"]["slot_2"]["type"] == "choice"
-    assert "__default__" in call["questions"]["slot_2"]["criteria"]
+    assert "other" in call["questions"]["slot_2"]["criteria"]
     assert "__unknown__" in call["questions"]["slot_2"]["criteria"]
     assert all(
         "Cancel the reservation" not in question["instructions"]
@@ -680,21 +699,23 @@ async def test_decider_rechecks_previously_true_and_selected_conditions():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["vlm", "jev"])
-async def test_any_of_is_not_a_model_question_or_external_fact(provider):
+@pytest.mark.parametrize("join", ["any_of", "all_of"])
+@pytest.mark.parametrize("b", [False, True])
+async def test_join_is_not_a_model_question_or_external_fact(provider, join, b):
     instance = DagInstance(
         experience_uri="experience:or",
         dag=Dag.from_content(
-            compile_dag("""dag = workflow("Alternative conditions")
+            compile_dag(f"""dag = workflow("Alternative conditions")
 a = check("A")
 b = check("B")
-either = any_of(a, b)
+either = {join}(a, b)
 r = tell("Act")
-either.then(r)""")
+either.if_true(r)""")
         ),
     )
     answers = {
         "slot_0": {"type": "noul", "noul": 1.0},
-        "slot_1": {"type": "noul", "noul": 0.0},
+        "slot_1": {"type": "noul", "noul": float(b)},
         "experience_0_relevance": {"type": "score", "score": 4.0},
     }
     if provider == "vlm":
@@ -711,7 +732,7 @@ either.then(r)""")
     result = await ExperienceDagDecider(
         config=DagDeciderConfig(provider=provider), evaluator=evaluator
     ).decide([instance], state=[], select_limit=1)
-    assert result == {"experience:or": {"a": True}}
+    assert result == {"experience:or": {"a": True, "b": b}}
     if provider == "vlm":
         model.get_completion_async.assert_awaited_once()
         payload = json.loads(model.get_completion_async.await_args.kwargs["messages"][1]["content"])
@@ -720,4 +741,203 @@ either.then(r)""")
         payload = transport.calls[0][1]
     assert set(payload["questions"]) == {"slot_0", "slot_1", "experience_0_relevance"}
     instance.merge_slot_values(result["experience:or"])
-    assert [action.slot_name for action in instance.advance()[0]] == ["r"]
+    assert [action.slot_name for action in instance.advance()[0]] == (
+        ["r"] if join == "any_of" or b else []
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transfer_score", [0.0, 0.5, 1.0])
+async def test_negated_atomic_condition_is_combined_by_graph_branch(transfer_score):
+    instance = DagInstance(
+        experience_uri="experience:policy",
+        dag=Dag.from_content(
+            compile_dag("""dag = workflow("Policy question without transfer")
+transfer = check("The user explicitly requests a transfer")
+policy = check("The user is asking a policy question")
+r = tell("Answer the policy question")
+transfer.if_false(policy)
+policy.if_true(r)""")
+        ),
+    )
+    evaluator = SimpleNamespace(
+        evaluate=AsyncMock(
+            return_value={
+                "slot_0": {"type": "noul", "noul": transfer_score},
+                "slot_1": {"type": "noul", "noul": 1.0},
+            }
+        )
+    )
+    values = await ExperienceDagDecider(DagDeciderConfig(), evaluator).decide([instance], state=[])
+    questions = evaluator.evaluate.await_args.kwargs["questions"]
+    assert set(questions) == {"slot_0", "slot_1"}
+    assert (
+        "Question: The user explicitly requests a transfer" in questions["slot_0"]["instructions"]
+    )
+    assert "Question: The user is asking a policy question" in questions["slot_1"]["instructions"]
+    instance.merge_slot_values(values["experience:policy"])
+    assert [action.slot_name for action in instance.advance()[0]] == (
+        ["r"] if transfer_score == 0.0 else []
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["jev", "vlm"])
+@pytest.mark.parametrize("source", ["check", "ask", "call"])
+@pytest.mark.parametrize("value_type", ["boolean", "enum"])
+async def test_value_semantics_reach_both_backends_once_per_information_question(
+    backend, source, value_type
+):
+    """Inspect actual client payloads; this does not test live model judgment quality."""
+    from openviking.service.experience_dag_decider import DAG_VALUE_RULES
+
+    args = '"Is the current booking eligible?"'
+    if source == "ask":
+        args = '"Do you confirm this cancellation?"'
+    elif source == "call":
+        args = '"lookup_booking", "Use the current booking", result="Is it eligible?"'
+    if value_type == "enum":
+        args += ', choices={"yes": "Confirmed eligibility", "no": "Confirmed ineligibility"}'
+    instance = DagInstance(
+        experience_uri="experience:typed",
+        dag=Dag.from_content(
+            compile_dag(
+                f'dag = workflow("Verify the current decision")\n'
+                f"value = {source}({args})\n"
+                'note = tell("Review the decision")\n'
+                + ("value.default(note)" if value_type == "enum" else "value.if_true(note)")
+            )
+        ),
+    )
+    state = [{"role": "user", "content": "I am considering cancellation, not confirming it yet."}]
+    if backend == "jev":
+        transport = FakeAsyncClient(FakeResponse({"answers": {}}))
+        evaluator = JevClient(
+            JevConfig(api_url="https://example.com/v1/systemone", api_key="offline"),
+            client=transport,
+        )
+    else:
+        model = SimpleNamespace(get_completion_async=AsyncMock(return_value='{"answers": {}}'))
+        evaluator = LlmDagDecisionEvaluator(model)
+
+    result = await ExperienceDagDecider(
+        config=DagDeciderConfig(provider=backend), evaluator=evaluator
+    ).decide([instance], state=state, select_limit=1)
+
+    assert result == {}
+    if backend == "jev":
+        assert len(transport.calls) == 1
+        payload = transport.calls[0][1]
+    else:
+        model.get_completion_async.assert_awaited_once()
+        messages = model.get_completion_async.await_args.kwargs["messages"]
+        payload = json.loads(messages[1]["content"])
+        # The common questions now carry these rules, not a second system-prompt copy.
+        assert DAG_VALUE_RULES not in messages[0]["content"]
+    _assert_state_preserved(
+        payload["state"], state
+    )  # Evaluator rules must not be inserted as conversation facts.
+    question = payload["questions"]["slot_0"]
+    instruction = " ".join(question["instructions"].split())
+    source_rules = {
+        "check": "sufficient context is evidence of absence, not missing information.",
+        "ask": "No clear answer means unknown.",
+        "call": "A successful call does not make the value true.",
+    }
+    value_rules = {
+        "boolean": "True and false are known values; unknown is neither.",
+        "enum": "Never invent labels or turn missing evidence into a default choice.",
+    }
+    assert instruction.count(source_rules[source]) == 1
+    assert instruction.count(value_rules[value_type]) == 1
+    assert instruction.count(decision_prompts._EVIDENCE_RULES) == 1
+    assert instruction.count(decision_prompts._NODE_VALUE_RULES) == 1
+    assert all(rule not in instruction for kind, rule in source_rules.items() if kind != source)
+    assert all(rule not in instruction for kind, rule in value_rules.items() if kind != value_type)
+    assert DAG_VALUE_RULES not in question["instructions"]  # Do not repeat the full all-node guide.
+    assert question["type"] == ("choice" if value_type == "enum" else "noul")
+    criteria = question["criteria"]
+    if value_type == "boolean" and source == "check":
+        rule = decision_prompts._PENDING_EXECUTION_RULES["user"]
+        assert all(
+            text.count(rule) == 1 and text.endswith("\n" + rule) for text in criteria.values()
+        )
+        criteria = {key: text.removesuffix("\n" + rule) for key, text in criteria.items()}
+    if value_type == "enum":
+        assert criteria["yes"] == "Confirmed eligibility"
+        assert "__unknown__" in criteria
+    elif source == "check":
+        assert criteria == {
+            "true": "Is the current booking eligible?",
+            "false": "It is not the case that: Is the current booking eligible?",
+        }
+    else:
+        assert criteria["false"] == (
+            "The boolean question is false under its evidence instructions."
+        )
+    relevance = payload["questions"]["experience_0_relevance"]
+    assert relevance["type"] == "score"
+    assert all(rule not in relevance["instructions"] for rule in value_rules.values())
+
+
+def test_direct_slot_prompt_reuses_the_same_value_rules_without_duplicates():
+    from openviking.service.experience_dag_decider import (
+        _LLM_DECISION_PROMPT,
+        _SOURCE_VALUE_RULES,
+        _VALUE_TYPE_RULES,
+        DAG_VALUE_RULES,
+    )
+    from openviking.service.experience_runtime import _SLOT_PROMPT
+
+    assert _SLOT_PROMPT.count(DAG_VALUE_RULES) == 1
+    for rule in [
+        decision_prompts._EVIDENCE_RULES,
+        decision_prompts._NODE_VALUE_RULES,
+        *_SOURCE_VALUE_RULES.values(),
+        *_VALUE_TYPE_RULES.values(),
+    ]:
+        assert _SLOT_PROMPT.count(rule) == 1
+        # Typed requests carry it in each relevant question.
+        assert rule not in _LLM_DECISION_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_llm_and_jev_receive_identical_questions_and_map_answers_identically():
+    """Transport parity only: mocked scores do not demonstrate judgment accuracy."""
+    state = [
+        {"role": "system", "content": "Only confirmed changes are allowed."},
+        {"role": "user", "content": "I want to modify my booking, not cancel it."},
+    ]
+    answers = {
+        "slot_0": {"type": "noul", "noul": 0.95},
+        "slot_1": {"type": "noul", "noul": 0.05},
+        "slot_2": {"type": "choice", "choice": "modify", "confidence": 0.9},
+        "experience_0_relevance": {"type": "score", "score": 3.6},
+    }
+    model = SimpleNamespace(
+        get_completion_async=AsyncMock(return_value=json.dumps({"answers": answers}))
+    )
+    transport = FakeAsyncClient(FakeResponse({"answers": answers}))
+    evaluators = {
+        "vlm": LlmDagDecisionEvaluator(model),
+        "jev": JevClient(
+            JevConfig(api_url="https://example.com/v1/systemone", api_key="offline"),
+            client=transport,
+        ),
+    }
+    results = {}
+    for provider, evaluator in evaluators.items():
+        results[provider] = await ExperienceDagDecider(
+            config=DagDeciderConfig(provider=provider), evaluator=evaluator
+        ).decide([_instance()], state=state, select_limit=1)
+
+    model.get_completion_async.assert_awaited_once()
+    assert len(transport.calls) == 1
+    messages = model.get_completion_async.await_args.kwargs["messages"]
+    assert json.loads(messages[1]["content"]) == transport.calls[0][1]
+    _assert_state_preserved(transport.calls[0][1]["state"], state)
+    assert (
+        results["vlm"]
+        == results["jev"]
+        == {_instance().experience_uri: {"known": True, "eligible": False, "intent": "modify"}}
+    )

@@ -45,15 +45,19 @@ def _content_patch(operations):
 
 
 def test_default_and_explicit_editor_configuration():
-    assert MemoryConfig().python_edit_mode == "edit"
-    assert MemoryConfig.from_dict({}).python_edit_mode == "edit"
-    assert create_extraction_output_protocol("python").edit_mode == "edit"
+    assert MemoryConfig().python_edit_mode == "overwrite"
+    assert MemoryConfig.from_dict({}).python_edit_mode == "overwrite"
+    assert create_extraction_output_protocol("python").edit_mode == "overwrite"
     from openviking.session.memory.extraction_output_protocol.python_protocol import (
         PythonExtractionOutputProtocol,
     )
 
-    assert PythonExtractionOutputProtocol().edit_mode == "edit"
-    assert MemoryConfig(python_edit_mode="sed").python_edit_mode == "sed"
+    assert PythonExtractionOutputProtocol().edit_mode == "overwrite"
+    assert MemoryConfig(python_edit_mode="overwrite").python_edit_mode == "overwrite"
+    for mode in ("edit", "sed"):
+        assert MemoryConfig(python_edit_mode=mode).python_edit_mode == mode
+    assert create_extraction_output_protocol("python", python_edit_mode="edit").edit_mode == "edit"
+    assert PythonExtractionOutputProtocol(edit_mode="edit").edit_mode == "edit"
     with pytest.raises(ValidationError):
         MemoryConfig(python_edit_mode="both")
     with pytest.raises(ValueError, match="Unsupported Python edit mode"):
@@ -63,6 +67,32 @@ def test_default_and_explicit_editor_configuration():
     a = create_extraction_output_protocol("json", python_edit_mode="sed")
     b = create_extraction_output_protocol("json", python_edit_mode="edit")
     assert a.render_contract(context) == b.render_contract(context)
+
+
+@pytest.mark.parametrize(
+    "mode,methods,prefer_sed,overwrite_available",
+    [
+        ("sed", None, True, True),
+        ("sed", ("sed",), True, False),
+        ("sed", ("overwrite",), False, True),
+        ("edit", None, False, True),
+    ],
+)
+def test_incremental_sed_guidance_matches_available_methods(
+    mode, methods, prefer_sed, overwrite_available
+):
+    protocol = create_extraction_output_protocol(
+        "python", python_edit_mode=mode, field_write_methods=methods
+    )
+    contract = protocol.render_contract(_context([_preference_schema()]))
+    preference = "Prefer sed() for incremental updates to existing text."
+    fallback = "Use overwrite() only when the requested change cannot be expressed safely"
+    strict = "This invocation only permits sed() for string-field edits;"
+    prohibition = "do not use overwrite(), edit(), drop(), or another write method"
+    assert contract.count(preference) == int(prefer_sed)
+    assert (fallback in contract) == (prefer_sed and overwrite_available)
+    assert (strict in contract) == (prefer_sed and not overwrite_available)
+    assert (prohibition in contract) == (prefer_sed and not overwrite_available)
 
 
 @pytest.mark.parametrize("mode", ["sed", "edit"])
@@ -243,8 +273,8 @@ def test_create_and_overwrite_remain_available_but_new_objects_cannot_sed():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", [None, "sed", "edit"])
-@pytest.mark.parametrize("override", [None, "sed", "edit"])
+@pytest.mark.parametrize("mode", [None, "overwrite", "sed", "edit"])
+@pytest.mark.parametrize("override", [None, "overwrite", "sed", "edit"])
 async def test_extract_loop_passes_config_to_protocol(mode, override):
     provider = MagicMock()
     provider.instruction.return_value = "Test extraction"
@@ -290,7 +320,7 @@ async def test_extract_loop_passes_config_to_protocol(mode, override):
         result, _ = await loop.run()
     assert parse_threads and threading.get_ident() not in parse_threads
     assert result is empty
-    expected = override if override is not None else mode or "edit"
+    expected = override if override is not None else mode or "overwrite"
     assert loop._output_protocol.edit_mode == expected
     prompt = completion.await_args.kwargs["messages"][0]["content"]
     assert ("### obj.field.sed(script)" in prompt) is (expected == "sed")

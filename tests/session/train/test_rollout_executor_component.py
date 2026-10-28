@@ -295,7 +295,27 @@ def test_tau2_task_terminated_reply_stops_plain_text_loop():
 
 
 @pytest.mark.asyncio
-async def test_tau2_plain_text_router_records_delivered_assistant_message():
+@pytest.mark.parametrize(
+    "user_reply, terminates",
+    [
+        ("user reply", False),
+        ("Yes, please proceed.", False),
+        ("###STOP###", True),
+        ("###TRANSFER###", True),
+        ("###OUT-OF-SCOPE###", True),
+        ("Task Terminated", True),
+        ("谢谢，已经解决了。###STOP###", False),
+        ("Yes, please cancel.\n###STOP###", False),
+        ("Okay, transfer me.\n###TRANSFER###", False),
+        ("I cannot supply that information.\n###OUT-OF-SCOPE###", False),
+    ],
+)
+@pytest.mark.parametrize(
+    "assistant_text", ["visible answer", 'You quoted "###STOP###".', "Not yet Task Terminated"]
+)
+async def test_tau2_plain_text_router_records_delivered_assistant_message(
+    user_reply, terminates, assistant_text
+):
     from benchmark.tau2.train.rollout_executor_vikingbot import _make_tau2_plain_text_router
 
     delivered = []
@@ -309,8 +329,8 @@ async def test_tau2_plain_text_router_records_delivered_assistant_message():
         @staticmethod
         async def execute(name, arguments, **kwargs):
             assert name == "communicate_with_user"
-            assert arguments == {"content": "visible answer"}
-            return "user reply"
+            assert arguments == {"content": assistant_text}
+            return user_reply
 
     route = _make_tau2_plain_text_router(
         publish_events=False,
@@ -321,7 +341,7 @@ async def test_tau2_plain_text_router_records_delivered_assistant_message():
     )
     result = await route(
         SimpleNamespace(
-            text="visible answer",
+            text=assistant_text,
             reasoning_content=None,
             messages=[],
             tools=FakeTools(),
@@ -334,12 +354,14 @@ async def test_tau2_plain_text_router_records_delivered_assistant_message():
         )
     )
 
-    assert delivered == ["visible answer"]
+    assert delivered == [assistant_text]
     assert result.messages == [
-        {"role": "assistant", "content": "visible answer"},
-        {"role": "user", "content": "user reply"},
+        {"role": "assistant", "content": assistant_text},
+        {"role": "user", "content": user_reply},
     ]
-    assert user_messages == [("user reply", "visible answer")]
+    assert user_messages == ([] if terminates else [(user_reply, assistant_text)])
+    assert result.user_terminates is terminates
+    assert result.tools_used[0]["result"] == user_reply
 
 
 def test_tau2_reward_info_stays_json_safe_in_evaluation_not_dialogue():
@@ -1371,7 +1393,8 @@ def test_tau2_gym_reset_uses_late_published_first_message(initial_observation_en
 
 
 @pytest.mark.parametrize("backend", ["vikingbot", "native"])
-def test_tau2_message_builders_preserve_real_reward_text_policy_and_stop(backend):
+@pytest.mark.parametrize("ending", ["###STOP###", "谢谢，已经解决了。###STOP###"])
+def test_tau2_message_builders_preserve_real_reward_text_policy_and_stop(backend, ending):
     from benchmark.tau2.train.rollout_executor_native import _build_rollout_messages_from_simulation
     from benchmark.tau2.train.rollout_executor_vikingbot import _build_rollout_messages
 
@@ -1384,7 +1407,7 @@ def test_tau2_message_builders_preserve_real_reward_text_policy_and_stop(backend
                 {
                     "tool_name": "communicate_with_user",
                     "args": {"content": "That is an evaluation field; do you confirm?"},
-                    "result": "###STOP###",
+                    "result": ending,
                 }
             ],
             final_content=None,
@@ -1400,14 +1423,14 @@ def test_tau2_message_builders_preserve_real_reward_text_policy_and_stop(backend
                     SimpleNamespace(
                         role="assistant", content="That is an evaluation field; do you confirm?"
                     ),
-                    SimpleNamespace(role="user", content="###STOP###"),
+                    SimpleNamespace(role="user", content=ending),
                 ]
             )
         )
     assert [m.role for m in messages] == ["user", "user", "assistant", "user"]
     assert messages[0].content == "system:\nObtain confirmation before cancellation."
     assert messages[1].content == user_text
-    assert messages[-1].content == "###STOP###"
+    assert messages[-1].content == ending
     assert "tau2-reward" not in {m.id for m in messages}
 
 

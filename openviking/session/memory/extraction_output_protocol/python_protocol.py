@@ -82,18 +82,24 @@ _MAX_FORMAT_RETRY_EXCERPT_CHARS = 2000
 _REPEATABLE_SEQUENCES = (str, bytes, list, tuple)
 _NESTED_STRING_GUIDANCE = (
     "Inside an outer '''...''' SDK string, use "
-    '"""...""" for embedded Python/DAG text literals; '
-    'these inner """ delimiters need no escaping at the outer layer.\n'
+    '"..." for new single-line embedded Python/DAG text literals; '
+    'use """...""" only for genuinely multiline text. '
+    "Neither double-quote delimiter needs escaping at the outer layer.\n"
     r"Escape each literal ''' as \'\'\' and each literal backslash as \\."
-    " Escape trailing single quotes that would join the closing delimiter. If retaining a "
-    "different valid outer delimiter, escape that delimiter instead.\n"
+    " Escape trailing single quotes that would join the closing delimiter.\n"
     "Escape only the string contents, not the enclosing opening and closing delimiters. "
     "Escapes are decoded once by the outer Python string, preserving quotes, backslashes and "
     "newlines. Do not rewrite embedded content to enforce this convention.\n"
-    "Syntax-only example (string value, not a write operation):\n"
+)
+
+_EDIT_EXAMPLE = (
+    "Local replacement example (use an actual existing-object binding instead of obj):\n"
     "```python\n"
-    "content_text = '''note = \"\"\"first line\n"
-    "second line\"\"\"'''\n"
+    '# Existing field content: note = "Check the amount."\n'
+    "obj.content.edit(\n"
+    "    search='''note = \"Check the amount.\"''',\n"
+    "    replace='''note = \"Check the amount and payment method.\"'''\n"
+    ")\n"
     "```"
 )
 
@@ -126,12 +132,13 @@ _CONTRACT_PREAMBLE = (
     "in the final program; do not repeat their binding declarations. Failed reads appear as sdk.error(message); these are not editable memory objects.",
     "Existing objects shown by the system may use obj.update(field=value, ...) for "
     "scalar/immutable fields according to their schema merge rules, obj.delete(replacement=None),",
-    "and, when links are enabled, obj.link(target, link_type='related_to', weight=0.5, match_text=None, description='').",
-    "Use a triple-single-quoted string ('''...''') for every outer SDK natural-language argument "
-    "(content, summary, goal, and every search=/replace=/text= snippet), even one-liners. "
-    "Use plain strings by default; use f'''...''' only when interpolation is needed, escaping "
-    "literal braces as {{ and }}. This is a generation convention, not a restriction on other "
-    "valid Python quote styles.",
+    "and, when links are enabled, obj.link(target, link_type='''related_to''', weight=0.5, match_text=None, description='''''').",
+    "Use triple-single quotes ('''...''') for EVERY string literal in the outer SDK program, "
+    "including names, IDs, dictionary keys and content, "
+    "even empty strings and one-liners. Do not use single, double, or triple-double quotes "
+    "for outer string literals. Use plain strings by default; use f'''...''' only when "
+    "interpolation is needed, escaping literal braces as {{ and }}. This applies to code "
+    "you generate, not to existing source text or system-rendered read results.",
     _NESTED_STRING_GUIDANCE,
     _JSON_STRING_GUIDANCE,
     "Only keyword arguments are accepted by create, set, and obj.update(); a field's overwrite() takes one positional string. Unknown business fields are ignored.",
@@ -150,31 +157,86 @@ _CONTRACT_PREAMBLE = (
     "Available write methods for this extraction:",
 )
 
-_FIELD_WRITE_METHODS = (
-    "",
-    "## Existing string field methods",
-    "Use the real field name (e.g. content), NOT the literal word 'field'. "
-    "A field attribute is a write handle only; it cannot be read as a string.",
-    "### obj.field.edit(search=..., replace=...)",
-    EDIT_TOOL_DESCRIPTION,
-    "Local replacement example (use an actual existing-object binding instead of obj):\n"
-    "```python\n"
-    '# Existing content: "Editor: Vim\\nTheme: dark"\n'
-    "# Change only the editor; keep the theme.\n"
-    "obj.content.edit(search='''Editor: Vim''', replace='''Editor: Emacs''')\n"
-    "```",
-    "### obj.field.drop(text=...)",
-    "Replace the selected text with an empty string. Include its newline to remove a whole line.",
-    "### obj.field.overwrite(new_value)",
-    "Use overwrite only for complete field rewrites. "
-    "Replace the whole field with a complete new string. This is not an append or merge. "
-    "All old content omitted from the new string is removed from this field. "
-    "Keep all still-valid existing constraints.",
-    "edit()/drop() only work on existing string fields that support partial editing; "
-    "new memories from create/set must be given complete field values. "
-    "edit()/drop() may be chained; do not mix them with overwrite() in one chain.",
-)
-
+_FIELD_METHOD_DOCS = {
+    "edit": (
+        "### obj.field.edit(search=..., replace=...)",
+        EDIT_TOOL_DESCRIPTION,
+        _EDIT_EXAMPLE,
+        "Prepare the replacement text before the edit call. Copy every intended line once; "
+        "preserve its own leading/trailing newlines. Adjacent ordinary string literals may "
+        "form one replacement value. Use an empty string for an empty replacement. "
+        "Search must include the entire intended original range, including comments, blank "
+        "lines and its actual line ending. Add only the unchanged context needed for a unique "
+        "match, preserving that context in the replacement. Do not restore deliberately removed "
+        "comments or move an insertion to a more convenient boundary. "
+        "A source without a final LF must not acquire one in search; replacement endings are independent.",
+        "Whole-line example: source '# old\\n', replacement '# new\\n# next\\n'.\n"
+        "```python\nreplacement = ('''# new\n''' '''# next\n''')\n"
+        "obj.content.edit(search='''# old\n''', replace=replacement)\n```",
+        "edit()/drop() require an existing PATCH string field. They may be chained, "
+        "but not mixed with overwrite() or sed() on the same field.",
+    ),
+    "drop": (
+        "### obj.field.drop(text=...)",
+        "Replace the exact selected text with an empty string. Include its actual newline "
+        "when removing a whole line; do not add a newline to a source that has none.",
+    ),
+    "sed": (
+        "### obj.field.sed(script)",
+        "Use bounded PythonSed basic regular expressions, not Python regex syntax. "
+        "Only s substitutions and the optional g flag are supported. Without g, a match is "
+        "replaced once on each selected line. A positive integer before s selects an original "
+        "input line. A batch requires distinct positive input-line addresses. Range addresses, "
+        "semicolon-separated commands, file access, exec and other flags are forbidden.",
+        "Use ONE sed call for the field, with one substitution per original target line. "
+        "For a full-line replacement use Ns@^.*$@replacement@; for insertion before its text "
+        "use Ns@^@prefix@. Do not reset a line and append to it in another command. "
+        "Each command occupies ONE physical script line, including its closing delimiter. "
+        "Inside replacement text, encode every LF as literal \\n, never a real newline or a "
+        "backslash followed by a real newline. A real newline separates commands only AFTER "
+        "the closing delimiter.",
+        "For the sed script use a raw triple-single-quoted Python string, r'''...''': "
+        "write sed escapes once, not an additional Python-escaping layer. Only the pattern "
+        "is a regex; dots and parentheses in replacement text are literal. Prefer @ as the "
+        "delimiter. Escape a literal @ as \\@, & as \\&, and a literal backslash as \\\\. "
+        "A / is ordinary text with @. Use \\x27 when needed to avoid three literal apostrophes "
+        "closing the raw string. Other supported delimiters are /, |, # and %.",
+        "A substitution preserves the original line's LF. For a full LF-terminated line, "
+        "omit exactly one terminal LF from replacement text if present; keep any other "
+        "newlines. An unterminated source line supplies no LF: keep the entire replacement, "
+        "including any requested final LF. Prefix insertion keeps ALL inserted LFs.",
+        "Single-command example: original line 2 is '# old\\n'; replacement is "
+        "'# new\\n# next\\n'. Use obj.content.sed(r'''2s@^.*$@# new\\n# next@'''). "
+        "If that source line instead has no LF, the same replacement uses "
+        "obj.content.sed(r'''2s@^.*$@# new\\n# next\\n@''').",
+        "Batch example (replace obj with a bound memory): "
+        "obj.content.sed(r'''2s@^.*$@new@\n5s@^@prefix\\n@''')",
+        "Only existing PATCH string fields support sed. One sed call per field per program; "
+        "do not combine it with other writes to that field. The complete candidate, size "
+        "limits and original-read precondition are still checked before writing.",
+    ),
+    "overwrite": (
+        "### obj.field.overwrite(new_value)",
+        "Pass ONE positional string containing the COMPLETE new field value. Do not use "
+        "content=, value=, search= or replace= keyword arguments. Omitted old text is removed; "
+        "this method does not append or merge. It can implement a local change by returning "
+        "a complete value with all unaffected text preserved. Use it for small changes too "
+        "when it is the only permitted field method.",
+        "Preserve every original word, punctuation mark and whitespace outside intended "
+        "changes, even if repetitive or awkward. Do not correct the source or restore "
+        "deliberately removed comments. Original-source and replacement line endings are "
+        "independent: copy both exactly, without adding separators for string-literal layout.",
+        "When a read provides a raw source string, use that binding directly; do not recopy "
+        "or normalize it. A field write handle is not a readable string. Source indices "
+        "are valid only for the unchanged original, not for a reconstructed or edited copy. "
+        "Text substitutions must use a unique exact span and limit the intended occurrence. "
+        "Use supplied source indices for slicing; never estimate character offsets.",
+        "Full-value example (source has no final LF):\n```python\n"
+        "obj.content.overwrite('''header\nnew\nfooter''')\n```",
+        "Do not chain overwrite with other writes to the same field. New memories receive "
+        "complete field values through their listed create/set methods.",
+    ),
+}
 
 _LINK_RULES = (
     "",
@@ -182,7 +244,7 @@ _LINK_RULES = (
     "- Create links between memories when they have a meaningful and clear relationship "
     "(e.g. an event mentioning a person/entity, a preference about a place/activity). "
     "Do NOT force links between unrelated items.",
-    "- Use obj.link(target, link_type='related_to', match_text='<word>') as a standalone "
+    "- Use obj.link(target, link_type='''related_to''', match_text='''<word>''') as a standalone "
     "statement after both objects exist.",
     "- match_text must be a single exact word that appears in the source object's content. "
     "It is where the link anchor is inserted. Choose the most specific identifying word "
@@ -202,10 +264,16 @@ _LINK_EXAMPLE = (
     "```python",
     "obj_a = sdk.create_<type_a>(...)  # a new memory, assigned to a variable",
     "obj_b = sdk.create_<type_b>(...)  # another new memory",
-    'obj_a.link(obj_b, link_type="related_to", match_text="<word_in_obj_a>")',
-    'obj_a.link(existing_1, link_type="related_to", match_text="<word_in_obj_a>")',
+    "obj_a.link(obj_b, link_type='''related_to''', match_text='''<word_in_obj_a>''')",
+    "obj_a.link(existing_1, link_type='''related_to''', match_text='''<word_in_obj_a>''')",
     "```",
 )
+
+
+def quote_sdk_string(value: str) -> str:
+    """Render a prompt example's outer SDK string without changing its value."""
+    escaped = json.dumps(value, ensure_ascii=False)[1:-1].replace("'", "\\'")
+    return "'''" + escaped + "'''"
 
 
 @dataclass(slots=True)
@@ -218,6 +286,7 @@ class _MemoryObject:
     deleted: bool = False
     replacement: _MemoryObject | None = None
     changed_fields: dict[str, Any] = field(default_factory=dict)
+    sed_fields: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,6 +307,7 @@ class _FieldHandle:
     field_name: str
     blocks: list[Any] = field(default_factory=list)
     full_value: Any = _UNSET
+    sed_script: str | None = None
 
 
 class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
@@ -245,7 +315,28 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     name = "python"
 
-    def __init__(self) -> None:
+    def __init__(
+        self, *, edit_mode: str = "overwrite", field_write_methods: tuple[str, ...] | None = None
+    ) -> None:
+        if edit_mode not in ("overwrite", "edit", "sed"):
+            raise ValueError(f"Unsupported Python edit mode: {edit_mode}")
+        self.edit_mode = edit_mode
+        available = {
+            "overwrite": ("overwrite",),
+            "sed": ("sed", "overwrite"),
+            "edit": ("edit", "drop", "overwrite"),
+        }[edit_mode]
+        if field_write_methods is not None and (
+            not field_write_methods or not set(field_write_methods).issubset(available)
+        ):
+            raise ValueError(
+                f"Unsupported field write methods for {edit_mode}: {field_write_methods}"
+            )
+        self.field_write_methods = tuple(
+            method
+            for method in available
+            if field_write_methods is None or method in field_write_methods
+        )
         self._result_bindings: dict[str, Any] = {}
         self._last_error_allows_tool_retry = False
 
@@ -300,6 +391,19 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
                 + ", ".join(values)
                 + ". Reuse these values in expressions instead of copying their text."
             )
+        if (
+            "overwrite" in self.field_write_methods
+            and isinstance(self._result_bindings.get("experience"), _ExistingMemoryReference)
+            and isinstance(self._result_bindings.get("src"), str)
+            and isinstance(self._result_bindings.get("starts"), list)
+            and isinstance(self._result_bindings.get("ends"), list)
+        ):
+            index += (
+                "\nBound-source pattern:\n```python\n"
+                "experience.content.overwrite(src[:starts[a]] + X + src[ends[b]:])\n"
+                "sdk.commit()\n```\n"
+                "X replaces ALL selected text; no extra comments or newlines."
+            )
         return index
 
     def render_contract(self, context: ExtractionOutputContext) -> str:
@@ -307,7 +411,32 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         lines = list(_CONTRACT_PREAMBLE)
         for schema in context.schemas:
             lines.extend(self._render_schema_contract(context, schema))
-        lines.extend(_FIELD_WRITE_METHODS)
+        lines.extend(
+            (
+                "## Existing string field methods",
+                "Use the real field name, such as content. A field attribute is a write handle, "
+                "not a readable string. Only the following field write methods are available:",
+            )
+        )
+        if "sed" in self.field_write_methods:
+            lines.append(
+                "Prefer sed() for incremental updates to existing text. Apply supported local "
+                "changes directly and preserve all unaffected text."
+            )
+            if "overwrite" in self.field_write_methods:
+                lines.append(
+                    "Use overwrite() only when the requested change cannot be expressed safely "
+                    "with the supported sed syntax; do not rebuild the full value for an "
+                    "ordinary local edit."
+                )
+            else:
+                lines.append(
+                    "This invocation only permits sed() for string-field edits; "
+                    "do not use overwrite(), edit(), drop(), or another write method, "
+                    "even if you cannot express the requested change with sed()."
+                )
+        for method in self.field_write_methods:
+            lines.extend(_FIELD_METHOD_DOCS[method])
         if (
             "selected_case_ids" in context.operations_model.model_fields
             and "case_sources" not in context.operations_model.model_fields
@@ -332,6 +461,11 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             lines.extend(_LINK_RULES)
             if context.include_link_example:
                 lines.extend(_LINK_EXAMPLE)
+        lines.append(
+            "For field writes in this invocation, use only: "
+            + ", ".join(f"obj.field.{method}()" for method in self.field_write_methods)
+            + ". Do not substitute another field editing method."
+        )
         return "\n".join(lines)
 
     def _render_schema_contract(
@@ -345,7 +479,10 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             part = f"{_identifier_alias(name)}: {type_name}"
             field_schema = schema_fields.get(name)
             if field_schema is not None and field_schema.init_value is not None:
-                part += f" = {field_schema.init_value!r}"
+                default = field_schema.init_value
+                part += " = " + (
+                    quote_sdk_string(default) if isinstance(default, str) else repr(default)
+                )
             signature_parts.append(part)
         signature = ", ".join(signature_parts)
         verb = "create" if schema.filename_has_variables() else "set"
@@ -376,7 +513,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             lines.extend(self._render_singleton_rules(context, schema, identity_fields))
         merge_ops = {
             field.name: (
-                "editable string: obj.field.edit/drop/overwrite"
+                "editable string: obj.field." + "/".join(self.field_write_methods)
                 if field.merge_op == MergeOp.PATCH and field.field_type == FieldType.STRING
                 else field.merge_op.value
             )
@@ -417,24 +554,34 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
                 )
             for peer_id in context.role_scope.peer_ids:
                 lines.append(
-                    f"  - Current identity peer_id={peer_id!r}: exactly one "
-                    f"sdk.set_{type_alias}(peer_id={peer_id!r}, ...) call; combine every "
+                    f"  - Current identity peer_id={quote_sdk_string(peer_id)}: exactly one "
+                    f"sdk.set_{type_alias}(peer_id={quote_sdk_string(peer_id)}, ...) call; combine every "
                     "person and section for this peer_id into that one content argument."
                 )
         return lines
 
     def render_reference_rules(self, context: ExtractionOutputContext) -> str:
         del context
-        return """
+        rules = """
 ## Memory Object Rules
 - Update or delete an existing memory only through its system-provided bound object or an alias of that object; never pass or construct a URI.
-- Create collection memories with listed sdk.create_<memory_type>(...) methods. create_* is create-only: an existing target or duplicate target in one program fails without overwriting it. Read existing memories through eval and edit their content in place; use content.overwrite(...) only for a complete field replacement.
+- Create collection memories with listed sdk.create_<memory_type>(...) methods. create_* is create-only: an existing target or duplicate target in one program fails without overwriting it. Read existing memories through eval and change their content through the available field methods.
 - Set a single-file memory with its listed sdk.set_<memory_type>(...) method; each target scope has only one such object.
 - Existing-object identity, storage paths, and immutable fields are preserved by the system.
-- delete() removes the whole object; use obj.content.drop(text=...) (with the real field name) when only some content must go and the rest stays.
+- delete() removes the whole object. When only some content must go, use an available field method and preserve the rest.
 - For canonical merges, use duplicate.delete(replacement=canonical); for pure deletes, call delete() without replacement.
-- delete(replacement=canonical) discards the duplicate's content entirely and keeps only the canonical. Before deleting a duplicate, first fold every distinct valid fact it holds into the canonical (e.g. canonical.content.edit(...)); merging or compacting must never drop a unique fact that only the duplicate recorded.
+- delete(replacement=canonical) discards the duplicate's content entirely and keeps only the canonical. Before deleting a duplicate, first fold every distinct valid fact it holds into the canonical through permitted writes. If the permitted methods cannot preserve those facts, do not delete the duplicate; merging must never drop a unique fact.
 """
+
+        rules += (
+            "\nPermitted field writes: "
+            + ", ".join(
+                _FIELD_METHOD_DOCS[method][0].removeprefix("### obj.")
+                for method in self.field_write_methods
+            )
+            + ".\n"
+        )
+        return rules
 
     def parse(
         self, content: str, context: ExtractionOutputContext
@@ -476,6 +623,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     def render_format_retry(self, error: str | None = None, *, failed_content: str = "") -> str:
         detail = f" Parser error: {error}" if error else ""
+        example = _EDIT_EXAMPLE if "edit" in self.field_write_methods else ""
         tool_guidance = ""
         binding_guidance = ""
         quote_guidance = ""
@@ -491,8 +639,8 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
                 " If the error is about a string literal, the offending line is shown above; a "
                 "quote, newline or unescaped nested delimiter may have ended the string early. "
                 "Preserve the intended text while fixing the delimiter or escaping. Write every "
-                "natural-language argument (content, summary, goal, and every search=/replace=/"
-                "text= snippet) as a triple-single-quoted string ('''...''') so embedded quotes and "
+                "outer SDK string literal, including names and content, "
+                "as a triple-single-quoted string ('''...''') so embedded quotes and "
                 "newlines stay inside the literal."
             )
         if self.keep_tools_enabled_after_parse_error(error):
@@ -506,17 +654,20 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             "Your previous output was not a valid restricted Python memory SDK program."
             f"{detail}{tool_guidance}{binding_guidance}{quote_guidance} Regenerate the complete "
             "program and output no explanation. "
+            "Permitted string-field writes: "
+            + ", ".join(f"field.{method}()" for method in self.field_write_methods)
+            + ". "
             "Make only the changes needed to fix the reported error; preserve all other memory "
             "operations, Case identities, merge decisions, and source associations. Do not "
             "re-plan the extraction because formatting failed. Return the complete corrected "
             "program, not just a repair fragment. "
             "Put Markdown memory content inside quoted SDK arguments, using triple-single-quoted strings "
-            "('''...''') for any multi-line or Markdown text so newlines and quotes stay inside "
+            "('''...''') for every outer string literal, even names and one-liners, so text stays inside "
             "the literal; never return it as the program itself. No changes from the invalid program "
             "were applied. A syntax error pointing at prose or punctuation may mean an embedded "
             "quote delimiter closed the surrounding string early; check its escaping rather than "
             "deleting or rewriting valid content to avoid the reported character."
-            f"\n\n{_NESTED_STRING_GUIDANCE}"
+            f"\n\n{_NESTED_STRING_GUIDANCE}\n{example}"
             f"\n\n{_JSON_STRING_GUIDANCE}"
             f"{_format_retry_source_excerpt(failed_content, error)}"
         )
@@ -532,12 +683,19 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     def render_patch_repair(self, patch_errors: list[dict[str, Any]]) -> str:
         details = json.dumps(patch_errors, ensure_ascii=False, indent=2)
+        # Keep repair on the local editor when available; do not introduce a full-rewrite fallback.
+        repair_methods = tuple(m for m in self.field_write_methods if m != "overwrite") or (
+            "overwrite",
+        )
+        methods = ", ".join(
+            _FIELD_METHOD_DOCS[method][0].removeprefix("### obj.") for method in repair_methods
+        )
         return (
-            "An obj.field.edit()/drop() change could not be applied to its target field. "
-            "Follow the Edit instructions in the initial output contract. "
-            "Regenerate the complete SDK program, preserving other intended operations and "
-            "source associations. Do not move the edit to another object merely because "
-            "its text matches.\n\nFailed edits:\n" + details
+            "A field write failed validation. Follow the editing instructions in the initial "
+            "output contract. Regenerate the complete SDK program using only " + methods + ". "
+            "Preserve other intended operations and source associations. Diagnostic search/replace "
+            "values are before/after snapshots, not permission to switch editing methods.\n"
+            + details
         )
 
     def render_resolution_repair(self, issues: list[dict[str, Any]]) -> str:
@@ -827,7 +985,7 @@ class _PythonProgramCompiler:
             elif isinstance(value, _FieldHandle):
                 self._error(
                     node,
-                    "field edits (obj.field.overwrite/edit/drop) must be standalone statements",
+                    "field writes must be standalone statements, not assignment values",
                 )
             else:
                 if _contains_memory_object(value):
@@ -1049,7 +1207,7 @@ class _PythonProgramCompiler:
                 action = "creating" if verb == "create" else "setting"
                 self._error(
                     node,
-                    f"field edits (obj.field.edit/drop) cannot be used when {action} a memory; "
+                    f"field write handles cannot be used when {action} a memory; "
                     "pass the complete field value",
                 )
             for field in schema.fields:
@@ -1171,7 +1329,7 @@ class _PythonProgramCompiler:
             if any(isinstance(value, _FieldHandle) for value in kwargs.values()):
                 self._error(
                     node,
-                    "to edit a string field in place use obj.field.edit(...)/obj.field.drop(...); "
+                    "use the configured field editing method as a standalone statement; "
                     "obj.update() only takes complete field values",
                 )
             self._update(owner, kwargs, node)
@@ -1232,6 +1390,28 @@ class _PythonProgramCompiler:
         )
 
     def _call_field(self, handle: _FieldHandle, method: str, node: ast.Call) -> _FieldHandle:
+        if method in _FIELD_METHOD_DOCS and method not in self.protocol.field_write_methods:
+            self._error(
+                node,
+                f"field.{method}() is disabled; available field methods: "
+                + ", ".join(self.protocol.field_write_methods),
+            )
+        if method == "sed":
+            if node.keywords or len(node.args) != 1:
+                self._error(node, "field.sed() takes exactly one positional substitution string")
+            if handle.blocks or handle.full_value is not _UNSET or handle.sed_script is not None:
+                self._error(node, "field.sed() cannot be chained with other writes")
+            script = self._eval(node.args[0])
+            from .sed import validate_script
+
+            try:
+                validate_script(script)
+            except ValueError as exc:
+                self._error(node, str(exc))
+            handle.sed_script = script
+            return handle
+        if handle.sed_script is not None:
+            self._error(node, "field.sed() cannot be chained with other writes")
         if method == "overwrite":
             kwargs = self._eval_keywords(node)
             if kwargs or len(node.args) != 1:
@@ -1270,8 +1450,8 @@ class _PythonProgramCompiler:
             return handle
         self._error(
             node,
-            f"unknown field method {method}(); use obj.field.overwrite(...), "
-            "obj.field.edit(search=..., replace=...), or obj.field.drop(text=...)",
+            f"unknown field method {method}(); available field methods: "
+            + ", ".join(f"obj.field.{name}(...)" for name in self.protocol.field_write_methods),
         )
 
     def _apply_field_handle(self, handle: _FieldHandle, node: ast.AST) -> None:
@@ -1279,8 +1459,10 @@ class _PythonProgramCompiler:
         name = handle.field_name
         schema = self.schemas[owner.memory_type]
         field_schema = {item.name: item for item in schema.fields}.get(name)
-        if handle.full_value is _UNSET and not handle.blocks:
-            self._error(node, f"{owner.name}.{name} edit has no overwrite()/edit()/drop() call")
+        if handle.full_value is _UNSET and not handle.blocks and handle.sed_script is None:
+            self._error(node, f"{owner.name}.{name} has no field write call")
+        if name in owner.sed_fields:
+            self._error(node, "field.sed() must be the only write to that field in this program")
         if (
             field_schema is not None
             and field_schema.merge_op == MergeOp.IMMUTABLE
@@ -1288,6 +1470,41 @@ class _PythonProgramCompiler:
             and ImmutableOp.is_set(owner.fields.get(name))
         ):
             # Preserve established values, but allow filling a blank template field.
+            return
+        if handle.sed_script is not None:
+            if (
+                not owner.existing
+                or field_schema is None
+                or field_schema.merge_op != MergeOp.PATCH
+                or field_schema.field_type != FieldType.STRING
+            ):
+                self._error(node, "field.sed() requires an existing PATCH string field")
+            if name in owner.changed_fields:
+                self._error(
+                    node, "field.sed() must be the only write to that field in this program"
+                )
+            original = owner.fields[name]
+            from .sed import substitute
+
+            try:
+                candidate = substitute(original, handle.sed_script)
+            except ValueError as exc:
+                self._error(node, str(exc))
+            # Retain the observed content as a patch precondition, not an unconditional overwrite.
+            # Downstream candidate gates, patch validation and stale-read protection stay in force.
+            bom = "\ufeff" if original.startswith("\ufeff") else ""
+            patch = StrPatch(
+                blocks=[
+                    SearchReplaceBlock(search=original[len(bom) :], replace=candidate[len(bom) :])
+                ]
+            )
+            from openviking.session.memory.merge_op.patch_handler import apply_str_patch
+
+            if apply_str_patch(original, patch) != candidate:
+                self._error(node, "sed result cannot be preserved by the field's patch format")
+            owner.fields[name] = patch
+            owner.changed_fields[name] = patch
+            owner.sed_fields.add(name)
             return
         if handle.full_value is not _UNSET:
             owner.fields[name] = handle.full_value
@@ -1298,7 +1515,7 @@ class _PythonProgramCompiler:
             self._error(
                 node,
                 "field.edit()/drop() can only patch an existing memory; a memory created in "
-                "this program has no prior content — pass the complete value to field.overwrite()",
+                "this program has no prior content — pass complete fields in the create/set call",
             )
         if field_schema is None or not (
             field_schema.merge_op == MergeOp.PATCH and field_schema.field_type == FieldType.STRING
@@ -1346,6 +1563,10 @@ class _PythonProgramCompiler:
         owner.deleted = False
         owner.replacement = None
         for name, value in changes.items():
+            if name in owner.sed_fields:
+                self._error(
+                    node, "field.sed() must be the only write to that field in this program"
+                )
             field_schema = fields.get(name)
             if name in dynamic_fields:
                 if not owner.existing:

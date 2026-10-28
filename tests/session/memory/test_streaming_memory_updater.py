@@ -2075,3 +2075,50 @@ async def test_template_batches_validate_selected_case_against_all_final_deletes
         await updater._process_batch(MemoryMergeGroupKey(None, "cases"), requests, "count")
         assert apply.await_count == 2  # Read-only selections are not conflicting writes.
     assert merge.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("thinking", [False, True])
+@pytest.mark.parametrize("edit_mode", ["overwrite", "sed", "edit"])
+@pytest.mark.parametrize("memory_type", ["notes", "experiences"])
+async def test_streaming_merge_uses_server_editor_and_experience_only_thinking(
+    monkeypatch, thinking, memory_type, edit_mode
+):
+    from openviking.session.memory.memory_type_registry import get_default_registry
+    from openviking_cli.utils.config import get_openviking_config
+
+    _patch_language_config(monkeypatch)
+    monkeypatch.setattr(get_openviking_config().memory, "trajectory_experience_thinking", thinking)
+    monkeypatch.setattr(get_openviking_config().memory, "python_edit_mode", edit_mode)
+    registry = _registry()
+    registry.register(get_default_registry().get("experiences"))
+    file = MemoryFile(
+        uri=f"viking://user/u/memories/{memory_type}/old.md",
+        memory_type=memory_type,
+        content='dag = workflow("Review")\nr = tell("Check the source")',
+        extra_fields={"experience_name" if memory_type == "experiences" else "note_name": "old"},
+    )
+    fs = InMemoryVikingFS({file.uri: MemoryFileUtils.write(file)})
+    monkeypatch.setattr(
+        "openviking.session.memory.streaming_memory_updater.get_viking_fs", lambda: fs
+    )
+    observed = []
+
+    async def fake_run(self):
+        observed.append((self.thinking, self.python_edit_mode))
+        return ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[]), []
+
+    monkeypatch.setattr(
+        "openviking.session.memory.streaming_memory_updater.ExtractLoop.run", fake_run
+    )
+    await merge_one_memory_type_operations(
+        memory_type=memory_type,
+        operations=[],
+        delete_files=[file],
+        messages=[],
+        ctx=_ctx(),
+        registry=registry,
+        force_merge=True,
+        vlm_resolver=_TestVLMResolver(),
+    )
+    assert observed == [(thinking if memory_type == "experiences" else False, edit_mode)]

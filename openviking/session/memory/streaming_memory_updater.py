@@ -40,6 +40,7 @@ from openviking.session.memory.memory_updater import (
     ExtractContext,
     MemoryUpdater,
     MemoryUpdateResult,
+    case_experience_uri,
     prepare_memory_fields,
     remap_stored_links,
     validate_operation_targets,
@@ -61,6 +62,7 @@ from openviking.telemetry import tracer
 from openviking.telemetry.tracer import get_trace_id
 from openviking_cli.exceptions import ConflictError, NotFoundError
 from openviking_cli.utils import get_logger
+from openviking_cli.utils.config import get_openviking_config
 
 logger = get_logger(__name__)
 
@@ -691,7 +693,8 @@ def split_request_by_merge_group(
                             ref
                             for ref in operations.case_references
                             if MemoryMergeGroupKey(
-                                peer_id=_peer_id_for_operation(ref), memory_type=ref.memory_type
+                                peer_id=_peer_id_for_operation(ref),
+                                memory_type=ref.memory_type,
                             )
                             == group_key
                         ],
@@ -1106,6 +1109,9 @@ async def merge_one_memory_type_operations(
         f"target_count={target_count}",
         console=trace_console,
     )
+    # Source edits are already resolved. One server-side contract governs the merge,
+    # independently of the source requests' editing modes and arrival order.
+    memory_config = get_openviking_config().memory
     orchestrator = ExtractLoop(
         vlm=vlm,
         viking_fs=safe_get_viking_fs(),
@@ -1113,6 +1119,11 @@ async def merge_one_memory_type_operations(
         context_provider=provider,
         isolation_handler=isolation_handler,
         max_iterations=1,
+        python_edit_mode=memory_config.python_edit_mode,
+        thinking=(
+            memory_type in {"trajectories", "experiences"}
+            and memory_config.trajectory_experience_thinking
+        ),
     )
     merged, _ = await orchestrator.run()
     merged = merged or ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[])
@@ -2115,6 +2126,8 @@ def _operation_lock_paths(
         if replacement_uri:
             uris.add(str(replacement_uri))
     for memory_file in operations.delete_file_contents or []:
+        if experience_uri := case_experience_uri(memory_file.uri or ""):
+            uris.add(experience_uri)
         for link in list(memory_file.links or []) + list(memory_file.backlinks or []):
             if isinstance(link, dict):
                 from_uri = link.get("from_uri")

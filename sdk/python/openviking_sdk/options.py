@@ -33,6 +33,7 @@ class SearchOptions(FindOptions, total=False):
     mode: Literal["list", "context", "advice"]
     state: List[Dict[str, Any]]
     experience_names: List[str]
+    experience_oids: Dict[str, str]
 
 
 class SearchContextOptions(_ExtraOptions, total=False):

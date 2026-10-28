@@ -27,6 +27,7 @@ def advice(
         provider["instruction"] = text
     item = {
         "experience_uri": uri,
+        "exp_oid": "a" * 40,
         "node_id": node_id,
         "slot_name": slot,
         "provider": provider,
@@ -40,6 +41,7 @@ def advice(
         "experiences": [
             {
                 "experience_uri": uri,
+                "exp_oid": "a" * 40,
                 "state": "running",
                 "actions": [item],
                 "node_slots": {node_id: slot},
@@ -104,7 +106,10 @@ async def test_recall_preserves_policy_advice_and_real_tool_fields_in_order():
     original = copy.deepcopy(messages)
     assert await recall(runtime, messages=messages) is None
     assert runtime.client.search_advice.call_args.args[0] == original
-    assert runtime.client.search_advice.call_args.kwargs == {"query": "Current request"}
+    assert runtime.client.search_advice.call_args.kwargs == {
+        "query": "Current request",
+        "experience_oids": {},
+    }
     assert messages == original and not runtime._delivered
 
 
@@ -172,7 +177,7 @@ async def test_uninserted_advice_remains_eligible_then_persists_without_server_a
     assert manager.has_persisted(key)
     assert [n async for n in runtime.recall(proposal("write_booking"), before_tools=True)] == []
     assert runtime.recalls[-1]["status"] == "no_applicable_advice"
-    assert set(runtime.client.search_advice.call_args.kwargs) == {"query"}
+    assert set(runtime.client.search_advice.call_args.kwargs) == {"query", "experience_oids"}
     restarted = Tau2DagExperienceRuntime()
     bind(restarted, tmp_path)
     restarted.client = client()
@@ -488,3 +493,34 @@ async def test_mismatched_capture_is_not_annotated_with_advice_names(tmp_path):
     await runtime.record_injected(note, captured_message=captured)
     assert captured == {"content": "a different message"}
     assert len(runtime._delivered) == 1
+
+
+@pytest.mark.asyncio
+async def test_oid_pins_followup_calls_and_survives_client_session_reload(tmp_path):
+    runtime = Tau2DagExperienceRuntime()
+    manager, key = bind(runtime, tmp_path)
+    runtime.client = client()
+    note = await recall(runtime)
+    assert runtime.client.search_advice.call_args.kwargs["experience_oids"] == {}
+    await runtime.record_injected(note)
+    await recall(runtime, "Yes")
+    assert runtime.client.search_advice.call_args.kwargs["experience_oids"] == {URI: "a" * 40}
+    restored = Tau2DagExperienceRuntime()
+    restored.bind_session(manager, key)
+    assert restored.experience_oids == {URI: "a" * 40}
+    assert experience_execution_from_runtime({"events": runtime.events})[URI]["exp_oid"] == "a" * 40
+
+
+@pytest.mark.asyncio
+async def test_runtime_rejects_server_version_change_instead_of_mixing_advice(tmp_path):
+    runtime = Tau2DagExperienceRuntime()
+    bind(runtime, tmp_path)
+    runtime.client = client()
+    await runtime.record_injected(await recall(runtime))
+    updated = advice(text="Advice from a different version")
+    updated["experiences"][0]["exp_oid"] = "b" * 40
+    runtime.client.search_advice.return_value = updated
+    assert await recall(runtime) is None
+    assert runtime.events[-1]["state"] == "search_failed"
+    assert "OID changed" in runtime.events[-1]["error"]
+    assert runtime.experience_oids == {URI: "a" * 40}

@@ -72,6 +72,8 @@ class BatchTrainEvalConfig:
     commit_poll_interval_seconds: float = 2.0
     commit_timeout_seconds: float | None = None
     commit_concurrency: int = 200
+    trajectory_experience_thinking: bool | None = None
+    python_edit_mode: str | None = None
     train_index: int | str | list[int] | tuple[int, ...] | None = None
     eval_index: int | str | list[int] | tuple[int, ...] | None = None
     benchmark_service_url: str | None = None
@@ -328,6 +330,8 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
             poll_interval_seconds=config.commit_poll_interval_seconds,
             timeout_seconds=config.commit_timeout_seconds,
             commit_concurrency=config.commit_concurrency,
+            trajectory_experience_thinking=config.trajectory_experience_thinking,
+            python_edit_mode=config.python_edit_mode,
             show_progress=True,
             progress_label="train",
             event_recorder=event_recorder,
@@ -772,6 +776,7 @@ def _build_pipeline(
 ) -> OfflinePolicyOptimizationPipeline:
     rollout_executor: Any = RemoteRolloutExecutor(
         service_url=_require_benchmark_service_url(config),
+        rollout_log_dir=_run_output_dir(config) / "logs" / "rollouts",
         concurrency=config.concurrency,
         show_progress=True,
         progress_label="rollout",
@@ -793,6 +798,8 @@ def _build_pipeline(
         policy_trainer=policy_trainer,
         experience_learner=RemoteExperienceLearner(
             client=policy_trainer.client,
+            thinking=config.trajectory_experience_thinking,
+            python_edit_mode=config.python_edit_mode,
             poll_interval_seconds=config.commit_poll_interval_seconds,
             show_progress=True,
             event_recorder=policy_trainer.event_recorder,
@@ -967,6 +974,8 @@ class CachedEpochZeroTrainRolloutExecutor:
         if not isinstance(rollout_data, dict):
             raise ValueError(f"train rollout cache file has no rollout: {path}")
         rollout = rollout_from_dict(rollout_data)
+        # Cached outcomes outlive runs; they do not own a fresh execution log.
+        rollout.metadata.pop("rollout_log_path", None)
         return None if rollout.metadata.get("execution_error") else rollout
 
     def _write(self, case: Case, rollout: Rollout) -> None:
@@ -981,6 +990,7 @@ class CachedEpochZeroTrainRolloutExecutor:
             "created_at": datetime.now().isoformat(),
             "rollout": rollout_to_dict(rollout),
         }
+        payload["rollout"]["metadata"].pop("rollout_log_path", None)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 

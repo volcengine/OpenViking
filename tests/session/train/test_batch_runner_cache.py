@@ -684,3 +684,66 @@ async def test_baseline_execution_error_reports_cache_skip(tmp_path, monkeypatch
     assert returned is result and cache_hit is False
     assert not path.exists()
     assert recorder.record.await_args_list[-1].args[0] == "baseline_cache_skip_execution_error"
+
+
+@pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.parametrize("output", [None, "custom/report.json"])
+def test_batch_executor_owns_run_log_directory(tmp_path, monkeypatch, cached, output):
+    from openviking.session.train import batch_runner
+
+    monkeypatch.setattr(batch_runner, "_repo_root", lambda: tmp_path)
+    config = BatchTrainEvalConfig(
+        dataset="tau2",
+        domain="airline",
+        benchmark_service_url="http://test",
+        run_timestamp="20261022_120000",
+        reuse_train_rollout_cache=cached,
+        output_path=str(tmp_path / output) if output else None,
+    )
+    pipeline = batch_runner._build_pipeline(config, Mock())
+    executor = pipeline.rollout_executor.delegate if cached else pipeline.rollout_executor
+    assert executor.rollout_log_dir == batch_runner._run_output_dir(config) / "logs" / "rollouts"
+
+
+def test_pruning_run_removes_logs_but_keeps_service_logs(tmp_path, monkeypatch):
+    from openviking.session.train import batch_runner
+
+    monkeypatch.setattr(batch_runner, "_repo_root", lambda: tmp_path)
+    base = tmp_path / "result" / "tau2" / "train"
+    stale = base / "run_airline_20261021_120000" / "logs" / "rollouts" / "old.log"
+    service = base / "service_logs" / "tau2-service.log"
+    current = base / "run_airline_20261022_120000" / "logs" / "rollouts" / "new.log"
+    for file in (stale, service, current):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("log")
+    _clean_result_dir(
+        BatchTrainEvalConfig(
+            dataset="tau2",
+            domain="airline",
+            benchmark_service_url="http://test",
+            run_timestamp="20261022_120000",
+            keep_recent_results=0,
+        )
+    )
+    assert not stale.exists()
+    assert service.exists() and current.exists()
+
+
+def test_rollout_cache_never_owns_log_paths(tmp_path):
+    import json
+
+    from openviking.session.train.domain import Rollout
+
+    cached = CachedEpochZeroTrainRolloutExecutor(
+        delegate=Mock(), cache_dir=tmp_path / "cache", cache_key_prefix="test"
+    )
+    rollout = Rollout(_case(), [], "policy", metadata={"rollout_log_path": "/old-run/log"})
+    cached._write(_case(), rollout)
+    assert rollout.metadata["rollout_log_path"] == "/old-run/log"
+    path = cached._path(_case())
+    data = json.loads(path.read_text())
+    assert "rollout_log_path" not in data["rollout"]["metadata"]
+    # The same read rule applies to cache files already on disk.
+    data["rollout"]["metadata"]["rollout_log_path"] = "/deleted-run/log"
+    path.write_text(json.dumps(data))
+    assert "rollout_log_path" not in cached._load(_case()).metadata

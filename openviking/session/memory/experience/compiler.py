@@ -10,19 +10,23 @@ from typing import Any
 from openviking.session.memory.experience.dag import (
     DEFAULT_BRANCH_CHOICE,
     MAX_CONTENT_BYTES,
+    AllOfNode,
     AnyOfNode,
     AskUser,
+    BooleanValueSchema,
     CallTool,
     Check,
     ConditionalBranch,
     Dag,
+    EnumValueSchema,
     GeneralNode,
     IfElseBranch,
+    SlotValueSchema,
     TellAgent,
 )
 
-_NODE_FACTORIES = {"ask", "call", "check", "tell", "choose", "any_of"}
-_RELATION_METHODS = {"then", "if_true", "if_false", "case", "default"}
+_NODE_FACTORIES = {"ask", "call", "check", "tell", "all_of", "any_of"}
+_RELATION_METHODS = {"if_true", "if_false", "case", "default"}
 _CONTROL_PLANE_TOOLS = {
     "ask_for_advice",
     "search_advice",
@@ -35,6 +39,7 @@ _CONTROL_PLANE_TOOLS = {
 @dataclass(slots=True)
 class _NodeDraft:
     provider: Any
+    value_schema: SlotValueSchema = field(default_factory=BooleanValueSchema)
     relation_kind: str = "general"
     targets: list[tuple[str | None, _NodeDraft]] = field(default_factory=list)
     name: str | None = None
@@ -58,16 +63,27 @@ class _Workflow:
         ids = {draft.name: index for index, draft in enumerate(self.nodes, start=1)}
         predecessors = {draft.name: [] for draft in self.nodes}
         for source in self.nodes:
-            if source.relation_kind in {"if", "choose"} and any(
-                label is None for label, _ in source.targets
+            if isinstance(source.value_schema, EnumValueSchema) and (
+                any(label is None for label, _ in source.targets)
+                and any(label not in {None, DEFAULT_BRANCH_CHOICE} for label, _ in source.targets)
             ):
-                raise ValueError(
-                    "Use branch relations for selectors, and any_of on their selected path nodes"
-                )
-            for _, target in source.targets:
+                raise ValueError("Use all_of/any_of on selected enum path nodes, not the selector")
+            seen_edges: set[tuple[str, int]] = set()
+            for label, target in source.targets:
                 if target.name is None:
                     raise ValueError("Every referenced node must be assigned first")
-                predecessors[target.name].append(ids[source.name])
+                # A join's implicit input and an explicit branch must not duplicate an edge.
+                branch = label or (
+                    "true"
+                    if isinstance(source.value_schema, BooleanValueSchema)
+                    else DEFAULT_BRANCH_CHOICE
+                )
+                edge = (branch, ids[target.name])
+                if edge in seen_edges:
+                    raise ValueError(f"Duplicate {branch} target on {source.name}: {target.name}")
+                seen_edges.add(edge)
+                if ids[source.name] not in predecessors[target.name]:
+                    predecessors[target.name].append(ids[source.name])
 
         nodes = {}
         for draft in self.nodes:
@@ -79,33 +95,40 @@ class _Workflow:
                 "predecessors": predecessors[draft.name],
                 "slot_name": draft.name,
             }
-            if draft.relation_kind == "any":
-                nodes[node_id] = AnyOfNode(**common)
+            if draft.relation_kind in {"all", "any"}:
+                join_type = AllOfNode if draft.relation_kind == "all" else AnyOfNode
+                nodes[node_id] = join_type(**common)
                 continue
             common["slot_provider"] = draft.provider
-            if draft.relation_kind == "if":
-                targets = {label: ids[target.name] for label, target in draft.targets}
+            common["value_schema"] = draft.value_schema
+            if not draft.targets or isinstance(draft.provider, TellAgent):
+                nodes[node_id] = GeneralNode(**common)
+                continue
+            targets: dict[str, list[int]] = {}
+            for label, target in draft.targets:
+                # Joins add positive Boolean / known-enum input edges internally.
+                label = label or (
+                    "true"
+                    if isinstance(draft.value_schema, BooleanValueSchema)
+                    else DEFAULT_BRANCH_CHOICE
+                )
+                targets.setdefault(label, []).append(ids[target.name])
+            if isinstance(draft.value_schema, BooleanValueSchema):
                 nodes[node_id] = IfElseBranch(
                     **common,
-                    true_branch=targets.get("true"),
-                    false_branch=targets.get("false"),
-                )
-            elif draft.relation_kind == "choose":
-                mapping = {
-                    label: ids[target.name]
-                    for label, target in draft.targets
-                    if label not in {None, "default"}
-                }
-                defaults = [
-                    ids[target.name] for label, target in draft.targets if label == "default"
-                ]
-                nodes[node_id] = ConditionalBranch(
-                    **common,
-                    branch_mapping=mapping,
-                    default_branch=defaults[0] if defaults else None,
+                    true_branch=targets.get("true", []),
+                    false_branch=targets.get("false", []),
                 )
             else:
-                nodes[node_id] = GeneralNode(**common)
+                nodes[node_id] = ConditionalBranch(
+                    **common,
+                    branch_mapping={
+                        label: targets
+                        for label, targets in targets.items()
+                        if label != DEFAULT_BRANCH_CHOICE
+                    },
+                    default_branch=targets.get(DEFAULT_BRANCH_CHOICE, []),
+                )
         dag = Dag(applicability=self.applicability, nodes=nodes)
         dag.normalize_branch_edges()
         dag.validate_graph()
@@ -167,27 +190,40 @@ def _compile_source(source: str) -> Dag:
         raise ValueError(f"Unsupported DAG expression: {type(node).__name__}")
 
     def call_factory(node: ast.Call) -> _Workflow | _NodeDraft:
-        if not isinstance(node.func, ast.Name) or node.keywords:
-            raise ValueError("DAG factories accept positional literal arguments only")
+        if not isinstance(node.func, ast.Name):
+            raise ValueError("DAG factories require a supported factory name")
         name = node.func.id
+        allowed = {"choices"} if name in {"check", "ask", "call"} else set()
+        if name == "call":
+            allowed.add("result")
+        keywords = {}
+        for keyword in node.keywords:
+            if keyword.arg not in allowed or keyword.arg in keywords:
+                raise ValueError(f"Unsupported or repeated {name} keyword: {keyword.arg}")
+            keywords[keyword.arg] = literal(keyword.value)
+        schema = (
+            EnumValueSchema(choices=keywords["choices"])
+            if "choices" in keywords
+            else BooleanValueSchema()
+        )
         args = [literal(arg) for arg in node.args]
         if name == "workflow":
             if len(args) != 1 or not isinstance(args[0], str):
                 raise ValueError("workflow requires one applicability string")
             return _Workflow(applicability=args[0])
-        if name == "any_of":
+        if name in {"all_of", "any_of"}:
             if not args or not all(isinstance(arg, _NodeDraft) for arg in args):
-                raise ValueError("any_of requires one or more node variables")
+                raise ValueError(f"{name} requires one or more node variables")
             if len({id(arg) for arg in args}) != len(args):
-                raise ValueError("any_of inputs must be distinct")
-            result = _NodeDraft(provider=None, relation_kind="any")
+                raise ValueError(f"{name} inputs must be distinct")
+            result = _NodeDraft(provider=None, relation_kind=name.removesuffix("_of"))
             for arg in args:
                 arg.targets.append((None, result))
             return result
         if name == "ask":
             if len(args) != 1 or not isinstance(args[0], str):
                 raise ValueError("ask requires one question string")
-            return _NodeDraft(provider=AskUser(question=args[0]))
+            return _NodeDraft(provider=AskUser(question=args[0]), value_schema=schema)
         if name == "call":
             if not 1 <= len(args) <= 2 or not all(isinstance(value, str) for value in args):
                 raise ValueError(
@@ -195,23 +231,27 @@ def _compile_source(source: str) -> Dag:
                 )
             if args[0] in _CONTROL_PLANE_TOOLS:
                 raise ValueError(f"{args[0]} is a memory control-plane operation, not a DAG action")
+            result = keywords.get("result")
+            if not isinstance(result, str) or not result.strip():
+                raise ValueError(
+                    "call requires result= with a question about successful tool results"
+                )
             return _NodeDraft(
                 provider=CallTool(
-                    tool_name=args[0], param_suggest=args[1] if len(args) == 2 else ""
-                )
+                    tool_name=args[0],
+                    param_suggest=args[1] if len(args) == 2 else "",
+                    result_question=result,
+                ),
+                value_schema=schema,
             )
         if name == "check":
             if len(args) != 1 or not isinstance(args[0], str):
                 raise ValueError("check requires one condition string")
-            return _NodeDraft(provider=Check(check_info=args[0]))
+            return _NodeDraft(provider=Check(check_info=args[0]), value_schema=schema)
         if name == "tell":
             if len(args) != 1 or not isinstance(args[0], str):
                 raise ValueError("tell requires one instruction string")
             return _NodeDraft(provider=TellAgent(instruction=args[0]))
-        if name == "choose":
-            if len(args) != 1 or not isinstance(args[0], str):
-                raise ValueError("choose requires one question string")
-            return _NodeDraft(provider=AskUser(question=args[0]), relation_kind="choose")
         raise ValueError(f"Unsupported DAG factory: {name}")
 
     def relation(node: ast.Call) -> None:
@@ -219,44 +259,44 @@ def _compile_source(source: str) -> Dag:
             raise ValueError("Only node relation methods are allowed")
         source = values.get(node.func.value.id)
         method = node.func.attr
+        if method == "then":
+            raise ValueError(
+                ".then() is removed; use if_true/if_false for boolean values, "
+                "case/default for enum values, or if_true after all_of/any_of/tell"
+            )
         if not isinstance(source, _NodeDraft) or method not in _RELATION_METHODS or node.keywords:
             raise ValueError("Unsupported DAG relation")
         args = [literal(arg) for arg in node.args]
-        if source.relation_kind == "any" and method != "then":
-            raise ValueError("any_of nodes use then relations, not model-evaluated branches")
-        if method == "then":
-            if not args or not all(isinstance(target, _NodeDraft) for target in args):
-                raise ValueError("then requires one or more node variables")
-            source.targets.extend((None, target) for target in args)
-            return
-        if method in {"if_true", "if_false", "default"}:
-            if len(args) != 1 or not isinstance(args[0], _NodeDraft):
-                raise ValueError(f"{method} requires one node variable")
-            if method in {"if_true", "if_false"}:
-                if source.relation_kind == "choose":
-                    raise ValueError("choose nodes use case/default relations")
-                source.relation_kind = "if"
-                label = "true" if method == "if_true" else "false"
-            else:
-                if source.relation_kind != "choose":
-                    raise ValueError("default is only valid for choose nodes")
-                label = "default"
-            if any(existing_label == label for existing_label, _ in source.targets):
-                raise ValueError(f"Duplicate {method} relation")
-            source.targets.append((label, args[0]))
-            return
-        if method == "case":
-            if source.relation_kind != "choose" or len(args) != 2:
-                raise ValueError("case requires a choose node, label string and node variable")
-            label, target = args
-            if not isinstance(label, str) or not isinstance(target, _NodeDraft):
-                raise ValueError("case requires a label string and node variable")
-            if label == DEFAULT_BRANCH_CHOICE:
-                raise ValueError(f"{DEFAULT_BRANCH_CHOICE} is reserved for the default branch")
-            if any(existing_label == label for existing_label, _ in source.targets):
-                raise ValueError("Duplicate case label")
-            source.targets.append((label, target))
-            return
+        deterministic = source.relation_kind in {"all", "any"} or isinstance(
+            source.provider, TellAgent
+        )
+        if deterministic and method != "if_true":
+            raise ValueError("all_of, any_of and tell support only deterministic if_true exits")
+        if method in {"if_true", "if_false"}:
+            if not isinstance(source.value_schema, BooleanValueSchema):
+                raise ValueError("if_true/if_false require a boolean value schema")
+            label, targets = ("true" if method == "if_true" else "false"), args
+        elif method == "default":
+            if not isinstance(source.value_schema, EnumValueSchema):
+                raise ValueError("default requires an enum value schema")
+            label, targets = DEFAULT_BRANCH_CHOICE, args
+        else:
+            if not isinstance(source.value_schema, EnumValueSchema) or len(args) < 2:
+                raise ValueError("case requires an enum node, label and target node(s)")
+            label, targets = args[0], args[1:]
+            if not isinstance(label, str) or label not in source.value_schema.choices:
+                raise ValueError(f"Undeclared enum branch label: {label}")
+        if not targets or not all(isinstance(target, _NodeDraft) for target in targets):
+            raise ValueError(f"{method} requires one or more target node variables")
+        if len({id(target) for target in targets}) != len(targets):
+            raise ValueError(f"Duplicate {method} target")
+        for target in targets:
+            if any(
+                old_label == label and old_target is target
+                for old_label, old_target in source.targets
+            ):
+                raise ValueError(f"Duplicate {method} target")
+        source.targets.extend((label, target) for target in targets)
 
     for statement in tree.body:
         try:

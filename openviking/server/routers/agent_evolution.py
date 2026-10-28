@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Agent Evolution endpoints."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictBool, model_validator
 
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.auth import get_request_context
@@ -19,26 +21,26 @@ router = APIRouter(prefix="/api/v1/agent-evolution", tags=["agent-evolution"])
 
 
 class LearnExperiencesRequest(BaseModel):
-    trajectory_uris: list[str] | None = Field(
-        default=None,
-        max_length=10_000,
-        description="Trigger Trajectories identifying Cases whose inboxes should be consumed; "
-        "not a whitelist of files to learn. Existing pending work in those Cases is included.",
-    )
     case_names: list[str] | None = Field(
         default=None, max_length=1_000, description="Canonical Cases whose inboxes to consume."
     )
+    thinking: StrictBool | None = None
+    python_edit_mode: Literal["overwrite", "sed", "edit"] | None = None
     max_cases: int = Field(default=100, ge=1, le=1_000)
     wait: bool = True
-    retry_failed: bool = False
+    retry_failed: bool = Field(
+        default=False,
+        description="Allow an explicit retry beyond the automatic limit of 3 total claims. "
+        "Failures below the limit are eligible by default; all eligible records are ordered "
+        "by created_at and URI regardless of state. "
+        "active leases and completed records are never retried.",
+    )
     lease_seconds: int = Field(default=900, ge=30, le=86_400)
 
     model_config = {"extra": "forbid"}
 
     @model_validator(mode="after")
     def reject_empty_explicit_filters(self) -> "LearnExperiencesRequest":
-        if self.trajectory_uris == []:
-            raise ValueError("trajectory_uris must be omitted or non-empty")
         if self.case_names == []:
             raise ValueError("case_names must be omitted or non-empty")
         return self
@@ -50,15 +52,11 @@ async def learn_experiences(
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Process pending Trajectories into at most one Experience update per Case."""
-    trajectory_uris = (
-        [validate_request_viking_uri(uri, _ctx) for uri in request.trajectory_uris]
-        if request.trajectory_uris is not None
-        else None
-    )
     result = await get_service().agent_evolution.learn_experiences(
         ctx=_ctx,
-        trajectory_uris=trajectory_uris,
         case_names=request.case_names,
+        thinking=request.thinking,
+        python_edit_mode=request.python_edit_mode,
         max_cases=request.max_cases,
         retry_failed=request.retry_failed,
         lease_seconds=request.lease_seconds,

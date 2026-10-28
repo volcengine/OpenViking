@@ -12,6 +12,11 @@ from openviking.session.memory.dataclass import (
     StoredLink,
 )
 from openviking.session.memory.experience.dag import clip_evidence_summary, tool_evidence_summary
+from openviking.session.memory.experience.version import (
+    resolve_trajectory_baselines,
+    trajectory_exp_oid,
+    validate_exp_oid,
+)
 from openviking.session.train.domain import RolloutAnalysis, RubricEvaluation, Trajectory
 from openviking.telemetry import tracer
 from openviking.utils.path_safety import normalize_storage_target_uri
@@ -28,13 +33,23 @@ _TRAJECTORY_ANN_CANDIDATES = 8
 
 
 def execution_paths(execution: dict) -> dict:
-    return {
-        snapshot.get("experience_name") or uri.rsplit("/", 1)[-1].removesuffix(".md"): {
-            key: snapshot.get(key, {} if key == "slot_values" else [])
-            for key in ("slot_values", "executed_nodes", "current_nodes")
+    paths = {}
+    for uri, snapshot in execution.items():
+        name = snapshot.get("experience_name") or uri.rsplit("/", 1)[-1].removesuffix(".md")
+        value = snapshot.get("exp_oid")
+        oid = validate_exp_oid(value) if value not in (None, "") else None
+        previous_oid = paths.get(name, {}).get("exp_oid")
+        if previous_oid is not None and oid is not None and previous_oid != oid:
+            raise ValueError(f"Experience {name} changed OID within one execution")
+        oid = oid or previous_oid
+        paths[name] = {
+            **({"exp_oid": oid} if oid is not None else {}),
+            **{
+                key: snapshot.get(key, {} if key == "slot_values" else [])
+                for key in ("slot_values", "executed_nodes", "current_nodes")
+            },
         }
-        for uri, snapshot in execution.items()
-    }
+    return paths
 
 
 def observation_evidence(messages, evaluation, execution: dict | None = None) -> list[dict]:
@@ -290,6 +305,7 @@ async def find_successful_trajectory(
         raise
     prefix = directory.rstrip("/") + "/"
     seen = set()
+    fallback_baseline = trajectory.metadata.get("experience_baseline")
     for match in result.memories[:_TRAJECTORY_ANN_CANDIDATES]:
         uri = match.uri
         try:
@@ -313,7 +329,23 @@ async def find_successful_trajectory(
             continue
         memory = MemoryFileUtils.read(raw, uri=uri)
         selected = _processed_success(memory, case_name)
-        if selected is not None:
+        if (
+            selected is not None
+            and trajectory_exp_oid(selected.metadata) is None
+            and "experience_baseline" not in selected.metadata
+        ):
+            if fallback_baseline is None:
+                target = (
+                    directory.split("/memories/trajectories/", 1)[0]
+                    + f"/memories/experiences/{case_name}.md"
+                )
+                await resolve_trajectory_baselines([(target, selected.metadata)], viking_fs, ctx)
+                fallback_baseline = selected.metadata["experience_baseline"]
+            else:
+                selected.metadata["experience_baseline"] = dict(fallback_baseline)
+        if selected is not None and trajectory_exp_oid(selected.metadata) == trajectory_exp_oid(
+            trajectory.metadata
+        ):
             tracer.info(
                 f"Trajectory ANN match: query_uri={trajectory.uri} success_uri={uri} score={match.score}"
             )

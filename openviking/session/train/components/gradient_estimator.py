@@ -19,6 +19,10 @@ from openviking.session.memory.experience.dag import (
 from openviking.session.memory.experience.experience_context import (
     AgentExperienceContextProvider,
 )
+from openviking.session.memory.experience.version import (
+    resolve_trajectory_baselines,
+    trajectory_exp_oid,
+)
 from openviking.session.memory.extract_loop import ExtractLoop
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.streaming_memory_updater import render_operation_after_file
@@ -40,6 +44,7 @@ from openviking.session.train.utils import (
 )
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import tracer
+from openviking_cli.utils.config import get_openviking_config
 
 
 @dataclass(slots=True)
@@ -49,6 +54,8 @@ class ExperienceGradientContext:
     strict_extract_errors: bool = False
     metadata: dict[str, Any] = field(default_factory=dict)
     memory_registry: Any = None
+    thinking: bool | None = None
+    python_edit_mode: str | None = None
 
 
 @dataclass(slots=True)
@@ -100,6 +107,15 @@ class ExperienceGradientEstimator:
         if target_uri.rsplit("/", 1)[0] != experience_set.root_uri.rstrip("/"):
             raise ValueError("Case Experience target must be inside the Experience root")
         provider.target_uri = target_uri
+        await resolve_trajectory_baselines(
+            [(target_uri, t.metadata) for t in analysis.trajectories],
+            self.viking_fs or experience_set.viking_fs or get_viking_fs(),
+            context.request_context,
+        )
+        oids = {trajectory_exp_oid(t.metadata) for t in analysis.trajectories}
+        if len(oids) != 1:
+            raise ValueError("Experience synthesis cannot mix Trajectories with different exp_oid")
+        provider.exp_oid = next(iter(oids))
         proposals: list[PatchSemanticGradient] | None = None
         gates = [ExperienceIdentifierGate(analysis), *self.gates]
 
@@ -205,10 +221,16 @@ class ExperienceGradientEstimator:
         if not str(fields.get("content") or "").strip():
             raise ValueError("Experience proposal has empty DAG content")
         old_file = op.old_memory_file_content
+        if op.create_only:
+            if provider.exp_oid is not None:
+                raise ValueError("Update the recorded Experience baseline instead of creating it")
+            # This is a proposal against an empty historical baseline, not a live
+            # create. The optimizer merges it with any now-existing target, and
+            # the training engine validates that target under the write lock.
+            op.create_only = False
         after_file.extra_fields.update(
             {"memory_type": "experiences", "case_name": rollout.case.name}
         )
-        current = next((p for p in experience_set.policies if p.uri == target_uri), None)
         evaluation = analysis.evaluation
         feedback = list(evaluation.feedback) if evaluation else []
         if evaluation:
@@ -228,8 +250,7 @@ class ExperienceGradientEstimator:
             PatchSemanticGradient(
                 before_file=old_file,
                 after_file=after_file,
-                base_version=(safe_int(old_file.extra_fields.get("version")) if old_file else None)
-                or (current.version if current else None),
+                base_version=safe_int(old_file.extra_fields.get("version")) if old_file else None,
                 rationale=f"Reflect on Session {session_uri} for canonical Case {rollout.case.name}.",
                 links=[
                     StoredLink(
@@ -243,6 +264,12 @@ class ExperienceGradientEstimator:
                 confidence=0.7,
                 metadata={
                     "memory_fields": fields,
+                    "exp_oid": provider.exp_oid,
+                    "baseline_source": (
+                        "current_fallback"
+                        if any("experience_baseline" in t.metadata for t in analysis.trajectories)
+                        else "recorded"
+                    ),
                     "uris": [target_uri],
                     "case_name": rollout.case.name,
                     "case_uri": analysis.metadata.get("case_uri", ""),
@@ -285,7 +312,12 @@ class ExperienceGradientEstimator:
             ctx=context.request_context,
             context_provider=provider,
             isolation_handler=isolation,
-            thinking=True,
+            python_edit_mode=context.python_edit_mode,
+            thinking=(
+                context.thinking
+                if context.thinking is not None
+                else get_openviking_config().memory.trajectory_experience_thinking
+            ),
         )
         operations, _ = await orchestrator.run()
         return operations

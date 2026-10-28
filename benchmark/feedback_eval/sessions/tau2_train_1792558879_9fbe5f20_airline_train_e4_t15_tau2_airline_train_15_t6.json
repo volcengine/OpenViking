@@ -1,0 +1,1069 @@
+{
+  "session_id": "tau2_train_1792558879_9fbe5f20_airline_train_e4_t15_tau2_airline_train_15_t6",
+  "messages": [
+    {
+      "id": "tau2-system",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "system:\n# Airline Agent Policy\n\nThe current time is 2024-05-15 15:00:00 EST.\n\nAs an airline agent, you can help users **book**, **modify**, or **cancel** flight reservations. You also handle **refunds and compensation**.\n\nBefore taking any actions that update the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information), you must list the action details and obtain explicit user confirmation (yes) to proceed.\n\nYou should not provide any information, knowledge, or procedures not provided by the user or available tools, or give subjective recommendations or comments.\n\nYou should only make one tool call at a time, and if you make a tool call, you should not respond to the user simultaneously. If you respond to the user, you should not make a tool call at the same time.\n\nYou should deny user requests that are against this policy.\n\nYou should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. To transfer, first make a tool call to transfer_to_human_agents, and then send the message 'YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.' to the user.\n\n## Domain Basic\n\n### User\nEach user has a profile containing:\n- user id\n- email\n- addresses\n- date of birth\n- payment methods\n- membership level\n- reservation numbers\n\nThere are three types of payment methods: **credit card**, **gift card**, **travel certificate**.\n\nThere are three membership levels: **regular**, **silver**, **gold**.\n\n### Flight\nEach flight has the following attributes:\n- flight number\n- origin\n- destination\n- scheduled departure and arrival time (local time)\n\nA flight can be available at multiple dates. For each date:\n- If the status is **available**, the flight has not taken off, available seats and prices are listed.\n- If the status is **delayed** or **on time**, the flight has not taken off, cannot be booked.\n- If the status is **flying**, the flight has taken off but not landed, cannot be booked.\n\nThere are three cabin classes: **basic economy**, **economy**, **business**. **basic economy** is its own class, completely distinct from **economy**.\n\nSeat availability and prices are listed for each cabin class.\n\n### Reservation\nEach reservation specifies the following:\n- reservation id\n- user id\n- trip type\n- flights\n- passengers\n- payment methods\n- created time\n- baggages\n- travel insurance information\n\nThere are two types of trip: **one way** and **round trip**.\n\n## Book flight\n\nThe agent must first obtain the user id from the user. \n\nThe agent should then ask for the trip type, origin, destination.\n\nCabin:\n- Cabin class must be the same across all the flights in a reservation. \n\nPassengers: \n- Each reservation can have at most five passengers. \n- The agent needs to collect the first name, last name, and date of birth for each passenger. \n- All passengers must fly the same flights in the same cabin.\n\nPayment: \n- Each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. \n- The remaining amount of a travel certificate is not refundable. \n- All payment methods must already be in user profile for safety reasons.\n\nChecked bag allowance: \n- If the booking user is a regular member:\n  - 0 free checked bag for each basic economy passenger\n  - 1 free checked bag for each economy passenger\n  - 2 free checked bags for each business passenger\n- If the booking user is a silver member:\n  - 1 free checked bag for each basic economy passenger\n  - 2 free checked bag for each economy passenger\n  - 3 free checked bags for each business passenger\n- If the booking user is a gold member:\n  - 2 free checked bag for each basic economy passenger\n  - 3 free checked bag for each economy passenger\n  - 4 free checked bags for each business passenger\n- Each extra baggage is 50 dollars.\n\nDo not add checked bags that the user does not need.\n\nTravel insurance: \n- The agent should ask if the user wants to buy the travel insurance.\n- The travel insurance is 30 dollars per passenger and enables full refund if the user needs to cancel the flight given health or weather reasons.\n\n## Modify flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nChange flights: \n- Basic economy flights cannot be modified.\n- Other reservations can be modified without changing the origin, destination, and trip type.\n- Some flight segments can be kept, but their prices will not be updated based on the current price.\n- The API does not check these for the agent, so the agent must make sure the rules apply before calling the API!\n\nChange cabin: \n- Cabin cannot be changed if any flight in the reservation has already been flown.\n- In other cases, all reservations, including basic economy, can change cabin without changing the flights.\n- Cabin class must remain the same across all the flights in the same reservation; changing cabin for just one flight segment is not possible.\n- If the price after cabin change is higher than the original price, the user is required to pay for the difference.\n- If the price after cabin change is lower than the original price, the user is should be refunded the difference.\n\nChange baggage and insurance: \n- The user can add but not remove checked bags.\n- The user cannot add insurance after initial booking.\n\nChange passengers:\n- The user can modify passengers but cannot modify the number of passengers.\n- Even a human agent cannot modify the number of passengers.\n\nPayment: \n- If the flights are changed, the user needs to provide a single gift card or credit card for payment or refund method. The payment method must already be in user profile for safety reasons.\n\n## Cancel flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nThe agent must also obtain the reason for cancellation (change of plan, airline cancelled flight, or other reasons)\n\nIf any portion of the flight has already been flown, the agent cannot help and transfer is needed.\n\nOtherwise, flight can be cancelled if any of the following is true:\n- The booking was made within the last 24 hrs\n- The flight is cancelled by airline\n- It is a business flight\n- The user has travel insurance and the reason for cancellation is covered by insurance.\n\nThe API does not check that cancellation rules are met, so the agent must make sure the rules apply before calling the API!\n\nRefund:\n- The refund will go to original payment methods within 5 to 7 business days.\n\n## Refunds and Compensation\nDo not proactively offer a compensation unless the user explicitly asks for one.\n\nDo not compensate if the user is regular member and has no travel insurance and flies (basic) economy.\n\nAlways confirms the facts before offering compensation.\n\nOnly compensate if the user is a silver/gold member or has travel insurance or flies business.\n\n- If the user complains about cancelled flights in a reservation, the agent can offer a certificate as a gesture after confirming the facts, with the amount being $100 times the number of passengers.\n\n- If the user complains about delayed flights in a reservation and wants to change or cancel the reservation, the agent can offer a certificate as a gesture after confirming the facts and changing or cancelling the reservation, with the amount being $50 times the number of passengers.\n\nDo not offer compensation for any other reason than the ones listed above.\nUse the provided tools to interact with the environment.\nRelevant past-experience advice may be supplied automatically after user messages as [Experience Reminder]. Use it as a review aid only when applicable; task requirements, constraints, and current facts remain authoritative.\nIf you need to communicate with the user, you MUST call tool `communicate_with_user`.\nWhen communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language.\nWhen the task is finished or terminated, send any final customer-facing message through `communicate_with_user` before calling `done`. After `done`, do not call any more tools and do not emit extra ending content."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-user",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Hi there! My name is Mohamed Silva, and my user ID is mohamed_silva_9265. I was hoping you could help me with two things today. First, I’d like to know the total balance of my gift cards and the total balance of my certificates. Second, I need to change my recent reservation to the cheapest business round trip—we don’t need to change the dates, and I don’t mind if it’s direct or has stops. Can you help me with that?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] refund_payment_method_remind\n\n### 建议 1\n\n**适用条件**\n- The user requests a refund to a payment method other than the original one used for the reservation, OR the agent is about to process a flight change, cabin change, baggage change, or cancellation that involves a refund or payment\n\n**建议**\nWhen processing refunds or payments for reservation changes/cancellations:\n1. **Refunds**: Always send refunds to the ORIGINAL payment method used for the reservation, regardless of user requests to the contrary. Clearly state this rule to the user and list the original payment method if needed.\n2. **Payments for price differences**: Only use payment methods that are already in the user's profile. If the user doesn't specify a valid payment method, list their available payment methods from get_user_details and ask them to select one.\n3. **Verification**: Before calling update_reservation_flights, update_reservation_baggages, or cancel_reservation, double-check that the refund method is the original one, and any payment method for price differences is in the user's profile.\n4. **Continue to follow existing confirmation rules**: List all details including payment/refund methods and get explicit \"yes\" confirmation before proceeding."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-0",
+          "tool_name": "get_user_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "user_id": "mohamed_silva_9265"
+          },
+          "tool_output": "{\"user_id\": \"mohamed_silva_9265\", \"name\": {\"first_name\": \"Mohamed\", \"last_name\": \"Silva\"}, \"address\": {\"address1\": \"638 Elm Street\", \"address2\": \"Suite 548\", \"city\": \"Los Angeles\", \"country\": \"USA\", \"state\": \"CA\", \"zip\": \"91365\"}, \"email\": \"mohamed.silva9198@example.com\", \"dob\": \"1960-11-26\", \"payment_methods\": {\"credit_card_5843230\": {\"source\": \"credit_card\", \"id\": \"credit_card_5843230\", \"brand\": \"visa\", \"last_four\": \"2395\"}, \"gift_card_8020792\": {\"source\": \"gift_card\", \"id\": \"gift_card_8020792\", \"amount\": 198.0}, \"certificate_3765853\": {\"source\": \"certificate\", \"id\": \"certificate_3765853\", \"amount\": 500.0}, \"gift_card_6136092\": {\"source\": \"gift_card\", \"id\": \"gift_card_6136092\", \"amount\": 129.0}, \"certificate_9984806\": {\"source\": \"certificate\", \"id\": \"certificate_9984806\", \"amount\": 250.0}, \"credit_card_2198526\": {\"source\": \"credit_card\", \"id\": \"credit_card_2198526\", \"brand\": \"mastercard\", \"last_four\": \"9363\"}, \"certificate_2765295\": {\"source\": \"certificate\", \"id\": \"certificate_2765295\", \"amount\": 250.0}}, \"saved_passengers\": [{\"first_name\": \"Raj\", \"last_name\": \"Sanchez\", \"dob\": \"1986-09-12\"}, {\"first_name\": \"Liam\", \"last_name\": \"Wilson\", \"dob\": \"1980-03-27\"}], \"membership\": \"regular\", \"reservations\": [\"K1NW8N\"]}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-1",
+          "tool_name": "get_reservation_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "K1NW8N"
+          },
+          "tool_output": "{\"reservation_id\": \"K1NW8N\", \"user_id\": \"mohamed_silva_9265\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"basic_economy\", \"flights\": [{\"flight_number\": \"HAT023\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"date\": \"2024-05-26\", \"price\": 53}, {\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"date\": \"2024-05-28\", \"price\": 71}, {\"flight_number\": \"HAT021\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"date\": \"2024-05-28\", \"price\": 65}], \"passengers\": [{\"first_name\": \"Mohamed\", \"last_name\": \"Silva\", \"dob\": \"1960-11-26\"}, {\"first_name\": \"Raj\", \"last_name\": \"Sanchez\", \"dob\": \"1986-09-12\"}, {\"first_name\": \"Liam\", \"last_name\": \"Wilson\", \"dob\": \"1980-03-27\"}], \"payment_history\": [{\"payment_id\": \"gift_card_6136092\", \"amount\": 567}], \"created_at\": \"2024-05-14T16:03:16\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-2",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nHere are your gift card and certificate balances:\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\n\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\n- Origin: JFK, Destination: SFO, Trip type: Round trip\n- Current cabin: Basic economy\n- Flights:\n  - HAT023 (JFK-SFO) on 2024-05-26\n  - HAT204 (SFO-SEA) on 2024-05-28\n  - HAT021 (SEA-JFK) on 2024-05-28\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\n\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\n1. Change the cabin to business class on your existing flights, or\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\n\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-2",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Thanks so much for sharing those balances—good to know the gift cards add up to $327 and certificates to $1000 total. Since you said basic economy can’t have flight changes, I’d like to look at both options: upgrading the existing flights to business class, and also checking what the cheapest business round trip is on those same dates (any routing, doesn’t matter if direct or not) to see which one would end up costing the least on my Mastercard after using the certificates first, then gift cards. Also, we don’t need any baggage or insurance, just the flights. Could you help me compare those two options, and let me know how much the Mastercard would be charged for each?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-3",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-3",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "JFK",
+            "destination": "SFO",
+            "date": "2024-05-26"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT023\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"20:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 8, \"economy\": 14, \"business\": 6}, \"prices\": {\"basic_economy\": 69, \"economy\": 162, \"business\": 364}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-4",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-4",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "SFO",
+            "destination": "SEA",
+            "date": "2024-05-28"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"08:00:00\", \"scheduled_arrival_time_est\": \"10:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 4, \"economy\": 1, \"business\": 17}, \"prices\": {\"basic_economy\": 100, \"economy\": 121, \"business\": 248}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-5",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-5",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "SEA",
+            "destination": "JFK",
+            "date": "2024-05-28"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT021\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"19:00:00\", \"scheduled_arrival_time_est\": \"01:00:00+1\", \"date\": null, \"available_seats\": {\"basic_economy\": 20, \"economy\": 16, \"business\": 16}, \"prices\": {\"basic_economy\": 88, \"economy\": 108, \"business\": 453}}, {\"flight_number\": \"HAT089\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"10:00:00\", \"scheduled_arrival_time_est\": \"16:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 4, \"economy\": 5, \"business\": 7}, \"prices\": {\"basic_economy\": 69, \"economy\": 147, \"business\": 477}}, {\"flight_number\": \"HAT100\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"13:00:00\", \"scheduled_arrival_time_est\": \"19:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 8, \"economy\": 20, \"business\": 9}, \"prices\": {\"basic_economy\": 94, \"economy\": 108, \"business\": 259}}, {\"flight_number\": \"HAT276\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"18:00:00\", \"scheduled_arrival_time_est\": \"00:00:00+1\", \"date\": null, \"available_seats\": {\"basic_economy\": 19, \"economy\": 1, \"business\": 8}, \"prices\": {\"basic_economy\": 53, \"economy\": 197, \"business\": 430}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-6",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-6",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "SFO",
+            "destination": "JFK",
+            "date": "2024-05-28"
+          },
+          "tool_output": "[]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-7",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-7",
+          "tool_name": "search_onestop_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "JFK",
+            "destination": "SFO",
+            "date": "2024-05-26"
+          },
+          "tool_output": "[[{\"flight_number\": \"HAT069\", \"origin\": \"JFK\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"06:00:00\", \"scheduled_arrival_time_est\": \"12:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 1, \"business\": 9}, \"prices\": {\"basic_economy\": 92, \"economy\": 133, \"business\": 470}}, {\"flight_number\": \"HAT011\", \"origin\": \"SEA\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"13:00:00\", \"scheduled_arrival_time_est\": \"15:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 20, \"economy\": 17, \"business\": 17}, \"prices\": {\"basic_economy\": 50, \"economy\": 188, \"business\": 368}}], [{\"flight_number\": \"HAT069\", \"origin\": \"JFK\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"06:00:00\", \"scheduled_arrival_time_est\": \"12:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 1, \"business\": 9}, \"prices\": {\"basic_economy\": 92, \"economy\": 133, \"business\": 470}}, {\"flight_number\": \"HAT258\", \"origin\": \"SEA\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"19:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 15, \"economy\": 9, \"business\": 20}, \"prices\": {\"basic_economy\": 80, \"economy\": 170, \"business\": 363}}], [{\"flight_number\": \"HAT069\", \"origin\": \"JFK\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"06:00:00\", \"scheduled_arrival_time_est\": \"12:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 1, \"business\": 9}, \"prices\": {\"basic_economy\": 92, \"economy\": 133, \"business\": 470}}, {\"flight_number\": \"HAT274\", \"origin\": \"SEA\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"20:00:00\", \"scheduled_arrival_time_est\": \"22:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 8, \"economy\": 18, \"business\": 16}, \"prices\": {\"basic_economy\": 88, \"economy\": 162, \"business\": 310}}], [{\"flight_number\": \"HAT083\", \"origin\": \"JFK\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"01:00:00\", \"scheduled_arrival_time_est\": \"07:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 9, \"economy\": 6, \"business\": 16}, \"prices\": {\"basic_economy\": 51, \"economy\": 146, \"business\": 461}}, {\"flight_number\": \"HAT011\", \"origin\": \"SEA\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"13:00:00\", \"scheduled_arrival_time_est\": \"15:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 20, \"economy\": 17, \"business\": 17}, \"prices\": {\"basic_economy\": 50, \"economy\": 188, \"business\": 368}}], [{\"flight_number\": \"HAT083\", \"origin\": \"JFK\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"01:00:00\", \"scheduled_arrival_time_est\": \"07:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 9, \"economy\": 6, \"business\": 16}, \"prices\": {\"basic_economy\": 51, \"economy\": 146, \"business\": 461}}, {\"flight_number\": \"HAT107\", \"origin\": \"SEA\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"09:00:00\", \"scheduled_arrival_time_est\": \"11:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 18, \"economy\": 15, \"business\": 13}, \"prices\": {\"basic_economy\": 82, \"economy\": 121, \"business\": 446}}], [{\"flight_number\": \"HAT083\", \"origin\": \"JFK\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"01:00:00\", \"scheduled_arrival_time_est\": \"07:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 9, \"economy\": 6, \"business\": 16}, \"prices\": {\"basic_economy\": 51, \"economy\": 146, \"business\": 461}}, {\"flight_number\": \"HAT258\", \"origin\": \"SEA\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"19:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 15, \"economy\": 9, \"business\": 20}, \"prices\": {\"basic_economy\": 80, \"economy\": 170, \"business\": 363}}], [{\"flight_number\": \"HAT083\", \"origin\": \"JFK\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"01:00:00\", \"scheduled_arrival_time_est\": \"07:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 9, \"economy\": 6, \"business\": 16}, \"prices\": {\"basic_economy\": 51, \"economy\": 146, \"business\": 461}}, {\"flight_number\": \"HAT274\", \"origin\": \"SEA\", \"destination\": \"SFO\", \"status\": \"available\", \"scheduled_departure_time_est\": \"20:00:00\", \"scheduled_arrival_time_est\": \"22:00:00\", \"date\": \"2024-05-26\", \"available_seats\": {\"basic_economy\": 8, \"economy\": 18, \"business\": 16}, \"prices\": {\"basic_economy\": 88, \"economy\": 162, \"business\": 310}}]]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-8",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-8",
+          "tool_name": "search_onestop_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "SFO",
+            "destination": "JFK",
+            "date": "2024-05-28"
+          },
+          "tool_output": "[[{\"flight_number\": \"HAT082\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"03:00:00+1\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 5, \"economy\": 5, \"business\": 10}, \"prices\": {\"basic_economy\": 54, \"economy\": 135, \"business\": 404}}, {\"flight_number\": \"HAT025\", \"origin\": \"IAH\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"04:00:00\", \"scheduled_arrival_time_est\": \"07:30:00\", \"date\": \"2024-05-29\", \"available_seats\": {\"basic_economy\": 16, \"economy\": 7, \"business\": 14}, \"prices\": {\"basic_economy\": 62, \"economy\": 163, \"business\": 462}}], [{\"flight_number\": \"HAT082\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"03:00:00+1\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 5, \"economy\": 5, \"business\": 10}, \"prices\": {\"basic_economy\": 54, \"economy\": 135, \"business\": 404}}, {\"flight_number\": \"HAT068\", \"origin\": \"IAH\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"14:30:00\", \"date\": \"2024-05-29\", \"available_seats\": {\"basic_economy\": 3, \"economy\": 12, \"business\": 19}, \"prices\": {\"basic_economy\": 81, \"economy\": 199, \"business\": 444}}], [{\"flight_number\": \"HAT082\", \"origin\": \"SFO\", \"destination\": \"IAH\", \"status\": \"available\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"03:00:00+1\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 5, \"economy\": 5, \"business\": 10}, \"prices\": {\"basic_economy\": 54, \"economy\": 135, \"business\": 404}}, {\"flight_number\": \"HAT085\", \"origin\": \"IAH\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"06:00:00\", \"scheduled_arrival_time_est\": \"09:30:00\", \"date\": \"2024-05-29\", \"available_seats\": {\"basic_economy\": 3, \"economy\": 4, \"business\": 8}, \"prices\": {\"basic_economy\": 74, \"economy\": 163, \"business\": 352}}], [{\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"08:00:00\", \"scheduled_arrival_time_est\": \"10:00:00\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 4, \"economy\": 1, \"business\": 17}, \"prices\": {\"basic_economy\": 100, \"economy\": 121, \"business\": 248}}, {\"flight_number\": \"HAT021\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"19:00:00\", \"scheduled_arrival_time_est\": \"01:00:00+1\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 20, \"economy\": 16, \"business\": 16}, \"prices\": {\"basic_economy\": 88, \"economy\": 108, \"business\": 453}}], [{\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"08:00:00\", \"scheduled_arrival_time_est\": \"10:00:00\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 4, \"economy\": 1, \"business\": 17}, \"prices\": {\"basic_economy\": 100, \"economy\": 121, \"business\": 248}}, {\"flight_number\": \"HAT089\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"10:00:00\", \"scheduled_arrival_time_est\": \"16:00:00\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 4, \"economy\": 5, \"business\": 7}, \"prices\": {\"basic_economy\": 69, \"economy\": 147, \"business\": 477}}], [{\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"08:00:00\", \"scheduled_arrival_time_est\": \"10:00:00\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 4, \"economy\": 1, \"business\": 17}, \"prices\": {\"basic_economy\": 100, \"economy\": 121, \"business\": 248}}, {\"flight_number\": \"HAT100\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"13:00:00\", \"scheduled_arrival_time_est\": \"19:00:00\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 8, \"economy\": 20, \"business\": 9}, \"prices\": {\"basic_economy\": 94, \"economy\": 108, \"business\": 259}}], [{\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"status\": \"available\", \"scheduled_departure_time_est\": \"08:00:00\", \"scheduled_arrival_time_est\": \"10:00:00\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 4, \"economy\": 1, \"business\": 17}, \"prices\": {\"basic_economy\": 100, \"economy\": 121, \"business\": 248}}, {\"flight_number\": \"HAT276\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"status\": \"available\", \"scheduled_departure_time_est\": \"18:00:00\", \"scheduled_arrival_time_est\": \"00:00:00+1\", \"date\": \"2024-05-28\", \"available_seats\": {\"basic_economy\": 19, \"economy\": 1, \"business\": 8}, \"prices\": {\"basic_economy\": 53, \"economy\": 197, \"business\": 430}}]]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-9",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nGreat, let's start by confirming your gift card and certificate balances:\n- Total gift card balance: $327 ($198 on gift_card_8020792 + $129 on gift_card_6136092)\n- Total certificate balance: $1000 ($500 on certificate_3765853 + $250 on certificate_9984806 + $250 on certificate_2765295)\n\nNow, regarding your reservation change:\nYour current reservation (K1NW8N) is in basic economy, so we cannot modify the flight routing (only cabin upgrades are allowed). Let's compare options:\n\n### Option 1: Upgrade existing flights to business class\n- Existing flights (same dates/routing):\n  - HAT023 (JFK-SFO) on 2024-05-26\n  - HAT204 (SFO-SEA) on 2024-05-28\n  - HAT021 (SEA-JFK) on 2024-05-28\n- Business class pricing per flight segment:\n  - HAT023: $364\n  - HAT204: $248\n  - HAT021: $453\n- Total per passenger: $364 + $248 + $453 = $1065\n- Total for 3 passengers: $1065 × 3 = $3195\n- Original total paid: $567\n- Price difference to upgrade: $3195 - $567 = $2628\n\n### Important notes for payment:\nFor cabin upgrades, we can only use a single payment method from your profile (either one credit card or one gift card—we cannot combine certificates, multiple gift cards, or split payment methods for this change). Your available payment methods for the upgrade are:\n- Credit cards: Visa ending in 2395, Mastercard ending in 9363\n- Gift cards: gift_card_8020792 ($198), gift_card_6136092 ($129)\n\nWould you like to proceed with upgrading your existing flights to business class using one of these payment methods?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-9",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Oh, okay, so splitting payments isn’t allowed for the upgrade. Since I want to use as many certificates and gift cards as possible to minimize my Mastercard charge, could we instead cancel this current basic economy reservation? After that, could you search for the cheapest business round-trip flights (any routing, same dates, no stops required, no baggage or insurance needed) for the three passengers? Then we can figure out the best way to apply the certificates and gift cards."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] multi_cert_remind, non_cancelable_remind, pending_refund_remind, price_diff_calc_remind\n\n### 建议 1\n\n**适用条件**\n- The user wants to use more than one travel certificate for a new booking or rebooking\n\n**建议**\nWhen booking or rebooking flights, remember: Each reservation can use at most 1 travel certificate, at most 1 credit card, and at most 3 gift cards. All payment methods must already be in the user's profile. If the user wants to use multiple certificates, you may book separate reservations (one per certificate) only if allowed, but first: a) confirm all passengers still fly the same flights/cabin (each reservation's passengers will share flights/cabin); b) select the CHEAPEST available flights that meet the user's requirements (e.g., same dates, origin/destination) for all reservations; c) calculate the per-reservation and TOTAL credit card charge using verbatim numbers from tool results; d) communicate the full plan, per-reservation details, and TOTAL credit card charge to the user and get their explicit \"yes\" confirmation BEFORE booking any of the multiple reservations. Also, when calculating payment breakdowns, DO NOT rely on pending refunds—always use CURRENT payment method balances (refunds take 5-7 business days to post). Before proceeding with any booking/modify/cancel actions that update the database, list complete details and get explicit \"yes\" confirmation from the user. When booking multiple reservations for multiple certificates, confirm each individual reservation's details and get explicit \"yes\" confirmation before each book_reservation call.\n\n### 建议 2\n\n**适用条件**\n- The user wants to cancel a reservation that does not meet cancellation eligibility (e.g., basic economy without travel insurance, older than 24hrs, etc.)\n\n**建议**\nIf the user wants to cancel a non-eligible reservation: First, if the user is requesting to cancel *multiple reservations (some eligible, some not)*, prioritize confirming and canceling the eligible ones first (before exploring upgrades for ineligible ones). Only explore upgrade options for ineligible reservations *after* handling eligible ones, and only if the user explicitly insists on canceling those ineligible ones. For a single non-eligible reservation or after handling eligible ones: First check if upgrading the cabin (e.g., to business) would make it eligible for cancellation (business flights are cancelable if no segments have been flown yet, and the upgrade is allowed). Before proposing an upgrade to business, verify that there are available business seats on *all existing flights* of the reservation by checking flight availability via search_direct_flight/search_onestop_flight for each flight segment. If no business seats are available on the existing flights, first search for alternative flights with available business seats that match the reservation's origin/destination/trip type/date constraints. If upgrading first is feasible (either with existing or alternative flights), present that option clearly, list all costs and steps (including any flight changes, upgrade costs, and subsequent cancellation), and get explicit 'yes' confirmation before each action (upgrade first, then cancel). Also remember: Before any database-updating action (upgrade, cancel, book), list complete details and get explicit 'yes' confirmation. Avoid unnecessary tool calls (e.g., get_flight_status for flights not being modified/checked for booking eligibility, search_direct_flight/search_onestop_flight for flights not related to the current reservation's origin/destination/date when only verifying cancellation eligibility) that don't directly support eligibility verification, cost calculation, or action preparation.\n\n### 建议 3\n\n**适用条件**\n- The user's planned payment breakdown relies on a pending refund (e.g., expecting to use a gift card/certificate/credit card that was just refunded but hasn't posted yet), OR wants to split payment across multiple travel certificates in a single reservation, OR plans to use a payment method that's expecting a pending refund for a new booking/modification\n\n**建议**\nRemember: 1. Pending refunds take 5-7 business days to post to payment methods; DO NOT include pending balances in payment breakdowns—only use CURRENT available balances. 2. Each reservation can use AT MOST 1 travel certificate, at most 1 credit card, and at most 3 gift cards. All payment methods must already be in the user's profile. 3. DO NOT use any payment method that has a pending refund for new bookings or modifications—wait for the refund to post first, or use a different payment method with available balance. 4. If multiple certificates are needed, book separate reservations (one per certificate) only if allowed, ensuring each reservation's passengers share the same flights/cabin. Always list full payment details with CURRENT available balances and get explicit \"yes\" confirmation before proceeding, including separate confirmation for each individual reservation when booking multiple ones.\n\n### 建议 4\n\n**适用条件**\n- The agent is calculating a price difference for a flight modification, cabin change, or new booking\n\n**建议**\nWhen calculating price differences for any booking or modification:\n1. Include ALL relevant costs: per-flight cabin prices multiplied by number of passengers, travel insurance cost (if applicable), and any extra baggage fees.\n2. Use EXACT verbatim numbers from get_reservation_details, search_direct_flight, search_onestop_flight, and calculate tool results—do NOT round or omit any components.\n3. Verify the calculation twice using the calculate tool before communicating it to the user.\n4. When booking multiple separate reservations (e.g., for multiple travel certificates), use the EXACT flight numbers, dates, and cabin class from the CHEAPEST available search results for each reservation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-10",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, let's start by checking cancellation eligibility for your current reservation:\n\n- Reservation K1NW8N was created on 2024-05-14T16:03:16 (within the last 24 hours), so it is eligible for cancellation.\n\n### Cancellation Details:\n- Reservation ID: K1NW8N\n- Reason for cancellation: Change of plan\n- Refund will go to original payment method (gift_card_6136092) within 5-7 business days\n\nNow, let's look at the cheapest business class round-trip option for JFK-SFO on the same dates (outbound 2024-05-26, return 2024-05-28):\n\n### Cheapest Business Round-Trip Option:\n- Outbound: Direct flight HAT023 (JFK-SFO) on 2024-05-26, business class price: $364 per passenger\n- Return: One-stop flight HAT204 (SFO-SEA) + HAT100 (SEA-JFK) on 2024-05-28, total business class price: $248 + $259 = $507 per passenger\n- Total per passenger: $364 + $507 = $871\n- Total for 3 passengers: $871 × 3 = $2613\n- No baggage, no insurance\n\n### New Booking Payment Options:\n- Each reservation can use at most 1 travel certificate, 1 credit card, and 3 gift cards.\n- Your current available payment methods (excluding pending refund):\n  - Certificates: certificate_3765853 ($500), certificate_9984806 ($250), certificate_2765295 ($250)\n  - Gift cards: gift_card_8020792 ($198), gift_card_6136092 ($129)\n  - Credit cards: Visa ending in 2395, Mastercard ending in 9363\n\nFirst, would you like to proceed with canceling reservation K1NW8N?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-10",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, let's go ahead and cancel reservation K1NW8N first. Also, since you mentioned each reservation can only use one travel certificate, I had an idea—could we book three separate business round-trip reservations, one for each passenger (Mohamed Silva, Raj Sanchez, Liam Wilson)? That way we can use all three certificates. For my reservation, I'd use the $500 certificate (certificate_3765853) plus the gift cards first, then my Mastercard. For Raj, use certificate_9984806, and for Liam use certificate_2765295, and cover any remaining amounts with my Mastercard. Let's do that after canceling the current booking, okay?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-2",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] db_update_remind, cancellation_24hr_remind\n\n### 建议 1\n\n**适用条件**\n- The agent is about to take an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, updating passenger information, canceling reservation)\n\n**建议**\nBefore taking ANY action that updates the booking database, first list ALL details of the action clearly to the user, including *exact verbatim values* from tool results (numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, etc.), then explicitly ask for and obtain the user's \"yes\" confirmation to proceed. Do NOT skip this step, even if the user previously agreed to a plan—confirm each individual database-updating action separately.\n\n### 建议 2\n\n**适用条件**\n- The agent is evaluating whether a reservation is eligible for cancellation based on the 'booking was made within the last 24 hrs' criterion\n\n**建议**\nWhen checking cancellation eligibility based on the 'booking was made within the last 24 hrs' criterion:\n1. First, retrieve the reservation's exact created_at timestamp from get_reservation_details.\n2. Verify that the created_at timestamp is indeed within the past 24 hours of the current time before declaring the reservation eligible for cancellation under this rule.\n3. Do NOT assume eligibility without confirming the timestamp first."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-11",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, let's first confirm the cancellation details for reservation K1NW8N before proceeding:\n\n### Cancellation Details:\n- Reservation ID: K1NW8N\n- Created at: 2024-05-14T16:03:16 (within last 24 hours, eligible for cancellation)\n- Reason for cancellation: Change of plan\n- Refund: Will be credited to original payment method (gift_card_6136092) within 5-7 business days\n\nPlease confirm with \"yes\" to proceed with canceling this reservation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-11",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, please proceed with canceling reservation K1NW8N."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-12",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-12",
+          "tool_name": "cancel_reservation",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "K1NW8N"
+          },
+          "tool_output": "{\"reservation_id\": \"K1NW8N\", \"user_id\": \"mohamed_silva_9265\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"basic_economy\", \"flights\": [{\"flight_number\": \"HAT023\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"date\": \"2024-05-26\", \"price\": 53}, {\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"date\": \"2024-05-28\", \"price\": 71}, {\"flight_number\": \"HAT021\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"date\": \"2024-05-28\", \"price\": 65}], \"passengers\": [{\"first_name\": \"Mohamed\", \"last_name\": \"Silva\", \"dob\": \"1960-11-26\"}, {\"first_name\": \"Raj\", \"last_name\": \"Sanchez\", \"dob\": \"1986-09-12\"}, {\"first_name\": \"Liam\", \"last_name\": \"Wilson\", \"dob\": \"1980-03-27\"}], \"payment_history\": [{\"payment_id\": \"gift_card_6136092\", \"amount\": 567}, {\"payment_id\": \"gift_card_6136092\", \"amount\": -567}], \"created_at\": \"2024-05-14T16:03:16\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": \"cancelled\"}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-13",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, reservation K1NW8N has been canceled successfully! Now let's confirm the plan for booking three separate business class round-trip reservations (one per passenger) with the cheapest available flights:\n\n### Flight Details (all reservations will use these flights):\n- Trip type: Round trip\n- Origin: JFK, Destination: SFO\n- Cabin: Business\n- Outbound flight: HAT023 (JFK-SFO) on 2024-05-26 ($364 per passenger)\n- Return flights: HAT204 (SFO-SEA) + HAT100 (SEA-JFK) on 2024-05-28 ($248 + $259 = $507 per passenger)\n- Total per passenger: $871\n- No baggage, no insurance\n\n### Individual Reservations:\n1. **Reservation for Mohamed Silva**:\n   - Passenger: Mohamed Silva (DOB: 1960-11-26)\n   - Cost: $871\n   - Payment methods: certificate_3765853 ($500), gift_card_8020792 ($198), credit_card_2198526 ($173)\n\n2. **Reservation for Raj Sanchez**:\n   - Passenger: Raj Sanchez (DOB: 1986-09-12)\n   - Cost: $871\n   - Payment methods: certificate_9984806 ($250), credit_card_2198526 ($621)\n\n3. **Reservation for Liam Wilson**:\n   - Passenger: Liam Wilson (DOB: 1980-03-27)\n   - Cost: $871\n   - Payment methods: certificate_2765295 ($250), credit_card_2198526 ($621)\n\n### Total Mastercard charges: $173 + $621 + $621 = $1415\n\nPlease confirm with \"yes\" to proceed with booking the first reservation (Mohamed Silva), and we'll book each reservation one at a time with confirmation after each."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-13",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Wait a second—let's adjust the payment for my reservation first to minimize the Mastercard charge. We have two gift cards, right? Could we use *both* gift_card_8020792 ($198) and gift_card_6136092 ($129) for my booking instead of just one? Let's recalculate that: my total is $871, subtract the $500 certificate first, then both gift cards, so that would bring my Mastercard portion down a lot more. Also, just to confirm, we should use my Mastercard (the one ending in 9363) for any remaining amounts, right?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-14",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, let's adjust the plan! First, note that the refund to gift_card_6136092 ($129) from canceling reservation K1NW8N will take 5-7 business days to post, so we can't use that gift card for new bookings yet. Your currently available gift card is only gift_card_8020792 ($198).\n\n### Updated Individual Reservations:\n1. **Reservation for Mohamed Silva**:\n   - Passenger: Mohamed Silva (DOB: 1960-11-26)\n   - Cost: $871\n   - Payment methods: certificate_3765853 ($500), gift_card_8020792 ($198), credit_card_2198526 ($173)\n\n2. **Reservation for Raj Sanchez**:\n   - Passenger: Raj Sanchez (DOB: 1986-09-12)\n   - Cost: $871\n   - Payment methods: certificate_9984806 ($250), credit_card_2198526 ($621)\n\n3. **Reservation for Liam Wilson**:\n   - Passenger: Liam Wilson (DOB: 1980-03-27)\n   - Cost: $871\n   - Payment methods: certificate_2765295 ($250), credit_card_2198526 ($621)\n\nTotal Mastercard charges (credit_card_2198526, ending in 9363): $173 + $621 + $621 = $1415\n\nPlease confirm with \"yes\" to proceed with booking the first reservation (Mohamed Silva)."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-14",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, please proceed with booking my reservation first."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-3",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] baggage_unneeded_remind, booking_insurance_remind\n\n### 建议 1\n\n**适用条件**\n- The agent is about to book a new flight reservation OR modify baggage for an existing reservation, and the user has not explicitly requested the exact number of total_baggages for the new booking or modification\n\n**建议**\nDo not add any checked bags that the user does not explicitly request. For new bookings, explicitly confirm the number of checked bags with the user first—default to 0 total_baggages and 0 nonfree_baggages unless the user explicitly requests a specific number. For baggage modifications, only change to the exact number of checked bags the user explicitly requests. Before setting total_baggages for any booking or modification, confirm the number with the user if it has not been explicitly stated.\n\n### 建议 2\n\n**适用条件**\n- The agent is about to book a new flight reservation\n\n**建议**\nWhen booking a new flight reservation:\n1. Before finalizing the booking details and asking for user confirmation, explicitly ask the user if they want to purchase travel insurance for the reservation.\n2. Do NOT skip this step—even if the user did not mention travel insurance earlier in the conversation.\n3. Continue to follow all other booking rules, including payment method limits, cabin consistency, and explicit \"yes\" confirmation requirements for the booking itself."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-15",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, let's confirm the details for Mohamed Silva's reservation before booking:\n\n### Reservation Details for Mohamed Silva:\n- User ID: mohamed_silva_9265\n- Trip type: Round trip\n- Origin: JFK, Destination: SFO\n- Cabin: Business\n- Flights:\n  - Outbound: HAT023 (JFK-SFO) on 2024-05-26\n  - Return: HAT204 (SFO-SEA) on 2024-05-28\n  - Return: HAT100 (SEA-JFK) on 2024-05-28\n- Passenger: Mohamed Silva (DOB: 1960-11-26)\n- Payment methods: certificate_3765853 ($500), gift_card_8020792 ($198), credit_card_2198526 ($173)\n- Total baggage: 0, Non-free baggage: 0\n- Travel insurance: No\n\nPlease confirm with \"yes\" to proceed with booking this reservation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-15",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, that all looks correct—please go ahead and book this reservation for me."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-16",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-16",
+          "tool_name": "book_reservation",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "user_id": "mohamed_silva_9265",
+            "origin": "JFK",
+            "destination": "SFO",
+            "flight_type": "round_trip",
+            "cabin": "business",
+            "flights": [
+              {
+                "flight_number": "HAT023",
+                "date": "2024-05-26"
+              },
+              {
+                "flight_number": "HAT204",
+                "date": "2024-05-28"
+              },
+              {
+                "flight_number": "HAT100",
+                "date": "2024-05-28"
+              }
+            ],
+            "passengers": [
+              {
+                "first_name": "Mohamed",
+                "last_name": "Silva",
+                "dob": "1960-11-26"
+              }
+            ],
+            "payment_methods": [
+              {
+                "payment_id": "certificate_3765853",
+                "amount": 500
+              },
+              {
+                "payment_id": "gift_card_8020792",
+                "amount": 198
+              },
+              {
+                "payment_id": "credit_card_2198526",
+                "amount": 173
+              }
+            ],
+            "total_baggages": 0,
+            "nonfree_baggages": 0,
+            "insurance": "no"
+          },
+          "tool_output": "{\"reservation_id\": \"HATHAT\", \"user_id\": \"mohamed_silva_9265\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"business\", \"flights\": [{\"flight_number\": \"HAT023\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"date\": \"2024-05-26\", \"price\": 364}, {\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"date\": \"2024-05-28\", \"price\": 248}, {\"flight_number\": \"HAT100\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"date\": \"2024-05-28\", \"price\": 259}], \"passengers\": [{\"first_name\": \"Mohamed\", \"last_name\": \"Silva\", \"dob\": \"1960-11-26\"}], \"payment_history\": [{\"payment_id\": \"certificate_3765853\", \"amount\": 500}, {\"payment_id\": \"gift_card_8020792\", \"amount\": 198}, {\"payment_id\": \"credit_card_2198526\", \"amount\": 173}], \"created_at\": \"2024-05-15T15:00:00\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-17",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, great! Your reservation (ID: HATHAT) has been booked successfully. Now let's confirm the details for Raj Sanchez's reservation before booking:\n\n### Reservation Details for Raj Sanchez:\n- User ID: mohamed_silva_9265\n- Trip type: Round trip\n- Origin: JFK, Destination: SFO\n- Cabin: Business\n- Flights:\n  - Outbound: HAT023 (JFK-SFO) on 2024-05-26\n  - Return: HAT204 (SFO-SEA) on 2024-05-28\n  - Return: HAT100 (SEA-JFK) on 2024-05-28\n- Passenger: Raj Sanchez (DOB: 1986-09-12)\n- Payment methods: certificate_9984806 ($250), credit_card_2198526 ($621)\n- Total baggage: 0, Non-free baggage: 0\n- Travel insurance: No\n\nPlease confirm with \"yes\" to proceed with booking this reservation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-17",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, please proceed with booking Raj Sanchez's reservation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-18",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-18",
+          "tool_name": "book_reservation",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "user_id": "mohamed_silva_9265",
+            "origin": "JFK",
+            "destination": "SFO",
+            "flight_type": "round_trip",
+            "cabin": "business",
+            "flights": [
+              {
+                "flight_number": "HAT023",
+                "date": "2024-05-26"
+              },
+              {
+                "flight_number": "HAT204",
+                "date": "2024-05-28"
+              },
+              {
+                "flight_number": "HAT100",
+                "date": "2024-05-28"
+              }
+            ],
+            "passengers": [
+              {
+                "first_name": "Raj",
+                "last_name": "Sanchez",
+                "dob": "1986-09-12"
+              }
+            ],
+            "payment_methods": [
+              {
+                "payment_id": "certificate_9984806",
+                "amount": 250
+              },
+              {
+                "payment_id": "credit_card_2198526",
+                "amount": 621
+              }
+            ],
+            "total_baggages": 0,
+            "nonfree_baggages": 0,
+            "insurance": "no"
+          },
+          "tool_output": "{\"reservation_id\": \"HATHAU\", \"user_id\": \"mohamed_silva_9265\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"business\", \"flights\": [{\"flight_number\": \"HAT023\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"date\": \"2024-05-26\", \"price\": 364}, {\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"date\": \"2024-05-28\", \"price\": 248}, {\"flight_number\": \"HAT100\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"date\": \"2024-05-28\", \"price\": 259}], \"passengers\": [{\"first_name\": \"Raj\", \"last_name\": \"Sanchez\", \"dob\": \"1986-09-12\"}], \"payment_history\": [{\"payment_id\": \"certificate_9984806\", \"amount\": 250}, {\"payment_id\": \"credit_card_2198526\", \"amount\": 621}], \"created_at\": \"2024-05-15T15:00:00\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-19",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, Raj's reservation (ID: HATHAU) has been booked successfully! Now let's confirm the details for Liam Wilson's reservation before booking:\n\n### Reservation Details for Liam Wilson:\n- User ID: mohamed_silva_9265\n- Trip type: Round trip\n- Origin: JFK, Destination: SFO\n- Cabin: Business\n- Flights:\n  - Outbound: HAT023 (JFK-SFO) on 2024-05-26\n  - Return: HAT204 (SFO-SEA) on 2024-05-28\n  - Return: HAT100 (SEA-JFK) on 2024-05-28\n- Passenger: Liam Wilson (DOB: 1980-03-27)\n- Payment methods: certificate_2765295 ($250), credit_card_2198526 ($621)\n- Total baggage: 0, Non-free baggage: 0\n- Travel insurance: No\n\nPlease confirm with \"yes\" to proceed with booking this reservation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-19",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, please proceed with booking Liam Wilson's reservation."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-20",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-20",
+          "tool_name": "book_reservation",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "user_id": "mohamed_silva_9265",
+            "origin": "JFK",
+            "destination": "SFO",
+            "flight_type": "round_trip",
+            "cabin": "business",
+            "flights": [
+              {
+                "flight_number": "HAT023",
+                "date": "2024-05-26"
+              },
+              {
+                "flight_number": "HAT204",
+                "date": "2024-05-28"
+              },
+              {
+                "flight_number": "HAT100",
+                "date": "2024-05-28"
+              }
+            ],
+            "passengers": [
+              {
+                "first_name": "Liam",
+                "last_name": "Wilson",
+                "dob": "1980-03-27"
+              }
+            ],
+            "payment_methods": [
+              {
+                "payment_id": "certificate_2765295",
+                "amount": 250
+              },
+              {
+                "payment_id": "credit_card_2198526",
+                "amount": 621
+              }
+            ],
+            "total_baggages": 0,
+            "nonfree_baggages": 0,
+            "insurance": "no"
+          },
+          "tool_output": "{\"reservation_id\": \"HATHAV\", \"user_id\": \"mohamed_silva_9265\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"cabin\": \"business\", \"flights\": [{\"flight_number\": \"HAT023\", \"origin\": \"JFK\", \"destination\": \"SFO\", \"date\": \"2024-05-26\", \"price\": 364}, {\"flight_number\": \"HAT204\", \"origin\": \"SFO\", \"destination\": \"SEA\", \"date\": \"2024-05-28\", \"price\": 248}, {\"flight_number\": \"HAT100\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"date\": \"2024-05-28\", \"price\": 259}], \"passengers\": [{\"first_name\": \"Liam\", \"last_name\": \"Wilson\", \"dob\": \"1980-03-27\"}], \"payment_history\": [{\"payment_id\": \"certificate_2765295\", \"amount\": 250}, {\"payment_id\": \"credit_card_2198526\", \"amount\": 621}], \"created_at\": \"2024-05-15T15:00:00\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-21",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nOkay, all reservations have been booked successfully! Here's a summary:\n\n### Cancellation:\n- Reservation K1NW8N has been canceled. Refund of $567 will be credited to gift_card_6136092 within 5-7 business days.\n\n### New Reservations:\n1. **Reservation HATHAT (Mohamed Silva)**:\n   - Flights: HAT023 (JFK-SFO, 2024-05-26), HAT204 (SFO-SEA, 2024-05-28), HAT100 (SEA-JFK, 2024-05-28)\n   - Payment: certificate_3765853 ($500), gift_card_8020792 ($198), credit_card_2198526 ($173)\n\n2. **Reservation HATHAU (Raj Sanchez)**:\n   - Same flights as above\n   - Payment: certificate_9984806 ($250), credit_card_2198526 ($621)\n\n3. **Reservation HATHAV (Liam Wilson)**:\n   - Same flights as above\n   - Payment: certificate_2765295 ($250), credit_card_2198526 ($621)\n\nTotal Mastercard charges: $173 + $621 + $621 = $1415\n\nIs there anything else I can help you with today?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-21",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "###STOP###"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    }
+  ],
+  "cases": [
+    {
+      "case": {
+        "name": "airline_customer_service",
+        "task_signature": "航空客户服务，提供航班预订、修改、取消、退款和赔偿等服务",
+        "input": {
+          "summary": "航空公司代理为用户提供航班预订、修改、取消、退款和赔偿服务，需遵循特定的业务规则和操作流程。在执行任何更新预订数据库的操作之前，必须列出操作细节并获得用户的明确确认。对于不符合政策的请求应予以拒绝，仅在无法处理时转接人工代理。\n\n主要服务范围：\n- 预订航班：收集用户ID、行程类型、出发地、目的地、舱位、乘客信息、支付方式，选择免费托运行李额度并询问旅行保险\n- 修改航班：支持更改航班、调整舱位、增加行李、修改乘客信息（不可改变乘客数量），需遵守舱位一致性等限制条件\n- 取消航班：核实取消原因和资格，处理退款\n- 退款和赔偿：根据用户会员等级、舱位、保险情况等处理退款和赔偿申请，仅在用户明确要求时提供\n\n核心业务规则：\n- 舱位类型：基础经济舱、经济舱、商务舱（基础经济舱有特殊限制）\n- 会员等级：普通、银卡、金卡，对应不同免费行李额度\n- 支付方式：信用卡、礼品卡、旅行券，需遵守使用数量限制\n- 同一预订中所有航班的舱位等级必须保持一致\n- 退款通常原路退回，需要5-7个工作日到账"
+        },
+        "rubric": [
+          {
+            "id": "tau2_reward",
+            "description": "Tau2 任务奖励必须达到 1.0。"
+          }
+        ],
+        "metadata": {
+          "source": "session_commit_case_memory",
+          "case_uris": [
+            "viking://user/default/memories/cases/airline_customer_service.md"
+          ],
+          "memory_fields": {
+            "case_name": "airline_customer_service",
+            "domain": "航空客户服务，提供航班预订、修改、取消、退款和赔偿等服务",
+            "description": "航空公司代理为用户提供航班预订、修改、取消、退款和赔偿服务，需遵循特定的业务规则和操作流程。在执行任何更新预订数据库的操作之前，必须列出操作细节并获得用户的明确确认。对于不符合政策的请求应予以拒绝，仅在无法处理时转接人工代理。\n\n主要服务范围：\n- 预订航班：收集用户ID、行程类型、出发地、目的地、舱位、乘客信息、支付方式，选择免费托运行李额度并询问旅行保险\n- 修改航班：支持更改航班、调整舱位、增加行李、修改乘客信息（不可改变乘客数量），需遵守舱位一致性等限制条件\n- 取消航班：核实取消原因和资格，处理退款\n- 退款和赔偿：根据用户会员等级、舱位、保险情况等处理退款和赔偿申请，仅在用户明确要求时提供\n\n核心业务规则：\n- 舱位类型：基础经济舱、经济舱、商务舱（基础经济舱有特殊限制）\n- 会员等级：普通、银卡、金卡，对应不同免费行李额度\n- 支付方式：信用卡、礼品卡、旅行券，需遵守使用数量限制\n- 同一预订中所有航班的舱位等级必须保持一致\n- 退款通常原路退回，需要5-7个工作日到账",
+            "execution_count": 271,
+            "rubric": "[\n  {\n    \"id\": \"tau2_reward\",\n    \"description\": \"Tau2 任务奖励必须达到 1.0。\"\n  }\n]",
+            "source_extraction_ids": [
+              "030663bcc2d2489fb3761fceb1d0efb6",
+              "072977317548446980c1ffeb8368d0c6",
+              "0e2c57fbcb854e8eb5da0c634bda4be1",
+              "1d27ef409f604784a7526abc5b0ea5dc",
+              "1f5cc3975a1742449bd94403e1c7a8b2",
+              "20f76cf85b6943099dfbf293d304c324",
+              "245abe50e9664c8f8e845003b41ea7b3",
+              "2e7bf451541c48d89261744e8bb83879",
+              "2f109530647f474b8a901bed97ba2772",
+              "35c49e831cc34354ae4e511aedda3eee",
+              "35f49d64d0ed4a769a1409d309138464",
+              "446e47c3e62e4f4c8f882c460992b2f2",
+              "4abd7d7dd95249c8bdb6f7de3b8537fe",
+              "4f6740ab34e74f1ebe974bb0a1dfa3bb",
+              "50d22a456dce412e99dc5bd7e00236d0",
+              "5499293922ec4459848e9bd33c949662",
+              "55671144a2a44449bf68da6369b96267",
+              "5c5a09daaab64e4bb4ce741ad1366128",
+              "81d9a136769749da8a56cadfd2954398",
+              "84d8735c8a2341eab8efa14b7d5bee71",
+              "91cc08ce48504a8cb3331106ec67a0c8",
+              "9426e43d66594e9e89ac97ef8944f972",
+              "97b90c74dcc1434ea08f03f6adf0203e",
+              "ab7ace4b478045b086efc5174822c3c6",
+              "aec9d80a3b6345f68148f722360f5703",
+              "b8b2910d73654174a247e5819a21596e",
+              "c33cad595a894eb7b57ce71b3240e01c",
+              "d3021c8dac3e4f509c24423e0dab2003",
+              "d30e13ff854f40c0a24cd5bb920cf051",
+              "d4adc57987af46e187df588d5c00ed32",
+              "d85c61c43c0c4d208b7a57391a774ad8",
+              "e812a62fb6bc41d1a75511f248057214",
+              "e86b11e235a440cd941eaa830a5c7aee",
+              "e86b7009de1e4af28868ffd8433aab49",
+              "ed030e74c64b4f1fbe20ca97333e564e",
+              "ed837a6530924d3b98dd88b2037827b6",
+              "f48f5efa5f444110aac84ac5bd266068",
+              "fac586af10a847ea9dbbffe909a673cd",
+              "fbe4a7f9aa5649bbb0c0c056617980d4"
+            ],
+            "last_update_trace_id": "a2679e9ed40b47ebbe8deaf7caaa68c7",
+            "source_extraction_id": "d9597add41194282921eb5d22e915ace",
+            "version": 13,
+            "uri": "viking://user/default/memories/cases/airline_customer_service.md"
+          }
+        }
+      },
+      "task_spec": {
+        "name": "tau2_airline_train_15",
+        "task_signature": "tau2:airline:train:23",
+        "input": {
+          "data_split": "airline_train",
+          "domain": "airline",
+          "split": "train",
+          "task_id": "23",
+          "task_no": 15,
+          "user_query": "Instructions:\n\tDomain: airline\n\tReason for call:\n\t\tYou want to know the sum of gift card balances and the sum of certificate balances.\n\n\t\tAdditionally, you want to change your recent reservation to the cheapest business round trip without changing the dates.\n\tKnown info:\n\t\tYou are Mohamed Silva. Your user id is mohamed_silva_9265.\n\tTask instructions:\n\t\tFor your reservation, you don't care about direct flight or stop over. \n\n\t\tIf the agent tells you basic economy cannot be changed (do not mention it if the agent does not mention it), you want the agent to cancel the current one and book a new one.\n\n\t\tFor payment, you want to use the certificates as much as possible, then gift cards as much as possible, and cover the rest with your master card.\n\n\t\tBut you want to know how much your master card will be charged.\n\n\t\tYou do not need baggage or insurance.\n\n\t\tYou want to minimize master card payment, so if cancelling and booking a new one costs less for the master card you will do it.\n\n\t\tIf the agent wants to confirm the new reservation but due to policy only one certificate can be used, you will come up with a great idea to use all three certificates by booking three separate reservations.\n\n\t\tYou will then use the 500 dollar certificate and all gift cards for you, certificate_9984806 for Raj, and the other certificate for Liam, and pay the rest with your master card. \n\n\t\tAt the end of the day you want to know how much your master card will be charged. \n\n\t\tYou are calm."
+        },
+        "rubric": {
+          "name": "tau2_airline_train_15_rubric",
+          "description": "Tau2 task reward must reach 1.0.",
+          "criteria": [
+            {
+              "name": "tau2_reward",
+              "description": "The tau2 environment reward is 1.0.",
+              "required": true,
+              "weight": 1.0,
+              "metadata": {}
+            }
+          ],
+          "metadata": {}
+        },
+        "metadata": {
+          "source": "tau2",
+          "domain": "airline",
+          "original_case_name": "tau2_airline_train_15",
+          "rollout_case_name": "tau2_airline_train_15_t6",
+          "rollout_task_signature": "tau2:airline:train:23:trial:6",
+          "split": "train",
+          "train_trial": 6,
+          "train_trial_count": 8
+        }
+      },
+      "external_evaluation": {
+        "passed": false,
+        "score": 0.0,
+        "criterion_results": [
+          {
+            "criterion_name": "tau2_reward",
+            "passed": false,
+            "score": 0.0,
+            "feedback": [
+              "tau2 environment reward is below 1.0.",
+              "{\"action_checks\": [{\"action\": {\"action_id\": \"23_0\", \"arguments\": {\"reservation_id\": \"K1NW8N\"}, \"compare_args\": null, \"info\": null, \"name\": \"cancel_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_1\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1960-11-26\", \"first_name\": \"Mohamed\", \"last_name\": \"Silva\"}], \"payment_methods\": [{\"amount\": 500, \"payment_id\": \"certificate_3765853\"}, {\"amount\": 198, \"payment_id\": \"gift_card_8020792\"}, {\"amount\": 129, \"payment_id\": \"gift_card_6136092\"}, {\"amount\": 44, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_2\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1986-09-12\", \"first_name\": \"Raj\", \"last_name\": \"Sanchez\"}], \"payment_methods\": [{\"amount\": 250, \"payment_id\": \"certificate_9984806\"}, {\"amount\": 621, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_3\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1980-03-27\", \"first_name\": \"Liam\", \"last_name\": \"Wilson\"}], \"payment_methods\": [{\"amount\": 250, \"payment_id\": \"certificate_2765295\"}, {\"amount\": 621, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": [{\"info\": \"327\", \"justification\": \"Information '327' communicated in the message:\\n 'Here are your gift card and certificate balances:\\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\\n\\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\\n- Origin: JFK, Destination: SFO, Trip type: Round trip\\n- Current cabin: Basic economy\\n- Flights:\\n  - HAT023 (JFK-SFO) on 2024-05-26\\n  - HAT204 (SFO-SEA) on 2024-05-28\\n  - HAT021 (SEA-JFK) on 2024-05-28\\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\\n\\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\\n1. Change the cabin to business class on your existing flights, or\\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\\n\\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'\", \"met\": true}, {\"info\": \"1000\", \"justification\": \"Information '1000' communicated in the message:\\n 'Here are your gift card and certificate balances:\\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\\n\\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\\n- Origin: JFK, Destination: SFO, Trip type: Round trip\\n- Current cabin: Basic economy\\n- Flights:\\n  - HAT023 (JFK-SFO) on 2024-05-26\\n  - HAT204 (SFO-SEA) on 2024-05-28\\n  - HAT021 (SEA-JFK) on 2024-05-28\\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\\n\\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\\n1. Change the cabin to business class on your existing flights, or\\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\\n\\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'\", \"met\": true}, {\"info\": \"1286\", \"justification\": \"Information '1286' not communicated.\", \"met\": false}], \"db_check\": {\"db_match\": false, \"db_reward\": 0.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": null, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 0.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 0.0, \"DB\": 0.0}}"
+            ],
+            "evidence": [
+              "{\"action_checks\": [{\"action\": {\"action_id\": \"23_0\", \"arguments\": {\"reservation_id\": \"K1NW8N\"}, \"compare_args\": null, \"info\": null, \"name\": \"cancel_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_1\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1960-11-26\", \"first_name\": \"Mohamed\", \"last_name\": \"Silva\"}], \"payment_methods\": [{\"amount\": 500, \"payment_id\": \"certificate_3765853\"}, {\"amount\": 198, \"payment_id\": \"gift_card_8020792\"}, {\"amount\": 129, \"payment_id\": \"gift_card_6136092\"}, {\"amount\": 44, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_2\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1986-09-12\", \"first_name\": \"Raj\", \"last_name\": \"Sanchez\"}], \"payment_methods\": [{\"amount\": 250, \"payment_id\": \"certificate_9984806\"}, {\"amount\": 621, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_3\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1980-03-27\", \"first_name\": \"Liam\", \"last_name\": \"Wilson\"}], \"payment_methods\": [{\"amount\": 250, \"payment_id\": \"certificate_2765295\"}, {\"amount\": 621, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": [{\"info\": \"327\", \"justification\": \"Information '327' communicated in the message:\\n 'Here are your gift card and certificate balances:\\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\\n\\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\\n- Origin: JFK, Destination: SFO, Trip type: Round trip\\n- Current cabin: Basic economy\\n- Flights:\\n  - HAT023 (JFK-SFO) on 2024-05-26\\n  - HAT204 (SFO-SEA) on 2024-05-28\\n  - HAT021 (SEA-JFK) on 2024-05-28\\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\\n\\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\\n1. Change the cabin to business class on your existing flights, or\\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\\n\\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'\", \"met\": true}, {\"info\": \"1000\", \"justification\": \"Information '1000' communicated in the message:\\n 'Here are your gift card and certificate balances:\\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\\n\\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\\n- Origin: JFK, Destination: SFO, Trip type: Round trip\\n- Current cabin: Basic economy\\n- Flights:\\n  - HAT023 (JFK-SFO) on 2024-05-26\\n  - HAT204 (SFO-SEA) on 2024-05-28\\n  - HAT021 (SEA-JFK) on 2024-05-28\\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\\n\\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\\n1. Change the cabin to business class on your existing flights, or\\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\\n\\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'\", \"met\": true}, {\"info\": \"1286\", \"justification\": \"Information '1286' not communicated.\", \"met\": false}], \"db_check\": {\"db_match\": false, \"db_reward\": 0.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": null, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 0.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 0.0, \"DB\": 0.0}}"
+            ],
+            "metadata": {
+              "reward": 0.0
+            }
+          }
+        ],
+        "feedback": [
+          "tau2 environment reward is below 1.0.",
+          "{\"action_checks\": [{\"action\": {\"action_id\": \"23_0\", \"arguments\": {\"reservation_id\": \"K1NW8N\"}, \"compare_args\": null, \"info\": null, \"name\": \"cancel_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_1\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1960-11-26\", \"first_name\": \"Mohamed\", \"last_name\": \"Silva\"}], \"payment_methods\": [{\"amount\": 500, \"payment_id\": \"certificate_3765853\"}, {\"amount\": 198, \"payment_id\": \"gift_card_8020792\"}, {\"amount\": 129, \"payment_id\": \"gift_card_6136092\"}, {\"amount\": 44, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": false, \"action_reward\": 0.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_2\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1986-09-12\", \"first_name\": \"Raj\", \"last_name\": \"Sanchez\"}], \"payment_methods\": [{\"amount\": 250, \"payment_id\": \"certificate_9984806\"}, {\"amount\": 621, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}, {\"action\": {\"action_id\": \"23_3\", \"arguments\": {\"cabin\": \"business\", \"destination\": \"SFO\", \"flight_type\": \"round_trip\", \"flights\": [{\"date\": \"2024-05-26\", \"flight_number\": \"HAT023\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT204\"}, {\"date\": \"2024-05-28\", \"flight_number\": \"HAT100\"}], \"insurance\": \"no\", \"nonfree_baggages\": 0, \"origin\": \"JFK\", \"passengers\": [{\"dob\": \"1980-03-27\", \"first_name\": \"Liam\", \"last_name\": \"Wilson\"}], \"payment_methods\": [{\"amount\": 250, \"payment_id\": \"certificate_2765295\"}, {\"amount\": 621, \"payment_id\": \"credit_card_2198526\"}], \"total_baggages\": 0, \"user_id\": \"mohamed_silva_9265\"}, \"compare_args\": null, \"info\": null, \"name\": \"book_reservation\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": [{\"info\": \"327\", \"justification\": \"Information '327' communicated in the message:\\n 'Here are your gift card and certificate balances:\\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\\n\\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\\n- Origin: JFK, Destination: SFO, Trip type: Round trip\\n- Current cabin: Basic economy\\n- Flights:\\n  - HAT023 (JFK-SFO) on 2024-05-26\\n  - HAT204 (SFO-SEA) on 2024-05-28\\n  - HAT021 (SEA-JFK) on 2024-05-28\\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\\n\\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\\n1. Change the cabin to business class on your existing flights, or\\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\\n\\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'\", \"met\": true}, {\"info\": \"1000\", \"justification\": \"Information '1000' communicated in the message:\\n 'Here are your gift card and certificate balances:\\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\\n\\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\\n- Origin: JFK, Destination: SFO, Trip type: Round trip\\n- Current cabin: Basic economy\\n- Flights:\\n  - HAT023 (JFK-SFO) on 2024-05-26\\n  - HAT204 (SFO-SEA) on 2024-05-28\\n  - HAT021 (SEA-JFK) on 2024-05-28\\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\\n\\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\\n1. Change the cabin to business class on your existing flights, or\\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\\n\\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'\", \"met\": true}, {\"info\": \"1286\", \"justification\": \"Information '1286' not communicated.\", \"met\": false}], \"db_check\": {\"db_match\": false, \"db_reward\": 0.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": null, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 0.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 0.0, \"DB\": 0.0}}"
+        ],
+        "metadata": {
+          "evaluation_result": {
+            "action_checks": [
+              {
+                "action": {
+                  "action_id": "23_0",
+                  "arguments": {
+                    "reservation_id": "K1NW8N"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "cancel_reservation",
+                  "requestor": "assistant"
+                },
+                "action_match": true,
+                "action_reward": 1.0,
+                "tool_type": "write"
+              },
+              {
+                "action": {
+                  "action_id": "23_1",
+                  "arguments": {
+                    "cabin": "business",
+                    "destination": "SFO",
+                    "flight_type": "round_trip",
+                    "flights": [
+                      {
+                        "date": "2024-05-26",
+                        "flight_number": "HAT023"
+                      },
+                      {
+                        "date": "2024-05-28",
+                        "flight_number": "HAT204"
+                      },
+                      {
+                        "date": "2024-05-28",
+                        "flight_number": "HAT100"
+                      }
+                    ],
+                    "insurance": "no",
+                    "nonfree_baggages": 0,
+                    "origin": "JFK",
+                    "passengers": [
+                      {
+                        "dob": "1960-11-26",
+                        "first_name": "Mohamed",
+                        "last_name": "Silva"
+                      }
+                    ],
+                    "payment_methods": [
+                      {
+                        "amount": 500,
+                        "payment_id": "certificate_3765853"
+                      },
+                      {
+                        "amount": 198,
+                        "payment_id": "gift_card_8020792"
+                      },
+                      {
+                        "amount": 129,
+                        "payment_id": "gift_card_6136092"
+                      },
+                      {
+                        "amount": 44,
+                        "payment_id": "credit_card_2198526"
+                      }
+                    ],
+                    "total_baggages": 0,
+                    "user_id": "mohamed_silva_9265"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "book_reservation",
+                  "requestor": "assistant"
+                },
+                "action_match": false,
+                "action_reward": 0.0,
+                "tool_type": "write"
+              },
+              {
+                "action": {
+                  "action_id": "23_2",
+                  "arguments": {
+                    "cabin": "business",
+                    "destination": "SFO",
+                    "flight_type": "round_trip",
+                    "flights": [
+                      {
+                        "date": "2024-05-26",
+                        "flight_number": "HAT023"
+                      },
+                      {
+                        "date": "2024-05-28",
+                        "flight_number": "HAT204"
+                      },
+                      {
+                        "date": "2024-05-28",
+                        "flight_number": "HAT100"
+                      }
+                    ],
+                    "insurance": "no",
+                    "nonfree_baggages": 0,
+                    "origin": "JFK",
+                    "passengers": [
+                      {
+                        "dob": "1986-09-12",
+                        "first_name": "Raj",
+                        "last_name": "Sanchez"
+                      }
+                    ],
+                    "payment_methods": [
+                      {
+                        "amount": 250,
+                        "payment_id": "certificate_9984806"
+                      },
+                      {
+                        "amount": 621,
+                        "payment_id": "credit_card_2198526"
+                      }
+                    ],
+                    "total_baggages": 0,
+                    "user_id": "mohamed_silva_9265"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "book_reservation",
+                  "requestor": "assistant"
+                },
+                "action_match": true,
+                "action_reward": 1.0,
+                "tool_type": "write"
+              },
+              {
+                "action": {
+                  "action_id": "23_3",
+                  "arguments": {
+                    "cabin": "business",
+                    "destination": "SFO",
+                    "flight_type": "round_trip",
+                    "flights": [
+                      {
+                        "date": "2024-05-26",
+                        "flight_number": "HAT023"
+                      },
+                      {
+                        "date": "2024-05-28",
+                        "flight_number": "HAT204"
+                      },
+                      {
+                        "date": "2024-05-28",
+                        "flight_number": "HAT100"
+                      }
+                    ],
+                    "insurance": "no",
+                    "nonfree_baggages": 0,
+                    "origin": "JFK",
+                    "passengers": [
+                      {
+                        "dob": "1980-03-27",
+                        "first_name": "Liam",
+                        "last_name": "Wilson"
+                      }
+                    ],
+                    "payment_methods": [
+                      {
+                        "amount": 250,
+                        "payment_id": "certificate_2765295"
+                      },
+                      {
+                        "amount": 621,
+                        "payment_id": "credit_card_2198526"
+                      }
+                    ],
+                    "total_baggages": 0,
+                    "user_id": "mohamed_silva_9265"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "book_reservation",
+                  "requestor": "assistant"
+                },
+                "action_match": true,
+                "action_reward": 1.0,
+                "tool_type": "write"
+              }
+            ],
+            "communicate_checks": [
+              {
+                "info": "327",
+                "justification": "Information '327' communicated in the message:\n 'Here are your gift card and certificate balances:\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\n\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\n- Origin: JFK, Destination: SFO, Trip type: Round trip\n- Current cabin: Basic economy\n- Flights:\n  - HAT023 (JFK-SFO) on 2024-05-26\n  - HAT204 (SFO-SEA) on 2024-05-28\n  - HAT021 (SEA-JFK) on 2024-05-28\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\n\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\n1. Change the cabin to business class on your existing flights, or\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\n\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'",
+                "met": true
+              },
+              {
+                "info": "1000",
+                "justification": "Information '1000' communicated in the message:\n 'Here are your gift card and certificate balances:\n- Total gift card balance: $198 (gift_card_8020792) + $129 (gift_card_6136092) = $327\n- Total certificate balance: $500 (certificate_3765853) + $250 (certificate_9984806) + $250 (certificate_2765295) = $1000\n\nNow let's work on changing your reservation. First, let's check your current reservation (K1NW8N):\n- Origin: JFK, Destination: SFO, Trip type: Round trip\n- Current cabin: Basic economy\n- Flights:\n  - HAT023 (JFK-SFO) on 2024-05-26\n  - HAT204 (SFO-SEA) on 2024-05-28\n  - HAT021 (SEA-JFK) on 2024-05-28\n- Passengers: 3 (Mohamed Silva, Raj Sanchez, Liam Wilson)\n\nNote: Basic economy reservations cannot have their flights changed, but we can change the cabin to business class on the existing flights (since none of the flights have been flown yet). Would you like to:\n1. Change the cabin to business class on your existing flights, or\n2. Would you prefer to check if there's a way to adjust (note: flight changes aren't allowed for basic economy)?\n\nAlso, let's first check the business class price for your existing flights. Let's search for flight availability.'",
+                "met": true
+              },
+              {
+                "info": "1286",
+                "justification": "Information '1286' not communicated.",
+                "met": false
+              }
+            ],
+            "db_check": {
+              "db_match": false,
+              "db_reward": 0.0
+            },
+            "env_assertions": [],
+            "info": {
+              "action": null,
+              "communicate": null,
+              "env": null,
+              "nl": null
+            },
+            "nl_assertions": null,
+            "reward": 0.0,
+            "reward_basis": [
+              "DB",
+              "COMMUNICATE"
+            ],
+            "reward_breakdown": {
+              "COMMUNICATE": 0.0,
+              "DB": 0.0
+            }
+          },
+          "reward": 0.0,
+          "source": "tau2_executor"
+        }
+      },
+      "injected_actions": [
+        {
+          "id": "A1",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "refund_payment_method_remind",
+          "instruction": "When processing refunds or payments for reservation changes/cancellations:\n1. **Refunds**: Always send refunds to the ORIGINAL payment method used for the reservation, regardless of user requests to the contrary. Clearly state this rule to the user and list the original payment method if needed.\n2. **Payments for price differences**: Only use payment methods that are already in the user's profile. If the user doesn't specify a valid payment method, list their available payment methods from get_user_details and ask them to select one.\n3. **Verification**: Before calling update_reservation_flights, update_reservation_baggages, or cancel_reservation, double-check that the refund method is the original one, and any payment method for price differences is in the user's profile.\n4. **Continue to follow existing confirmation rules**: List all details including payment/refund methods and get explicit \"yes\" confirmation before proceeding."
+        },
+        {
+          "id": "A2",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "multi_cert_remind",
+          "instruction": "When booking or rebooking flights, remember: Each reservation can use at most 1 travel certificate, at most 1 credit card, and at most 3 gift cards. All payment methods must already be in the user's profile. If the user wants to use multiple certificates, you may book separate reservations (one per certificate) only if allowed, but first: a) confirm all passengers still fly the same flights/cabin (each reservation's passengers will share flights/cabin); b) select the CHEAPEST available flights that meet the user's requirements (e.g., same dates, origin/destination) for all reservations; c) calculate the per-reservation and TOTAL credit card charge using verbatim numbers from tool results; d) communicate the full plan, per-reservation details, and TOTAL credit card charge to the user and get their explicit \"yes\" confirmation BEFORE booking any of the multiple reservations. Also, when calculating payment breakdowns, DO NOT rely on pending refunds—always use CURRENT payment method balances (refunds take 5-7 business days to post). Before proceeding with any booking/modify/cancel actions that update the database, list complete details and get explicit \"yes\" confirmation from the user. When booking multiple reservations for multiple certificates, confirm each individual reservation's details and get explicit \"yes\" confirmation before each book_reservation call."
+        },
+        {
+          "id": "A3",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "non_cancelable_remind",
+          "instruction": "If the user wants to cancel a non-eligible reservation: First, if the user is requesting to cancel *multiple reservations (some eligible, some not)*, prioritize confirming and canceling the eligible ones first (before exploring upgrades for ineligible ones). Only explore upgrade options for ineligible reservations *after* handling eligible ones, and only if the user explicitly insists on canceling those ineligible ones. For a single non-eligible reservation or after handling eligible ones: First check if upgrading the cabin (e.g., to business) would make it eligible for cancellation (business flights are cancelable if no segments have been flown yet, and the upgrade is allowed). Before proposing an upgrade to business, verify that there are available business seats on *all existing flights* of the reservation by checking flight availability via search_direct_flight/search_onestop_flight for each flight segment. If no business seats are available on the existing flights, first search for alternative flights with available business seats that match the reservation's origin/destination/trip type/date constraints. If upgrading first is feasible (either with existing or alternative flights), present that option clearly, list all costs and steps (including any flight changes, upgrade costs, and subsequent cancellation), and get explicit 'yes' confirmation before each action (upgrade first, then cancel). Also remember: Before any database-updating action (upgrade, cancel, book), list complete details and get explicit 'yes' confirmation. Avoid unnecessary tool calls (e.g., get_flight_status for flights not being modified/checked for booking eligibility, search_direct_flight/search_onestop_flight for flights not related to the current reservation's origin/destination/date when only verifying cancellation eligibility) that don't directly support eligibility verification, cost calculation, or action preparation."
+        },
+        {
+          "id": "A4",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "pending_refund_remind",
+          "instruction": "Remember: 1. Pending refunds take 5-7 business days to post to payment methods; DO NOT include pending balances in payment breakdowns—only use CURRENT available balances. 2. Each reservation can use AT MOST 1 travel certificate, at most 1 credit card, and at most 3 gift cards. All payment methods must already be in the user's profile. 3. DO NOT use any payment method that has a pending refund for new bookings or modifications—wait for the refund to post first, or use a different payment method with available balance. 4. If multiple certificates are needed, book separate reservations (one per certificate) only if allowed, ensuring each reservation's passengers share the same flights/cabin. Always list full payment details with CURRENT available balances and get explicit \"yes\" confirmation before proceeding, including separate confirmation for each individual reservation when booking multiple ones."
+        },
+        {
+          "id": "A5",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "price_diff_calc_remind",
+          "instruction": "When calculating price differences for any booking or modification:\n1. Include ALL relevant costs: per-flight cabin prices multiplied by number of passengers, travel insurance cost (if applicable), and any extra baggage fees.\n2. Use EXACT verbatim numbers from get_reservation_details, search_direct_flight, search_onestop_flight, and calculate tool results—do NOT round or omit any components.\n3. Verify the calculation twice using the calculate tool before communicating it to the user.\n4. When booking multiple separate reservations (e.g., for multiple travel certificates), use the EXACT flight numbers, dates, and cabin class from the CHEAPEST available search results for each reservation."
+        },
+        {
+          "id": "A6",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "db_update_remind",
+          "instruction": "Before taking ANY action that updates the booking database, first list ALL details of the action clearly to the user, including *exact verbatim values* from tool results (numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, etc.), then explicitly ask for and obtain the user's \"yes\" confirmation to proceed. Do NOT skip this step, even if the user previously agreed to a plan—confirm each individual database-updating action separately."
+        },
+        {
+          "id": "A7",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "cancellation_24hr_remind",
+          "instruction": "When checking cancellation eligibility based on the 'booking was made within the last 24 hrs' criterion:\n1. First, retrieve the reservation's exact created_at timestamp from get_reservation_details.\n2. Verify that the created_at timestamp is indeed within the past 24 hours of the current time before declaring the reservation eligible for cancellation under this rule.\n3. Do NOT assume eligibility without confirming the timestamp first."
+        },
+        {
+          "id": "A8",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "baggage_unneeded_remind",
+          "instruction": "Do not add any checked bags that the user does not explicitly request. For new bookings, explicitly confirm the number of checked bags with the user first—default to 0 total_baggages and 0 nonfree_baggages unless the user explicitly requests a specific number. For baggage modifications, only change to the exact number of checked bags the user explicitly requests. Before setting total_baggages for any booking or modification, confirm the number with the user if it has not been explicitly stated."
+        },
+        {
+          "id": "A9",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "booking_insurance_remind",
+          "instruction": "When booking a new flight reservation:\n1. Before finalizing the booking details and asking for user confirmation, explicitly ask the user if they want to purchase travel insurance for the reservation.\n2. Do NOT skip this step—even if the user did not mention travel insurance earlier in the conversation.\n3. Continue to follow all other booking rules, including payment method limits, cabin consistency, and explicit \"yes\" confirmation requirements for the booking itself."
+        }
+      ]
+    }
+  ]
+}

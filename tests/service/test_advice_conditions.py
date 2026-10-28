@@ -30,10 +30,11 @@ from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 def advance(source, **values):
     instance = DagInstance(experience_uri=EXPERIENCE, dag=Dag.from_content(compile_dag(source)))
     instance.merge_slot_values(values)
-    result = _advance_result(_LoadedExperience(uri=EXPERIENCE, instance=instance))
+    result = _advance_result(_LoadedExperience(uri=EXPERIENCE, exp_oid="a" * 40, instance=instance))
     return {
         action.slot_name: ExperienceInstruction(
             experience_uri=EXPERIENCE,
+            exp_oid="a" * 40,
             **action.model_dump(),
             conditions=instance.trigger_conditions(action.node_id),
         )
@@ -70,11 +71,11 @@ right = check("D")
 other = check("Unrelated condition")
 remind = tell("Review the total")
 unrelated = tell("Unrelated advice")
-root.then(left)
-root.then(right)
-left.then(remind)
-right.then(remind)
-other.then(unrelated)""",
+root.if_true(left)
+root.if_true(right)
+left.if_true(remind)
+right.if_true(remind)
+other.if_true(unrelated)""",
         root=True,
         left=True,
         right=True,
@@ -95,9 +96,9 @@ ready = check("User has requested a review")
 first = tell("First reminder")
 later = check("New facts available")
 second = tell("Second reminder")
-ready.then(first)
-first.then(later)
-later.then(second)""",
+ready.if_true(first)
+first.if_true(later)
+later.if_true(second)""",
         ready=True,
         later=True,
     )
@@ -135,13 +136,13 @@ eligible.if_false(no)""",
     [
         ("change", "change_note", "equals", ["change"]),
         ("cancel", "cancel_note", "equals", ["cancel"]),
-        ("__default__", "other_note", "not_in", ["cancel", "change"]),
+        ("other", "other_note", "equals", ["other"]),
     ],
 )
 def test_choice_conditions_keep_selected_or_explicit_default_branch(choice, slot, operator, values):
     actions = advance(
         """dag = workflow("intent")
-intent = choose("What is the current request?")
+intent = check("What is the current request?", choices={'cancel': 'Cancellation requested', 'change': 'Change requested', 'other': 'Another explicitly identified request'})
 change_note = tell("Review change rules")
 cancel_note = tell("Review cancellation rules")
 other_note = tell("Review other requests")
@@ -154,16 +155,12 @@ intent.default(other_note)""",
     condition = predicates(actions[slot])[0]
     assert condition["operator"] == operator and condition["values"] == values
     note = render(actions[slot])
-    if choice == "__default__":
-        assert "其他明确分支" in note and "cancel、change" in note
-        assert "__default__" not in note
-    else:
-        assert f"选择分支：{choice}" in note
+    assert f"选择分支：{choice}" in note
 
 
 def test_unknown_choice_does_not_become_default_and_inactive_true_nodes_do_not_leak():
     source = """dag = workflow("choice with conditions")
-intent = choose("Which operation?")
+intent = check("Which operation?", choices={'a': 'Operation A', 'b': 'Operation B', 'other': 'Another explicitly identified operation'})
 a = check("Condition for A")
 b = check("Condition for B")
 a_note = tell("Review A")
@@ -172,13 +169,13 @@ other_note = tell("Review other")
 intent.case("a", a)
 intent.case("b", b)
 intent.default(other_note)
-a.then(a_note)
-b.then(b_note)"""
+a.if_true(a_note)
+b.if_true(b_note)"""
     assert advance(source, a=True, b=True) == {}
     actions = advance(source, intent="a", a=True, b=True)
     assert list(actions) == ["a_note"]
     assert [c.description for c in actions["a_note"].conditions] == [
-        "Which operation?",
+        "Which operation? — Operation A",
         "Condition for A",
     ]
 
@@ -186,18 +183,18 @@ b.then(b_note)"""
 def test_completed_information_and_tool_steps_are_not_dropped_from_trigger_path():
     actions = advance(
         """dag = workflow("review after lookup")
-known = ask("Order ID?")
-looked_up = call("lookup_order", "Use the supplied order ID")
+known = ask("Do you confirm the identified order?")
+looked_up = call("lookup_order", "Use the supplied order ID", result="Was the order found?")
 review = tell("Review the returned facts")
-known.then(looked_up)
-looked_up.then(review)""",
+known.if_true(looked_up)
+looked_up.if_true(review)""",
         known=True,
         looked_up=True,
     )
     conditions = actions["review"].conditions
-    assert "user has supplied" in conditions[0].description
-    assert "Order ID?" in conditions[0].description
-    assert "tool step has completed successfully" in conditions[1].description
+    assert "user's answer" in conditions[0].description
+    assert "Do you confirm the identified order?" in conditions[0].description
+    assert "Was the order found?" in conditions[1].description
     assert "lookup_order" in conditions[1].description
 
 
@@ -221,7 +218,7 @@ async def test_server_structured_conditions_reach_markdown_without_extra_model_c
     source = """dag = workflow("review totals")
 requested = check("User asks for the full total")
 remind = tell("Review all qualifying items before reporting the total")
-requested.then(remind)"""
+requested.if_true(remind)"""
     fs.files[fs._uri_to_path(EXPERIENCE, ctx)] = MemoryFileUtils.write(
         MemoryFile(content=source, memory_type="experiences")
     )

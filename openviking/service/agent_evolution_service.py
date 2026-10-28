@@ -128,21 +128,23 @@ class AgentEvolutionService:
         self,
         *,
         ctx: RequestContext,
-        trajectory_uris: list[str] | None = None,
         case_names: list[str] | None = None,
+        thinking: bool | None = None,
+        python_edit_mode: str | None = None,
         max_cases: int = 100,
         retry_failed: bool = False,
         lease_seconds: int = 900,
         wait: bool = True,
     ) -> dict[str, Any]:
-        """Consume Case inboxes selected by canonical names or trigger Trajectory URIs."""
+        """Consume Case inboxes selected by canonical names with per-request model options."""
         self._ensure_initialized()
         if self._session_compressor is None:
             raise NotInitializedError("SessionCompressorV3")
         kwargs = {
             "ctx": ctx,
-            "trajectory_uris": trajectory_uris,
             "case_names": case_names,
+            "thinking": thinking,
+            "python_edit_mode": python_edit_mode,
             "max_cases": max_cases,
             "retry_failed": retry_failed,
             "lease_seconds": lease_seconds,

@@ -137,6 +137,12 @@ async def test_singletons_reuse_recent_canonical_case_despite_empty_index(setup_
         assert env.fs.files == {f"{ROOT}/airline.md": original}
     assert env.fs.search.await_count == 3
     assert env.model.get_completion_async.await_count == 2
+    model_input = str(env.model.get_completion_async.await_args.kwargs["messages"])
+    assert "copy it verbatim as id" in model_input
+    assert (
+        "supplied name takes precedence over a model-invented ID for the same criterion"
+        in model_input
+    )
 
 
 @pytest.mark.asyncio

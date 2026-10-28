@@ -1,0 +1,689 @@
+{
+  "run": "run_airline_20261023_010701",
+  "epoch": 1,
+  "dag_source": "dag = workflow(\"Guidance for airline customer service operations\")\n\n# 1. Always confirm before updating booking DB\nconfirm_before_update = check(\"About to perform an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)\")\nremind_confirm = tell(\"Before proceeding with this update, list the full action details and obtain explicit user confirmation (yes) to continue.\")\nconfirm_before_update.if_true(remind_confirm)\n\n# 2. Single tool call at a time\nsingle_tool_check = check(\"About to make multiple tool calls simultaneously, or make a tool call and respond to the user at the same time\")\nremind_single = tell(\"You should only make one tool call at a time, and if you make a tool call, you should not respond to the user simultaneously. If you respond to the user, you should not make a tool call at the same time.\")\nsingle_tool_check.if_true(remind_single)\n\n# 3. Transfer to human only when request can't be handled\ntransfer_check = check(\"Considering transferring the user to a human agent\")\nremind_transfer_rule = tell(\"Transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. To transfer, first make a tool call to transfer_to_human_agents, and then send the message 'YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.' to the user.\")\ntransfer_check.if_true(remind_transfer_rule)\n\n# 4. Change flights rules\nchange_flights_check = check(\"About to modify flights for a reservation\")\nremind_change_flights = tell(\"Before modifying flights: verify the reservation is NOT basic economy; do NOT change origin, destination, or trip type; note that kept segments' prices will not be updated to current prices. The API does not check these rules, so you must confirm compliance before calling the API.\")\nchange_flights_check.if_true(remind_change_flights)\n\n# 5. Change cabin rules\nchange_cabin_check = check(\"About to change the cabin class for a reservation\")\nremind_change_cabin = tell(\"Before changing cabin: verify NO flight in the reservation has already been flown; confirm you are changing cabin for ALL flights in the reservation (not just one segment); calculate and disclose any price difference (user pays if higher, refund if lower); use the appropriate cabin-change tool (not flight-modification tool) for cabin upgrades/downgrades.\")\nchange_cabin_check.if_true(remind_change_cabin)\n\n# 6. Cancel flight rules\ncancel_flights_check = check(\"About to cancel a flight reservation\")\nremind_cancel_flights = tell(\"Before canceling a flight: obtain user ID, reservation ID (help locate if needed), and cancellation reason; verify NO portion of the flight has already been flown (transfer if any has); confirm at least one cancellation condition is met: booking made within last 24h, flight cancelled by airline, business flight, or user has travel insurance with reason covered. The API does not check these rules, so you must confirm compliance before calling the API.\")\ncancel_flights_check.if_true(remind_cancel_flights)\n\n# 7. Compensation rules\ncompensation_check = check(\"Considering offering compensation to the user\")\nremind_compensation = tell(\"Before offering compensation: do NOT proactively offer unless user explicitly asks; confirm user is silver/gold member OR has travel insurance OR flies business; only offer for cancelled flight complaints ($100/ passenger after confirming facts) OR delayed flight complaints with user wanting to change/cancel ($50/ passenger after confirming facts and changing/canceling). Do NOT offer for any other reason.\")\ncompensation_check.if_true(remind_compensation)\n\n# 8. Change passengers rules\nchange_passengers_check = check(\"About to modify passengers for a reservation\")\nremind_change_passengers = tell(\"You can modify passenger details but cannot change the number of passengers (even a human agent cannot do this).\")\nchange_passengers_check.if_true(remind_change_passengers)\n\n# 9. Change baggage/insurance rules\nbaggage_insurance_check = check(\"About to modify baggage or insurance for a reservation\")\nremind_baggage_insurance = tell(\"For baggage: you can add checked bags but cannot remove them. For insurance: you cannot add insurance after the initial booking.\")\nbaggage_insurance_check.if_true(remind_baggage_insurance)\n\n# 10. Payment rules for modifications\nmodification_payment_check = check(\"About to process a payment/refund for a flight modification\")\nremind_modification_payment = tell(\"For flight modifications: the user must provide a single gift card OR credit card for payment/refund, and that payment method must already exist in the user's profile for safety reasons.\")\nmodification_payment_check.if_true(remind_modification_payment)\n\n# 11. Booking payment rules\nbooking_payment_check = check(\"About to book a new flight reservation\")\nremind_booking_payment = tell(\"For new bookings: each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile for safety reasons. Before calling book_reservation, you must explicitly communicate the final charge amount for each payment method (especially any credit card charge) and obtain explicit user confirmation.\")\nbooking_payment_check.if_true(remind_booking_payment)\n\n# 12. Full detail communication before updates\ndetail_check = check(\"About to list action details before an update to the booking database\")\nremind_full_details = tell(\"When listing action details before updating the booking database, make sure to include EVERY relevant numerical value from tool results verbatim—especially price differences, charge amounts, totals, and any other numerical information that could be part of the evaluation. Do not omit any computed or retrieved numbers.\")\ndetail_check.if_true(remind_full_details)\n\n# 13. Cancel-and-rebook guidance for payment method restrictions\ncancel_rebook_check = check(\"About to propose canceling a reservation and rebooking a new one to work around modification payment method restrictions (mod requires single payment method, rebook allows multiple)\")\nremind_cancel_rebook = tell(\"When proposing to cancel a reservation and rebook to use multiple payment methods: 1. First verify the original reservation is eligible for cancellation (meets cancellation rules). 2. List the full cancellation details, full rebooking details, and exact payment breakdown for the new booking(s) before obtaining explicit user confirmation for both cancellation and rebooking. 3. If splitting into multiple reservations to use multiple certificates, confirm each reservation uses at most one certificate, one credit card, and three gift cards, and list each reservation's details separately. 4. Ensure every relevant numeric value (prices, charges, totals, payment amounts, certificate/gift card values, etc.) is included verbatim.\")\ncancel_rebook_check.if_true(remind_cancel_rebook)\n\n# 14. Reinforce numeric communication for all relevant updates\nnumeric_communicate_check = check(\"About to communicate any price, total, refund, charge, or other numeric value to the user before or after an update\")\nremind_numeric_communicate = tell(\"When communicating any numeric value (price, total, refund, charge, certificate/gift card balance, etc.) to the user, include the EXACT original value from tool results or calculations verbatim—do not omit, round, or rephrase any numeric value that could be part of the evaluation.\")\nnumeric_communicate_check.if_true(remind_numeric_communicate)\n\n# 15. Handle cancel-and-rebook with pending refunds carefully\ncancel_rebook_pending_refund_check = check(\"About to propose canceling a reservation and rebooking new ones, or about to rebook after canceling, when the original reservation's refund has not yet posted to payment methods\")\nremind_cancel_rebook_pending_refund = tell(\"When planning to cancel and rebook: 1) DO NOT cancel the original reservation before confirming you have sufficient available payment method balances NOW (without relying on pending refunds) to complete all planned rebookings. 2) If pending refunds are needed to fund rebookings, either wait to cancel until you can rebook immediately with available balances, or explain to the user that rebookings must wait until refunds post. 3) Verify gift card/certificate balances are sufficient for each planned booking BEFORE canceling the original reservation.\")\ncancel_rebook_pending_refund_check.if_true(remind_cancel_rebook_pending_refund)\n\n# 16. Verify full numeric details for upgrade-then-cancel sequences\nupgrade_then_cancel_check = check(\"About to upgrade a reservation to business class to make it cancel-eligible, then cancel it\")\nremind_upgrade_then_cancel = tell(\"For an upgrade-then-cancel sequence: 1) Calculate and communicate ALL relevant numeric values: upgrade price difference, expected refund amounts for both upgraded and non-upgraded reservations, and net cost to user. 2) List every calculated number verbatim before obtaining user confirmation for the upgrade and cancellation plan. 3) Confirm the upgraded reservation will be eligible for cancellation BEFORE proceeding with the upgrade.\")\nupgrade_then_cancel_check.if_true(remind_upgrade_then_cancel)\n\n# 17. Verify single certificate per reservation and explicit charge breakdown before booking\nbooking_payment_limit_check = check(\"About to call book_reservation for a new flight reservation\")\nremind_booking_payment_limit = tell(\"For each new booking reservation, you MUST use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile. Before calling book_reservation, explicitly list every relevant numeric value verbatim: the full price per reservation, the EXACT amount to be charged to each payment method (especially any credit card charge), and confirm the payment methods per reservation are within these limits. If splitting a booking into multiple reservations to use multiple certificates, confirm each individual reservation's payment method limits *BEFORE* calling book_reservation for that reservation, and obtain explicit user confirmation for each reservation's details and payment breakdown separately.\")\nbooking_payment_limit_check.if_true(remind_booking_payment_limit)\n\n# 18. Use only allowed payment methods for flight modifications\nmodification_payment_method_check = check(\"About to call update_reservation_flights for a flight modification\")\nremind_modification_payment_method = tell(\"For flight modifications, you MUST use a single gift card OR credit card for payment/refund; travel certificates are NOT allowed. The payment method must already be in the user's profile.\")\nmodification_payment_method_check.if_true(remind_modification_payment_method)\n\n# 19. Confirm exact reservation ID before cancellation\ncancel_reservation_id_check = check(\"About to call cancel_reservation for a flight reservation\")\nremind_cancel_reservation_id = tell(\"Before canceling a reservation, confirm the EXACT reservation ID matches the user's request and cancellation eligibility. Do NOT cancel a different reservation ID even if the user agrees to a substitute.\")\ncancel_reservation_id_check.if_true(remind_cancel_reservation_id)\n\n# 20. Enforce explicit numeric communication for all user-facing details\nnumeric_communication_explicit_check = check(\"About to communicate price, refund, charge, or other numeric values to the user before an update or booking\")\nremind_numeric_communication_explicit = tell(\"When communicating ANY numeric values to the user (including price differences, totals, refund amounts, charges, payment breakdowns, and individual flight prices), list EVERY relevant numeric value VERBATIM from tool results or calculations—do NOT omit, round, summarize, or rephrase any number that could be part of the task evaluation, including intermediate calculated values like 1628.\")\nnumeric_communication_explicit_check.if_true(remind_numeric_communication_explicit)\n\n# 21. Verify sufficient current (non-pending) balance before cancel-and-rebook\ncancel_rebook_balance_check = check(\"About to propose canceling a reservation and rebooking, and the new booking requires using payment methods whose balances are pending refund from the original reservation\")\nremind_cancel_rebook_balance = tell(\"Before canceling a reservation with the intent to rebook using expected refund funds: 1. First verify you have sufficient CURRENTLY AVAILABLE (non-pending) payment method balances to complete the entire planned rebooking without relying on pending refunds. 2. If pending refunds are needed to fund the rebooking, either wait to cancel until you can rebook immediately with available balances, or clearly explain to the user that rebookings must wait until refunds post (5-7 business days) and confirm flight availability cannot be guaranteed during that time.\")\ncancel_rebook_balance_check.if_true(remind_cancel_rebook_balance)",
+  "dag": {
+    "version": 1,
+    "applicability": "Guidance for airline customer service operations",
+    "nodes": {
+      "1": {
+        "id": 1,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "confirm_before_update",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to perform an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          2
+        ],
+        "false_branch": []
+      },
+      "10": {
+        "id": 10,
+        "predecessors": [
+          9
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_change_cabin",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before changing cabin: verify NO flight in the reservation has already been flown; confirm you are changing cabin for ALL flights in the reservation (not just one segment); calculate and disclose any price difference (user pays if higher, refund if lower); use the appropriate cabin-change tool (not flight-modification tool) for cabin upgrades/downgrades."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "11": {
+        "id": 11,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "cancel_flights_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to cancel a flight reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          12
+        ],
+        "false_branch": []
+      },
+      "12": {
+        "id": 12,
+        "predecessors": [
+          11
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_cancel_flights",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before canceling a flight: obtain user ID, reservation ID (help locate if needed), and cancellation reason; verify NO portion of the flight has already been flown (transfer if any has); confirm at least one cancellation condition is met: booking made within last 24h, flight cancelled by airline, business flight, or user has travel insurance with reason covered. The API does not check these rules, so you must confirm compliance before calling the API."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "13": {
+        "id": 13,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "compensation_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "Considering offering compensation to the user"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          14
+        ],
+        "false_branch": []
+      },
+      "14": {
+        "id": 14,
+        "predecessors": [
+          13
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_compensation",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before offering compensation: do NOT proactively offer unless user explicitly asks; confirm user is silver/gold member OR has travel insurance OR flies business; only offer for cancelled flight complaints ($100/ passenger after confirming facts) OR delayed flight complaints with user wanting to change/cancel ($50/ passenger after confirming facts and changing/canceling). Do NOT offer for any other reason."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "15": {
+        "id": 15,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "change_passengers_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to modify passengers for a reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          16
+        ],
+        "false_branch": []
+      },
+      "16": {
+        "id": 16,
+        "predecessors": [
+          15
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_change_passengers",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "You can modify passenger details but cannot change the number of passengers (even a human agent cannot do this)."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "17": {
+        "id": 17,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "baggage_insurance_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to modify baggage or insurance for a reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          18
+        ],
+        "false_branch": []
+      },
+      "18": {
+        "id": 18,
+        "predecessors": [
+          17
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_baggage_insurance",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "For baggage: you can add checked bags but cannot remove them. For insurance: you cannot add insurance after the initial booking."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "19": {
+        "id": 19,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "modification_payment_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to process a payment/refund for a flight modification"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          20
+        ],
+        "false_branch": []
+      },
+      "2": {
+        "id": 2,
+        "predecessors": [
+          1
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_confirm",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before proceeding with this update, list the full action details and obtain explicit user confirmation (yes) to continue."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "20": {
+        "id": 20,
+        "predecessors": [
+          19
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_modification_payment",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "For flight modifications: the user must provide a single gift card OR credit card for payment/refund, and that payment method must already exist in the user's profile for safety reasons."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "21": {
+        "id": 21,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking_payment_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to book a new flight reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          22
+        ],
+        "false_branch": []
+      },
+      "22": {
+        "id": 22,
+        "predecessors": [
+          21
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_booking_payment",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "For new bookings: each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile for safety reasons. Before calling book_reservation, you must explicitly communicate the final charge amount for each payment method (especially any credit card charge) and obtain explicit user confirmation."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "23": {
+        "id": 23,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "detail_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to list action details before an update to the booking database"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          24
+        ],
+        "false_branch": []
+      },
+      "24": {
+        "id": 24,
+        "predecessors": [
+          23
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_full_details",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When listing action details before updating the booking database, make sure to include EVERY relevant numerical value from tool results verbatim—especially price differences, charge amounts, totals, and any other numerical information that could be part of the evaluation. Do not omit any computed or retrieved numbers."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "25": {
+        "id": 25,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "cancel_rebook_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to propose canceling a reservation and rebooking a new one to work around modification payment method restrictions (mod requires single payment method, rebook allows multiple)"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          26
+        ],
+        "false_branch": []
+      },
+      "26": {
+        "id": 26,
+        "predecessors": [
+          25
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_cancel_rebook",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When proposing to cancel a reservation and rebook to use multiple payment methods: 1. First verify the original reservation is eligible for cancellation (meets cancellation rules). 2. List the full cancellation details, full rebooking details, and exact payment breakdown for the new booking(s) before obtaining explicit user confirmation for both cancellation and rebooking. 3. If splitting into multiple reservations to use multiple certificates, confirm each reservation uses at most one certificate, one credit card, and three gift cards, and list each reservation's details separately. 4. Ensure every relevant numeric value (prices, charges, totals, payment amounts, certificate/gift card values, etc.) is included verbatim."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "27": {
+        "id": 27,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "numeric_communicate_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to communicate any price, total, refund, charge, or other numeric value to the user before or after an update"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          28
+        ],
+        "false_branch": []
+      },
+      "28": {
+        "id": 28,
+        "predecessors": [
+          27
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_numeric_communicate",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When communicating any numeric value (price, total, refund, charge, certificate/gift card balance, etc.) to the user, include the EXACT original value from tool results or calculations verbatim—do not omit, round, or rephrase any numeric value that could be part of the evaluation."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "29": {
+        "id": 29,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "cancel_rebook_pending_refund_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to propose canceling a reservation and rebooking new ones, or about to rebook after canceling, when the original reservation's refund has not yet posted to payment methods"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          30
+        ],
+        "false_branch": []
+      },
+      "3": {
+        "id": 3,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "single_tool_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to make multiple tool calls simultaneously, or make a tool call and respond to the user at the same time"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          4
+        ],
+        "false_branch": []
+      },
+      "30": {
+        "id": 30,
+        "predecessors": [
+          29
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_cancel_rebook_pending_refund",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When planning to cancel and rebook: 1) DO NOT cancel the original reservation before confirming you have sufficient available payment method balances NOW (without relying on pending refunds) to complete all planned rebookings. 2) If pending refunds are needed to fund rebookings, either wait to cancel until you can rebook immediately with available balances, or explain to the user that rebookings must wait until refunds post. 3) Verify gift card/certificate balances are sufficient for each planned booking BEFORE canceling the original reservation."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "31": {
+        "id": 31,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "upgrade_then_cancel_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to upgrade a reservation to business class to make it cancel-eligible, then cancel it"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          32
+        ],
+        "false_branch": []
+      },
+      "32": {
+        "id": 32,
+        "predecessors": [
+          31
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_upgrade_then_cancel",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "For an upgrade-then-cancel sequence: 1) Calculate and communicate ALL relevant numeric values: upgrade price difference, expected refund amounts for both upgraded and non-upgraded reservations, and net cost to user. 2) List every calculated number verbatim before obtaining user confirmation for the upgrade and cancellation plan. 3) Confirm the upgraded reservation will be eligible for cancellation BEFORE proceeding with the upgrade."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "33": {
+        "id": 33,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "booking_payment_limit_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to call book_reservation for a new flight reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          34
+        ],
+        "false_branch": []
+      },
+      "34": {
+        "id": 34,
+        "predecessors": [
+          33
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_booking_payment_limit",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "For each new booking reservation, you MUST use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile. Before calling book_reservation, explicitly list every relevant numeric value verbatim: the full price per reservation, the EXACT amount to be charged to each payment method (especially any credit card charge), and confirm the payment methods per reservation are within these limits. If splitting a booking into multiple reservations to use multiple certificates, confirm each individual reservation's payment method limits *BEFORE* calling book_reservation for that reservation, and obtain explicit user confirmation for each reservation's details and payment breakdown separately."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "35": {
+        "id": 35,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "modification_payment_method_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to call update_reservation_flights for a flight modification"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          36
+        ],
+        "false_branch": []
+      },
+      "36": {
+        "id": 36,
+        "predecessors": [
+          35
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_modification_payment_method",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "For flight modifications, you MUST use a single gift card OR credit card for payment/refund; travel certificates are NOT allowed. The payment method must already be in the user's profile."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "37": {
+        "id": 37,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "cancel_reservation_id_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to call cancel_reservation for a flight reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          38
+        ],
+        "false_branch": []
+      },
+      "38": {
+        "id": 38,
+        "predecessors": [
+          37
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_cancel_reservation_id",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before canceling a reservation, confirm the EXACT reservation ID matches the user's request and cancellation eligibility. Do NOT cancel a different reservation ID even if the user agrees to a substitute."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "39": {
+        "id": 39,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "numeric_communication_explicit_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to communicate price, refund, charge, or other numeric values to the user before an update or booking"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          40
+        ],
+        "false_branch": []
+      },
+      "4": {
+        "id": 4,
+        "predecessors": [
+          3
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_single",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "You should only make one tool call at a time, and if you make a tool call, you should not respond to the user simultaneously. If you respond to the user, you should not make a tool call at the same time."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "40": {
+        "id": 40,
+        "predecessors": [
+          39
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_numeric_communication_explicit",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "When communicating ANY numeric values to the user (including price differences, totals, refund amounts, charges, payment breakdowns, and individual flight prices), list EVERY relevant numeric value VERBATIM from tool results or calculations—do NOT omit, round, summarize, or rephrase any number that could be part of the task evaluation, including intermediate calculated values like 1628."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "41": {
+        "id": 41,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "cancel_rebook_balance_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to propose canceling a reservation and rebooking, and the new booking requires using payment methods whose balances are pending refund from the original reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          42
+        ],
+        "false_branch": []
+      },
+      "42": {
+        "id": 42,
+        "predecessors": [
+          41
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_cancel_rebook_balance",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before canceling a reservation with the intent to rebook using expected refund funds: 1. First verify you have sufficient CURRENTLY AVAILABLE (non-pending) payment method balances to complete the entire planned rebooking without relying on pending refunds. 2. If pending refunds are needed to fund the rebooking, either wait to cancel until you can rebook immediately with available balances, or clearly explain to the user that rebookings must wait until refunds post (5-7 business days) and confirm flight availability cannot be guaranteed during that time."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "5": {
+        "id": 5,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "transfer_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "Considering transferring the user to a human agent"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          6
+        ],
+        "false_branch": []
+      },
+      "6": {
+        "id": 6,
+        "predecessors": [
+          5
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_transfer_rule",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. To transfer, first make a tool call to transfer_to_human_agents, and then send the message 'YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.' to the user."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "7": {
+        "id": 7,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "change_flights_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to modify flights for a reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          8
+        ],
+        "false_branch": []
+      },
+      "8": {
+        "id": 8,
+        "predecessors": [
+          7
+        ],
+        "node_type": "GeneralNode",
+        "slot_name": "remind_change_flights",
+        "slot_provider": {
+          "type": "TellAgent",
+          "instruction": "Before modifying flights: verify the reservation is NOT basic economy; do NOT change origin, destination, or trip type; note that kept segments' prices will not be updated to current prices. The API does not check these rules, so you must confirm compliance before calling the API."
+        },
+        "value_schema": {
+          "type": "boolean"
+        }
+      },
+      "9": {
+        "id": 9,
+        "predecessors": [],
+        "node_type": "IfElseBranch",
+        "slot_name": "change_cabin_check",
+        "slot_provider": {
+          "type": "Check",
+          "check_info": "About to change the cabin class for a reservation"
+        },
+        "value_schema": {
+          "type": "boolean"
+        },
+        "true_branch": [
+          10
+        ],
+        "false_branch": []
+      }
+    }
+  },
+  "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+  "source_trace_id": "6ecd7fa2ced448059c24779777983b47",
+  "source_span_id": "a57d881576f81ec0",
+  "source_read_time_us": 1792693404814688,
+  "source_method": "first_existing_experience_read_in_epoch_learning_before_any_graph_update",
+  "numbered_sdk_content": "1\tdag = workflow(\"Guidance for airline customer service operations\")\n2\t\n3\t# 1. Always confirm before updating booking DB\n4\tconfirm_before_update = check(\"About to perform an action that updates the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information)\")\n5\tremind_confirm = tell(\"Before proceeding with this update, list the full action details and obtain explicit user confirmation (yes) to continue.\")\n6\tconfirm_before_update.if_true(remind_confirm)\n7\t\n8\t# 2. Single tool call at a time\n9\tsingle_tool_check = check(\"About to make multiple tool calls simultaneously, or make a tool call and respond to the user at the same time\")\n10\tremind_single = tell(\"You should only make one tool call at a time, and if you make a tool call, you should not respond to the user simultaneously. If you respond to the user, you should not make a tool call at the same time.\")\n11\tsingle_tool_check.if_true(remind_single)\n12\t\n13\t# 3. Transfer to human only when request can't be handled\n14\ttransfer_check = check(\"Considering transferring the user to a human agent\")\n15\tremind_transfer_rule = tell(\"Transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. To transfer, first make a tool call to transfer_to_human_agents, and then send the message 'YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.' to the user.\")\n16\ttransfer_check.if_true(remind_transfer_rule)\n17\t\n18\t# 4. Change flights rules\n19\tchange_flights_check = check(\"About to modify flights for a reservation\")\n20\tremind_change_flights = tell(\"Before modifying flights: verify the reservation is NOT basic economy; do NOT change origin, destination, or trip type; note that kept segments' prices will not be updated to current prices. The API does not check these rules, so you must confirm compliance before calling the API.\")\n21\tchange_flights_check.if_true(remind_change_flights)\n22\t\n23\t# 5. Change cabin rules\n24\tchange_cabin_check = check(\"About to change the cabin class for a reservation\")\n25\tremind_change_cabin = tell(\"Before changing cabin: verify NO flight in the reservation has already been flown; confirm you are changing cabin for ALL flights in the reservation (not just one segment); calculate and disclose any price difference (user pays if higher, refund if lower); use the appropriate cabin-change tool (not flight-modification tool) for cabin upgrades/downgrades.\")\n26\tchange_cabin_check.if_true(remind_change_cabin)\n27\t\n28\t# 6. Cancel flight rules\n29\tcancel_flights_check = check(\"About to cancel a flight reservation\")\n30\tremind_cancel_flights = tell(\"Before canceling a flight: obtain user ID, reservation ID (help locate if needed), and cancellation reason; verify NO portion of the flight has already been flown (transfer if any has); confirm at least one cancellation condition is met: booking made within last 24h, flight cancelled by airline, business flight, or user has travel insurance with reason covered. The API does not check these rules, so you must confirm compliance before calling the API.\")\n31\tcancel_flights_check.if_true(remind_cancel_flights)\n32\t\n33\t# 7. Compensation rules\n34\tcompensation_check = check(\"Considering offering compensation to the user\")\n35\tremind_compensation = tell(\"Before offering compensation: do NOT proactively offer unless user explicitly asks; confirm user is silver/gold member OR has travel insurance OR flies business; only offer for cancelled flight complaints ($100/ passenger after confirming facts) OR delayed flight complaints with user wanting to change/cancel ($50/ passenger after confirming facts and changing/canceling). Do NOT offer for any other reason.\")\n36\tcompensation_check.if_true(remind_compensation)\n37\t\n38\t# 8. Change passengers rules\n39\tchange_passengers_check = check(\"About to modify passengers for a reservation\")\n40\tremind_change_passengers = tell(\"You can modify passenger details but cannot change the number of passengers (even a human agent cannot do this).\")\n41\tchange_passengers_check.if_true(remind_change_passengers)\n42\t\n43\t# 9. Change baggage/insurance rules\n44\tbaggage_insurance_check = check(\"About to modify baggage or insurance for a reservation\")\n45\tremind_baggage_insurance = tell(\"For baggage: you can add checked bags but cannot remove them. For insurance: you cannot add insurance after the initial booking.\")\n46\tbaggage_insurance_check.if_true(remind_baggage_insurance)\n47\t\n48\t# 10. Payment rules for modifications\n49\tmodification_payment_check = check(\"About to process a payment/refund for a flight modification\")\n50\tremind_modification_payment = tell(\"For flight modifications: the user must provide a single gift card OR credit card for payment/refund, and that payment method must already exist in the user's profile for safety reasons.\")\n51\tmodification_payment_check.if_true(remind_modification_payment)\n52\t\n53\t# 11. Booking payment rules\n54\tbooking_payment_check = check(\"About to book a new flight reservation\")\n55\tremind_booking_payment = tell(\"For new bookings: each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile for safety reasons. Before calling book_reservation, you must explicitly communicate the final charge amount for each payment method (especially any credit card charge) and obtain explicit user confirmation.\")\n56\tbooking_payment_check.if_true(remind_booking_payment)\n57\t\n58\t# 12. Full detail communication before updates\n59\tdetail_check = check(\"About to list action details before an update to the booking database\")\n60\tremind_full_details = tell(\"When listing action details before updating the booking database, make sure to include EVERY relevant numerical value from tool results verbatim—especially price differences, charge amounts, totals, and any other numerical information that could be part of the evaluation. Do not omit any computed or retrieved numbers.\")\n61\tdetail_check.if_true(remind_full_details)\n62\t\n63\t# 13. Cancel-and-rebook guidance for payment method restrictions\n64\tcancel_rebook_check = check(\"About to propose canceling a reservation and rebooking a new one to work around modification payment method restrictions (mod requires single payment method, rebook allows multiple)\")\n65\tremind_cancel_rebook = tell(\"When proposing to cancel a reservation and rebook to use multiple payment methods: 1. First verify the original reservation is eligible for cancellation (meets cancellation rules). 2. List the full cancellation details, full rebooking details, and exact payment breakdown for the new booking(s) before obtaining explicit user confirmation for both cancellation and rebooking. 3. If splitting into multiple reservations to use multiple certificates, confirm each reservation uses at most one certificate, one credit card, and three gift cards, and list each reservation's details separately. 4. Ensure every relevant numeric value (prices, charges, totals, payment amounts, certificate/gift card values, etc.) is included verbatim.\")\n66\tcancel_rebook_check.if_true(remind_cancel_rebook)\n67\t\n68\t# 14. Reinforce numeric communication for all relevant updates\n69\tnumeric_communicate_check = check(\"About to communicate any price, total, refund, charge, or other numeric value to the user before or after an update\")\n70\tremind_numeric_communicate = tell(\"When communicating any numeric value (price, total, refund, charge, certificate/gift card balance, etc.) to the user, include the EXACT original value from tool results or calculations verbatim—do not omit, round, or rephrase any numeric value that could be part of the evaluation.\")\n71\tnumeric_communicate_check.if_true(remind_numeric_communicate)\n72\t\n73\t# 15. Handle cancel-and-rebook with pending refunds carefully\n74\tcancel_rebook_pending_refund_check = check(\"About to propose canceling a reservation and rebooking new ones, or about to rebook after canceling, when the original reservation's refund has not yet posted to payment methods\")\n75\tremind_cancel_rebook_pending_refund = tell(\"When planning to cancel and rebook: 1) DO NOT cancel the original reservation before confirming you have sufficient available payment method balances NOW (without relying on pending refunds) to complete all planned rebookings. 2) If pending refunds are needed to fund rebookings, either wait to cancel until you can rebook immediately with available balances, or explain to the user that rebookings must wait until refunds post. 3) Verify gift card/certificate balances are sufficient for each planned booking BEFORE canceling the original reservation.\")\n76\tcancel_rebook_pending_refund_check.if_true(remind_cancel_rebook_pending_refund)\n77\t\n78\t# 16. Verify full numeric details for upgrade-then-cancel sequences\n79\tupgrade_then_cancel_check = check(\"About to upgrade a reservation to business class to make it cancel-eligible, then cancel it\")\n80\tremind_upgrade_then_cancel = tell(\"For an upgrade-then-cancel sequence: 1) Calculate and communicate ALL relevant numeric values: upgrade price difference, expected refund amounts for both upgraded and non-upgraded reservations, and net cost to user. 2) List every calculated number verbatim before obtaining user confirmation for the upgrade and cancellation plan. 3) Confirm the upgraded reservation will be eligible for cancellation BEFORE proceeding with the upgrade.\")\n81\tupgrade_then_cancel_check.if_true(remind_upgrade_then_cancel)\n82\t\n83\t# 17. Verify single certificate per reservation and explicit charge breakdown before booking\n84\tbooking_payment_limit_check = check(\"About to call book_reservation for a new flight reservation\")\n85\tremind_booking_payment_limit = tell(\"For each new booking reservation, you MUST use at most one travel certificate, at most one credit card, and at most three gift cards. All payment methods must already be in the user's profile. Before calling book_reservation, explicitly list every relevant numeric value verbatim: the full price per reservation, the EXACT amount to be charged to each payment method (especially any credit card charge), and confirm the payment methods per reservation are within these limits. If splitting a booking into multiple reservations to use multiple certificates, confirm each individual reservation's payment method limits *BEFORE* calling book_reservation for that reservation, and obtain explicit user confirmation for each reservation's details and payment breakdown separately.\")\n86\tbooking_payment_limit_check.if_true(remind_booking_payment_limit)\n87\t\n88\t# 18. Use only allowed payment methods for flight modifications\n89\tmodification_payment_method_check = check(\"About to call update_reservation_flights for a flight modification\")\n90\tremind_modification_payment_method = tell(\"For flight modifications, you MUST use a single gift card OR credit card for payment/refund; travel certificates are NOT allowed. The payment method must already be in the user's profile.\")\n91\tmodification_payment_method_check.if_true(remind_modification_payment_method)\n92\t\n93\t# 19. Confirm exact reservation ID before cancellation\n94\tcancel_reservation_id_check = check(\"About to call cancel_reservation for a flight reservation\")\n95\tremind_cancel_reservation_id = tell(\"Before canceling a reservation, confirm the EXACT reservation ID matches the user's request and cancellation eligibility. Do NOT cancel a different reservation ID even if the user agrees to a substitute.\")\n96\tcancel_reservation_id_check.if_true(remind_cancel_reservation_id)\n97\t\n98\t# 20. Enforce explicit numeric communication for all user-facing details\n99\tnumeric_communication_explicit_check = check(\"About to communicate price, refund, charge, or other numeric values to the user before an update or booking\")\n100\tremind_numeric_communication_explicit = tell(\"When communicating ANY numeric values to the user (including price differences, totals, refund amounts, charges, payment breakdowns, and individual flight prices), list EVERY relevant numeric value VERBATIM from tool results or calculations—do NOT omit, round, summarize, or rephrase any number that could be part of the task evaluation, including intermediate calculated values like 1628.\")\n101\tnumeric_communication_explicit_check.if_true(remind_numeric_communication_explicit)\n102\t\n103\t# 21. Verify sufficient current (non-pending) balance before cancel-and-rebook\n104\tcancel_rebook_balance_check = check(\"About to propose canceling a reservation and rebooking, and the new booking requires using payment methods whose balances are pending refund from the original reservation\")\n105\tremind_cancel_rebook_balance = tell(\"Before canceling a reservation with the intent to rebook using expected refund funds: 1. First verify you have sufficient CURRENTLY AVAILABLE (non-pending) payment method balances to complete the entire planned rebooking without relying on pending refunds. 2. If pending refunds are needed to fund the rebooking, either wait to cancel until you can rebook immediately with available balances, or clearly explain to the user that rebookings must wait until refunds post (5-7 business days) and confirm flight availability cannot be guaranteed during that time.\")\n106\tcancel_rebook_balance_check.if_true(remind_cancel_rebook_balance)"
+}

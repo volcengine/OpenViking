@@ -17,9 +17,43 @@ def _to_yaml(value: Any) -> str:
     return yaml.safe_dump(normalized, allow_unicode=True, sort_keys=False).rstrip()
 
 
+def trajectory_record_header(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Select learning evidence for the body without mutating stored metadata."""
+    header = {"outcome": record["outcome"]} if "outcome" in record else {}
+    failed = [
+        item
+        for item in record.get("evaluation_criteria") or []
+        if isinstance(item, Mapping) and item.get("passed") is False
+    ]
+    if failed:
+        header["evaluation_criteria"] = failed
+    evaluation = record.get("evaluation")
+    details = evaluation.get("details") if isinstance(evaluation, Mapping) else None
+    if isinstance(details, Mapping):
+        details = dict(details)
+        info = details.get("info")
+        if isinstance(info, Mapping):
+            info = dict(info)
+            for key, note in (
+                ("action", "No actions to evaluate"),
+                ("communicate", "No communicate_info to evaluate"),
+            ):
+                if isinstance(info.get(key), Mapping) and info[key].get("note") == note:
+                    info[key] = {name: value for name, value in info[key].items() if name != "note"}
+            info = {key: value for key, value in info.items() if value is not None and value != {}}
+            if info:
+                details["info"] = info
+            else:
+                details.pop("info", None)
+    if details:
+        header["evaluation"] = {"details": details}
+    return header
+
+
 def _template_environment(**kwargs: Any) -> jinja2.Environment:
     env = jinja2.Environment(autoescape=False, **kwargs)
     env.filters["to_yaml"] = _to_yaml
+    env.filters["trajectory_record_header"] = trajectory_record_header
     return env
 
 

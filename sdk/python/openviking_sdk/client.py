@@ -2048,8 +2048,9 @@ class AsyncHTTPClient:
     async def learn_experiences(
         self,
         *,
-        trajectory_uris: Optional[List[str]] = None,
         case_names: Optional[List[str]] = None,
+        thinking: Optional[bool] = None,
+        python_edit_mode: Optional[str] = None,
         max_cases: int = 100,
         retry_failed: bool = False,
         lease_seconds: int = 900,
@@ -2057,10 +2058,14 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         """Consume selected Case inboxes; wait=False returns a task_id for polling.
 
-        trajectory_uris identify the Cases to wake, not a whitelist of files. The
-        server includes older pending work from those inboxes and unions the Case
-        scopes with case_names. With neither filter, consume current-user inboxes.
-        Failed records require retry_failed=True; completed records are not relearned.
+        case_names selects canonical Case inboxes, including older eligible work.
+        With no filter, consume current-user inboxes. thinking overrides this learning
+        request only; when omitted, the server configuration applies. python_edit_mode
+        optionally selects "overwrite", "sed" or "edit"; the server default is "overwrite".
+        Eligible pending, failed and expired-lease records share one queue ordered
+        by created_at and URI, up to 3 total claims per record. retry_failed=True
+        permits explicit retries beyond that limit, not active-lease takeover or
+        relearning completed records.
         """
         payload: Dict[str, Any] = {
             "max_cases": max_cases,
@@ -2068,8 +2073,10 @@ class AsyncHTTPClient:
             "lease_seconds": lease_seconds,
             "wait": wait,
         }
-        if trajectory_uris is not None:
-            payload["trajectory_uris"] = [VikingURI.normalize(uri) for uri in trajectory_uris]
+        if thinking is not None:
+            payload["thinking"] = thinking
+        if python_edit_mode is not None:
+            payload["python_edit_mode"] = python_edit_mode
         if case_names is not None:
             payload["case_names"] = list(case_names)
         response = await self._request(
@@ -3041,21 +3048,27 @@ class SyncHTTPClient:
     def learn_experiences(
         self,
         *,
-        trajectory_uris: Optional[List[str]] = None,
         case_names: Optional[List[str]] = None,
+        thinking: Optional[bool] = None,
+        python_edit_mode: Optional[str] = None,
         max_cases: int = 100,
         retry_failed: bool = False,
         lease_seconds: int = 900,
         wait: bool = True,
     ) -> Dict[str, Any]:
-        """Consume Case inboxes selected by trigger URIs or canonical Case names.
+        """Consume canonical Case inboxes with an optional thinking override.
 
-        Trigger URIs also include older pending work in the same Cases.
+        Eligible pending,
+        failed and expired-lease records are ordered together by created_at and URI,
+        up to 3 total claims per record.
+        retry_failed=True permits explicit retries beyond that limit, but never
+        reclaims active leases or relearns completed records.
         """
         return run_async(
             self._async_client.learn_experiences(
-                trajectory_uris=trajectory_uris,
                 case_names=case_names,
+                thinking=thinking,
+                python_edit_mode=python_edit_mode,
                 max_cases=max_cases,
                 retry_failed=retry_failed,
                 lease_seconds=lease_seconds,

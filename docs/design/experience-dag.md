@@ -137,7 +137,7 @@ Session archive + all associated Cases + OutcomeEvaluation
   -> MemoryUpdater applies content, metadata and provenance links
   -> immutable Trajectory under trajectories/{case_name}/{YYYY}/{MM}/{DD}/{S|F|U}_{short_id}.md
   -> mark Trajectory experience_update.state=pending
-  -> Session commit completes and returns trajectory_uris
+  -> Session commit completes and returns canonical case_names plus trajectory_uris artifacts
   -> Phase 2: POST /api/v1/agent-evolution/experiences/learn
   -> claim pending Trajectories under per-record locks and group them by canonical Case
   -> for each non-success Trajectory, ANN-retrieve at most one similar processed success in the same Case
@@ -171,10 +171,13 @@ are ordered as Case/batch metadata → existing Experience → Trajectories (suc
 Existing Experience content stays in a `user` message, not the system rules.
 All records still share one model request; this is not one extraction call per Trajectory.
 The existing read/SDK-binding path runs before this presentation step, so
-`experience.content.edit(...)`, `drop(...)`, and `overwrite(...)` refer to the actually loaded memory. No assistant/tool
-prefetch pair is sent to the model on this Experience path; ordinary memory extraction keeps its
+`experience.content.overwrite(...)` refers to the actually loaded memory. Python string-field
+writes default to overwrite only; edit/drop or sed remain available when explicitly selected.
+The source bindings
+`src`, `starts`, and `ends` support complete-value assembly without recopying unchanged text.
+No assistant/tool prefetch pair is sent to the model on this Experience path; ordinary memory extraction keeps its
 native tool messages. Instruction normalization does not rewrite quoted Trajectory evidence.
-The 240,000-character comparison budget counts the rendered Case/Trajectory message text,
+The 500,000-character comparison budget counts the rendered Case/Trajectory message text,
 including metadata and headings (not the separately supplied existing Experience or system
 instructions). It always retains current Trajectories. Each non-success current Trajectory
 may add one ANN-ranked same-Case historical success; an all-success chunk makes no historical
@@ -282,47 +285,72 @@ evaluation. The recorded task ID permits subsequent status queries. Service shut
 joins in-process learning workers before closing storage. This is not an automatic restart/resume
 scheduler.
 
-The Phase 2 endpoint accepts trigger Trajectory URIs, canonical Case names, or both:
+The Phase 2 endpoint selects canonical Cases and accepts an optional thinking override:
 
 ```http
 POST /api/v1/agent-evolution/experiences/learn
 Content-Type: application/json
 
 {
-  "trajectory_uris": ["viking://user/default/memories/trajectories/case/inbox/20261020_F_abcdef.md"],
   "case_names": ["case"],
+  "thinking": true,
   "retry_failed": false,
   "max_cases": 100,
   "lease_seconds": 900
 }
 ```
 
-Trajectory URIs select Case scopes, not a whitelist of files. The server reads each notification's
-actual `case_name` (rather than guessing from a portable directory or benchmark task name), validates
-that it belongs to that Case, and unions those Cases with `case_names`. All eligible inbox records
-in those Cases participate, ordered within each Case by persisted `created_at` and URI, so new notifications do not
-jump ahead of old pending work. No unrelated Case or archival directory is scanned. An archived
-notification can still wake its Case's inbox through a point read of its deterministic final URI.
-An explicitly unfiltered service request discovers all Case inboxes for the current user; the
-benchmark does not submit such a request when an epoch has no successful Trajectory notifications.
+Commit results identify actual canonical Case names, not benchmark task names or portable
+directory spellings. The benchmark deduplicates these names and submits them as `case_names`.
+All eligible inbox records in those Cases participate in one queue ordered by persisted
+`created_at` and URI, regardless of whether they are pending, failed or recovering an expired
+lease. New records do not jump ahead of older eligible work. No unrelated Case or archival
+directory is scanned. `trajectory_uris` is no longer accepted as a learning-request argument;
+it remains available in commit/learning results for artifact tracking.
+An explicitly unfiltered service request still discovers current-user Case inboxes; the
+benchmark never submits one when no canonical Cases were returned.
+
+`thinking` is an optional strict boolean for this learning request, including Experience
+synthesis/merge. Omission uses `memory.trajectory_experience_thinking` from `ov.conf`;
+explicit `false` is preserved. Trajectory extraction receives its optional override through
+`memory_policy.trajectory_experience_thinking` on Session creation/commit. This is separate
+from `memory_policy.extract_thinking`, which retains its ordinary-memory/Case scope.
+Neither thinking override affects Edit repair, rollout agents, or DAG decisions.
+The optional `python_edit_mode` travels through Session memory_policy and the learning request.
+Omission follows the configuration, whose default is `overwrite`; explicit `sed`/`edit`
+selections remain supported for source extraction and the dedicated Experience learning path.
+Ordinary-memory streaming merge consumes resolved operations and uses the server's
+`memory.python_edit_mode`, independently of source request overrides. Editing mode is not
+part of its merge-group identity; account/user, peer, memory type, and template isolation remain.
+JSON output remains unchanged.
+
 Already learned observations are not relearned: `applied` and `no_op` records only finish any pending
-archival; expired `processing` leases may be reclaimed; `failed` requires `retry_failed=true`. Historical records without the
+archival. Failed records and expired `processing` leases are automatically eligible for a later
+invocation while their persisted `attempts` is below 3. Each claim increments this count, including
+the initial claim and expired-lease recovery. At the limit, records remain in inbox with their
+state and diagnostics; `retry_failed=true` permits an explicit retry beyond the limit, but never
+reclaims an active lease or relearns terminal records. The limit is rechecked under the exact file
+lock when claiming. Historical records without the
 server-owned `experience_update` state are never re-consumed as pending work. Only records marked
 with the current `ordered_markdown_v3` format participate in comparison; older formats are ignored
 and are not automatically migrated.
 
 Trajectory `content` is the complete immutable model-facing evidence. At observation creation,
-the content template renders a `# Trajectory Record` YAML block with `case_name`, `outcome`,
-explicitly failed `evaluation_criteria` and `experience_execution`, followed by the extracted
-Session Context and ordered observation body. `trajectory_uri` and `source_session_uri`
-remain in internal identity/provenance records, not in the body. `action_scores` and
-`action_score_sources` remain internal metadata for action feedback and are omitted
-from the body. The full `task_spec` remains in metadata and extraction context,
-but is omitted from the body. Metadata also retains every valid rubric assessment. Only entries
+the content template renders a `# Trajectory Record` YAML block with `outcome` and nonempty,
+explicitly failed `evaluation_criteria`, followed by the extracted Session Context and ordered
+observation body. `case_name`, `trajectory_uri`, `source_session_uri` and the full
+`experience_execution` snapshot remain in metadata/provenance, not in the body. Grouped
+`action_scores` remain internal metadata for action feedback and are omitted from the body.
+There is no separate `action_score_sources` field in new Trajectories. The full `task_spec` remains
+in metadata and extraction context, but is omitted from the body. Metadata also retains every valid rubric assessment. Only entries
 with the Boolean `passed: false` appear in the body's rubric list; true, null and missing judgments
 are not displayed. Overall `evaluation.passed` and `evaluation.score` also stay in metadata;
-`outcome` is the body's status summary. If nonempty diagnostic `evaluation.details` exists,
-the body retains only that part under `evaluation`; otherwise it omits the whole block.
+`outcome` is the body's status summary. Meaningful diagnostic `evaluation.details`, including
+termination reasons and errors, stays under `evaluation`. Empty fields and the evaluator's
+“No actions to evaluate” / “No communicate_info to evaluate” notes are omitted from that view;
+original metadata is unchanged. One shared header projection serves both the content template
+and learning view. Reminder steps retain their position in the observed sequence; action source
+evidence remains available in the source Session.
 The external outcome/evaluation and fixed identity are server-owned;
 criterion judgments and effects are model-produced, validated and frozen with their definitions. Metadata remains available for outcome selection,
 source validation, attribution and lifecycle management; mutable `experience_update` state
@@ -330,7 +358,8 @@ is excluded from the body. Lifecycle writes and retries preserve the body withou
 Experience synthesis sends each Trajectory as one user message, retaining the Session Context
 and dialogue verbatim while compacting its generated header: identity/task metadata and
 Experience feedback annotations are omitted, including annotations in previously persisted
-headers, and only explicitly failed criterion snapshots are presented. Full results, including true/null,
+headers, and only nonempty explicitly failed criterion snapshots and meaningful diagnostics
+are presented. This read-time projection never rewrites stored files. Full results, including true/null,
 remain stored in metadata. Missing checks are not proof of success. Case context and the existing Experience
 remain separate messages, and the budget counts the compact model-facing view. Formats before v3 are
 not promoted or repaired at read time and are excluded from Phase 2 selection.
@@ -414,11 +443,11 @@ Overall external outcomes/scores remain independent; without them the overall ou
 
 ### Materialized content validity gate
 
-Experience `content` uses `merge_op: patch`: local `edit`/`drop` operations and complete
-`overwrite` replacements are supported. Synthesis and fixed-target merge prompts follow the generic
-SDK policy: prefer the smallest unique local edit; use overwrite only for broad rewrites. Create
-still requires complete source. The persisted result, not each edit snippet, must be a complete DAG.
-Both JSON and Python edits use the Pi engine pinned in `memory-edit-prompt.md`:
+Experience `content` uses `merge_op: patch`; Python defaults to complete `overwrite` values,
+including local changes assembled from the original source. Explicit edit/sed modes and JSON
+patches retain their existing implementations. Synthesis and fixed-target merge prompts follow
+the enabled field methods. Create still requires complete source. The persisted result must be a
+complete DAG. Patch operations use the Pi engine pinned in `memory-edit-prompt.md`:
 exact lookup followed by finite Unicode/whitespace normalization, not similarity scoring.
 All blocks in a field batch match the same original content; overlapping ranges or any failed
 block reject the batch before writing. On normalized matches, Pi's touched-line overlay can
@@ -428,8 +457,8 @@ If the field changed after it was read, anchors must still match exactly to prot
 changes. Separate resolved operations retain the store's existing staged-view semantics.
 The generic SDK contract owns the local-edit example and method selection rule. Experience
 examples show a simple check/tell graph in a compact create call and a complete
-ask/call/choose/tell graph as read-only field content, not an overwrite template. No-op is a
-one-line instruction. Generated SDK text arguments use outer `'''...'''` strings; embedded DAG text
+staged information-source graph with declared enum choices as read-only field content, not an
+overwrite template. No-op is a one-line instruction. Generated SDK text arguments use outer `'''...'''` strings; embedded DAG text
 literals use `"""..."""`, which need no outer-layer quote escaping. Plain strings are the default; use
 `f'''...'''` only for interpolation and escape literal braces. Escape literal outer delimiters,
 trailing quotes that would join the closing delimiter, and backslashes that must survive decoding.
@@ -440,7 +469,7 @@ omit only the cross-memory link example, not link rules, parser support, or vali
 extraction contexts keep that example.
 SDK editing and binding rules are defined by the output protocol, with fixed-target details in
 the Experience provider. The schema owns node selection, entity-ID generalization, preservation
-of unaffected graph structure, ordinary AND semantics, and explicit `any_of` joins. The provider owns trajectory evidence scope
+of unaffected graph structure, ordinary AND semantics, and explicit `all_of`/`any_of` joins. The provider owns trajectory evidence scope
 and attribution, rather than repeating those schema rules.
 
 The common path is **schema field merge → type-owned content gate → persistence**.
@@ -591,12 +620,17 @@ Client-side delivered-advice deduplication is unchanged.
 With `jev`, questions are kept in one request while the conservative estimated input is within
 `max_input_tokens`; larger sets are bisected without duplicating or truncating questions. An HTTP
 413, or a 422 explicitly reporting a context-length/input-token overflow, triggers the
-same split. Boolean nodes become Noul questions and conditional branches become Choice questions.
+same split. A node's value_schema selects Noul (boolean) or Choice (enum), independently of its provider and branch shape.
 Jev never generates business values: identifiers and tool-result objects stay in the session
 messages. Missing, malformed or uncertain answers leave nodes pending. Transient Jev failures do not
 invalidate the Experience and never fall back to slow generative slot filling when the Jev
 provider is selected. With `vlm`, the same typed question contract is sent to the account model;
 malformed or incomplete responses report errors for this request without banning later attempts.
+Information-source and value-type rules are attached by the shared question builder, so JEV and
+VLM both receive the distinction between a known negative value and missing information. Each
+information question includes only its own provider and result-type clauses, once; relevance
+questions do not receive these clauses. The typed VLM system prompt does not repeat the whole-DAG
+value guide. Direct slot filling reuses the same clauses as one whole-DAG guide.
 
 The in-repository HTTP client also provides:
 
@@ -622,18 +656,19 @@ particular, `call("search_advice")`, `call("search_exp")`, `call("search_experie
 ### Advice applicability and presentation
 
 Each `instructions` entry returned by Experience search carries structured `conditions` for
-its reached predecessor path. Each entry has `description`, `operator` (`is_true`, `is_false`, `equals`, or `not_in`),
-and `values` for choice labels. Entries form one sufficient activation path: ordinary AND joins
+its reached predecessor path. Each entry has `description`, `operator` (`is_true`, `is_false`, or `equals`),
+and `values` for enum labels. Entries form one sufficient activation path: ordinary AND joins
 include all required inputs, while `any_of` includes one actually satisfied input path, not every
 alternative. Logical joins themselves are not model judgments or evidence facts. A condition's
-original text, including any internal AND/OR, is not rewritten.
-False branches negate the whole predicate; choice branches retain the selected label. An
-explicit default branch lists the excluded named choices, not an unknown or missing answer.
+original predicate text, including any internal AND/OR, is retained.
+False branches negate the whole predicate; enum conditions retain the selected label and include
+its declared meaning in the description. An explicit default branch reports the actual declared
+value that selected it, not an unknown or missing answer.
 
 Only ancestors of the reached advice are included, with shared ancestors listed once.
 Unrelated/inactive branches are not included. Prior Tell nodes are traversed for ancestry but
-never rendered as a condition that another reminder was delivered. Legacy information/tool
-prerequisites retain their completion meaning. A root advice has no additional conditions.
+never rendered as a condition that another reminder was delivered. Information/tool prerequisites
+describe their actual boolean or enum values, not merely whether an answer or successful tool call exists. A root advice has no additional conditions.
 This description is derived deterministically from the existing DAG evaluation, with no new
 model call and no claim that the applicability text is independently verified ground truth.
 
@@ -766,18 +801,28 @@ in inbox; there is no failed directory.
 Learning uses the configured `max_gradients_per_update` (default 16) as the claim, synthesis,
 and failure boundary, not only as an LLM input limit. Within a Case, claim one batch with its
 own batch ID and lease, process and finalize it, then claim the next. A short final batch is
-submitted immediately rather than waiting for the streaming timer. If a batch fails, stop that
-Case for this invocation and mark only its claimed, non-terminal records failed; later records
-remain pending with unchanged attempts and leases. Other Cases may continue concurrently.
-A later trigger for the same Case, even if it contains only new Trajectory URIs, includes the old
-pending tail without `retry_failed`; failed records still require explicit retry. Returned
+submitted immediately rather than waiting for the streaming timer. Exhausted generated-output
+parsing or candidate-validation failures mark only that batch's claimed, non-terminal records failed
+and continue with later batches in the snapshot. Claim, infrastructure, failure-state persistence,
+and other unexpected errors still stop that Case; its unclaimed records retain their previous states,
+attempts and leases. Other Cases may continue concurrently. If any batch failed, the Case remains
+`failed` in the result even when later batches succeed; `failed_chunks` records all failed batches
+and `error` reports the last failure. Successful batches and their Experience writes are retained.
+A later trigger for the same Case, even if it was triggered only by new commits, includes the old
+pending tail and failures still below the automatic attempt limit, without `retry_failed`.
+Batching follows this single chronological queue and may mix pending records with failed retries;
+state determines eligibility, not priority. Each invocation uses one inbox snapshot and does not
+loop back to retry its own failures. Returned
 `trajectory_uris`/`trajectory_count` cover claimed records, not the unclaimed tail. Benchmark events
 separately record `trigger_trajectory_count` and `selection_mode=case_inbox`; the trigger count is
 not the amount of work in inbox. If waiting is interrupted, the unknown learned count is null. Successful earlier batches and their snapshot provenance are retained.
 All observations in a completed learning chunk are marked
 `applied` or `no_op` before archival begins. Archival uses existing `VikingFS.cp` and `rm` operations
 under exact source/target file locks: copy to the dated archive, enqueue embedding there, then
-remove inbox. This split preserves the inbox recovery record until indexing has been submitted.
+remove inbox. Archival explicitly passes `lock_timeout_secs=30` to `cp`, reusing the outer lease;
+this bounds the inner acquisition separately from the outer lock wait, not the whole copy.
+Other `cp`/`mv` callers retain the default zero wait unless they supply their own lock budget.
+This split preserves the inbox recovery record until indexing has been submitted.
 An occupied archive filename must represent the same immutable observation and terminal state;
 unrelated evidence is never overwritten. Discovery of a terminal inbox record retries archival,
 not learning. An explicit submission retaining an old inbox URI resolves its final archive URI
@@ -829,26 +874,57 @@ strict/lenient commit error policy; no rejected quality-replay candidates are ad
 
 ## Semantics and state
 
-- A source may fan out to many nodes with `source.then(a, b)`. Multiple predecessor edges
-  to an ordinary node form an AND join: all incoming paths must be reached in this evaluation.
-- `either = any_of(a, b)` creates a native `AnyOfNode` with OR inputs. It has no slot provider:
-  the runtime traverses it locally when any incoming path is satisfied. False, unknown or
-  unreachable checks do not satisfy the join. OR results are recomputed, never latched across requests.
-  The node is excluded from JEV/LLM slot questions, advice and external completion facts.
-  Nested joins are supported; empty or duplicate inputs and cycles are rejected. Branch selectors
+- Boolean sources may fan out with `source.if_true(a, b)` or `source.if_false(a, b)`.
+  Enum branches likewise support multiple targets via `case(label, a, b)` or `default(a, b)`.
+  Internal true/false/default branch targets and enum branch-map values are uniformly lists.
+  Multiple predecessor edges to an ordinary node still form an AND join and remain accepted
+  by the compiler/runtime. Generation instructions prohibit this implicit form and require
+  explicit joins instead; this is a prompt rule, not a new validation error.
+- `both = all_of(a, b)` creates a native `AllOfNode` requiring all incoming paths;
+  `either = any_of(a, b)` creates a native `AnyOfNode` requiring any incoming path.
+  Both are computed locally with no slot provider. False, unknown or unreachable inputs do
+  not satisfy the join. Results are recomputed, never latched across requests. Both node types
+  are excluded from JEV/LLM slot questions, advice and external completion facts.
+  Nested joins are supported; empty or duplicate inputs and cycles are rejected. Enum branch selectors
   retain their routing semantics: join their selected path nodes rather than the selector itself.
   For example, `(a OR b) AND confirmed` is expressed as:
 
   ```python
   either = any_of(a, b)
-  either.then(reminder)
-  confirmed.then(reminder)
+  ready = all_of(either, confirmed)
+  ready.if_true(reminder)
   ```
-- Non-choice conditions and evidence-backed AskUser/CallTool nodes use booleans. TellAgent
-  nodes emit advice; models cannot mark them delivered. A Tell does not act as a cross-request
+- Generated `check(...)` nodes express one atomic Boolean fact or one enum classification.
+  Independently decidable conditions belong in separate nodes, combined by `all_of`/`any_of`
+  and `if_true`/`if_false` branches, not by compound question text. VLM/JEV supplies individual
+  node values; the runtime handles composition. This is a generation rule, not keyword-based
+  splitting or a new rejection of existing stored questions.
+- Information nodes have two independent fields: `slot_provider` (Check, AskUser or CallTool)
+  and `value_schema` (BooleanValueSchema or EnumValueSchema). `check(...)`, `ask(...)` and
+  `call(...)` all accept `choices={"label": "meaning", ...}` to declare an enum; omission means
+  boolean. CallTool additionally requires `result="question about the successful tool output"`.
+  Check derives a value from context, AskUser extracts the user's actual answer, and CallTool
+  extracts the requested business value from a successful matching tool result. Tool success
+  alone is not a true business value. No node automatically asks users or executes tools.
+- A known False completes value acquisition just as True does; only a missing value is unknown.
+  Completion describes this evaluation/acquisition, not success of the business task.
+  Boolean connections use only `.if_true/.if_false`; enum connections use `.case(label, ...targets)`
+  and optional `.default(...targets)`. Each selected branch activates all its targets. Default handles
+  remaining **declared** values, not unknown or undeclared values. Branch shape never determines
+  the value type. Enum labels and meanings are supplied to both model evaluators.
+- `.then(...)` is removed with no compatibility alias. Rewrite old Boolean connections as
+  `.if_true(...)`; an enum's all-known-values continuation is `.default(...)` without case edges.
+  `all_of`, `any_of` and `tell` continuations use `.if_true(...)` without an extra model-evaluated
+  condition: the join requirements were satisfied, or the reminder was emitted in this evaluation.
+  Their `.if_false(...)` is unsupported; emission is never proof of business-action completion.
+  Existing stored sources must be explicitly rewritten or regenerated before loading new code.
+- The standalone `choose(...)` factory is removed. Existing sources must replace it with the
+  appropriate provider plus `choices`, and add explicit `result` questions to call nodes.
+  There is no automatic source migration or legacy alias. Boolean check/tell sources using explicit `.if_true/.if_false` edges stay valid.
+- TellAgent nodes emit advice; models cannot mark them delivered. A Tell does not act as a cross-request
   gate for subsequent advice. The server may return the same applicable advice on every call.
 - IfElse and Conditional branches are evaluated from current facts, including false/unknown
-  transitions. A null branch target ends only this evaluation's path, not future eligibility.
+  transitions. An empty branch target list ends only this evaluation's path, not future eligibility.
 - The server reads the current template each time. It does not read/write `.experience_instances`,
   retain old candidates, pin a template per session, accept delivered-ID filters, or track receipt
   state. Session existence and user ownership checks remain enforced. Evaluation does not take
@@ -884,8 +960,8 @@ and concurrent state updates. They do not measure live-model slot-filling accura
 
 ## Action 有用性反馈
 
-Trajectory 提取在同一次模型调用中生成 `action_scores` YAML 列表。每个实际注入的
-不同 action 分配一个 `A1` 等编号，输出 `id`、简短 `evidence`，可评分时给出
+Trajectory 提取在同一次模型调用中生成 `action_scores` YAML 列表，按 `experience_uri`
+分组，每组的 `actions` 直接包含稳定 `slot_name`、简短 `evidence`，可评分时给出
 `score: 1`（有证据的用户目标收益）或 `score: -1`（有证据的副作用）。判断目标是用户当前的
 合法请求，不是 action 自己要求做什么。仅仅遵循提醒、未采纳、不适用或整题成败，都不足以定分。
 正分需要纠正决策、补充必要信息或推进任务等实际帮助；负分需要非预期成本/操作、错误变更、
@@ -893,29 +969,39 @@ Trajectory 提取在同一次模型调用中生成 `action_scores` YAML 列表�
 有效行为并修正有害部分。无明确影响或证据不足时省略 `score` 并说明原因，不使用 `0` 或 `null`。
 遗漏、非法或重复评分保留为未评分，不阻断事实轨迹提取。
 
-编号只来自运行时 `delivered_advice`，不把候选、ACK 或待执行节点当成实际注入。
-`action_score_sources` 由代码绑定到 Experience URI、稳定 `slot_name` 和真实注入文本，
-与不可变 Trajectory 一起保存；模型不能改写绑定。同一轨迹中相同 action 只计一次。
+评分目标只来自运行时 `delivered_advice`，不把候选、ACK 或待执行节点当成实际注入。
+请求和响应均按 Experience URI 分组、用 `slot_name` 定位，不再分配 `A1` 等临时编号。
+同一 Experience/slot 的实际文本变体放在输入的 `instructions` 列表，合并评估一次；
+不同 Experience 的同名 slot 仍独立。同一轨迹中每个 Experience/slot 只计一次。
+归一化仅接受服务端提供的 URI/slot 对，不允许模型扩大反馈目标。落盘直接保存分组评分，
+不再保存 `action_score_sources` 或重复提醒原文；真实文本仍可由来源 Session 追溯。
+这是格式替换，不提供旧 A 编号/来源表的消费兼容。旧评分需显式迁移或重新提取后再学习，
+代码不会自动改写线上 Trajectory。离线评测的历史标注编号只用于对照原数据，转换成新请求后
+不再发送给评分模型。
 
 Experience 的系统字段 `action_feedback` 以 `slot_name` 为键累计 `useful_count`、
 `not_useful_count`、`unscored_count`，并保留每类最新的有界证据和来源轨迹。
-不计算内容指纹；同一 Experience 内同名 slot 的反馈跨建议文本修改持续累加，改名后独立计数。
-不同 Experience 的同名 slot 不合并。每个实际注入的不同文本仍独立评分，再汇总到对应 slot。
+更新 Experience 时，在既有写锁内比较前后解析得到的 action provider：同名 action 的指令
+改变时，删除其计数和证据样例；删除或改名的 action 不保留旧统计。未变化的 action 保留最新
+统计。比较 Tell 指令、Ask 问题、Call 工具名和参数建议，不比较源码排版、注释、节点顺序或
+触发条件。重置与 DAG 修改写入同一文件，校验或写入失败时不单独清空统计。
+不新增 action 版本或内容指纹，不过滤延迟到达的旧反馈；本方案以先收齐反馈再更新 Exp 的
+实验阶段顺序为前提。不同 Experience 的同名 slot 不合并。新反馈仍按 slot 累计。
 统计项不重复保存 slot 名或建议文本；当前建议文本从 DAG 读取。
 此统计格式仍为 `schema_version: 2`，不自动转换旧的指纹键统计。
-此次仅收紧新评分口径，不重评旧 Trajectory、不改写累计计数。`not_useful_count` 保留原名，
+不重评旧 Trajectory，也不批量迁移已有统计；原始反馈仍保留在 Trajectory。`not_useful_count` 保留原名，
 历史负分可能仅表示冗余或不适用，不能直接当作副作用次数或副作用率。旧正分也不能证明新增
 条款有效；更新模型必须核对证据。比较新口径的效果时应使用独立的新实验数据，不混用旧评分。
 计数通过既有 `MemoryUpdater` 持久化，不重新嵌入未改变的 DAG；Experience 不保存
 `observed_trajectories` 列表。反馈处理锁住当前 Trajectory 及受影响的 Experience，完成后在
 Trajectory 的 `experience_update.feedback_recorded` 写入一个布尔标记，缓存复用和正常并发
 调用据此跳过重复统计。计数和完成标记不是跨文件原子提交：部分写入失败或计数写入 ACK
-丢失后重试，可能重复计数；不为此维护无限增长的去重账本。普通 DAG 更新保留最新反馈，
+丢失后重试，可能重复计数；不为此维护无限增长的去重账本。普通 DAG 更新仅保留未变 action 的最新反馈，
 已删除的 Experience 不会被统计重建。旧列表在 Experience 下次正常写入时移除，不扫描改写
 历史文件，也不自动给历史 Trajectory 补写完成标记；重放旧数据可能再次计数。
 
 exp 更新输入中的 `# Existing Experience` 展示完整 DAG，并将只读 `action_feedback` 压缩为两组。
-沿用当前按 `slot_name` 累计的全部反馈，不区分评分版本，action 文本变更后不清零。
+展示当前保留的 `slot_name` 统计，不区分评分规则版本；action 指令修改后从零开始积累。
 只检查当前 DAG 仍存在的 action，以 `useful_count + not_useful_count` 为样本数，排除未评分项：
 
 - `unchanged`（保持不变）：默认至少 10 次评分，正反馈比例 ≥ 90%。提示模型本轮不得删除、

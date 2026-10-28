@@ -30,7 +30,7 @@ STATE = [{"role": "user", "content": "Please review the total."}]
 PROGRAM = """dag = workflow("review totals")
 ready = check("User asks for the total")
 remind = tell("Review all qualifying items")
-ready.then(remind)"""
+ready.if_true(remind)"""
 
 
 @pytest.fixture
@@ -38,11 +38,18 @@ def advice_service(monkeypatch):
     ctx = RequestContext(user=UserIdentifier(account_id="account", user_id="alice"), role=Role.USER)
     content = MemoryFileUtils.write(MemoryFile(content=PROGRAM, memory_type="experiences"))
     fs = SimpleNamespace(
+        commit=AsyncMock(return_value={"commit_oid": "a" * 40}),
         find=AsyncMock(return_value=SimpleNamespace(memories=[SimpleNamespace(uri=URI)])),
         read_file=AsyncMock(return_value=content),
         stat=AsyncMock(side_effect=AssertionError("must not stat a session")),
         write_file=AsyncMock(side_effect=AssertionError("advice cannot write state")),
     )
+
+    async def show(oid, *, path, ctx):
+        return (await fs.read_file(path, ctx=ctx)).encode("utf-8")
+
+    fs.show = AsyncMock(side_effect=show)
+
     model = SimpleNamespace(
         get_completion_async=AsyncMock(
             return_value=json.dumps(

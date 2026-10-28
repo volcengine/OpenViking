@@ -43,6 +43,11 @@ from openviking.session.memory.dataclass import (
 )
 from openviking.session.memory.experience.dag import MAX_EVIDENCE_SUMMARY_CHARS
 from openviking.session.memory.experience.rubric import parse_case_rubric
+from openviking.session.memory.experience.version import (
+    resolve_trajectory_baselines,
+    trajectory_exp_oid,
+)
+from openviking.session.memory.extraction_output_protocol.base import ExtractionOutputProtocolError
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory.session_extract_context_provider import (
@@ -123,6 +128,7 @@ _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORE
 _EXPERIENCE_SESSION_MAP_PREFIX = "OpenViking-Experience-Session-Map: "
 _EXPERIENCE_UPDATE_FIELD = "experience_update"
 _EXPERIENCE_UPDATE_TERMINAL_STATES = {"applied", "no_op"}
+_EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS = 3
 
 
 class ExperienceTrainingError(RuntimeError):
@@ -364,6 +370,7 @@ class SessionCompressorV3:
         *,
         max_iterations: int = DEFAULT_EXTRACT_MAX_ITERATIONS,
         thinking: bool = False,
+        python_edit_mode: str | None = None,
     ) -> ExtractLoop:
         if vlm_config is None:
             raise RuntimeError("SessionCompressorV3 requires an explicitly resolved VLM config")
@@ -384,6 +391,7 @@ class SessionCompressorV3:
             vlm=vlm,
             max_iterations=max_iterations,
             thinking=thinking,
+            python_edit_mode=python_edit_mode,
             viking_fs=viking_fs,
             ctx=ctx,
             context_provider=context_provider,
@@ -522,6 +530,8 @@ class SessionCompressorV3:
         *,
         extract_max_iterations: int = DEFAULT_EXTRACT_MAX_ITERATIONS,
         extract_thinking: bool = False,
+        trajectory_experience_thinking: bool | None = None,
+        python_edit_mode: str | None = None,
     ):
         if not agent_evolution_enabled:
             effective_types = (
@@ -556,6 +566,7 @@ class SessionCompressorV3:
                 extraction_context=extraction_context,
                 extract_max_iterations=extract_max_iterations,
                 extract_thinking=extract_thinking,
+                python_edit_mode=python_edit_mode,
             )
             agent_memory_types = _allowed_agent_memory_types(allowed_memory_types)
             session_skills_enabled = self._session_skill_extraction_enabled()
@@ -575,6 +586,8 @@ class SessionCompressorV3:
                     strict_extract_errors=strict_extract_errors,
                     collect_memory_diff=True,
                     allowed_memory_types=agent_memory_types,
+                    thinking=trajectory_experience_thinking,
+                    python_edit_mode=python_edit_mode,
                 )
             elif not agent_evolution_enabled and allow_self_memory and session_skills_enabled:
                 train_result = await self.extract_session_skills(
@@ -633,6 +646,7 @@ class SessionCompressorV3:
         *,
         extract_max_iterations: int = DEFAULT_EXTRACT_MAX_ITERATIONS,
         extract_thinking: bool = False,
+        python_edit_mode: str | None = None,
     ) -> "_V3ExtractionResult":
         del user
         if not messages:
@@ -699,6 +713,7 @@ class SessionCompressorV3:
             vlm_config=vlm_config,
             max_iterations=extract_max_iterations,
             thinking=extract_thinking,
+            python_edit_mode=python_edit_mode,
         )
         operations, _tools_used = await orchestrator.run()
         if operations is None:
@@ -913,6 +928,8 @@ class SessionCompressorV3:
         strict_extract_errors: bool = False,
         collect_memory_diff: bool = False,
         allowed_memory_types: Optional[set[str]] = None,
+        thinking: bool | None = None,
+        python_edit_mode: str | None = None,
     ) -> dict[str, Any]:
         if not messages or ctx is None:
             return {"case_count": 0, "submitted": 0, "reason": "missing_messages_or_ctx"}
@@ -948,6 +965,8 @@ class SessionCompressorV3:
                 include_session_skills=False,
                 source_archive_uri=archive_uri or "",
                 memory_registry=registry,
+                thinking=thinking,
+                python_edit_mode=python_edit_mode,
             )
             # Skills remain an independent Session extraction, once per archive.
             skill_result = (
@@ -1020,6 +1039,7 @@ class SessionCompressorV3:
             )
             response: dict[str, Any] = {
                 "case_count": len(cases),
+                "case_names": list(dict.fromkeys(case.name for case in cases)),
                 "submitted": submitted,
                 "trajectory_uris": list(dict.fromkeys(trajectory_uris)),
                 "skill_submitted": skill_submitted,
@@ -1042,14 +1062,19 @@ class SessionCompressorV3:
         self,
         *,
         ctx: RequestContext,
-        trajectory_uris: list[str] | None = None,
         case_names: list[str] | None = None,
+        thinking: bool | None = None,
+        python_edit_mode: str | None = None,
         max_cases: int = 100,
         retry_failed: bool = False,
         lease_seconds: int = 900,
         on_progress: Callable[[dict[str, int]], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
-        """Consume selected Case inboxes; trajectory_uris identify Cases, not a file whitelist."""
+        """Consume eligible work from the selected canonical Case inboxes."""
+        if python_edit_mode is not None and python_edit_mode not in ("overwrite", "sed", "edit"):
+            raise ValueError("python_edit_mode must be overwrite, sed or edit")
+        if thinking is not None and not isinstance(thinking, bool):
+            raise ValueError("thinking must be a boolean")
         if max_cases <= 0:
             raise ValueError("max_cases must be > 0")
         if lease_seconds <= 0:
@@ -1065,7 +1090,6 @@ class SessionCompressorV3:
                 viking_fs=viking_fs,
                 ctx=ctx,
                 registry=registry,
-                trajectory_uris=trajectory_uris,
                 case_names=case_names,
                 retry_failed=retry_failed,
             )
@@ -1090,14 +1114,30 @@ class SessionCompressorV3:
                     "written_experience_uris": [],
                     "plan_metadata": {"chunk_count": 0, "chunk_item_counts": [], "chunks": []},
                 }
-                for offset in range(0, len(group), chunk_size):
-                    # Claim only the next synthesis batch. A failure stops this Case,
-                    # but later observations have never left their pending state.
+                failed_chunks: list[dict[str, Any]] = []
+                await resolve_trajectory_baselines(
+                    [(target_uri, memory.extra_fields) for memory in group], viking_fs, ctx
+                )
+                by_oid: dict[str | None, list[MemoryFile]] = {}
+                for memory in group:
+                    by_oid.setdefault(trajectory_exp_oid(memory.extra_fields), []).append(memory)
+                chunks = [
+                    (oid, members[offset : offset + chunk_size])
+                    for oid, members in by_oid.items()
+                    for offset in range(0, len(members), chunk_size)
+                ]
+                processed_count = 0
+                for chunk_index, (exp_oid, chunk) in enumerate(chunks):
+                    # Group by immutable baseline before applying the count limit.
+                    offset = processed_count
+                    processed_count += len(chunk)
+                    # The fixed inbox snapshot visits each batch only once per invocation.
                     batch_id = uuid4().hex
                     claimed = []
+                    learning_started = False
                     try:
                         lease_until = datetime.now(timezone.utc) + timedelta(seconds=lease_seconds)
-                        for memory in group[offset : offset + chunk_size]:
+                        for memory in chunk:
                             claimed.append(
                                 await self._write_trajectory_update_state(
                                     viking_fs=viking_fs,
@@ -1106,14 +1146,16 @@ class SessionCompressorV3:
                                     state="processing",
                                     batch_id=batch_id,
                                     lease_until=lease_until,
+                                    retry_failed=retry_failed,
                                 )
                             )
                         tracer.info(
                             f"Experience learning chunk claimed case={case_name} "
-                            f"chunk_index={offset // chunk_size} batch_id={batch_id} "
+                            f"chunk_index={chunk_index} batch_id={batch_id} "
                             f"trajectory_count={len(claimed)} "
                             f"unclaimed={len(group) - offset - len(claimed)}"
                         )
+                        learning_started = True
                         chunk_result = await self._learn_one_trajectory_case(
                             case_name=case_name,
                             memories=claimed,
@@ -1122,11 +1164,22 @@ class SessionCompressorV3:
                             viking_fs=viking_fs,
                             registry=registry,
                             finalize_lock=finalize_lock,
+                            thinking=thinking,
+                            python_edit_mode=python_edit_mode,
                         )
                     except Exception as exc:
+                        can_continue = learning_started and isinstance(
+                            exc, ExtractionOutputProtocolError
+                        )
+                        failure: dict[str, Any] = {
+                            "chunk_index": chunk_index,
+                            "exp_oid": exp_oid,
+                            "error_type": type(exc).__name__,
+                            "error": str(exc),
+                        }
                         tracer.error(
-                            f"Experience learning stopped Case {case_name} "
-                            f"at chunk {offset // chunk_size}; claimed={len(claimed)} "
+                            f"Experience learning failed Case {case_name} "
+                            f"at chunk {chunk_index}; claimed={len(claimed)} "
                             f"unclaimed={len(group) - offset - len(claimed)}",
                             e=exc,
                             console=False,
@@ -1147,15 +1200,24 @@ class SessionCompressorV3:
                                 if _trajectory_update_state(updated)["state"] == "applied":
                                     result["written_experience_uris"].append(target_uri)
                             except Exception as state_exc:
+                                can_continue = False
+                                failure["error"] += (
+                                    f"; failed to persist state for {memory.uri}: {state_exc}"
+                                )
                                 tracer.info(
                                     "Failed to persist Trajectory failure state: "
                                     f"trajectory={memory.uri} error={state_exc}"
                                 )
-                        result["trajectory_uris"].extend(memory.uri for memory in claimed)
-                        result["written_experience_uris"] = list(
-                            dict.fromkeys(result["written_experience_uris"])
+                        failure["trajectory_uris"] = [memory.uri for memory in claimed]
+                        failed_chunks.append(failure)
+                        result["trajectory_uris"].extend(failure["trajectory_uris"])
+                        tracer.info(
+                            f"Experience learning {'continuing' if can_continue else 'stopped'} "
+                            f"Case {case_name} after chunk {chunk_index}"
                         )
-                        return {**result, "state": "failed", "error": str(exc)}
+                        if can_continue:
+                            continue
+                        break
 
                     result["trajectory_uris"].extend(chunk_result["trajectory_uris"])
                     result["written_experience_uris"].extend(
@@ -1169,6 +1231,13 @@ class SessionCompressorV3:
                 result["written_experience_uris"] = list(
                     dict.fromkeys(result["written_experience_uris"])
                 )
+                if failed_chunks:
+                    return {
+                        **result,
+                        "state": "failed",
+                        "error": failed_chunks[-1]["error"],
+                        "failed_chunks": failed_chunks,
+                    }
                 terminal_state = "applied" if result["written_experience_uris"] else "no_op"
                 return {**result, "state": terminal_state}
 
@@ -1232,6 +1301,8 @@ class SessionCompressorV3:
         viking_fs: Any,
         registry: Any,
         finalize_lock: asyncio.Lock,
+        thinking: bool | None = None,
+        python_edit_mode: str | None = None,
     ) -> dict[str, Any]:
         """Learn one already-claimed, bounded Trajectory batch for a Case."""
         if not memories or len(memories) > self.streaming_trainer_config.max_gradients_per_update:
@@ -1365,7 +1436,9 @@ class SessionCompressorV3:
             policy_updater=MemoryFilePolicyUpdater(viking_fs=viking_fs, vikingdb=self.vikingdb),
             context=PipelineContext(
                 gradient_context=ExperienceGradientContext(ctx, [], memory_registry=registry),
-                optimization_context=PatchMergePolicyOptimizerContext(request_context=ctx),
+                optimization_context=PatchMergePolicyOptimizerContext(
+                    request_context=ctx, thinking=thinking, python_edit_mode=python_edit_mode
+                ),
                 apply_context=ctx,
             ),
             # This is a complete, bounded batch, not a stream waiting for more
@@ -1394,25 +1467,19 @@ class SessionCompressorV3:
         viking_fs: Any,
         ctx: RequestContext,
         registry: Any,
-        trajectory_uris: list[str] | None,
         case_names: list[str] | None,
         retry_failed: bool,
     ) -> list[MemoryFile]:
-        """Snapshot eligible work from inboxes selected by Case names or trigger URIs."""
+        """Snapshot eligible work from Case inboxes, never from archival history."""
         root = f"viking://user/{ctx.user.user_id}/memories/trajectories"
-        trigger_uris = list(dict.fromkeys(str(uri) for uri in trajectory_uris or [] if uri))
         selected_cases = dict.fromkeys(str(name) for name in case_names or [] if name)
-        read_cache: dict[str, MemoryFile] = {}
         case_directories: dict[str, str] = {}
 
         async def read_trajectory(uri: str) -> MemoryFile:
             if not uri.startswith(root + "/") or not uri.endswith(".md"):
                 raise ValueError(f"Trajectory URI is outside the current user's root: {uri}")
-            if uri in read_cache:
-                return read_cache[uri]
-            requested_uri = uri
-            # A notification can retain its inbox address after a preceding job
-            # archived it. Resolve that single file, never scan archival history.
+            # A listed inbox record may have been archived by another worker.
+            # Resolve its exact destination, never scan archive history.
             try:
                 raw = await viking_fs.read_file(uri, ctx=ctx)
             except Exception as exc:
@@ -1426,7 +1493,6 @@ class SessionCompressorV3:
             memory = MemoryFileUtils.read(raw, uri=uri)
             if memory.memory_type != "trajectories":
                 raise ValueError(f"Not a Trajectory memory: {uri}")
-            read_cache[requested_uri] = read_cache[uri] = memory
             return memory
 
         trajectory_schema = registry.get(_TRAJECTORIES_MEMORY_TYPE)
@@ -1442,17 +1508,10 @@ class SessionCompressorV3:
                 ).rstrip("/")
             return case_directories[case_name]
 
-        for uri in trigger_uris:
-            memory = await read_trajectory(uri)
-            case_name = str(memory.extra_fields.get("case_name") or "")
-            if not case_name or not memory.uri.startswith(case_directory(case_name) + "/"):
-                raise ValueError(f"Trajectory Case identity does not match its directory: {uri}")
-            selected_cases[case_name] = None
-
         directories = [case_directory(name) + "/inbox" for name in selected_cases]
-        if not selected_cases and trajectory_uris is None and not case_names:
+        if case_names is None:
             # An explicitly unfiltered request discovers Case directories only.
-            # An empty trigger list must never expand into a global scan.
+            # An explicit empty selection must never expand into a global scan.
             offset = 0
             while True:
                 try:
@@ -1483,6 +1542,8 @@ class SessionCompressorV3:
             memory = await read_trajectory(uri)
             uri = memory.uri
             case_name = str(memory.extra_fields.get("case_name") or "")
+            if not case_name or not memory.uri.startswith(case_directory(case_name) + "/"):
+                raise ValueError(f"Trajectory Case identity does not match its directory: {uri}")
             if selected_cases and case_name not in selected_cases:
                 continue
             raw_update_state = memory.extra_fields.get(_EXPERIENCE_UPDATE_FIELD)
@@ -1523,14 +1584,17 @@ class SessionCompressorV3:
                 continue
             if uri == final_uri:
                 raise ValueError(f"Unfinished Trajectory in archive: {uri}")
-            if state["state"] == "failed" and not retry_failed:
+            if (
+                not retry_failed
+                and int(state["attempts"] or 0) >= _EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS
+            ):
                 continue
             if state["state"] == "processing" and not _trajectory_lease_expired(state):
                 continue
             trajectory_source_session_uri(memory)
             memories.append(memory)
 
-        def creation_order(memory: MemoryFile) -> tuple[datetime, str]:
+        def learning_order(memory: MemoryFile) -> tuple[datetime, str]:
             try:
                 created = parse_iso_datetime(str(memory.extra_fields.get("created_at")))
             except (TypeError, ValueError) as exc:
@@ -1539,8 +1603,8 @@ class SessionCompressorV3:
                 created = created.replace(tzinfo=timezone.utc)
             return created, memory.uri
 
-        # Notifications do not jump ahead of older pending work in the same Case.
-        memories.sort(key=creation_order)
+        # All eligible states share one oldest-first queue within each Case.
+        memories.sort(key=learning_order)
         return memories
 
     async def _write_trajectory_update_state(
@@ -1553,6 +1617,7 @@ class SessionCompressorV3:
         batch_id: str,
         lease_until: datetime | None = None,
         error: str | None = None,
+        retry_failed: bool = False,
     ) -> MemoryFile:
         path = viking_fs._uri_to_path(memory.uri, ctx=ctx)
         lock = await viking_fs._async_agfs.pathlock_acquire_exact(path, timeout_secs=30)
@@ -1571,8 +1636,28 @@ class SessionCompressorV3:
             if previous["state"] in _EXPERIENCE_UPDATE_TERMINAL_STATES:
                 raise ValueError(f"Trajectory learning is already complete: {uri}")
             if state == "processing":
+                if "experience_baseline" in memory.extra_fields:
+                    baseline = memory.extra_fields["experience_baseline"]
+                    latest_oid = trajectory_exp_oid(latest.extra_fields)
+                    if (
+                        latest_oid is not None or "experience_baseline" in latest.extra_fields
+                    ) and latest_oid != trajectory_exp_oid(memory.extra_fields):
+                        raise ValueError(f"Trajectory Experience baseline changed: {uri}")
+                    latest.extra_fields["experience_baseline"] = dict(baseline)
                 if previous["state"] == "processing" and not _trajectory_lease_expired(previous):
                     raise ValueError(f"Trajectory is already being learned: {uri}")
+                # Recheck the latest persisted count under the exact file lock; a
+                # stale inbox snapshot must not grant another automatic attempt.
+                if (
+                    not retry_failed
+                    and int(previous["attempts"] or 0) >= _EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS
+                ):
+                    raise ValueError(
+                        f"Trajectory automatic learning limit reached "
+                        f"(attempts={previous['attempts']}, "
+                        f"limit={_EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS}): {uri}; "
+                        "use retry_failed=True for an explicit retry"
+                    )
             elif previous.get("batch_id") != batch_id:
                 raise ValueError(f"Trajectory learning lease changed: {uri}")
             latest.extra_fields[_EXPERIENCE_UPDATE_FIELD] = {
@@ -1764,7 +1849,9 @@ def _case_rubric_model_evidence(
     documents = []
     descriptions = {}
     if task is not None:
-        descriptions = {item.name: item.description for item in task.rubric.criteria}
+        descriptions = {
+            item.name: item.description for item in task.rubric.criteria if item.name.strip()
+        }
         documents.append(
             {
                 # These are the business fields carried by the CaseSpec transport.
@@ -1776,6 +1863,7 @@ def _case_rubric_model_evidence(
                     "description": task.rubric.description,
                     "criteria": [
                         {
+                            "name": item.name,
                             "description": item.description,
                             "required": item.required,
                             "weight": item.weight,
@@ -1788,8 +1876,9 @@ def _case_rubric_model_evidence(
     if evaluation is not None:
         report = asdict(evaluation)
         for result in report["criterion_results"]:
-            # Bind reports to the criterion text, not potentially task-derived labels.
-            name = result.pop("criterion_name")
+            # Criterion names are evaluation identifiers, not task routing metadata.
+            # Preserve them even when task-derived; enrich matching reports with their definitions.
+            name = result["criterion_name"]
             if name in descriptions:
                 result["description"] = descriptions[name]
         documents.append({"external_evaluation": report})
@@ -1843,16 +1932,12 @@ def _training_outcome_from_messages(
             raise ValueError("Training OutcomeEvaluation evaluation must be an object or null")
         criterion_results: list[CriterionResult] = []
         raw_criteria = raw_evaluation.get("criterion_results")
-        for index, raw_criterion in enumerate(
-            raw_criteria if isinstance(raw_criteria, list) else []
-        ):
+        for raw_criterion in raw_criteria if isinstance(raw_criteria, list) else []:
             if not isinstance(raw_criterion, dict):
                 raise ValueError("Training OutcomeEvaluation criteria must be objects")
             criterion_results.append(
                 CriterionResult(
-                    criterion_name=str(
-                        raw_criterion.get("criterion_name") or f"criterion_{index + 1}"
-                    ),
+                    criterion_name=str(raw_criterion.get("criterion_name") or ""),
                     passed=bool(raw_criterion.get("passed", False)),
                     score=float(raw_criterion.get("score") or 0.0),
                     feedback=_string_list(raw_criterion.get("feedback")),
@@ -1966,10 +2051,10 @@ def _rubric_from_payload(raw_rubric: Any, *, fallback_name: str) -> Rubric:
         raise ValueError("Training CaseSpec case.rubric.criteria must be a non-empty list")
 
     criteria: list[RubricCriterion] = []
-    for index, item in enumerate(raw_criteria):
+    for item in raw_criteria:
         if not isinstance(item, dict):
             raise ValueError("Training CaseSpec rubric criteria must be objects")
-        name = str(item.get("name") or f"criterion_{index + 1}").strip()
+        name = str(item.get("name") or "")
         description = str(item.get("description") or "").strip()
         if not description:
             raise ValueError("Training CaseSpec rubric criterion.description is required")
@@ -2434,6 +2519,7 @@ def _v3_extraction_response(
     """
     skill_dicts: list[dict[str, Any]] = []
     trajectory_uris: list[str] = []
+    case_names: list[str] = []
     seen: set[str] = set()
     if isinstance(train_result, dict):
         for uri in train_result.get("skill_uris", []) or []:
@@ -2441,17 +2527,19 @@ def _v3_extraction_response(
             if uri_str and uri_str not in seen:
                 seen.add(uri_str)
                 skill_dicts.append({"uri": uri_str, "archive_uri": archive_uri})
+        case_names = list(dict.fromkeys(train_result.get("case_names", []) or []))
         trajectory_uris = list(
             dict.fromkeys(
                 str(uri) for uri in train_result.get("trajectory_uris", []) or [] if str(uri)
             )
         )
-    if not skill_dicts and not trajectory_uris:
+    if not skill_dicts and not trajectory_uris and not case_names:
         return contexts
     return {
         "contexts": contexts,
         "session_skills": skill_dicts,
         "trajectory_uris": trajectory_uris,
+        "case_names": case_names,
     }
 
 

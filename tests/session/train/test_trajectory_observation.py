@@ -79,13 +79,11 @@ def test_complete_content_preserves_authoritative_evidence_and_exact_observation
     assert observed == body
     assert content.startswith("# Trajectory Record\n\n```yaml\n")
     assert evidence == {
-        "case_name": "cancel",
         "outcome": outcome,
         "evaluation_criteria": [
             metadata["evaluation_criteria"][0],
             metadata["evaluation_criteria"][-1],
         ],
-        "experience_execution": metadata["experience_execution"],
     }
     assert "trajectory_uri" not in evidence
     assert "source_session_uri" not in evidence
@@ -110,7 +108,7 @@ def test_complete_content_preserves_authoritative_evidence_and_exact_observation
         assert marker not in content
 
 
-def test_content_excludes_raw_evaluator_payload_and_keeps_empty_execution_explicit():
+def test_content_excludes_raw_evaluator_payload_and_execution_snapshot():
     trajectory = Trajectory(
         name="run1",
         uri="trajectory:run1",
@@ -124,7 +122,7 @@ def test_content_excludes_raw_evaluator_payload_and_keeps_empty_execution_explic
     )
     content = render_trajectory_template(trajectory)
     evidence = yaml.safe_load(content.split("```yaml\n", 1)[1].split("\n```\n\n", 1)[0])
-    assert evidence["experience_execution"] == {}
+    assert "experience_execution" not in evidence
     assert "task_spec" not in evidence
     assert "experience_effects" not in evidence
     assert "experience_effect_sources" not in evidence
@@ -214,7 +212,7 @@ def test_evaluation_summary_handles_unknown_empty_info_and_error_without_changin
     "criteria",
     [None, [], [{"passed": True}], [{"passed": None}], [{"passed": 0}], [{"id": "missing"}]],
 )
-def test_body_without_explicitly_failed_rubrics_keeps_an_empty_list(criteria):
+def test_body_without_explicitly_failed_rubrics_omits_the_empty_list(criteria):
     trajectory = Trajectory(
         name="run",
         uri="trajectory:run",
@@ -229,13 +227,13 @@ def test_body_without_explicitly_failed_rubrics_keeps_an_empty_list(criteria):
     before = deepcopy(trajectory)
     content = render_trajectory_template(trajectory)
     fields = yaml.safe_load(content.split("```yaml\n", 1)[1].split("\n```\n\n", 1)[0])
-    assert fields["evaluation_criteria"] == []
+    assert "evaluation_criteria" not in fields
     assert trajectory == before
     assert content.endswith(trajectory.content)
 
 
 @pytest.mark.parametrize("execution", [None, {}, {"rule": {"executed_nodes": ["reminder"]}}])
-def test_template_preserves_explicit_execution_value(execution):
+def test_template_omits_execution_without_changing_metadata(execution):
     trajectory = Trajectory(
         name="run",
         uri="viking://user/u/memories/trajectories/case/run.md",
@@ -245,6 +243,125 @@ def test_template_preserves_explicit_execution_value(execution):
     )
     rendered = render_trajectory_template(trajectory)
     header = yaml.safe_load(rendered.split("```yaml\n", 1)[1].split("\n```", 1)[0])
-    assert header["experience_execution"] == execution
-    assert header["evaluation_criteria"] == []
+    assert header == {"outcome": "failure"}
+    assert trajectory.metadata["experience_execution"] == execution
     assert rendered.endswith("observed steps\n")
+
+
+@pytest.mark.parametrize(
+    "details, expected",
+    [
+        (
+            {
+                "info": {
+                    "action": {"note": "No actions to evaluate"},
+                    "communicate": {"note": "No communicate_info to evaluate"},
+                    "env": None,
+                    "nl": {},
+                }
+            },
+            None,
+        ),
+        (
+            {"info": {"note": "Simulation terminated prematurely. Termination reason: max_steps"}},
+            {"info": {"note": "Simulation terminated prematurely. Termination reason: max_steps"}},
+        ),
+        (
+            {
+                "termination_reason": "max_steps",
+                "info": {"action": {"note": "No actions to evaluate"}},
+            },
+            {"termination_reason": "max_steps"},
+        ),
+        (
+            {"error": "Cannot read final state", "type": "EvaluatorError"},
+            {"error": "Cannot read final state", "type": "EvaluatorError"},
+        ),
+        (
+            {
+                "info": {
+                    "action": {"note": "No actions to evaluate", "error": "Missing tool schema"}
+                }
+            },
+            {"info": {"action": {"error": "Missing tool schema"}}},
+        ),
+        (
+            {"info": {"action": {"note": "A required action was not performed"}, "env": False}},
+            {"info": {"action": {"note": "A required action was not performed"}, "env": False}},
+        ),
+    ],
+)
+def test_header_keeps_real_diagnostics_without_mutating_metadata(details, expected):
+    from openviking.session.memory.experience.experience_context import _trajectory_model_content
+
+    trajectory = Trajectory(
+        name="run",
+        uri="trajectory:run",
+        outcome="failure",
+        content="1. `user` requested help.\n",
+        metadata={
+            "case_name": "case",
+            "evaluation": {"passed": False, "score": 0, "details": details},
+            "experience_execution": {"case": {"slot_values": {"ready": False}}},
+        },
+    )
+    before = deepcopy(trajectory)
+    content = render_trajectory_template(trajectory)
+    header = yaml.safe_load(content.split("```yaml\n", 1)[1].split("\n```", 1)[0])
+    assert header == {
+        "outcome": "failure",
+        **({"evaluation": {"details": expected}} if expected is not None else {}),
+    }
+    assert _trajectory_model_content(content) == content
+    assert trajectory == before
+
+
+def test_compact_body_preserves_reminder_order_and_stored_execution_evidence():
+    from openviking.session.memory.dataclass import MemoryFile
+    from openviking.session.memory.memory_type_registry import get_default_registry
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+    steps = (
+        "1. `user` Please update my booking.\n"
+        "2. `experience_reminder` [Experience Reminder] verify_payment\n"
+        "3. `assistant` I will verify the original payment method.\n"
+    )
+    fields = {
+        "case_name": "case",
+        "outcome": "failure",
+        "context_rules": "Refund to the original payment method.\n",
+        "steps": steps,
+        "evaluation_criteria": [{"id": "payment", "passed": False, "evidence": "Wrong method"}],
+        "experience_execution": {
+            "case": {"slot_values": {"eligible": True}, "executed_nodes": ["eligible"]}
+        },
+        "action_scores": [
+            {
+                "experience_uri": "viking://user/u/memories/experiences/case.md",
+                "actions": [{"slot_name": "verify_payment", "evidence": "No attributable effect."}],
+            }
+        ],
+        "evaluation": {
+            "passed": False,
+            "score": 0,
+            "details": {"info": {"action": {"note": "No actions to evaluate"}}},
+        },
+    }
+    before = deepcopy(fields)
+    memory = MemoryFile(
+        uri="viking://user/u/memories/trajectories/case/inbox/a.md",
+        memory_type="trajectories",
+        extra_fields=fields,
+    )
+    serialized = MemoryFileUtils.write(
+        memory, content_template=get_default_registry().get("trajectories").content_template
+    )
+    restored = MemoryFileUtils.read(serialized, uri=memory.uri)
+    assert all(restored.extra_fields[key] == value for key, value in before.items())
+    header = yaml.safe_load(restored.content.split("```yaml\n", 1)[1].split("\n```", 1)[0])
+    assert header == {"outcome": "failure", "evaluation_criteria": before["evaluation_criteria"]}
+    assert steps in serialized
+    # The file reader strips outer body whitespace; exact steps remain in metadata.
+    assert restored.content.endswith(steps.rstrip("\n"))
+    assert before["context_rules"] in restored.content
+    assert fields == before

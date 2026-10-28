@@ -474,6 +474,9 @@ async def test_patch_merge_policy_optimizer_uses_session_skill_registry(monkeypa
         ResolvedOperations,
     )
     from openviking.session.train.components.skill_policy_updater import SkillPolicyUpdater
+    from openviking_cli.utils.config import get_openviking_config
+
+    monkeypatch.setattr(get_openviking_config().memory, "trajectory_experience_thinking", True)
 
     skill_uri = "viking://user/u/skills/code-review/SKILL.md"
     old_skill = {
@@ -578,6 +581,7 @@ async def test_patch_merge_policy_optimizer_uses_session_skill_registry(monkeypa
         PatchMergePolicyOptimizerContext(request_context=fake_request_context()),
     )
 
+    assert captured["thinking"] is False
     assert captured["isolation_handler"].allowed_memory_types == {SESSION_SKILL_MEMORY_TYPE}
     assert len(plan.items) == 1
     assert plan.items[0].memory_type == SESSION_SKILL_MEMORY_TYPE
@@ -674,9 +678,17 @@ async def test_skill_policy_creation_preserves_lock_ownership(tmp_path, monkeypa
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["edit", "drop", "overwrite", "noop"])
-async def test_fixed_case_merge_materializes_sdk_edits_against_latest_source(method):
+@pytest.mark.parametrize("thinking", [False, True])
+async def test_fixed_case_merge_materializes_sdk_edits_against_latest_source(
+    method, thinking, monkeypatch
+):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
+
+    from openviking_cli.utils.config import get_openviking_config
+
+    monkeypatch.setattr(get_openviking_config().memory, "trajectory_experience_thinking", thinking)
+    monkeypatch.setattr(get_openviking_config().memory, "python_edit_mode", "overwrite")
 
     policy_set = _experience_set()
     current = policy_set.policies[0]
@@ -723,10 +735,14 @@ async def test_fixed_case_merge_materializes_sdk_edits_against_latest_source(met
     plan = await PatchMergePolicyOptimizer(viking_fs=fs, vlm=model).plan(
         [gradient],
         policy_set,
-        PatchMergePolicyOptimizerContext(request_context=fake_request_context()),
+        PatchMergePolicyOptimizerContext(
+            request_context=fake_request_context(),
+            python_edit_mode="edit" if method in ("edit", "drop") else None,
+        ),
     )
 
     model.get_completion_async.assert_awaited_once()
+    assert model.get_completion_async.await_args.kwargs["thinking"] is thinking
     assert MemoryFileUtils.read(fs.files[current.uri]).content == current.content
     assert plan.read_policy_uris == [current.uri]
     if method == "noop":

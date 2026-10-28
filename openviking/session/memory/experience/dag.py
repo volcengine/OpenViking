@@ -7,7 +7,15 @@ from __future__ import annotations
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    StrictBool,
+    StrictStr,
+    field_validator,
+)
 
 MAX_NODES = 256
 MAX_CONTENT_BYTES = 256 * 1024
@@ -24,6 +32,7 @@ class CallTool(DagModel):
     type: Literal["CallTool"] = "CallTool"
     tool_name: str = Field(min_length=1)
     param_suggest: str = ""
+    result_question: str = Field(min_length=1)
 
 
 class AskUser(DagModel):
@@ -44,39 +53,82 @@ class TellAgent(DagModel):
 SlotProvider = Annotated[CallTool | AskUser | Check | TellAgent, Field(discriminator="type")]
 
 
+class BooleanValueSchema(DagModel):
+    type: Literal["boolean"] = "boolean"
+
+
+class EnumValueSchema(DagModel):
+    type: Literal["enum"] = "enum"
+    choices: dict[str, str] = Field(min_length=1, max_length=MAX_NODES)
+
+    @field_validator("choices")
+    @classmethod
+    def validate_choices(cls, choices: dict[str, str]) -> dict[str, str]:
+        for label, description in choices.items():
+            if not label.strip() or label != label.strip():
+                raise ValueError("Enum labels must be nonempty and have no surrounding whitespace")
+            if label in {DEFAULT_BRANCH_CHOICE, "__unknown__"}:
+                raise ValueError(f"Reserved enum label: {label}")
+            if not description.strip():
+                raise ValueError(f"Enum choice {label!r} must describe its meaning")
+        return choices
+
+
+SlotValueSchema = Annotated[BooleanValueSchema | EnumValueSchema, Field(discriminator="type")]
+
+
 class GeneralNode(DagModel):
     id: int = Field(gt=0, strict=True)
     predecessors: list[int] = Field(default_factory=list, max_length=MAX_NODES)
     node_type: Literal["GeneralNode"] = "GeneralNode"
     slot_name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     slot_provider: SlotProvider
+    value_schema: SlotValueSchema = Field(default_factory=BooleanValueSchema)
 
     def action_description(self) -> str:
         provider = self.slot_provider
-        if isinstance(provider, CallTool):
-            return f"Call {provider.tool_name}: {provider.param_suggest}"
-        if isinstance(provider, AskUser):
-            return f"Ask the user: {provider.question}"
         if isinstance(provider, TellAgent):
             return provider.instruction
-        return f"Check the context: {provider.check_info}"
+        if isinstance(provider, CallTool):
+            description = (
+                f"Call {provider.tool_name}: {provider.param_suggest}; "
+                f"determine: {provider.result_question}"
+            )
+        elif isinstance(provider, AskUser):
+            description = f"Ask the user: {provider.question}"
+        else:
+            description = f"Check the context: {provider.check_info}"
+        if isinstance(self.value_schema, EnumValueSchema):
+            description += "\nAllowed values: " + "; ".join(
+                f"{label}: {meaning}" for label, meaning in self.value_schema.choices.items()
+            )
+        return description
 
 
 class IfElseBranch(GeneralNode):
     node_type: Literal["IfElseBranch"] = "IfElseBranch"
-    true_branch: int | None = None
-    false_branch: int | None = None
+    true_branch: list[int] = Field(default_factory=list, max_length=MAX_NODES)
+    false_branch: list[int] = Field(default_factory=list, max_length=MAX_NODES)
 
 
 class ConditionalBranch(GeneralNode):
     node_type: Literal["ConditionalBranch"] = "ConditionalBranch"
-    branch_mapping: dict[str, int] = Field(default_factory=dict)
-    default_branch: int | None = None
+    branch_mapping: dict[str, list[int]] = Field(default_factory=dict)
+    default_branch: list[int] = Field(default_factory=list, max_length=MAX_NODES)
 
 
 class ParallelBranch(GeneralNode):
     node_type: Literal["ParallelBranch"] = "ParallelBranch"
     branches: list[int] = Field(default_factory=list, max_length=MAX_NODES)
+
+
+class AllOfNode(DagModel):
+    """A deterministic AND join, with no model-provided slot value."""
+
+    id: int = Field(gt=0, strict=True)
+    predecessors: list[int] = Field(min_length=1, max_length=MAX_NODES)
+    node_type: Literal["AllOfNode"] = "AllOfNode"
+    slot_name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
 
 
 class AnyOfNode(DagModel):
@@ -89,17 +141,17 @@ class AnyOfNode(DagModel):
 
 
 Node = Annotated[
-    GeneralNode | IfElseBranch | ConditionalBranch | ParallelBranch | AnyOfNode,
+    GeneralNode | IfElseBranch | ConditionalBranch | ParallelBranch | AllOfNode | AnyOfNode,
     Field(discriminator="node_type"),
 ]
 
 
 def branch_targets(node: Node) -> set[int] | None:
     if isinstance(node, IfElseBranch):
-        return {target for target in (node.true_branch, node.false_branch) if target is not None}
+        return set(node.true_branch) | set(node.false_branch)
     if isinstance(node, ConditionalBranch):
-        return set(node.branch_mapping.values()) | (
-            {node.default_branch} if node.default_branch is not None else set()
+        return {target for targets in node.branch_mapping.values() for target in targets} | set(
+            node.default_branch
         )
     if isinstance(node, ParallelBranch):
         return set(node.branches)
@@ -107,7 +159,7 @@ def branch_targets(node: Node) -> set[int] | None:
 
 
 class Dag(DagModel):
-    """A reusable template with AND dependencies and explicit AnyOfNode OR joins."""
+    """A reusable template with AND dependencies and explicit local AND/OR joins."""
 
     version: Literal[1] = 1
     applicability: str = ""
@@ -162,8 +214,8 @@ class Dag(DagModel):
             if node.slot_name in slots:
                 raise ValueError(f"Duplicate slot_name: {node.slot_name}")
             slots.add(node.slot_name)
-            if isinstance(node, AnyOfNode) and not node.predecessors:
-                raise ValueError(f"AnyOfNode {key} must have at least one predecessor")
+            if isinstance(node, (AllOfNode, AnyOfNode)) and not node.predecessors:
+                raise ValueError(f"{node.node_type} {key} must have at least one predecessor")
             if len(set(node.predecessors)) != len(node.predecessors):
                 raise ValueError(f"Duplicate predecessors for node {key}")
             missing = set(node.predecessors) - self.nodes.keys()
@@ -176,8 +228,34 @@ class Dag(DagModel):
                 not node.branches or len(node.branches) != len(targets)
             ):
                 raise ValueError(f"Parallel branch {key} must have distinct nonempty targets")
-            if isinstance(node, ConditionalBranch) and not node.branch_mapping:
-                raise ValueError(f"Conditional branch {key} must have choices")
+            if isinstance(node, (IfElseBranch, ConditionalBranch)):
+                groups = (
+                    [node.true_branch, node.false_branch]
+                    if isinstance(node, IfElseBranch)
+                    else [*node.branch_mapping.values(), node.default_branch]
+                )
+                if any(len(group) != len(set(group)) for group in groups):
+                    raise ValueError(f"Duplicate targets in branch {key}")
+            if isinstance(node, GeneralNode):
+                if isinstance(node.slot_provider, TellAgent) and (
+                    not isinstance(node.value_schema, BooleanValueSchema)
+                    or isinstance(node, (IfElseBranch, ConditionalBranch))
+                ):
+                    raise ValueError("TellAgent emits advice, not a model-evaluated value")
+                if isinstance(node, IfElseBranch) and not isinstance(
+                    node.value_schema, BooleanValueSchema
+                ):
+                    raise ValueError(f"Boolean branch {key} requires a boolean value schema")
+                if isinstance(node, ConditionalBranch):
+                    if not isinstance(node.value_schema, EnumValueSchema):
+                        raise ValueError(f"Conditional branch {key} requires an enum value schema")
+                    if not node.branch_mapping and not node.default_branch:
+                        raise ValueError(f"Conditional branch {key} must have a branch")
+                    invalid = set(node.branch_mapping) - node.value_schema.choices.keys()
+                    if invalid:
+                        raise ValueError(
+                            f"Branch {key} uses undeclared enum labels: {sorted(invalid)}"
+                        )
 
         # Kahn's algorithm checks cycles in every connected component.
         indegrees = {key: len(node.predecessors) for key, node in self.nodes.items()}
@@ -226,6 +304,7 @@ class DagAction(DagModel):
     slot_name: str
     provider: SlotProvider
     description: str
+    value_schema: SlotValueSchema = Field(default_factory=BooleanValueSchema)
 
 
 class DagEvidenceRef(DagModel):
@@ -325,7 +404,7 @@ class DagInstance(DagModel):
     instance_id: str = "default"
     experience_uri: str
     dag: Dag
-    slot_values: dict[str, bool | str] = Field(default_factory=dict)
+    slot_values: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
     slot_evidence: dict[str, list[str]] = Field(default_factory=dict)
     executed_nodes: list[int] = Field(default_factory=list)
     current_nodes: list[int] = Field(default_factory=list)
@@ -343,15 +422,14 @@ class DagInstance(DagModel):
             node = by_slot.get(name)
             if node is None:
                 raise ValueError(f"Unknown slot: {name}")
-            if isinstance(node, AnyOfNode):
-                raise ValueError(f"AnyOfNode {name} is evaluated locally, not supplied as a slot")
+            if isinstance(node, (AllOfNode, AnyOfNode)):
+                raise ValueError(
+                    f"{node.node_type} {name} is evaluated locally, not supplied as a slot"
+                )
             if value is None:
                 continue
-            if isinstance(node, ConditionalBranch):
-                valid = isinstance(value, str) and (
-                    value in node.branch_mapping
-                    or (value == DEFAULT_BRANCH_CHOICE and node.default_branch is not None)
-                )
+            if isinstance(node.value_schema, EnumValueSchema):
+                valid = isinstance(value, str) and value in node.value_schema.choices
             else:
                 valid = type(value) is bool
             if not valid:
@@ -370,6 +448,7 @@ class DagInstance(DagModel):
 
     def advance(self) -> tuple[list[DagAction], list[int]]:
         self.dag.validate_graph()
+        self.merge_slot_values(self.slot_values)
         self.state = "running"
         self._active_predecessors = {}
         reached: dict[int, set[int]] = {}
@@ -384,29 +463,28 @@ class DagInstance(DagModel):
             for key in sorted(current):
                 node = self.dag.nodes[key]
                 value = self.slot_values.get(node.slot_name)
-                if isinstance(node, AnyOfNode):
-                    # Reaching this node already proves one of its inputs is satisfied.
+                if isinstance(node, (AllOfNode, AnyOfNode)):
+                    # Reaching a join proves its incoming requirements are satisfied.
                     targets = self.dag.successors(key)
                 elif value is None:
                     continue
+                elif isinstance(node.slot_provider, TellAgent) and value is not True:
+                    continue
                 elif isinstance(node, IfElseBranch):
-                    target = node.true_branch if value else node.false_branch
-                    targets = [] if target is None else [target]
+                    targets = node.true_branch if value else node.false_branch
                 elif isinstance(node, ConditionalBranch):
-                    target = (
-                        node.default_branch
-                        if value == DEFAULT_BRANCH_CHOICE
-                        else node.branch_mapping.get(value)
-                    )
-                    targets = [] if target is None else [target]
+                    targets = node.branch_mapping.get(value, node.default_branch)
                 else:
-                    if value is not True:
-                        continue
-                    targets = (
-                        node.branches
-                        if isinstance(node, ParallelBranch)
-                        else self.dag.successors(key)
-                    )
+                    # False is a known result, not missing information. A plain
+                    # boolean edge still requires True; enum edges require any known label.
+                    if isinstance(node.value_schema, BooleanValueSchema) and value is False:
+                        targets = []
+                    else:
+                        targets = (
+                            node.branches
+                            if isinstance(node, ParallelBranch)
+                            else self.dag.successors(key)
+                        )
                 finished.add(key)
                 candidate_successors.update(targets)
                 for target in targets:
@@ -436,7 +514,7 @@ class DagInstance(DagModel):
         waiting: list[int] = []
         for key in sorted(current):
             node = self.dag.nodes[key]
-            if isinstance(node, AnyOfNode):
+            if isinstance(node, (AllOfNode, AnyOfNode)):
                 continue
             if isinstance(node.slot_provider, Check):
                 waiting.append(key)
@@ -446,6 +524,7 @@ class DagInstance(DagModel):
                         node_id=key,
                         slot_name=node.slot_name,
                         provider=node.slot_provider,
+                        value_schema=node.value_schema,
                         description=node.action_description(),
                     )
                 )
@@ -483,22 +562,19 @@ def _trigger_condition(node: GeneralNode, value: bool | str) -> DagTriggerCondit
     if isinstance(provider, Check):
         description = provider.check_info
     elif isinstance(provider, AskUser):
-        if isinstance(node, ConditionalBranch):
-            description = provider.question
-        elif isinstance(node, IfElseBranch):
-            description = f"The user's answer is affirmative: {provider.question}"
-        else:
-            description = f"The user has supplied the requested information: {provider.question}"
+        description = f"The user's answer to: {provider.question}"
+    elif isinstance(provider, CallTool):
+        description = f"From successful {provider.tool_name} results: {provider.result_question}"
     else:
-        description = f"The tool step has completed successfully: {node.action_description()}"
+        raise ValueError("Advice is not an information condition")
 
-    if isinstance(node, ConditionalBranch):
+    if isinstance(node.value_schema, EnumValueSchema):
         return DagTriggerCondition(
-            description=description,
-            operator="not_in" if value == DEFAULT_BRANCH_CHOICE else "equals",
-            values=list(node.branch_mapping) if value == DEFAULT_BRANCH_CHOICE else [str(value)],
+            description=f"{description} — {node.value_schema.choices[str(value)]}",
+            operator="equals",
+            values=[str(value)],
         )
     return DagTriggerCondition(
         description=description,
-        operator="is_false" if isinstance(node, IfElseBranch) and value is False else "is_true",
+        operator="is_false" if value is False else "is_true",
     )

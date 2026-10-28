@@ -76,6 +76,7 @@ class Tau2Tool(Tool):
 
 def _build_agent(config_path: str | None) -> AgentLoop:
     config = ensure_config(Path(config_path).expanduser() if config_path else None)
+    config.agents.thinking = True
     _init_bot_data(config)
 
     bus = MessageBus()

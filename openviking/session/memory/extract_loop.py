@@ -33,6 +33,7 @@ from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputProtocol,
     create_extraction_output_protocol,
 )
+from openviking.session.memory.extraction_output_protocol.base import ExtractionOutputProtocolError
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.merge_op import FieldType, ImmutableOp, MergeOp, PatchOp
 from openviking.session.memory.page_id_map import ResponsePageIdAllocator
@@ -137,6 +138,7 @@ class ExtractLoop:
         isolation_handler: MemoryIsolationHandler = None,
         thinking: bool = False,
         max_output_tokens: Optional[int] = None,
+        python_edit_mode: str | None = None,
     ):
         """
         Initialize the ExtractLoop.
@@ -150,6 +152,7 @@ class ExtractLoop:
             ctx: Request context
             context_provider: ExtractContextProvider - 必须提供（由 provider 加载 schema）
             thinking: Whether to explicitly enable model thinking for this extraction loop.
+            python_edit_mode: Per-request Python editor override; None uses memory configuration.
             max_output_tokens: Per-call output cap for the extraction LLM. When None, the
                 configured vlm.max_tokens is used, falling back to a value large enough for
                 full memory rewrites so providers do not apply a small server-side default
@@ -162,6 +165,9 @@ class ExtractLoop:
         self.ctx = ctx
         self.context_provider = context_provider
         self.thinking = bool(thinking)
+        if python_edit_mode is not None and python_edit_mode not in ("overwrite", "sed", "edit"):
+            raise ValueError("python_edit_mode must be overwrite, sed or edit")
+        self.python_edit_mode = python_edit_mode
         self.max_output_tokens = max_output_tokens
         # Resolved in run() via _resolve_effective_max_output_tokens(); default to
         # the extraction floor so a direct _call_llm() before run() stays safe.
@@ -242,9 +248,7 @@ class ExtractLoop:
         self._link_enabled = config.memory.link_enabled if config.memory else False
 
         self._resolve_effective_max_output_tokens()
-        edit_repair = EditRepair(
-            self.vlm, thinking=self.thinking, max_output_tokens=self._effective_max_output_tokens
-        )
+        edit_repair = EditRepair(self.vlm, max_output_tokens=self._effective_max_output_tokens)
 
         # 获取 ExtractContext（整个流程复用）
         self._extract_context = self.context_provider.get_extract_context()
@@ -259,7 +263,17 @@ class ExtractLoop:
         )
 
         output_format = getattr(config.memory, "extraction_output_format", "python")
-        self._output_protocol = create_extraction_output_protocol(output_format)
+        self._output_protocol = create_extraction_output_protocol(
+            output_format,
+            python_edit_mode=(
+                self.python_edit_mode
+                if self.python_edit_mode is not None
+                else getattr(config.memory, "python_edit_mode", "overwrite")
+            ),
+        )
+        tracer.set(
+            "memory.extraction.python_edit_mode", getattr(self._output_protocol, "edit_mode", "")
+        )
         self._output_context = ExtractionOutputContext(
             operations_model=self._operations_model,
             schemas=tuple(schemas),
@@ -276,26 +290,12 @@ class ExtractLoop:
             self._operations_model = self._output_context.operations_model
         tracer.set("memory.extraction.output_format", output_format)
 
-        # Build initial messages from provider
-        messages = []
-        reference_rules = self._output_protocol.render_reference_rules(self._output_context)
-        provider_instruction = self._output_protocol.normalize_provider_instruction(
-            self.context_provider.instruction()
-        )
-        output_contract = self._output_protocol.render_contract(self._output_context)
-        messages.append(
-            {
-                "role": "system",
-                "content": f"""
-{provider_instruction}
-{reference_rules}
-## Read Format Rules
-- Memory read functions accept optional `offset` (0-indexed) and `limit` arguments.
-- SDK object fields are shown as plain text.
-{output_contract}
-        """,
-            }
-        )
+        # Build initial messages from provider using the shared request contract.
+        messages = [
+            self._output_protocol.render_system_message(
+                self.context_provider.instruction(), self._output_context
+            )
+        ]
 
         # Pre-fetch context via provider
         self.context_provider.memory_eval_bindings = None
@@ -401,7 +401,7 @@ class ExtractLoop:
                             f"{max_iterations} for provider validation repair"
                         )
                         continue
-                    raise ValueError(
+                    raise ExtractionOutputProtocolError(
                         "Provider operation validation failed after repair: "
                         + json.dumps(provider_errors, ensure_ascii=False)
                     )
@@ -566,7 +566,7 @@ class ExtractLoop:
                         console=True,
                     )
                     break
-                raise RuntimeError(
+                raise ExtractionOutputProtocolError(
                     "Final response could not be parsed as operations "
                     f"after {max_iterations} iterations "
                     f"(failure_kind={failure_kind})"
@@ -1333,7 +1333,10 @@ class ExtractLoop:
                 # print(f'LLM response content: {content}')
                 logger.debug(f"[assistant]\n{content}")
 
-                operations, error = self._output_protocol.parse(content, self._output_context)
+                # Python mode may wait for a bounded sed worker. Keep parsing off the event loop.
+                operations, error = await asyncio.to_thread(
+                    self._output_protocol.parse, content, self._output_context
+                )
 
                 if error is not None:
                     failure_kind = (

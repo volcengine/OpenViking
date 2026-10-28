@@ -53,9 +53,14 @@ _loguru_sink_id: int | None = None
 
 def _warn_log_failure() -> None:
     # Avoid recursive logging and potentially sensitive exception/path contents.
-    print(
-        "[rollout-log] Could not write the per-rollout log; execution continues.", file=sys.stderr
-    )
+    try:
+        print(
+            "[rollout-log] Could not write the per-rollout log; execution continues.",
+            file=sys.stderr,
+        )
+    except OSError:
+        # stderr may be redirected to the same full filesystem as the rollout log.
+        pass
 
 
 def rollout_session_log_path(

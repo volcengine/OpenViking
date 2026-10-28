@@ -12,7 +12,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from benchmark.tau2.common.tau2_env.tau2_environment import Tau2UserSimulatorError
+from benchmark.tau2.common.tau2_env.tau2_environment import (
+    Tau2UserSimulatorError,
+    _tau2_user_stop_marker,
+)
 from benchmark.tau2.train._rollout_helpers import (
     _as_tool_input,
     _case_trial,
@@ -487,6 +490,7 @@ class VikingBotTau2RolloutExecutor:
                     "runtime_id": agent._tau2_dag_runtime.runtime_id,
                     "client_session_key": session_key.model_dump(mode="json"),
                     "events": agent._tau2_dag_runtime.events,
+                    "experience_oids": dict(agent._tau2_dag_runtime.experience_oids),
                 }
                 if getattr(agent, "_tau2_dag_runtime", None)
                 else None,
@@ -561,12 +565,11 @@ def _append_final_answer_for_tau2_evaluation(provider_env: Any, final_content: s
 
 # Tokens tau2's user simulator emits to signal that the conversation should end.
 _TAU2_USER_STOP_TOKENS = ("###STOP###", "Task Terminated")
-_TAU2_USER_TRANSFER_TOKENS = ("###TRANSFER###",)
 
 
 def _tau2_user_reply_terminates(reply: Any) -> bool:
     text = str(reply or "").strip()
-    return text in _TAU2_USER_STOP_TOKENS + _TAU2_USER_TRANSFER_TOKENS + ("###OUT-OF-SCOPE###",)
+    return text == "Task Terminated" or _tau2_user_stop_marker(text) is not None
 
 
 def _is_real_tau2_user_reply(reply: Any) -> bool:
@@ -604,8 +607,8 @@ def _make_tau2_plain_text_router(
         ctx: PlainTextContext,  # type: ignore[valid-type]
     ):
         text = ctx.text
-        # If the assistant text itself contains STOP (unlikely in tau2), treat as final.
-        if any(tok in text for tok in _TAU2_USER_STOP_TOKENS):
+        # Quoting a control marker in an explanation must not end the assistant loop.
+        if text.strip() in _TAU2_USER_STOP_TOKENS:
             return PlainTextFinal(content=text)
         if not ctx.tools.has("communicate_with_user"):
             return PlainTextFinal(content=text)
@@ -686,6 +689,7 @@ def _make_tau2_plain_text_router(
 def _build_agent(config_path: str | None, *, max_iterations: int):
     imports = _vikingbot_imports()
     config = imports["ensure_config"](Path(config_path).expanduser() if config_path else None)
+    config.agents.thinking = True
     imports["_init_bot_data"](config)
     bus = imports["MessageBus"]()
     session_manager = imports["SessionManager"](config.bot_data_path)

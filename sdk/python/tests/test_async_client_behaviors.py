@@ -101,10 +101,10 @@ async def test_async_http_client_runs_deferred_experience_learning(wait):
     fake_http = SimpleNamespace(post=AsyncMock(return_value=object()))
     client._http = fake_http
     client._handle_response = lambda _response: {"applied_count": 1}
-    uris = ["viking://user/u/memories/trajectories/case/a.md"]
 
     result = await client.learn_experiences(
-        trajectory_uris=uris,
+        case_names=["case"],
+        thinking=False,
         max_cases=5,
         retry_failed=True,
         lease_seconds=120,
@@ -115,7 +115,8 @@ async def test_async_http_client_runs_deferred_experience_learning(wait):
     fake_http.post.assert_awaited_once_with(
         "/api/v1/agent-evolution/experiences/learn",
         json={
-            "trajectory_uris": uris,
+            "case_names": ["case"],
+            "thinking": False,
             "max_cases": 5,
             "retry_failed": True,
             "lease_seconds": 120,
@@ -1728,7 +1729,14 @@ async def test_search_advice_mode_does_not_send_session_or_scope_defaults(thresh
     )
     state = [{"role": "user", "content": "Review the total"}]
     result = await client.search(
-        "q", limit=3, options={"mode": "advice", "state": state, "score_threshold": threshold}
+        "q",
+        limit=3,
+        options={
+            "mode": "advice",
+            "experience_oids": {"viking://user/u/memories/experiences/order.md": "a" * 40},
+            "state": state,
+            "score_threshold": threshold,
+        },
     )
     assert result == {"instructions": []}
     client._request.assert_awaited_once_with(
@@ -1738,6 +1746,7 @@ async def test_search_advice_mode_does_not_send_session_or_scope_defaults(thresh
             "query": "q",
             "limit": 3,
             "mode": "advice",
+            "experience_oids": {"viking://user/u/memories/experiences/order.md": "a" * 40},
             "state": state,
             "score_threshold": threshold,
         },
@@ -1754,3 +1763,35 @@ async def test_advice_search_rejects_session_or_scope_arguments(kwargs):
     with pytest.raises(ValueError, match="does not accept"):
         await client.search("q", options={"mode": "advice", "state": []}, **kwargs)
     client._request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_learning_sdk_no_longer_accepts_trajectory_selector():
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    with pytest.raises(TypeError, match="trajectory_uris"):
+        await client.learn_experiences(trajectory_uris=["obsolete"])
+
+
+@pytest.mark.asyncio
+async def test_learning_sdk_omits_unspecified_thinking():
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    client._http = SimpleNamespace(post=AsyncMock(return_value=object()))
+    client._handle_response = lambda _response: {}
+    await client.learn_experiences(case_names=["canonical"])
+    body = client._http.post.await_args.kwargs["json"]
+    assert body["case_names"] == ["canonical"]
+    assert "thinking" not in body
+    assert "trajectory_uris" not in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [None, "overwrite", "sed", "edit"])
+async def test_learning_sdk_serializes_optional_edit_mode(mode):
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    client._http = SimpleNamespace(post=AsyncMock(return_value=object()))
+    client._handle_response = lambda _response: {}
+    await client.learn_experiences(case_names=["canonical"], python_edit_mode=mode)
+    body = client._http.post.await_args.kwargs["json"]
+    assert body.get("python_edit_mode") == mode
+    assert ("python_edit_mode" in body) is (mode is not None)
+    assert "thinking" not in body

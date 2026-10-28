@@ -10,6 +10,7 @@ from typing import Any
 
 from openviking.session.memory.experience.dag import DagTriggerCondition
 from openviking.session.memory.experience.state import MAX_SESSION_STATE_CHARS, bound_session_state
+from openviking.session.memory.experience.version import validate_exp_oid
 from openviking.utils.multimodal import redact_image_data_urls
 
 EXPERIENCE_REMINDER_MARKER = "[Experience Reminder]"
@@ -49,6 +50,7 @@ class Tau2DagExperienceRuntime:
         self.review_tools = set(review_tools or ()) | {"transfer_to_human_agents", "done"}
         self.client: Any = None
         self.events: list[dict[str, Any]] = []
+        self.experience_oids: dict[str, str] = {}
         self.recalls: list[dict[str, Any]] = []
         self._user_messages: list[tuple[str, str]] = []
         self._next_user_message = 0
@@ -74,6 +76,10 @@ class Tau2DagExperienceRuntime:
     def bind_session(self, manager: Any, key: Any) -> None:
         session = manager.get_or_create(key)
         self._delivered = self._delivery_keys(session.metadata)
+        self.experience_oids = {
+            uri: validate_exp_oid(oid)
+            for uri, oid in session.metadata.get("experience_oids", {}).items()
+        }
         self._manager, self._session = manager, session
 
     async def _save(self) -> None:
@@ -82,6 +88,7 @@ class Tau2DagExperienceRuntime:
         session = self._manager.get_or_create(self._session.key)
         keys = self._delivery_keys(session.metadata) | self._delivered
         session.metadata["delivered_experience_advice"] = [list(k) for k in sorted(keys)]
+        session.metadata["experience_oids"] = dict(self.experience_oids)
         await self._manager.save(session)  # Atomic save merges concurrent delivery records.
         self._session = session
         self._delivered.update(self._delivery_keys(session.metadata))
@@ -140,7 +147,16 @@ class Tau2DagExperienceRuntime:
                 from vikingbot.openviking_mount.ov_server import VikingClient
 
                 self.client = await VikingClient.create()
-            result = await self.client.search_advice(state, query=query)
+            result = await self.client.search_advice(
+                state, query=query, experience_oids=dict(self.experience_oids)
+            )
+            pins = dict(self.experience_oids)
+            for item in result.get("experiences", []):
+                uri, oid = item["experience_uri"], validate_exp_oid(item.get("exp_oid"))
+                if pins.setdefault(uri, oid) != oid:
+                    raise ValueError(f"Experience OID changed during rollout: {uri}")
+            self._dirty = self._dirty or pins != self.experience_oids
+            self.experience_oids = pins
             self.events.extend(
                 {**item, "decision_state": state} for item in result.get("experiences", [])
             )
@@ -164,6 +180,8 @@ class Tau2DagExperienceRuntime:
                 key = (item["experience_uri"], item["slot_name"], text)
                 if not all(isinstance(value, str) and value for value in key):
                     raise ValueError("Advice requires a URI, stable slot and nonempty instruction")
+                if item["experience_uri"] not in self.experience_oids:
+                    raise ValueError("Advice has no recorded Experience snapshot")
                 if key in seen:
                     continue
                 seen.add(key)
@@ -227,6 +245,7 @@ class Tau2DagExperienceRuntime:
                 {
                     "experience_uri": uri,
                     "event": "reminder_delivered",
+                    "exp_oid": self.experience_oids[uri],
                     "delivered_advice": [
                         {k: item[k] for k in ("slot_name", "instruction", "provider_type")}
                         for item in instructions

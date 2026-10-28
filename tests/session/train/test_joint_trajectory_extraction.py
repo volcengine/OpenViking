@@ -46,12 +46,16 @@ def context(setup):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("output_format", ["python", "json"])
+@pytest.mark.parametrize("thinking", [False, True])
+@pytest.mark.parametrize("override", [None, False, True])
+@pytest.mark.parametrize("edit_mode", [None, "overwrite", "sed", "edit"])
 async def test_one_joint_request_creates_exactly_one_correctly_bound_trajectory_per_case(
-    setup_observation, monkeypatch, output_format
+    setup_observation, monkeypatch, output_format, thinking, override, edit_mode
 ):
     from openviking_cli.utils.config import get_openviking_config
 
     monkeypatch.setattr(get_openviking_config().memory, "extraction_output_format", output_format)
+    monkeypatch.setattr(get_openviking_config().memory, "trajectory_experience_thinking", thinking)
     fs, _, model, analyzer, _, _ = setup_observation
     inputs = rollouts("case_a", "case_b")
     response = program("case_b", "case_a")  # Binding is by Case name, not output order.
@@ -73,9 +77,19 @@ async def test_one_joint_request_creates_exactly_one_correctly_bound_trajectory_
         )
     model.get_completion_async.return_value = response
     fs.ls = AsyncMock(side_effect=AssertionError("Creation must not scan trajectory history"))
-    results = await analyzer.analyze_many(inputs, context(setup_observation))
+    request_context = context(setup_observation)
+    request_context.thinking = override
+    request_context.python_edit_mode = edit_mode
+    results = await analyzer.analyze_many(inputs, request_context)
     model.get_completion_async.assert_awaited_once()
+    assert model.get_completion_async.await_args.kwargs["thinking"] is (
+        thinking if override is None else override
+    )
+    assert get_openviking_config().memory.trajectory_experience_thinking is thinking
     request = model.get_completion_async.await_args.kwargs["messages"]
+    if output_format == "python":
+        expected_mode = edit_mode or get_openviking_config().memory.python_edit_mode
+        assert ("### obj.field.sed(script)" in request[0]["content"]) is (expected_mode == "sed")
     payload = next(
         json.loads(m["content"]) for m in request if m["content"].startswith('{"cases":')
     )

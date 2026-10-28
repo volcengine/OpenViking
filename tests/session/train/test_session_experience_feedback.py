@@ -12,15 +12,18 @@ from test_case_experience_pipeline import observe, trajectory_program
 from test_case_experience_pipeline import setup_observation as setup_observation
 from test_gradient_estimator_component import ROOT, analysis
 
-from openviking.session.memory.dataclass import MemoryFile
+from openviking.session.memory.dataclass import MemoryFile, ResolvedOperation, ResolvedOperations
 from openviking.session.memory.experience.experience_context import AgentExperienceContextProvider
+from openviking.session.memory.experience.feedback import record_experience_feedback_stats
+from openviking.session.memory.memory_type_registry import get_default_registry
+from openviking.session.memory.memory_updater import MemoryUpdater
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.train import ExperienceGradientContext, ExperienceGradientEstimator
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.config.memory_config import ActionFeedbackConfig
 
 URI = f"{ROOT}/payment_review.md"
-SOURCE = 'dag = workflow("review")\nready = check("Payment needed")\nhint = tell("Review payment scope")\nready.then(hint)'
+SOURCE = 'dag = workflow("review")\nready = check("Payment needed")\nhint = tell("Review payment scope")\nready.if_true(hint)'
 
 
 def prepare(fs, *, second=False):
@@ -56,10 +59,10 @@ def prepare(fs, *, second=False):
     return run
 
 
-def program(alias="A1", *, second=False):
+def program(slot="hint", *, second=False):
     scores = [
         {
-            "id": alias,
+            "slot_name": slot,
             "score": 1,
             "evidence": "The agent corrected the payment scope after this reminder.",
         }
@@ -67,12 +70,13 @@ def program(alias="A1", *, second=False):
     if second:
         scores.append(
             {
-                "id": "A2",
+                "slot_name": "other",
                 "score": -1,
                 "evidence": "The proposed check was already completed before injection.",
             }
         )
-    return trajectory_program().replace(
+    scores = [{"experience_uri": URI, "actions": scores}]
+    return trajectory_program(case_name="payment_review").replace(
         "steps=", f"action_scores={yaml.safe_dump(scores)!r}, steps=", 1
     )
 
@@ -95,40 +99,60 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
     model.get_completion_async.return_value = program(second=True)
     await observe(analyzer, run, policies, context)
     trajectory = run.trajectories[0]
-    assert [x["score"] for x in trajectory.metadata["action_scores"]] == [1, -1]
-    assert trajectory.metadata["action_score_sources"] == {
-        "A1": {"experience_uri": URI, "slot_name": "hint", "instruction": "Review payment scope"},
-        "A2": {
-            "experience_uri": URI,
-            "slot_name": "other",
-            "instruction": "Repeat an already completed check",
-        },
-    }
+    assert [x["score"] for x in trajectory.metadata["action_scores"][0]["actions"]] == [1, -1]
+    assert "action_score_sources" not in trajectory.metadata
+    assert trajectory.metadata["action_scores"][0]["experience_uri"] == URI
+    assert [x["slot_name"] for x in trajectory.metadata["action_scores"][0]["actions"]] == [
+        "hint",
+        "other",
+    ]
+    assert all(
+        "instruction" not in item and "id" not in item
+        for item in trajectory.metadata["action_scores"][0]["actions"]
+    )
     header = yaml.safe_load(trajectory.content.split("```yaml\n", 1)[1].split("\n```", 1)[0])
     assert "action_scores" not in header and "action_score_sources" not in header
     payloads = [
         json.loads(m["content"])
         for m in model.get_completion_async.call_args.kwargs["messages"]
-        if isinstance(m.get("content"), str) and m["content"].startswith('{"case":')
+        if isinstance(m.get("content"), str) and m["content"].startswith('{"cases":')
     ]
-    assert [x["id"] for x in payloads[0]["injected_actions"]] == ["A1", "A2"]
+    group = payloads[0]["cases"][0]["injected_actions"][0]
+    assert group["experience_uri"] == URI
+    assert group["actions"] == [
+        {"slot_name": "hint", "instructions": ["Review payment scope"]},
+        {"slot_name": "other", "instructions": ["Repeat an already completed check"]},
+    ]
     extraction_prompt = " ".join(
         m["content"]
         for m in model.get_completion_async.call_args.kwargs["messages"]
         if isinstance(m.get("content"), str)
     )
+    extraction_prompt = " ".join(extraction_prompt.split())
     for rule in (
         "user's current valid goal, not the action's own demands",
-        "Following the reminder alone is not evidence of help",
-        "Use -1 only for evidenced side effects",
-        "Non-adoption or inapplicability alone does not justify a score",
-        "If both benefit and side effects are supported, use -1 and describe both",
+        "Use 1 only when evidence links the action to an achieved user goal or a passed criterion",
+        "Use -1 only when evidence links the action to a failed criterion or a blocked user goal",
+        "If both positive and negative contributions are supported, use -1 and describe both",
+        "action clause -> influenced decision -> outcome or criterion result",
+        "Verify actual changes, not merely fields included in an update",
+        "Treat advice as a claim to verify, not as policy",
+        "Check applied clauses against user requests, policy and tool facts",
+        "including each restriction's conditions and scope",
+        "If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal",
+        "count this negative contribution even when other causes also explain failure",
+        "Sequence alone is not causation",
+        "Use concrete evaluation results when available",
+        "Following advice, tool success or the overall task result alone does not justify a score",
+        "Neither does non-adoption or inapplicability",
+        "If neither contribution is supported, omit score and explain why",
+        "Never output score 0 or null",
     ):
-        assert rule in extraction_prompt
-    persisted = fs.files[URI]
-    await observe(analyzer, run, policies, context)
+        assert extraction_prompt.count(rule) == 1
+    assert "using the action_scores field rules; keep steps factual" in extraction_prompt
+    assert "Use 1 for supported user-goal benefit" not in extraction_prompt
+    assert "Use -1 only for evidenced side effects" not in extraction_prompt
     model.get_completion_async.assert_awaited_once()
-    assert fs.files[URI] == persisted
     state = feedback(fs)
     assert state["actions"]["hint"]["useful_count"] == 1
     assert state["actions"]["other"]["not_useful_count"] == 1
@@ -137,10 +161,29 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
     expected_source = SOURCE
     if updated_instruction:
         experience = MemoryFileUtils.read(fs.files[URI], uri=URI)
-        experience.content = experience.content.replace(
-            "Review payment scope", "Confirm payment scope"
+        updated_source = experience.content.replace("Review payment scope", "Confirm payment scope")
+        updater = MemoryUpdater(registry=get_default_registry())
+        updater._viking_fs = fs
+        updater._vectorize_memories = AsyncMock(return_value=0)
+        updater.generate_overview = AsyncMock()
+        updater._sync_resource_refs_for_result = AsyncMock()
+        result = await updater.apply_operations(
+            ResolvedOperations(
+                upsert_operations=[
+                    ResolvedOperation(
+                        memory_type="experiences",
+                        uris=[URI],
+                        memory_fields={"content": updated_source},
+                    )
+                ],
+                delete_file_contents=[],
+                errors=[],
+            ),
+            ctx,
         )
-        fs.files[URI] = MemoryFileUtils.write(experience)
+        assert not result.errors
+        del state["actions"]["hint"]
+        assert feedback(fs) == state
         expected_source = SOURCE.replace("Review payment scope", "Confirm payment scope")
 
     # Exercise the actual exp request, including configured feedback thresholds.
@@ -169,9 +212,13 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
     )
     if min_samples == 1:
         assert "## action_feedback (system-owned, read-only)" in existing
-        assert "### unchanged\n\n- hint: positive 100.0% (1/1)" in existing
+        if updated_instruction:
+            assert "hint: positive" not in existing
+            assert "The agent corrected the payment scope" not in existing
+        else:
+            assert "### unchanged\n\n- hint: positive 100.0% (1/1)" in existing
+            assert "The agent corrected the payment scope" in existing
         assert "### revise\n\n- other: negative 100.0% (1/1)" in existing
-        assert "The agent corrected the payment scope" in existing
         assert (
             "proposed check was already completed" in existing
         )  # Historical negatives are reused.
@@ -190,10 +237,11 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
         existing.count("Confirm payment scope" if updated_instruction else "Review payment scope")
         == 1
     )
-    assert feedback(fs) == state  # Rendering and action text edits never reset counters.
+    assert feedback(fs) == state  # Rendering itself does not change the retained counters.
     update_prompt = " ".join(" ".join(m.get("content", "") for m in messages).split())
     for rule in (
-        "accumulates model assessments by slot_name across instruction changes and scoring",
+        "aggregates model assessments by slot_name, not causal proof",
+        "Counts and evidence reset when that action's instruction changes",
         "unchanged: do not delete, rename or rewrite these actions, or change when they trigger",
         "revise: check negative evidence against user intent and source steps",
         "while preserving supported benefits",
@@ -206,24 +254,35 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad", ["unknown_alias", "malformed", "zero", "null"])
+@pytest.mark.parametrize("bad", ["unknown_slot", "malformed", "zero", "null"])
 async def test_unusable_scores_do_not_retry_or_block_trajectory(setup_observation, bad):
     fs, ctx, model, analyzer, context, policies = setup_observation
     run = prepare(fs)
-    text = program("A999")
-    if bad != "unknown_alias":
+    text = program("unknown_slot")
+    if bad != "unknown_slot":
         value = (
             "bad yaml: ["
             if bad == "malformed"
-            else [{"id": "A1", "score": 0 if bad == "zero" else None, "evidence": "Uncertain."}]
+            else [
+                {
+                    "experience_uri": URI,
+                    "actions": [
+                        {
+                            "slot_name": "hint",
+                            "score": 0 if bad == "zero" else None,
+                            "evidence": "Uncertain.",
+                        }
+                    ],
+                }
+            ]
         )
-        text = trajectory_program().replace(
+        text = trajectory_program(case_name="payment_review").replace(
             "steps=", f"action_scores={yaml.safe_dump(value)!r}, steps=", 1
         )
     model.get_completion_async.return_value = text
     await observe(analyzer, run, policies, context)
     model.get_completion_async.assert_awaited_once()
-    assert "score" not in run.trajectories[0].metadata["action_scores"][0]
+    assert "score" not in run.trajectories[0].metadata["action_scores"][0]["actions"][0]
     item = feedback(fs)["actions"]["hint"]
     assert item["unscored_count"] == 1 and item["not_useful_count"] == item["useful_count"] == 0
 
@@ -248,8 +307,13 @@ async def test_feedback_retry_reuses_persisted_trajectory_after_failed_write(
     monkeypatch.setattr(fs, "write_file", fail_once)
     with pytest.raises(RuntimeError, match="feedback update failed"):
         await observe(analyzer, run, policies, context)
-    assert any("/trajectories/" in uri for uri in fs.files)
-    await observe(analyzer, run, policies, context)
+    from openviking.session.memory.memory_type_registry import get_default_registry
+
+    trajectory_uri = next(uri for uri in fs.files if "/trajectories/" in uri)
+    persisted = MemoryFileUtils.read(fs.files[trajectory_uri], uri=trajectory_uri)
+    await record_experience_feedback_stats(
+        persisted, registry=get_default_registry(), viking_fs=fs, ctx=ctx
+    )
     model.get_completion_async.assert_awaited_once()
     assert feedback(fs)["actions"]["hint"]["useful_count"] == 1
 
@@ -260,9 +324,12 @@ def test_action_feedback_examples_cover_benefit_harm_and_no_effect():
 
     schema = get_default_registry().get("trajectories")
     description = next(f.description for f in schema.fields if f.name == "action_scores")
-    marker = "Examples (use supplied IDs and actual evidence):"
+    marker = "Example (use the supplied Experience URI, slot names and actual evidence):"
     assert marker in description
-    examples = yaml.safe_load(description.split(marker, 1)[1])
+    groups = yaml.safe_load(description.split(marker, 1)[1])
+    assert groups[0]["experience_uri"] == "<supplied experience_uri>"
+    examples = groups[0]["actions"]
+    assert all("slot_name" in item and "id" not in item for item in examples)
     assert [x.get("score") for x in examples] == [1, -1, None]
     assert "corrected" in examples[0]["evidence"]
     assert "unwanted paid step" in examples[1]["evidence"]

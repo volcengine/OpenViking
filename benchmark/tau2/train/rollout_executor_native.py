@@ -12,6 +12,7 @@ from typing import Any
 from benchmark.tau2.common.tau2_env.tau2_environment import (
     Tau2UserSimulatorError,
     _install_tau2_litellm_rate_limit_retry,
+    _tau2_llm_args_with_thinking,
 )
 from benchmark.tau2.train._rollout_helpers import (
     _as_tool_input,
@@ -27,6 +28,8 @@ from benchmark.tau2.train._rollout_helpers import (
     _tau2_evaluation as _tau2_evaluation_helper,
 )
 from openviking.message import Message, TextPart, ToolPart
+from openviking.session.memory.experience.version import committed_exp_oid, validate_exp_oid
+from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.train import (
     Case,
     ExecutionContext,
@@ -272,6 +275,7 @@ class NativeTau2RolloutExecutor:
                 "user_cost": getattr(simulation, "user_cost", None),
                 "tools_used": _tool_usage_from_simulation(simulation),
                 "memory": memory_context,
+                "experience_execution": _experience_execution_from_simulation(simulation),
                 "memory_enabled": self.memory_enabled,
                 "retrieval_mode": self.retrieval_mode if self.memory_enabled else None,
                 "search_uri": self.search_uri if self.memory_enabled else None,
@@ -331,7 +335,12 @@ def _resolve_llm_runtime_config(
     llm_args_agent.update(dict(executor.agent_llm_args or {}))
     llm_args_user = deepcopy(DEFAULT_LLM_ARGS_USER or {})
     llm_args_user.update(dict(executor.user_llm_args or {}))
-    return llm_agent, llm_args_agent, llm_user, llm_args_user
+    return (
+        llm_agent,
+        _tau2_llm_args_with_thinking(llm_args_agent, enabled=True),
+        llm_user,
+        _tau2_llm_args_with_thinking(llm_args_user, enabled=True),
+    )
 
 
 def _first_non_empty(*values: Any, name: str) -> str:
@@ -396,6 +405,8 @@ def _register_native_memory_agent(executor: NativeTau2RolloutExecutor) -> str:
             executor_config = self._executor
             state = super().get_init_state(message_history)
             self._openviking_memory_contexts: list[str] = []
+            self._experience_oids: dict[str, str] = {}
+            self._experience_execution: dict[str, dict[str, str]] = {}
             if executor_config.scope_prompt:
                 state.system_messages.append(
                     SystemMessage(role="system", content=executor_config.scope_prompt)
@@ -453,7 +464,9 @@ def _register_native_memory_agent(executor: NativeTau2RolloutExecutor) -> str:
                 injected_chars_used = 0
                 for index, match in enumerate(deduped_memories, 1):
                     uri = getattr(match, "uri", "")
-                    text, read_error = _read_memory_text(client, match)
+                    text, read_error = _read_memory_text(
+                        client, match, experience_oids=self._experience_oids
+                    )
                     clean_text = text.strip()
                     block_text = f"Memory {index} ({uri}):\n{clean_text}" if clean_text else ""
                     block_chars = len(block_text)
@@ -477,6 +490,10 @@ def _register_native_memory_agent(executor: NativeTau2RolloutExecutor) -> str:
                     if injected:
                         injected_chars_used += block_chars
                         injected_uris.add(uri)
+                        if uri in self._experience_oids:
+                            self._experience_execution[uri] = {
+                                "exp_oid": self._experience_oids[uri]
+                            }
                     row = {
                         "uri": uri,
                         "score": getattr(match, "score", None),
@@ -626,6 +643,7 @@ def _register_native_memory_agent(executor: NativeTau2RolloutExecutor) -> str:
             if contexts:
                 raw_data = dict(getattr(assistant_message, "raw_data", None) or {})
                 raw_data["openviking_memory_context"] = "\n\n".join(contexts)
+                raw_data["experience_execution"] = dict(self._experience_execution)
                 assistant_message.raw_data = raw_data
             state.messages.append(assistant_message)
             return assistant_message, state
@@ -676,7 +694,24 @@ def _client(executor: NativeTau2RolloutExecutor):
     return client
 
 
-def _read_memory_text(client: Any, match: Any) -> tuple[str, str | None]:
+def _read_memory_text(
+    client: Any, match: Any, *, experience_oids: dict[str, str]
+) -> tuple[str, str | None]:
+    uri = getattr(match, "uri", "")
+    if "/memories/experiences/" in uri:
+        try:
+            oid = experience_oids.get(uri)
+            if oid is None:
+                snapshot = client.snapshot.commit(
+                    message="Snapshot experience for execution", paths=[uri]
+                )
+                oid = committed_exp_oid(snapshot)
+            raw = client.snapshot.show(oid, path=uri)["bytes"]
+            experience_oids[uri] = oid
+            return MemoryFileUtils.read(raw.decode("utf-8"), uri=uri).plain_content(), None
+        except Exception as exc:
+            # Never inject unversioned abstract/live content after a snapshot failure.
+            return "", f"{type(exc).__name__}: {exc}"
     try:
         return client.read(getattr(match, "uri", "")), None
     except Exception as exc:
@@ -920,6 +955,19 @@ def _tool_usage_from_simulation(simulation: Any) -> list[dict[str, Any]]:
                 row["result"] = getattr(message, "content", None)
                 row["error"] = bool(getattr(message, "error", False))
     return usages
+
+
+def _experience_execution_from_simulation(simulation: Any) -> dict[str, dict[str, str]]:
+    execution: dict[str, dict[str, str]] = {}
+    for message in simulation.messages:
+        for uri, snapshot in (
+            (getattr(message, "raw_data", None) or {}).get("experience_execution", {}).items()
+        ):
+            oid = validate_exp_oid(snapshot.get("exp_oid"))
+            if uri in execution and execution[uri]["exp_oid"] != oid:
+                raise ValueError(f"Experience OID changed during rollout: {uri}")
+            execution[uri] = {"exp_oid": oid}
+    return execution
 
 
 def _memory_context_from_simulation(simulation: Any) -> str | None:

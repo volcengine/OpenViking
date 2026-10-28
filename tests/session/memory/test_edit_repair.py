@@ -40,7 +40,7 @@ def reply(search="old reminder", replace="new reminder", *, edit_index=0):
 def repairer(response):
     response = json.dumps(response) if isinstance(response, dict) else response
     model = SimpleNamespace(get_completion_async=AsyncMock(return_value=response))
-    return EditRepair(model, thinking=True, max_output_tokens=4096), model
+    return EditRepair(model, max_output_tokens=4096), model
 
 
 def broken():
@@ -60,11 +60,11 @@ async def test_isolated_json_repairs_both_strings_and_preserves_plan():
     source = (
         'dag = workflow("review")\n# 17. No duplicate DOB collection\n'
         'condition = check("""DOB already available""")\n'
-        'reminder = tell("""Use existing DOB""")\ncondition.then(reminder)'
+        'reminder = tell("""Use existing DOB""")\ncondition.if_true(reminder)'
     )
     bad_old = source.replace("# 17.", "#17.").replace('"""', '"')
     bad_new = bad_old + '\nextra = tell("first line\nsecond line")'
-    anchor = "condition.then(reminder)"
+    anchor = "condition.if_true(reminder)"
     corrected_new = anchor + '\nextra = tell("""first line\nsecond line""")'
     op = operation(patch(bad_old, bad_new), file(source))
     op.memory_fields["execution_count"] = 1
@@ -88,7 +88,7 @@ async def test_isolated_json_repairs_both_strings_and_preserves_plan():
     assert compile_dag(text)
     request = model.get_completion_async.await_args.kwargs
     assert request["tools"] == [] and request["tool_choice"] is None
-    assert request["thinking"] is True and request["max_tokens"] == 4096
+    assert request["thinking"] is False and request["max_tokens"] == 4096
     assert len(request["messages"]) == 2
     payload = json.loads(request["messages"][1]["content"])
     assert payload["targets"][0]["original_text"] == source
@@ -300,8 +300,9 @@ async def test_non_content_field_is_validated_by_its_gate():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("output_format", ["python", "json"])
+@pytest.mark.parametrize("thinking", [False, True])
 async def test_extract_loop_does_not_replay_sdk_or_include_learning_context(
-    monkeypatch, output_format
+    monkeypatch, output_format, thinking
 ):
     bad = 'experience.content.edit(search="missing reminder", replace="new reminder")\nsdk.commit()'
     if output_format == "json":
@@ -319,12 +320,18 @@ async def test_extract_loop_does_not_replay_sdk_or_include_learning_context(
     extraction, model, fs = extraction_case(
         monkeypatch, [bad, json.dumps(reply())], output_format=output_format
     )
-    extraction.thinking = True
+    from openviking_cli.utils.config import get_openviking_config
+
+    monkeypatch.setattr(
+        get_openviking_config().memory, "trajectory_experience_thinking", True, raising=False
+    )
+    extraction.thinking = thinking
     extraction.max_output_tokens = 5678
     result, _ = await extraction.run()
     assert model.get_completion_async.await_count == 2
     initial, repaired = [call.kwargs for call in model.get_completion_async.await_args_list]
-    assert repaired["thinking"] == initial["thinking"] is True
+    assert initial["thinking"] is thinking
+    assert repaired["thinking"] is False
     assert repaired["max_tokens"] == initial["max_tokens"] == 5678
     assert len(repaired["messages"]) == 2
     payload = repaired["messages"][1]["content"]
@@ -501,6 +508,9 @@ async def test_main_loop_fallback_rebuilds_case_counter_delta_instead_of_accumul
     extraction, model, files, fs, ctx, reg, memories = selection_loop(
         monkeypatch, output_format="python", execution_count=7
     )
+    from openviking_cli.utils.config import get_openviking_config
+
+    monkeypatch.setattr(get_openviking_config().memory, "python_edit_mode", "edit")
     counter = "second.update(execution_count=1)\n"
     bad = (
         counter

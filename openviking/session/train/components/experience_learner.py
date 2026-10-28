@@ -29,6 +29,8 @@ class RemoteExperienceLearner:
     timeout_seconds: float | None = None
     show_progress: bool = False
     event_recorder: Any | None = None
+    thinking: bool | None = None
+    python_edit_mode: str | None = None
 
     def __post_init__(self) -> None:
         if self.poll_interval_seconds <= 0:
@@ -57,6 +59,15 @@ class RemoteExperienceLearner:
                 if not item.get("error")
                 for uri in item.get("trajectory_uris", [])
                 if uri
+            )
+        )
+        case_names = list(
+            dict.fromkeys(
+                name
+                for item in commits
+                if not item.get("error")
+                for name in item.get("case_names", [])
+                if name
             )
         )
         execution_metadata = dict(getattr(context, "execution_metadata", {}) or {})
@@ -98,24 +109,25 @@ class RemoteExperienceLearner:
                 **progress,
             )
 
-        # URIs notify the server which canonical Cases have work. It consumes both
-        # old and new pending records in those inboxes, not only these URI entries.
-        # No notifications must still not trigger a global scan of unrelated Cases.
-        if trajectory_uris:
+        # Only notify actual canonical Cases. An empty selection must not become
+        # an unfiltered request, and rollout/task names are not memory Case names.
+        if case_names:
             print(
                 "[EXPERIENCE_LEARN_START] Consuming Case inboxes triggered by "
-                f"{len(trajectory_uris)} Trajectories",
+                f"{len(case_names)} Cases",
                 flush=True,
             )
             await self._record_learning_event(
                 "experience_learn_start",
                 execution_metadata=execution_metadata,
-                trigger_trajectory_count=len(trajectory_uris),
+                trigger_case_count=len(case_names),
                 selection_mode="case_inbox",
             )
             try:
                 submission = await self.client.learn_experiences(
-                    trajectory_uris=trajectory_uris,
+                    case_names=case_names,
+                    thinking=self.thinking,
+                    python_edit_mode=self.python_edit_mode,
                     # Use the API's Case limit, not rollout names: one Session can
                     # produce Trajectories for multiple canonical Cases.
                     max_cases=1000,
@@ -178,7 +190,7 @@ class RemoteExperienceLearner:
                 if printer is not None:
                     printer.finish()
                 learning["task_id"] = task_id
-                learning["trigger_trajectory_count"] = len(trajectory_uris)
+                learning["trigger_case_count"] = len(case_names)
                 learning["selection_mode"] = "case_inbox"
                 await self._record_learning_event(
                     "experience_learn_done",
@@ -189,7 +201,7 @@ class RemoteExperienceLearner:
                         for key in (
                             "case_count",
                             "trajectory_count",
-                            "trigger_trajectory_count",
+                            "trigger_case_count",
                             "selection_mode",
                             "applied_count",
                             "no_op_count",
@@ -230,6 +242,7 @@ class RemoteExperienceLearner:
             "commit_results": commits,
             "commit_summary": summarize_session_commits(commits),
             "trajectory_uris": trajectory_uris,
+            "case_names": case_names,
             "experience_learning": learning,
         }
         return RolloutTrainingResult(

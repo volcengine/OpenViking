@@ -25,10 +25,13 @@ fields:
       There are two Python layers: the final reply is a write-only memory SDK program, while
       this content field is a string containing one complete, standalone DAG program.
       DAG source belongs only inside the content string, never at the top level of the reply.
-      Use triple-single-quoted strings for outer SDK text arguments and triple-double-quoted
-      strings for new text literals inside the DAG.
+      Outer SDK string arguments use triple-single quotes. Inside the DAG, every newly written
+      string literal must use double quotes: "..." for single-line text, or """...""" only for
+      genuinely multiline text. Do not use single-quoted or triple-single-quoted DAG literals.
+      Preserve existing source text verbatim; do not change its quotes to match
+      this generation convention.
       Inside the string, do NOT include Markdown or DAG JSON. The stored source must rebuild
-      the DAG from an empty graph: start with `dag = workflow("""...""")` and include every node
+      the DAG from an empty graph: start with `dag = workflow("...")` and include every node
       that the final DAG needs. After applying any edits, the stored result must still be a
       complete valid DAG; preserve unaffected rules, node names, and relationships.
       Experience semantics:
@@ -56,38 +59,44 @@ fields:
         A successful comparison alone does not authorize overriding an explicit source rule.
       New Experience DAGs use only these node factories. The Python variable is the stable slot
       name:
-      - check("""one observable condition in the current conversation or tool evidence""")
-      - ask("""one specific question for information needed from the user""")
-      - call("tool_name", """guidance for arguments using the current context""")
-      - choose("""one classification question about the current context""")
+      - check("one observable condition in the current conversation or tool evidence")
+      - ask("one yes/no question to answer from the user's reply")
+      - call("tool_name", "argument guidance", result="one question about the successful tool result")
+      - all_of(node_a, node_b, ...): a local AND join over distinct node variables, not a question
       - any_of(node_a, node_b, ...): a local OR join over distinct node variables, not a question
-      - tell("""one focused correction or verification reminder to inject into the agent context""")
+      - tell("one focused correction or verification reminder to inject into the agent context")
       Select node types by the evidenced correction, not to include every available type.
       A simple check -> tell graph is sufficient for a single reminder.
       Missing user information belongs in ask; an independent necessary tool step belongs in
-      call; mutually exclusive alternatives belong in choose.
+      call. Independently, each information node has a result type: boolean by default, or
+      enum with `choices={"label": "meaning", ...}`. This keyword is shared by check, ask and call.
+      For example, `check("Which cabin does the current booking have?", choices={"economy": "Economy cabin", "business": "Business cabin"})`.
+      Boolean values answer the node's question; tool success alone is not True, and user
+      refusal can be a valid False. Missing evidence is unknown (omitted), never False.
       Do not repeat questions or tool calls already satisfied by current evidence. When stages are needed, represent them as nodes rather than hiding
       them inside a tell. Keep each tell local; do not pack a multi-step procedure into its text.
       Use `ask(...)` and `call(...)` only for information or tool steps supported by the Session
-      evidence. The runtime checks their completion from user replies or successful tool results;
-      incomplete nodes may be returned as suggestions to the agent, not executed by the DAG.
+      evidence. The runtime extracts the declared value from user replies or successful tool results;
+      nodes without a value may be returned as suggestions, not executed by the DAG.
+      A call must specify `result=...`: what to determine from its result, not merely whether it ran.
       Tool names must come from the supplied tool evidence; describe arguments using current
       context rather than copying concrete entity IDs.
       Preserve supported `ask(...)` and `call(...)` nodes when updating an Experience; remove
       obsolete or unsupported steps instead of copying an entire observed workflow.
       Condition rules:
-      - Each `check(...)` is a trigger predicate, not an instruction. It must be directly
-        decidable from the supplied user messages, assistant messages, or tool results.
+      - Each `check(...)` evaluates one atomic Boolean fact or one enum classification, not an instruction.
+        Ground it in the supplied user messages, assistant messages or tool results.
+        Split independently decidable conditions into separate nodes; express their logic with
+        all_of/any_of and if_true/if_false branches, not inside the question text.
       - Trigger the reminder as soon as its situation is recognizable. A trigger describes why
         the reminder applies, not whether the agent has already completed the work requested by
         the reminder. Do not make facts such as "all records have been retrieved", "the total has
         been calculated", or "the write is about to run" predecessors of a reminder that tells
         the agent to retrieve, calculate, or prepare before writing.
-      - State the applicability boundary explicitly. Split independent conditions into separate
-        check nodes.
+      - State the applicability boundary explicitly.
       - Conditions describe evidence that already exists, never future steps that the agent is
         expected to perform. Unknown evidence leaves the reminder inactive.
-      - Use `choose(...)` for mutually exclusive cases supported by the current context.
+      - Use an enum result for mutually exclusive cases supported by the node's information source.
         Use separate `check(...)` nodes for independent needs that can coexist; do not force
         them into a single choice.
       Reminder rules:
@@ -111,12 +120,12 @@ fields:
         entity IDs into a condition or reminder, even if the same ID appears in every Trajectory
         or in the canonical Case. Refer to the entity by its role in the current request.
       Relationship methods use node object variables, never IDs:
-      - source.then(target1, target2) creates one-to-many fan-out.
-      - condition.if_true(target), condition.if_false(target) define boolean branches.
-      - selector.case("label", target) routes a `choose(...)` node to a named case.
-      - selector.default(target) optionally routes an explicitly identified alternative outside
-        the declared labels, never for missing or uncertain evidence.
-      - A `choose(...)` node uses case/default relations, not then/if_true/if_false.
+      - condition.if_true(target1, target2, ...), condition.if_false(target1, target2, ...) route a boolean result from any information source.
+      - selector.case("label", target1, target2, ...) routes a declared enum value to one or more successors.
+      - selector.default(target1, target2, ...) routes known declared values without a case edge, never unknown information.
+      - all_of, any_of and tell use if_true(target1, target2, ...) for their deterministic continuation: the join was satisfied or this evaluation emitted the reminder. This is not proof that the agent followed the reminder, and no model question is added.
+      - Every branch may fan out; repeated branch calls may add distinct targets. Duplicate targets within the same branch are rejected.
+      - Result type is declared independently of edges; boolean edges cannot be used on enum results.
       A boolean branch may route to different reminders, and an omitted branch terminates without
       a reminder. Declare all node variables before relation calls. Every program needs exactly one
       `dag = workflow(...)` assignment. The compiler generates internal node IDs and reverse
@@ -125,25 +134,25 @@ fields:
       No imports, loops, functions, arbitrary method calls, attribute access, expressions
       or real tool execution.
       Graphs must be acyclic and nonempty (a single node is allowed), with at most 256 nodes.
-      Ordinary predecessors have AND semantics: a node waits until every incoming requirement is
-      satisfied. For example, multiple `.then(reminder)` edges require all their predecessors, not just one.
-      Use `either = any_of(a, b)` followed by `either.then(reminder)` when either input is sufficient.
-      Adding another `.then(reminder)` edge adds a requirement; it does not add an alternative trigger.
-      For `(a OR b) AND confirmed`, connect both `either` and `confirmed` to the reminder.
-      any_of is computed locally from currently reachable, satisfied inputs, without a model call.
-      False or unknown checks do not satisfy it. It is not a slot to ask, fill, or emit as advice.
-      any_of accepts existing distinct node variables, including other any_of joins, and uses then
-      for its successors. To join alternative branch paths, combine their path nodes, not the selector.
-      Keep ordinary independent guidance separate; do not add OR joins merely to use every node type.
+      Do not connect multiple conditions directly to an ordinary node; use an explicit join.
+      Use `both = all_of(a, b)` then `both.if_true(reminder)` when all inputs are required;
+      use `either = any_of(a, b)` then `either.if_true(reminder)` when any input is sufficient.
+      For `(a OR b) AND confirmed`, use `either = any_of(a, b)`,
+      `ready = all_of(either, confirmed)`, then `ready.if_true(reminder)`.
+      Joins are computed locally from currently reachable, satisfied inputs, without a model call.
+      False, unknown or unreachable inputs do not satisfy a join. Joins are not slots to ask,
+      fill, or emit as advice. Inputs must be distinct existing node variables; joins may be nested.
+      For enum branches, join the selected path nodes, not the selector.
+      Keep independent guidance separate; do not add joins merely to use every node type.
       Boolean branch slots come from any node connected with `if_true/if_false`; use this form for
       true/false applicability. A Check is true only when its condition holds. False or unknown
-      must not activate a `.then(...)` reminder. TellAgent is the reminder emitted for an active
+      must not activate a `.if_true(...)` reminder. TellAgent is the reminder emitted for an active
       rule; whether the agent later follows it is downstream execution evidence, not another
       business-process step in this DAG.
       Memory retrieval and lifecycle operations are outside the business DAG. Never create
       nodes for `search_exp`, `search_experience` or `read_experience`.
       Natural-language descriptions must be in {{ language }}; constructor names stay in English.
       Use the supplied SDK syntax and real bindings for create/update/no-change. DAG source
-      and patch snippets belong inside string arguments; never return a bare DAG.
+      and replacement text belong inside string arguments; never return a bare DAG.
 
     merge_op: patch

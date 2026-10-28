@@ -20,7 +20,7 @@ DEFAULT_NATIVE_THREAD_WORKERS = 128
 DEFAULT_MAX_ROLLOUT_CONCURRENCY = 200
 DEFAULT_ROLLOUT_THREAD_WORKERS = 200
 TAU2_SERVICE_LOG_LEVEL = "WARNING"
-DEFAULT_ROLLOUT_LOG_DIR = "result/tau2/service_logs/rollouts"
+DEFAULT_ROLLOUT_LOG_DIR = None
 _service_log_sink_id: int | None = None
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -105,6 +105,7 @@ def create_app(
         max_rollout_concurrency=max_rollout_concurrency,
         rollout_thread_workers=rollout_thread_workers,
         rollout_log_dir=rollout_log_dir,
+        enable_rollout_logging=True,
     )
 
 
@@ -132,7 +133,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--rollout-log-dir",
         default=os.getenv("TAU2_ROLLOUT_LOG_DIR", DEFAULT_ROLLOUT_LOG_DIR),
-        help="Server-owned per-rollout log directory (not a client filesystem path).",
+        help="Server log staging directory; defaults to the process temporary spool.",
     )
     parser.add_argument(
         "--rollout-backend",

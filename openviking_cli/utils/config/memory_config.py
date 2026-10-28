@@ -94,12 +94,28 @@ class MemoryConfig(BaseModel):
             "stateless deployments."
         ),
     )
+    trajectory_experience_thinking: bool = Field(
+        default=True,
+        description=(
+            "Enable model thinking for Trajectory extraction and Experience learning/merging. "
+            "Does not affect ordinary memory or skill extraction, Edit repair, "
+            "DAG decisions, or task-execution agents."
+        ),
+    )
     extraction_output_format: Literal["json", "python"] = Field(
         default="python",
         description=(
             "Final model-output protocol used by every memory extraction loop. "
             "'python' uses the restricted internal memory SDK DSL (default); "
             "'json' preserves the legacy structured JSON protocol."
+        ),
+    )
+    python_edit_mode: Literal["overwrite", "edit", "sed"] = Field(
+        default="overwrite",
+        description=(
+            "Python string-field editing API. The default 'overwrite' exposes overwrite only. "
+            "Explicit 'edit' enables edit/drop/overwrite; 'sed' enables sed/overwrite. "
+            "JSON mode is unchanged."
         ),
     )
     session_skill_extraction_enabled: bool = Field(

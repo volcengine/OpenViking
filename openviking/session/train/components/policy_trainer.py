@@ -315,6 +315,22 @@ class StreamingPolicyTrainer:
         items: list["_BufferedRolloutTraining"],
         reason: str,
     ) -> RolloutTrainingResult:
+        from openviking.session.memory.experience.version import resolve_trajectory_baselines
+        from openviking.session.train.components.trajectory_observation import ObservationGradient
+
+        records = [
+            (gradient.target_uri, metadata)
+            for item in items
+            for gradient in item.gradients
+            if isinstance(gradient, ObservationGradient)
+            for metadata in [
+                gradient.after_file.extra_fields,
+                *(trajectory.metadata for trajectory in gradient.analysis.trajectories),
+            ]
+        ]
+        await resolve_trajectory_baselines(
+            records, self.policy_set.viking_fs, self.policy_set.request_context
+        )
         chunks = _chunks_buffered_items_by_gradient_count(
             items, self.config.max_gradients_per_update
         )
@@ -423,11 +439,22 @@ def _chunks_buffered_items_by_gradient_count(
     if not all_gradients:
         return [_BufferedRolloutTrainingChunk(gradients=[])]
 
-    chunks: list[_BufferedRolloutTrainingChunk] = []
-    for start in range(0, len(all_gradients), size):
-        chunk_gradients = all_gradients[start : start + size]
-        chunks.append(_BufferedRolloutTrainingChunk(gradients=chunk_gradients))
-    return chunks
+    from openviking.session.memory.experience.version import trajectory_exp_oid
+    from openviking.session.train.components.trajectory_observation import ObservationGradient
+
+    groups: dict[tuple[str, str | None] | None, list[SemanticGradient]] = {}
+    for gradient in all_gradients:
+        key = (
+            (gradient.target_uri, trajectory_exp_oid(gradient.after_file.extra_fields))
+            if isinstance(gradient, ObservationGradient)
+            else None
+        )
+        groups.setdefault(key, []).append(gradient)
+    return [
+        _BufferedRolloutTrainingChunk(gradients=group[start : start + size])
+        for group in groups.values()
+        for start in range(0, len(group), size)
+    ]
 
 
 def _combine_update_plans(plans: list[PolicyUpdatePlan]) -> PolicyUpdatePlan:

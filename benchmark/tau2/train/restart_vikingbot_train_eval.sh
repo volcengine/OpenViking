@@ -49,6 +49,12 @@ Launcher options:
             Persist Agent Evolution enabled for the selected account after OpenViking starts.
 
 All remaining args are passed to benchmark/tau2/train/run_batch_train_eval.sh.
+  --python-edit-mode overwrite|sed|edit
+            Override this run's editor; omit to use memory.python_edit_mode (default: overwrite).
+            This is a request override and does not rewrite ov.conf.
+  --trajectory-experience-thinking / --no-trajectory-experience-thinking
+            Override Traj/Exp thinking for this run through request options, not ov.conf.
+            Omit both to use the server configuration; task agents and Edit repair are unchanged.
 Tau2 response language follows the task policy and conversation; memory extraction
 language does not impose a response language on the agent.
 USAGE
@@ -398,7 +404,6 @@ start_tau2_service() {
       --host "${TAU2_SERVICE_HOST}" \
       --port "${TAU2_SERVICE_PORT}" \
       --config "${OPENVIKING_CONFIG_FILE}" \
-      --rollout-log-dir "${LOG_DIR}/rollouts" \
       --rollout-backend "${TAU2_ROLLOUT_BACKEND}" \
       --max-rollout-concurrency "${TAU2_MAX_ROLLOUT_CONCURRENCY}" \
       --rollout-thread-workers "${TAU2_ROLLOUT_THREAD_WORKERS}"

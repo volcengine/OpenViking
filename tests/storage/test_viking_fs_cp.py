@@ -3,14 +3,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.pyagfs import AsyncAGFSClient
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.abstract_overview import parse_abstract_overview
 from openviking.storage.acl import AclAction
+from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -932,3 +935,128 @@ async def test_mv_preserves_missing_source_error_when_orphan_cleanup_fails(monke
     with pytest.raises(FileNotFoundError, match="source gone"):
         await fs.mv("viking://resources/source.md", "viking://resources/target.md", ctx=_ctx())
     assert not any(event[0] == "rm" for event in agfs.events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize("is_dir", [False, True])
+@pytest.mark.parametrize("timeout", [None, 0.0, 0.25, 30.0])
+async def test_transfer_forwards_caller_lock_budget_and_preserves_outer_lease(
+    monkeypatch, operation, is_dir, timeout
+):
+    agfs = _DirectoryCopyAGFS() if is_dir else _CopyAGFS()
+    fs = _viking_fs(monkeypatch, agfs)
+    monkeypatch.setattr(fs, "_copy_vector_store_uris", AsyncMock(return_value=None))
+    monkeypatch.setattr(fs, "_update_vector_store_uris", AsyncMock(return_value=None))
+    agfs.pathlock_acquire_batch = AsyncMock(wraps=agfs.pathlock_acquire_batch)
+    outer = {
+        "lease_ref": "outer-lease",
+        "owner_id": "copy-owner",
+        "ownership_ref": "outer-ownership",
+        "owned": True,
+    }
+    kwargs = {"recursive": is_dir} if operation == "cp" else {}
+    if timeout is not None:
+        kwargs["lock_timeout_secs"] = timeout
+    suffix = "" if is_dir else ".md"
+
+    result = await getattr(fs, operation)(
+        f"viking://resources/source{suffix}",
+        f"viking://resources/target{suffix}",
+        ctx=_ctx(),
+        lease_ref=outer,
+        **kwargs,
+    )
+
+    assert result["phase"] == "completed"
+    agfs.pathlock_acquire_batch.assert_awaited_once_with(
+        [
+            {
+                "path": f"/local/acct/resources/source{suffix}",
+                "kind": "tree" if is_dir else "exact",
+            },
+            {
+                "path": f"/local/acct/resources/target{suffix}",
+                "kind": "tree" if is_dir else "exact",
+            },
+        ],
+        timeout_secs=0.0 if timeout is None else timeout,
+        owner_lease_ref=outer,
+    )
+    # The transfer owns/releases its child lease, never the supplied parent lease.
+    assert [event for event in agfs.events if event[0] == "release"] == [
+        ("release", agfs.operation_lease)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+async def test_transfer_uses_existing_async_wait_when_caller_supplies_budget(
+    monkeypatch, operation
+):
+    agfs = _CopyAGFS()
+    fs = _viking_fs(monkeypatch, agfs)
+    monkeypatch.setattr(fs, "_copy_vector_store_uris", AsyncMock(return_value=None))
+    monkeypatch.setattr(fs, "_update_vector_store_uris", AsyncMock(return_value=None))
+    adapter = AsyncAGFSClient(SimpleNamespace())
+    adapter.run = AsyncMock(side_effect=[LockAcquisitionError("owner busy"), agfs.operation_lease])
+    agfs.pathlock_acquire_batch = adapter.pathlock_acquire_batch
+    outer = {"lease_ref": "outer-lease", "ownership_ref": "outer-ownership"}
+
+    result = await asyncio.wait_for(
+        getattr(fs, operation)(
+            "viking://resources/source.md",
+            "viking://resources/target.md",
+            ctx=_ctx(),
+            lease_ref=outer,
+            lock_timeout_secs=1.0,
+        ),
+        timeout=2,
+    )
+
+    assert result["phase"] == "completed"
+    assert adapter.run.await_count == 2
+    for probe in adapter.run.await_args_list:
+        assert probe.args[0] == "pathlock_acquire_batch"
+        # Native probes remain nonblocking; the existing async adapter handles waiting.
+        assert probe.args[-2] == 0.0
+        assert probe.args[-1] is outer
+    assert agfs.events[-1] == ("release", agfs.operation_lease)
+    assert not any(event == ("release", outer) for event in agfs.events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize("timeout", [None, 0.01])
+async def test_transfer_lock_failure_does_not_copy_delete_or_release_parent(
+    monkeypatch, operation, timeout
+):
+    agfs = _CopyAGFS()
+    fs = _viking_fs(monkeypatch, agfs)
+    vector_copy, vector_move = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(fs, "_copy_vector_store_uris", vector_copy)
+    monkeypatch.setattr(fs, "_update_vector_store_uris", vector_move)
+    adapter = AsyncAGFSClient(SimpleNamespace())
+    adapter.run = AsyncMock(side_effect=LockAcquisitionError("owner busy"))
+    agfs.pathlock_acquire_batch = adapter.pathlock_acquire_batch
+    outer = {"lease_ref": "outer-lease", "ownership_ref": "outer-ownership"}
+    kwargs = {} if timeout is None else {"lock_timeout_secs": timeout}
+
+    with pytest.raises(LockAcquisitionError):
+        await asyncio.wait_for(
+            getattr(fs, operation)(
+                "viking://resources/source.md",
+                "viking://resources/target.md",
+                ctx=_ctx(),
+                lease_ref=outer,
+                **kwargs,
+            ),
+            timeout=1,
+        )
+
+    if timeout is None:
+        assert adapter.run.await_count == 1  # Default remains fail-fast.
+    assert not any(event[0] in {"cp", "rm", "release"} for event in agfs.events)
+    assert not agfs.target_exists
+    vector_copy.assert_not_awaited()
+    vector_move.assert_not_awaited()

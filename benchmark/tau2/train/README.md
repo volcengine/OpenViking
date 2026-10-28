@@ -36,6 +36,44 @@ What the launcher does:
 6. runs `benchmark/tau2/train/run_batch_train_eval.sh` with the matching
    `--config`, `--server-url`, `--benchmark-service-url`, and result directory.
 
+### Python memory writes
+
+The default is overwrite only. Omit `--python-edit-mode` to follow the server configuration,
+or explicitly select `overwrite`, `sed`, or `edit`. Existing explicit overrides remain supported.
+The override follows Session `memory_policy.python_edit_mode` and the Experience learning
+request's `python_edit_mode`; it controls source extraction and dedicated Experience learning
+without rewriting configuration. Ordinary-memory streaming merge (including Case merge) uses
+the server's `memory.python_edit_mode` and does not split groups by source editor overrides.
+The override does not change thinking or the JSON protocol.
+
+```bash
+bash benchmark/tau2/train/restart_vikingbot_train_eval.sh \
+  --enable-agent-evolution --python-edit-mode overwrite \
+  --epochs 6 --trials 8 --train-trials 8 --skip-final-eval
+```
+
+`field.overwrite(...)` takes the complete new string. Counters and other fields retain their
+existing update operations. The default change does not add any launcher validation or restart step.
+
+### Per-run Trajectory / Experience thinking
+
+Pass `--trajectory-experience-thinking` to enable thinking for Trajectory extraction and
+Experience learning, or `--no-trajectory-experience-thinking` to disable it. Omit both to
+use `memory.trajectory_experience_thinking` from the server's `ov.conf`.
+
+```bash
+bash benchmark/tau2/train/restart_vikingbot_train_eval.sh \
+  --enable-agent-evolution --trajectory-experience-thinking \
+  --epochs 6 --trials 8 --train-trials 8 --skip-final-eval
+```
+
+The override travels with each Session's `memory_policy.trajectory_experience_thinking`
+and the Experience learning request's `thinking` field; it does not rewrite configuration.
+Case/ordinary-memory extraction, rollout Agent/User, DAG evaluation, and Edit repair keep
+their existing settings. Completed commits return canonical `case_names`; the learner sends
+those names and consumes their inboxes, including older eligible work. Trajectory URIs remain
+output artifacts, not a learning-request selector. No Case notifications means no learning request.
+
 ### Optional code checkpoint and run metadata
 
 Pass `--auto-commit` to checkpoint the checkout before either service is restarted:
@@ -92,18 +130,28 @@ batch CLI consumes these environment variables; it never makes the code commit i
 ### Per-rollout service logs
 
 The Tau2 service writes a separate log for each hosted rollout (both `vikingbot`
-and `native`). The restart launcher places these under `${LOG_DIR}/rollouts`,
-alongside the existing aggregate service logs. In manual service mode, use
-`--rollout-log-dir` or `TAU2_ROLLOUT_LOG_DIR`; the default is
-`result/tau2/service_logs/rollouts`. Only service configuration controls this
-location: client request options cannot select a server write directory.
+and `native`). `--rollout-log-dir` or `TAU2_ROLLOUT_LOG_DIR` can override its staging
+directory; by default logs live in its temporary, per-process rollout spool.
+The batch runner downloads each closed log into
+`run_<domain>_<timestamp>/logs/rollouts/` (or beside the custom `--output` report),
+then acknowledges deletion of the server copy. This works across hosts and does
+not let a client select a server filesystem path. Service-wide logs and pid files
+remain in `service_logs/`; the restart launcher no longer stages rollout logs there.
 
 Filenames contain sanitized stage/epoch/case labels and a server-generated execution
-ID, so parallel trials and retries never append to one another's files. The
-`rollout_log_path` field in execution responses, rollout metadata, `status.json`, and
-`rollouts_index.json` points to the **service host's filesystem**, not a downloaded
-client-side file. Remote failures and local timeouts include the path in their error
-message. Cached rollouts retain the original execution's path, not a new log file.
+ID. Successful rollout metadata, `status.json` and `rollouts_index.json` refer to
+the collected **client-side** path. Failed executions and timeouts also attempt to
+collect a closed log and include `archived_rollout_log_path` in the error. If a
+cancelled worker has not stopped within the bounded collection wait, or downloading
+fails, its server copy is left intact and a warning is emitted; diagnostic collection
+never changes the rollout outcome. The server's temporary spool is removed on normal
+process exit, not guaranteed after SIGKILL or a machine crash.
+
+Deleting/pruning a run now also deletes its collected logs. Cached outcomes do not
+own execution logs: cache writes/reads omit `rollout_log_path`, and cache hits do not
+create logs or retain paths into older runs. Legacy flat `service_logs/rollouts`
+files are not migrated or deleted automatically. External clients not configured
+with a local `RemoteRolloutExecutor.rollout_log_dir` see only the server staging path.
 
 Routing copies emitted Python logs (including configured non-propagating loggers)
 and Loguru DEBUG-and-above messages. Existing Python logger levels, aggregate
@@ -135,6 +183,32 @@ The baseline cache key/payload and `report.json` use the effective evaluation in
 `run_metadata.json` likewise keeps the original parameters and a separate effective selection.
 Existing all-train caches are not reused for an inherited subset and are not deleted.
 No random-seed, first-user-message cache or train-rollout-cache behavior changes are involved.
+
+Fresh Tau2 rollouts enable thinking for both the rollout agent and the user simulator.
+The VikingBot executor and standalone runner set `bot.agents.thinking=True` in memory only;
+other Bot uses, memory learning and `ov.conf` are unchanged. Native agent/user calls and the
+Gym user simulator send `extra_body.thinking.type=enabled` through Tau2's OpenAI-compatible Doubao route,
+preserving unrelated LLM arguments. Restart the Tau2 rollout service to load this change.
+Use `--no-reuse-train-rollout-cache --force-baseline-recompute` when comparing against older
+runs: existing cached rollouts and scores are not regenerated or deleted automatically.
+
+The simulator is instructed to output an end marker by itself. After trimming whitespace,
+only an exact `###STOP###`, `###TRANSFER###`, or `###OUT-OF-SCOPE###` without tool calls ends
+the conversation. Tau2 termination and VikingBot routing share this parser. Text containing,
+quoting, repeating or combining markers is ordinary dialogue: preserve and deliver it unchanged,
+without a format retry or error. For example, `Yes, please cancel. ###STOP###` continues the
+conversation; only a later standalone marker ends it. The assistant plain-text route likewise
+does not terminate just because its explanation mentions a marker. The adapter also installs
+exact STOP matching on Tau2's real `GymAgent`, which the orchestrator calls; otherwise its
+original substring check can still stop on quoted text. GymAgent's existing `done` stop tool
+remains supported. Ordinary native `LLMAgent` does not declare agent-side termination and is
+left unchanged. No sibling Tau2 source files or global configuration are modified.
+
+A standalone marker on the opening user turn still retries once; existing reasoning-only,
+rate-limit and execution-error handling is unchanged. No semantic judge is added. A premature
+standalone marker is still a simulator error in intent, and repeatedly mixed closing replies
+can use extra turns up to existing rollout limits. Restart the rollout service to load the
+change; existing cached rollouts, scores, `ov.conf`, and thinking settings are unchanged.
 
 Every fresh VikingBot rollout (baseline, train, per-epoch evaluation, and final evaluation)
 uses exactly the tools from `Tau2BenchToolProvider.list_openai_tools()`. The setup removes
@@ -199,6 +273,29 @@ trigger (`user_message` or `before_action`), query, status, matched experiences,
 and duration). Actual injected reminders are
 preserved in the trajectory and `memory_context.md`. Reports count automatic recalls separately
 from model tool calls. With advice disabled, neither automatic recall nor Skill loading runs.
+
+Each executed Experience is pinned by `exp_oid`, an immutable OV snapshot **commit** OID
+(not the account branch name or a blob OID). On first use, the runtime snapshots the file and
+reads it back from that OID; follow-up advice requests pass `experience_oids` to reuse it.
+`dag_runtime.events` and `dag_runtime.experience_oids` preserve these identities in VikingBot
+rollouts, while native rollouts store them in `experience_execution`. Snapshot support and
+permission to snapshot the selected Experience paths are required; snapshot failures do not
+fall back to unversioned live content. A failed historical read is never treated as an empty baseline.
+
+Session commit preserves the OID in each Trajectory's `experience_execution`. Before learning,
+Trajectories are grouped by canonical Case and OID, then split by the existing batch-size limit;
+historical success comparisons use that same OID. The extraction SDK reads the resolved
+snapshot, not a moving current file. If a Trajectory has no recorded OID (absent, null, or empty),
+learning captures the current Experience snapshot once per Case before grouping and splitting.
+The inferred baseline is stored separately as `experience_baseline={exp_oid, source: current_fallback}`;
+original `experience_execution` facts are not rewritten. Inbox claims persist this baseline so
+retries keep the same version. If the current Experience does not exist, the resolved baseline
+is explicitly empty, and later file creation does not change that batch's baseline.
+A nonempty invalid OID or an unavailable explicitly recorded snapshot still fails instead of
+silently switching versions. Old unversioned trajectories can therefore be learned from, but
+the inferred baseline is not proof of which Experience their original rollout used.
+If the live target has changed since execution, the existing patch merger reconciles the
+historical proposal with the live target before the existing locked version/content checks.
 
 Each newly executed VikingBot rollout records `initial_llm_request.json`: a credential-redacted
 snapshot of the first `messages` and `tools` passed from the Agent to its model provider, after

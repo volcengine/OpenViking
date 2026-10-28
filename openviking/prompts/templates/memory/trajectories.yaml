@@ -11,14 +11,10 @@ stage: agent
 agent_only: true
 content_template: |-
   {%- set record = {
-    "case_name": case_name,
     "outcome": outcome,
-    "evaluation_criteria": (evaluation_criteria or []) | selectattr("passed", "sameas", false) | list,
-    "experience_execution": experience_execution | default({})
-  } -%}
-  {%- if evaluation and evaluation.details -%}
-  {%- set record = dict(record, evaluation={"details": evaluation.details}) -%}
-  {%- endif -%}
+    "evaluation_criteria": evaluation_criteria | default([]),
+    "evaluation": evaluation | default(none)
+  } | trajectory_record_header -%}
   # Trajectory Record
 
   ```yaml

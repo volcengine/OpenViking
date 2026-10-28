@@ -24,6 +24,8 @@ _POLICY_KEYS = {
     "working_memory",
     "extract_max_iterations",
     "extract_thinking",
+    "trajectory_experience_thinking",
+    "python_edit_mode",
 }
 _TARGET_KEYS = {"enabled"}
 _TRUE_STRINGS = {"1", "true", "yes", "on"}
@@ -106,8 +108,24 @@ class MemoryPolicy:
     working_memory_enabled: bool = True
     extract_max_iterations: int = DEFAULT_EXTRACT_MAX_ITERATIONS
     extract_thinking: bool = False
+    trajectory_experience_thinking: bool | None = None
+    python_edit_mode: str | None = None
 
     def __post_init__(self) -> None:
+        if self.python_edit_mode is not None and self.python_edit_mode not in (
+            "overwrite",
+            "sed",
+            "edit",
+        ):
+            raise InvalidArgumentError(
+                "memory_policy.python_edit_mode must be overwrite, sed or edit"
+            )
+        if self.trajectory_experience_thinking is not None and not isinstance(
+            self.trajectory_experience_thinking, bool
+        ):
+            raise InvalidArgumentError(
+                "memory_policy.trajectory_experience_thinking must be a boolean"
+            )
         if not isinstance(self.extract_thinking, bool):
             raise InvalidArgumentError("memory_policy.extract_thinking must be a boolean")
         if (
@@ -147,6 +165,8 @@ class MemoryPolicy:
                 "extract_max_iterations", DEFAULT_EXTRACT_MAX_ITERATIONS
             ),
             extract_thinking=data.get("extract_thinking", False),
+            trajectory_experience_thinking=data.get("trajectory_experience_thinking"),
+            python_edit_mode=data.get("python_edit_mode"),
         )
 
     def validate_memory_types(self, known_memory_types: set[str]) -> None:
@@ -167,6 +187,10 @@ class MemoryPolicy:
             data["working_memory"] = {"enabled": False}
         if self.extract_max_iterations != DEFAULT_EXTRACT_MAX_ITERATIONS:
             data["extract_max_iterations"] = self.extract_max_iterations
+        if self.python_edit_mode is not None:
+            data["python_edit_mode"] = self.python_edit_mode
+        if self.trajectory_experience_thinking is not None:
+            data["trajectory_experience_thinking"] = self.trajectory_experience_thinking
         if self.extract_thinking:
             data["extract_thinking"] = True
         if self.memory_types is not None:
