@@ -180,7 +180,7 @@ When the model calls `openviking_session_history` without `session`, the extensi
 
 | Pi Event               | Extension Action                                                                 |
 |------------------------|----------------------------------------------------------------------------------|
-| `session_start`        | Derive OV session → restore takeover state → flow session start (queue replay, profile) |
+| `session_start`        | Native pi prefetches session context; operation-scoped hosts defer to `before_agent_start` |
 | `input`                | With `sealSecrets`: seal the typed text; stop it when sealing fails              |
 | `before_agent_start`   | Idempotent startup for `pi -c` + queue the current prompt for recall; with `sealSecrets`, add the sealing paragraph and the turn's enrollment note |
 | `context`              | Run current-prompt recall after UI rendering, then inject takeover and recall context |
@@ -189,6 +189,16 @@ When the model calls `openviking_session_history` without `session`, the extensi
 | `turn_end`             | Flow capture of the branch (sent or queued) → maybe advance boundary              |
 | `session_before_compact`| Takeover mode returns OV overview as pi compaction summary; otherwise the flow captures and commits |
 | `session_shutdown`     | Persist takeover state, or the flow's final capture and commit                   |
+
+Hosts that abort an event's `ctx.signal` when its handler returns are initialized inside the awaited `before_agent_start` handler. This keeps the first prompt's recall on a live context. On such hosts the first prompt may wait for the health check and profile fetch; native pi retains the `session_start` prefetch.
+
+Startup replays older pending writes in the background, without retaining the host's event context. The footer shows `replay …` while this runs. Turns completed during replay are written to the durable pending queue in branch order; takeover and commits wait until replay and the current session's queued writes are delivered. Distinct Pi entries with identical text keep separate queue records, while retrying one entry reuses its record. A failed replay shows `replay ✗` and `/viking` reports the error; commits remain blocked so an incomplete archive is not presented as complete.
+
+If the session shuts down before replay finishes, captured turns stay queued and the ordinary final commit is skipped. Because an in-flight replay may drop an older write after shutdown, the extension persists a conservative capture gap in Pi's session history. Continuing **the same Pi session** can replay pending writes and capture new turns, but automatic, manual, and shutdown commits stay blocked for that session even when those writes later succeed. The extension does not clear this gap automatically; start a new Pi session for future automatic commits and reconstruct the old session manually if its archive is needed. The already-started background replay may continue processing older disk entries after shutdown, including a previously queued commit, but it never uses the retired event context or starts a new commit for this turn. Takeover leaves compaction to Pi when delivery is unconfirmed.
+
+A permanent server rejection or a permanent loss during replay also persists a capture gap in ordinary mode. The footer shows `capture ✗`, `/viking` reports `capture: unavailable or incomplete`, and the commit block survives a restart of the same Pi session.
+
+Capture and takeover require a working `SessionManager.getBranch()`. An empty branch during startup is normal, so the extension checks after a completed turn. If the branch is still empty, the footer reports `capture ✗` (and `takeover ✗` when enabled), `/viking` reports the unavailable history, and manual, compaction and shutdown commits are skipped in both ordinary and takeover modes. Recall remains available. A later nonempty branch clears the warning and resumes capture. Hosts such as PI-Desktop that expose a permanently empty branch can use recall but cannot supply the history needed for capture or takeover.
 
 ### Recall: Synchronous, Not Stale
 
@@ -311,3 +321,5 @@ node ~/.pi/agent/extensions/openviking/scripts/ov-memory-doctor.mjs
 ## License
 
 Apache-2.0 — same as [OpenViking](https://github.com/volcengine/OpenViking).
+
+Startup replay uses an independent transport and does not hold the first turn's recall. Turns completed during replay enter the durable queue in branch order. A host whose session branch stays empty reports capture and takeover as unavailable in the footer and `/viking`; a later nonempty branch clears this limitation. An unresolved replay at shutdown records a conservative capture gap before the handler returns.
