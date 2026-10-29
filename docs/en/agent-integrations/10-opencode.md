@@ -22,7 +22,7 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
+The installer places one wrapper in `~/.config/opencode/plugins/` and the plugin in `~/.config/opencode/openviking-plugin/`. It writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
 
 ### Manual npm install
 
@@ -47,11 +47,12 @@ If `~/.config/opencode/opencode.json` already exists, do not overwrite it; only 
 git clone https://github.com/volcengine/OpenViking.git
 cd OpenViking
 node examples/memory-plugin-shared/sync.mjs
-mkdir -p ~/.config/opencode/plugins/openviking
+mkdir -p ~/.config/opencode/plugins ~/.config/opencode/openviking-plugin
 cp examples/opencode-plugin/wrappers/openviking.js ~/.config/opencode/plugins/openviking.js
-cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/plugins/openviking/
-cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
-cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
+cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/openviking-plugin/
+cp -r examples/opencode-plugin/lib ~/.config/opencode/openviking-plugin/
+cp -r examples/opencode-plugin/servers ~/.config/opencode/openviking-plugin/
+rm -rf ~/.config/opencode/plugins/openviking
 ```
 
 `sync.mjs` generates `lib/shared/`, which is not in git; run it before copying and again after every `git pull`.
@@ -62,7 +63,7 @@ Credentials are read from `OPENVIKING_*` environment variables or `~/.openviking
 
 Restart OpenCode and start a session. The `openviking` MCP server should be connected and its tools listed as `openviking_*`. Ask about something from an earlier session to confirm recall. The plugin log is `~/.config/opencode/openviking/openviking-memory.log`.
 
-If something is wrong, run `node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`, or ask the agent to use the `ov-memory-doctor` skill.
+If something is wrong, run `node ~/.config/opencode/openviking-plugin/scripts/ov-memory-doctor.mjs`, or ask the agent to use the `ov-memory-doctor` skill.
 
 ## What is different on OpenCode
 

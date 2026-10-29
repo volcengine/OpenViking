@@ -22,7 +22,7 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
-安装器把插件作为本地文件插件复制到 `~/.config/opencode/plugins/`，在 `~/.config/opencode/opencode.json` 中写入 `openviking` MCP server 条目，并配置 `~/.openviking/ovcli.conf`。
+安装器把唯一的包装入口放入 `~/.config/opencode/plugins/`，把插件本体放入 `~/.config/opencode/openviking-plugin/`；在 `~/.config/opencode/opencode.json` 中写入 `openviking` MCP server 条目，并配置 `~/.openviking/ovcli.conf`。
 
 ### 手动 npm 安装
 
@@ -47,11 +47,12 @@ opencode
 git clone https://github.com/volcengine/OpenViking.git
 cd OpenViking
 node examples/memory-plugin-shared/sync.mjs
-mkdir -p ~/.config/opencode/plugins/openviking
+mkdir -p ~/.config/opencode/plugins ~/.config/opencode/openviking-plugin
 cp examples/opencode-plugin/wrappers/openviking.js ~/.config/opencode/plugins/openviking.js
-cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/plugins/openviking/
-cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
-cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
+cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/openviking-plugin/
+cp -r examples/opencode-plugin/lib ~/.config/opencode/openviking-plugin/
+cp -r examples/opencode-plugin/servers ~/.config/opencode/openviking-plugin/
+rm -rf ~/.config/opencode/plugins/openviking
 ```
 
 `sync.mjs` 生成不在 git 中的 `lib/shared/`；复制前先运行，每次 `git pull` 后再运行一次。
@@ -62,7 +63,7 @@ cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 
 重启 OpenCode 并开启会话。`openviking` MCP server 应已连接，工具以 `openviking_*` 列出。问一件之前会话里提过的事，确认召回生效。插件日志在 `~/.config/opencode/openviking/openviking-memory.log`。
 
-出现问题时，运行 `node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`，或让 agent 使用 `ov-memory-doctor` skill。
+出现问题时，运行 `node ~/.config/opencode/openviking-plugin/scripts/ov-memory-doctor.mjs`，或让 agent 使用 `ov-memory-doctor` skill。
 
 ## OpenCode 上的不同之处
 
