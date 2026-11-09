@@ -166,7 +166,7 @@ openviking-server --config /path/to/ov.conf
     <tr>
       <td class="ov-key"><code>reasoning_effort</code></td>
       <td class="ov-def">未设</td>
-      <td><code>openai</code>、<code>azure</code>、<code>kimi</code>、<code>glm</code>、<code>openai-codex</code> 推理强度</td>
+      <td><code>openai</code>、<code>azure</code>、<code>kimi</code>、<code>glm</code>、<code>openai-codex</code> 和 <code>litellm</code> 的推理强度。LiteLLM 优先使用单次调用指定的值，其次使用配置值。两者都未设置时，OpenViking 省略该字段。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>max_concurrent</code> / <code>max_retries</code></td>
