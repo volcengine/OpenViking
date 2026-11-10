@@ -166,11 +166,13 @@ def test_retrieval_backend_probe_collector_preserves_last_probe_set_and_marks_in
 def test_encryption_probe_collector_uses_last_provider_on_failure(
     monkeypatch, registry, render_prometheus
 ):
-    bootstrap = Mock()
+    bootstrap = AsyncMock()
     monkeypatch.setattr("openviking.crypto.config.bootstrap_encryption", bootstrap)
-    config_provider = Mock(
-        return_value=SimpleNamespace(encryption=SimpleNamespace(provider="volcengine"))
+    config = SimpleNamespace(
+        encryption=SimpleNamespace(provider="volcengine"),
+        to_dict=lambda: {"encryption": {"provider": "volcengine"}},
     )
+    config_provider = Mock(return_value=config)
     ds = EncryptionProbeDataSource(config_provider=config_provider)
     c = EncryptionProbeCollector(data_source=ds)
     c.collect(registry)
@@ -178,6 +180,7 @@ def test_encryption_probe_collector_uses_last_provider_on_failure(
     assert 'openviking_encryption_component_health{valid="1"} 1.0' in text
     assert 'openviking_encryption_root_key_ready{valid="1"} 1.0' in text
     assert 'openviking_encryption_kms_provider_ready{provider="volcengine",valid="1"} 1.0' in text
+    bootstrap.assert_awaited_once_with({"encryption": {"provider": "volcengine"}})
 
     bootstrap.side_effect = RuntimeError("encryption bootstrap failed")
     c.collect(registry)
