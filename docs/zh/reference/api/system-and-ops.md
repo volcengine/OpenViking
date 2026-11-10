@@ -328,9 +328,9 @@ curl "http://localhost:1933/api/v1/tasks/uuid-xxx?include_events=true" \
 
 ### 取消后台任务
 
-`POST /api/v1/tasks/{task_id}/cancel` · 权限：`任务归属用户（ROOT 不可用）`
+`POST /api/v1/tasks/{task_id}/cancel` · 权限：`任务归属用户 / ROOT`
 
-对 `add_resource`、`add_skill`、`compile`、`session_commit`、`admin_reindex`、`snapshot_restore_reindex` 或 `directory_expire` 发起协作式取消。立即结算待执行与 `Inline` 工作并阻止新建 QueueFS 消息，不回滚已完成写入；对 `cancelling` / `cancelled` 重复调用幂等。
+对 `add_resource`、`add_skill`、`compile`、`session_commit`、`admin_reindex`、`snapshot_restore_reindex` 或 `directory_expire` 发起协作式取消。只有任务所属用户可以取消任务，`ROOT` 身份可以取消任意存在的任务。立即结算待执行与 `Inline` 工作并阻止新建 QueueFS 消息，不回滚已完成写入；对 `cancelling` / `cancelled` 重复调用幂等。
 
 **请求参数**
 
@@ -362,7 +362,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 }
 ```
 
-**返回字段**：无剩余工作时直接返回 `status: "cancelled"`；仍有队列工作未收敛时返回 `"cancelling"`（远端工作进程每 30 秒轮询取消信号，请继续轮询 `GET /api/v1/tasks/{task_id}`）。错误码：`403 PERMISSION_DENIED`（`ROOT` 尝试取消）、`404 NOT_FOUND`（不存在、已过期或越权）、`412 FAILED_PRECONDITION`（任务类型不支持或已处于 `completed`/`failed`）。
+**返回字段**：无剩余工作时直接返回 `status: "cancelled"`；仍有队列工作未收敛时返回 `"cancelling"`（远端工作进程每 30 秒轮询取消信号，请继续轮询 `GET /api/v1/tasks/{task_id}`）。错误码：`404 NOT_FOUND`（不存在、已过期或越权；对 `ROOT` 而言不存在或已过期的任务 ID 同样返回 `404`）、`412 FAILED_PRECONDITION`（任务类型不支持或已处于 `completed`/`failed`）。
 **SDK**：Python `client.cancel_task(task_id)` · TypeScript `client.cancelTask(taskId)` · Go `client.CancelTask(ctx, taskID)`
 
 ### 列出后台任务
