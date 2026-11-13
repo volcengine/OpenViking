@@ -580,16 +580,19 @@ class _OpsMixin:
                         ctx=copy_ctx,
                     )
                 except Exception:
-                    try:
-                        await self._cleanup_transfer_target(
-                            new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
-                        )
-                    except Exception as _log_error:
-                        logger.info(
-                            "Failed to clean copy target %s error_type=%s",
-                            safe_uri_for_log(str(new_uri)),
-                            type(_log_error).__name__,
-                        )
+                    # Existing targets may contain unrelated files; only remove
+                    # the destination when this transfer created it.
+                    if not manifest[0].target_exists:
+                        try:
+                            await self._cleanup_transfer_target(
+                                new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
+                            )
+                        except Exception as _log_error:
+                            logger.info(
+                                "Failed to clean copy target %s error_type=%s",
+                                safe_uri_for_log(str(new_uri)),
+                                type(_log_error).__name__,
+                            )
                     raise
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
@@ -897,7 +900,8 @@ class _OpsMixin:
         """Move file/directory while extending an optional outer pathlock lease.
 
         Implemented as cp + rm to avoid lock files being carried by FS mv.
-        On VectorDB update failure the copy is cleaned up so the source stays intact.
+        On VectorDB update failure, a newly created target is cleaned up and
+        pre-existing targets are kept. The source stays intact.
         """
 
         old_uri = self._normalize_transfer_uri(old_uri)
@@ -1027,16 +1031,19 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                try:
-                    await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
-                    )
-                except Exception as _log_error:
-                    logger.info(
-                        "Failed to clean move target %s error_type=%s",
-                        safe_uri_for_log(str(new_uri)),
-                        type(_log_error).__name__,
-                    )
+                # Existing targets may contain unrelated files; only remove
+                # the destination when this transfer created it.
+                if not manifest[0].target_exists:
+                    try:
+                        await self._cleanup_transfer_target(
+                            new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
+                        )
+                    except Exception as _log_error:
+                        logger.info(
+                            "Failed to clean move target %s error_type=%s",
+                            safe_uri_for_log(str(new_uri)),
+                            type(_log_error).__name__,
+                        )
                 raise
 
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
