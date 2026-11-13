@@ -540,6 +540,9 @@ class ExperienceUpdateGate:
             slots={slot: len(ts) for slot, ts in sorted(affected.items())},
             judged=judged,
         )
+        if report["verdict"] != "accept":
+            # Not written anywhere else; kept so a counterfactual rollout can test it.
+            report["candidate_content"] = after
         return {**report, "calls": dict(self.counts)}
 
     async def _judge(

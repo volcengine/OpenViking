@@ -190,6 +190,8 @@ async def test_validate_writes_only_on_accept_and_flags_neutral_apart_from_rejec
     (report,) = result.metadata["update_gate"]
     assert report["verdict"] == verdict
     assert bool(result.items) == (verdict == "accept")
+    # Only a held candidate is kept in the report; an accepted one is in the Experience history.
+    assert report.get("candidate_content") == (None if verdict == "accept" else NEW)
     assert result.metadata.get(NEUTRAL_KEY, False) == (verdict == "neutral")
     assert result.metadata.get(REJECTED_KEY, False) == (verdict == "reject")
 
