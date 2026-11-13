@@ -288,6 +288,10 @@ class ExperienceUpdateGate:
         default_factory=lambda: {"decide_calls": 0, "judge_calls": 0, "judge_cache_hits": 0}
     )
     _versions: dict[tuple[str, str], tuple[str, Dag] | None] = field(default_factory=dict)
+    # Gain already credited per Trajectory by accepted updates of this learning pass. The judge
+    # anchors p0 on the recorded failure even when an earlier chunk already wrote the fix, so
+    # without this every later chunk touching the same slot is credited the same fix again.
+    credited: dict[str, float] = field(default_factory=dict)
 
     async def validate(
         self,
@@ -504,9 +508,11 @@ class ExperienceUpdateGate:
             if judgment is None:
                 judged.append({"trajectory": trajectory.id, "error": "judge failed"})
                 continue
-            gain, loss = gain_and_loss(
+            raw_gain, loss = gain_and_loss(
                 self.config.judge_mode, judgment, trajectory.reward, same, trajectory.id
             )
+            already = self.credited.get(trajectory.id, 0.0)
+            gain = max(0.0, raw_gain - already)
             gains.append(gain)
             losses.append(loss)
             judged.append(
@@ -516,6 +522,7 @@ class ExperienceUpdateGate:
                     "slots": sorted({item["slot"] for item in p}),
                     "gain": gain,
                     "loss": loss,
+                    **({"raw_gain": raw_gain, "credited_before": already} if already else {}),
                     "reason": str(judgment.get("reason") or "")[:300],
                     # Raw judge estimates, so a verdict can be audited after the run.
                     **{
@@ -531,6 +538,12 @@ class ExperienceUpdateGate:
                 }
             )
         score = gate_score(gains, losses, len(pool), self.config.alpha, self.config.beta)
+        if gate_verdict(score) == "accept":
+            # ponytail: credited on accept, before the write; a later apply failure keeps the credit.
+            for row in judged:
+                if "error" not in row:
+                    tid = row["trajectory"]
+                    self.credited[tid] = self.credited.get(tid, 0.0) + row["gain"]
         report.update(
             score=score,
             verdict=gate_verdict(score),

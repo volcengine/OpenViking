@@ -880,3 +880,26 @@ async def test_judge_calls_run_concurrently_up_to_max_concurrency():
     # Concurrency changes neither the score nor the judged order.
     assert reports[0] == reports[1]
     assert reports[0][0]["score"] == pytest.approx((2 * 0.3 - 2 * 0.2) / 4)
+
+
+@pytest.mark.asyncio
+async def test_a_fix_is_credited_once_per_learning_pass():
+    # Chunk 1 writes the fix; chunk 2 re-edits the same slot and the judge again anchors p0 on
+    # the recorded failure. The repeated gain must not accept chunk 2 on its own.
+    memories = [trajectory("f", **FAILURE), trajectory("s", **SUCCESS)]
+    judge = FakeJudge({"f": {"p1": 0.85, "p0": 0.0}, "s": {"p1": 1.0, "p0": 1.0}})
+    g = gate(memories, judge=judge)
+    (first,) = (await g.validate(plan(), [], ExperienceSet(URI, []), None)).metadata["update_gate"]
+    second_plan = await g.validate(plan(), [], ExperienceSet(URI, []), None)
+    (second,) = second_plan.metadata["update_gate"]
+    assert first["verdict"] == "accept" and first["score"] == pytest.approx(0.85 / 2)
+    assert second["verdict"] == "neutral" and second["score"] == pytest.approx(0.0)
+    (row,) = [j for j in second["judged"] if j["reward"] == 0.0]
+    assert row["gain"] == 0.0 and row["raw_gain"] == pytest.approx(0.85)
+    assert row["credited_before"] == pytest.approx(0.85)
+    # A held update credits nothing: a fresh gate that rejects leaves the ledger empty.
+    held = gate(
+        memories, judge=FakeJudge({"f": {"p1": 0.0, "p0": 0.0}, "s": {"p1": 0.5, "p0": 1.0}})
+    )
+    await held.validate(plan(), [], ExperienceSet(URI, []), None)
+    assert held.credited == {}
