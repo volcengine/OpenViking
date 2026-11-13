@@ -18,7 +18,9 @@ from openviking.session.train.components.trajectory_observation import (
 )
 from openviking.utils.path_safety import normalize_storage_target_uri
 
-TERMINAL_STATES = frozenset({"applied", "no_op"})
+TERMINAL_STATES = frozenset(
+    {"applied", "no_op", "gate_dropped", "gate_neutral", "failed_exhausted"}
+)
 _ROOT = r"(?P<root>viking://user/[^/]+/memories/trajectories/[^/]+)"
 _NAME = r"(?P<name>[SFU]_[A-Za-z0-9_-]+\.md)"
 _INBOX = re.compile(_ROOT + r"/inbox/(?P<date>\d{8})_" + _NAME)

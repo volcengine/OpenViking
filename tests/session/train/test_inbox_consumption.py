@@ -283,21 +283,20 @@ async def test_invalid_creation_metadata_is_not_silently_ordered_or_claimed(case
 @pytest.mark.parametrize("cases", [(1, 1)], indirect=True)
 @pytest.mark.parametrize("retry_failed", [False, True])
 @pytest.mark.parametrize(
-    "state,attempts,lease_until,eligible",
+    "state,attempts,lease_until,outcome",
     [
-        ("pending", 0, None, True),
-        ("failed", 1, None, True),
-        ("failed", 2, None, True),
-        ("failed", 3, None, False),
-        ("failed", 5, None, False),
-        ("processing", 2, "2000-01-01T00:00:00+00:00", True),
-        ("processing", 3, "2000-01-01T00:00:00+00:00", False),
-        ("processing", 1, "2099-01-01T00:00:00+00:00", False),
-        ("processing", 3, "2099-01-01T00:00:00+00:00", False),
+        ("pending", 0, None, "select"),
+        ("failed", 1, None, "select"),
+        ("failed", 2, None, "exhaust"),
+        ("failed", 5, None, "exhaust"),
+        ("processing", 1, "2000-01-01T00:00:00+00:00", "select"),
+        ("processing", 2, "2000-01-01T00:00:00+00:00", "exhaust"),
+        ("processing", 1, "2099-01-01T00:00:00+00:00", "skip"),
+        ("processing", 3, "2099-01-01T00:00:00+00:00", "skip"),
     ],
 )
-async def test_automatic_attempt_limit_and_explicit_retry_preserve_records(
-    cases, state, attempts, lease_until, eligible, retry_failed
+async def test_automatic_attempt_limit_archives_leftovers_and_explicit_retry_keeps_them(
+    cases, state, attempts, lease_until, outcome, retry_failed
 ):
     memory = cases.records[0]
     memory.extra_fields["experience_update"].update(
@@ -310,11 +309,18 @@ async def test_automatic_attempt_limit_and_explicit_retry_preserve_records(
         cases, names=[memory.extra_fields["case_name"]], retry_failed=retry_failed
     )
 
-    active_lease = state == "processing" and lease_until.startswith("2099")
-    expected = not active_lease and (eligible or retry_failed)
-    assert [m.uri for m in selected] == ([memory.uri] if expected else [])
-    # Selection neither spends an attempt nor clears diagnostics, including at the limit.
-    assert cases.fs.files == before
+    if outcome == "exhaust" and retry_failed:
+        outcome = "select"  # an explicit retry still reaches records left in the inbox
+    assert [m.uri for m in selected] == ([memory.uri] if outcome == "select" else [])
+    if outcome != "exhaust":
+        # Selection neither spends an attempt nor clears diagnostics.
+        assert cases.fs.files == before
+        return
+    # A leftover at the limit is closed and archived with its last error.
+    assert memory.uri not in cases.fs.files
+    (exhausted,) = states(cases)
+    assert exhausted["state"] == "failed_exhausted"
+    assert exhausted["attempts"] == attempts and exhausted["error"] == "previous failure"
 
 
 @pytest.mark.asyncio
@@ -323,12 +329,12 @@ async def test_claim_rechecks_latest_attempt_limit_under_lock(cases):
     from datetime import datetime, timedelta, timezone
 
     memory = cases.records[0]
-    memory.extra_fields["experience_update"].update(state="failed", attempts=2)
+    memory.extra_fields["experience_update"].update(state="failed", attempts=1)
     cases.fs.files[memory.uri] = MemoryFileUtils.write(memory)
     (stale,) = await candidates(cases, names=[memory.extra_fields["case_name"]])
 
     # Another worker exhausted the last attempt after this request's snapshot.
-    memory.extra_fields["experience_update"].update(attempts=3, error="last failure")
+    memory.extra_fields["experience_update"].update(attempts=2, error="last failure")
     cases.fs.files[memory.uri] = MemoryFileUtils.write(memory)
     before = dict(cases.fs.files)
     kwargs = {
@@ -344,7 +350,7 @@ async def test_claim_rechecks_latest_attempt_limit_under_lock(cases):
     assert cases.fs.files == before
 
     claimed = await cases.compressor._write_trajectory_update_state(**kwargs, retry_failed=True)
-    assert claimed.extra_fields["experience_update"]["attempts"] == 4
+    assert claimed.extra_fields["experience_update"]["attempts"] == 3
     before = dict(cases.fs.files)
     with pytest.raises(ValueError, match="already being learned"):
         await cases.compressor._write_trajectory_update_state(**kwargs, retry_failed=True)

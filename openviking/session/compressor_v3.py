@@ -104,6 +104,10 @@ from openviking.session.train.components.trajectory_observation import (
     trajectory_source_session_uri,
 )
 from openviking.session.train.components.trajectory_optimizer import TrajectoryExperienceOptimizer
+from openviking.session.train.gates.update_gate import NEUTRAL_KEY as UPDATE_GATE_NEUTRAL_KEY
+from openviking.session.train.gates.update_gate import REJECTED_KEY as UPDATE_GATE_REJECTED_KEY
+from openviking.session.train.gates.update_gate import REPORT_KEY as UPDATE_GATE_REPORT_KEY
+from openviking.session.train.gates.update_gate import rejection_evidence
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import get_current_telemetry, tracer
 from openviking.utils.time_utils import parse_iso_datetime
@@ -127,8 +131,14 @@ _TRAINING_EVALUATION_HEADER = "# OpenViking OutcomeEvaluation"
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 _EXPERIENCE_SESSION_MAP_PREFIX = "OpenViking-Experience-Session-Map: "
 _EXPERIENCE_UPDATE_FIELD = "experience_update"
-_EXPERIENCE_UPDATE_TERMINAL_STATES = {"applied", "no_op"}
-_EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS = 3
+_EXPERIENCE_UPDATE_TERMINAL_STATES = {
+    "applied",
+    "no_op",
+    "gate_dropped",
+    "gate_neutral",
+    "failed_exhausted",
+}
+_EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS = 2
 
 
 class ExperienceTrainingError(RuntimeError):
@@ -151,6 +161,11 @@ def _trajectory_update_state(memory: MemoryFile) -> dict[str, Any]:
     state.setdefault("processed_at", None)
     state.setdefault("error", None)
     return state
+
+
+def _claim_batch_id(memory: MemoryFile, default: str) -> str:
+    """Batch that claimed this Trajectory; a gate retry keeps its first claim."""
+    return _trajectory_update_state(memory).get("batch_id") or default
 
 
 def _trajectory_lease_expired(state: dict[str, Any]) -> bool:
@@ -1126,14 +1141,59 @@ class SessionCompressorV3:
                     for oid, members in by_oid.items()
                     for offset in range(0, len(members), chunk_size)
                 ]
+                # The fixed inbox snapshot visits each batch only once per invocation.
+                batch_ids = [uuid4().hex for _ in chunks]
+
                 processed_count = 0
-                for chunk_index, (exp_oid, chunk) in enumerate(chunks):
+                # Update gate (on by default): a rejected batch stays claimed and is merged
+                # once more with the next batch of the same baseline, or alone at the end.
+                # A neutral batch is archived as gate_neutral without a retry.
+                update_gate = await self._experience_update_gate(
+                    group, ctx=ctx, viking_fs=viking_fs
+                )
+
+                async def archive_by_gate(
+                    memories: list[MemoryFile], state: str, batch_id: str, error: str | None
+                ) -> list[str]:
+                    """Terminal gate outcome: write the state, then archive like a no-op."""
+                    uris = []
+                    for memory in memories:
+                        updated = await self._write_trajectory_update_state(
+                            viking_fs=viking_fs,
+                            memory=memory,
+                            ctx=ctx,
+                            state=state,
+                            batch_id=_claim_batch_id(memory, batch_id),
+                            error=error,
+                        )
+                        archived = await archive_trajectory(
+                            updated,
+                            viking_fs=viking_fs,
+                            ctx=ctx,
+                            registry=registry,
+                            vikingdb=self.vikingdb,
+                        )
+                        uris.append(archived.uri)
+                    result["trajectory_uris"].extend(uris)
+                    return uris
+
+                carry: list[MemoryFile] = []
+                carry_oid: str | None = None
+                carry_evidence: dict[str, dict[str, Any]] = {}
+                pending = list(enumerate(chunks))
+                while pending or carry:
+                    if carry and (not pending or pending[0][1][0] != carry_oid):
+                        # Retry alone: nothing else of this baseline is left to merge with.
+                        chunk_index, exp_oid, chunk = len(batch_ids), carry_oid, []
+                        batch_ids.append(uuid4().hex)
+                    else:
+                        chunk_index, (exp_oid, chunk) = pending.pop(0)
                     # Group by immutable baseline before applying the count limit.
                     offset = processed_count
                     processed_count += len(chunk)
-                    # The fixed inbox snapshot visits each batch only once per invocation.
-                    batch_id = uuid4().hex
-                    claimed = []
+                    batch_id = batch_ids[chunk_index]
+                    retried, carry = carry, []
+                    claimed = list(retried)  # still claimed by the rejected batch
                     learning_started = False
                     try:
                         lease_until = datetime.now(timezone.utc) + timedelta(seconds=lease_seconds)
@@ -1166,6 +1226,9 @@ class SessionCompressorV3:
                             finalize_lock=finalize_lock,
                             thinking=thinking,
                             python_edit_mode=python_edit_mode,
+                            update_gate=update_gate,
+                            gate_evidence=carry_evidence if retried else None,
+                            allow_oversize=bool(retried),
                         )
                     except Exception as exc:
                         can_continue = learning_started and isinstance(
@@ -1186,14 +1249,27 @@ class SessionCompressorV3:
                         )
                         for memory in claimed:
                             try:
+                                # The last automatic attempt ends here: archive, do not keep.
+                                exhausted = (
+                                    int(_trajectory_update_state(memory)["attempts"] or 0)
+                                    >= _EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS
+                                )
                                 updated = await self._write_trajectory_update_state(
                                     viking_fs=viking_fs,
                                     memory=memory,
                                     ctx=ctx,
-                                    state="failed",
-                                    batch_id=batch_id,
+                                    state="failed_exhausted" if exhausted else "failed",
+                                    batch_id=_claim_batch_id(memory, batch_id),
                                     error=str(exc),
                                 )
+                                if _trajectory_update_state(updated)["state"] == "failed_exhausted":
+                                    updated = await archive_trajectory(
+                                        updated,
+                                        viking_fs=viking_fs,
+                                        ctx=ctx,
+                                        registry=registry,
+                                        vikingdb=self.vikingdb,
+                                    )
                                 memory.uri = updated.uri
                                 # Archival can fail after learning completed. Preserve
                                 # terminal states and retry only archival in that case.
@@ -1218,6 +1294,62 @@ class SessionCompressorV3:
                         if can_continue:
                             continue
                         break
+
+                    if "update_gate" in chunk_result:
+                        result.setdefault("gate_verdicts", []).extend(
+                            r["verdict"] for r in chunk_result["update_gate"]
+                        )
+                    if chunk_result.get("gate_neutral") and not chunk_result.get("gate_rejected"):
+                        # Not written and not a rejection: no reason, no retry; the whole
+                        # claimed batch (a carried retry included) ends here like a no-op.
+                        archived_uris = await archive_by_gate(
+                            claimed, "gate_neutral", batch_id, None
+                        )
+                        result.setdefault("update_gate", []).append(
+                            {
+                                "chunk_index": chunk_index,
+                                "verdict": "neutral",
+                                "archived_trajectory_uris": archived_uris,
+                                "reports": chunk_result["update_gate"],
+                            }
+                        )
+                        tracer.info(
+                            f"Experience update gate neutral case={case_name} "
+                            f"chunk_index={chunk_index} archived={len(archived_uris)}"
+                        )
+                        continue
+                    if chunk_result.get("gate_rejected"):
+                        reports = chunk_result["update_gate"]
+                        retried_uris = {memory.uri for memory in retried}
+                        evidence = rejection_evidence(
+                            next(r for r in reports if r["verdict"] == "reject")
+                        )
+                        carry = [m for m in claimed if m.uri not in retried_uris]
+                        carry_oid = exp_oid
+                        carry_evidence = {m.uri: evidence for m in carry}
+                        dropped = [m for m in claimed if m.uri in retried_uris]
+                        gate_log = result.setdefault("update_gate", [])
+                        gate_log.append(
+                            {
+                                "chunk_index": chunk_index,
+                                "verdict": "reject",
+                                "rejected_trajectory_uris": [m.uri for m in claimed],
+                                "dropped_trajectory_uris": [m.uri for m in dropped],
+                                "reports": reports,
+                            }
+                        )
+                        # Second rejection: terminal, archived like a no-op.
+                        await archive_by_gate(
+                            dropped,
+                            "gate_dropped",
+                            batch_id,
+                            "rejected twice by the Experience update gate",
+                        )
+                        tracer.info(
+                            f"Experience update gate rejected case={case_name} "
+                            f"chunk_index={chunk_index} carried={len(carry)} dropped={len(dropped)}"
+                        )
+                        continue
 
                     result["trajectory_uris"].extend(chunk_result["trajectory_uris"])
                     result["written_experience_uris"].extend(
@@ -1291,7 +1423,7 @@ class SessionCompressorV3:
                 "results": results,
             }
 
-    async def _learn_one_trajectory_case(
+    async def _trajectory_learning_inputs(
         self,
         *,
         case_name: str,
@@ -1300,13 +1432,8 @@ class SessionCompressorV3:
         ctx: RequestContext,
         viking_fs: Any,
         registry: Any,
-        finalize_lock: asyncio.Lock,
-        thinking: bool | None = None,
-        python_edit_mode: str | None = None,
-    ) -> dict[str, Any]:
-        """Learn one already-claimed, bounded Trajectory batch for a Case."""
-        if not memories or len(memories) > self.streaming_trainer_config.max_gradients_per_update:
-            raise ValueError("Trajectory learning requires one non-empty bounded batch")
+        gate_evidence: dict[str, dict[str, Any]] | None = None,
+    ) -> tuple[str, ExperienceSet, list[ObservationGradient], TrajectoryExperienceOptimizer]:
         case_uri = _case_uri_for_name(registry, case_name=case_name, ctx=ctx)
         case_memory = MemoryFileUtils.read(
             await viking_fs.read_file(case_uri, ctx=ctx),
@@ -1335,6 +1462,8 @@ class SessionCompressorV3:
                 }
                 for offset in range(0, len(memory.content), MAX_EVIDENCE_SUMMARY_CHARS)
             ]
+            if gate_evidence and memory.uri in gate_evidence:
+                metadata["gate_evidence"].append(gate_evidence[memory.uri])
             evaluation = _trajectory_evaluation(metadata.get("evaluation"))
             trajectory = Trajectory(
                 name=str(metadata["trajectory_name"]),
@@ -1385,12 +1514,100 @@ class SessionCompressorV3:
             ),
             memory_registry=registry,
         )
+        return target_uri, policy_set, signals, optimizer
+
+    async def _experience_update_gate(
+        self, group: list[MemoryFile], *, ctx: RequestContext, viking_fs: Any
+    ) -> Any:
+        """The configured update gate for one Case's Trajectories, or None when disabled."""
+        config = get_openviking_config()
+        gate_config = getattr(getattr(config, "memory", None), "experience_update_gate", None)
+        if gate_config is None or not gate_config.enabled:
+            return None
+        from openviking.models.jev import JevClient
+        from openviking.service.experience_dag_decider import (
+            ExperienceDagDecider,
+            LlmDagDecisionEvaluator,
+        )
+        from openviking.session.train.gates.update_gate import ExperienceUpdateGate
+        from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
+
+        if self.vlm_resolver is None:
+            raise ValueError("Experience update gate requires a VLM resolver")
+        vlm = await self.vlm_resolver.get_vlm(ctx.account_id)
+        decider_config = config.agent_evolution.dag_decider or DagDeciderConfig()
+        evaluator = (
+            JevClient(config.jev)
+            if decider_config.provider == "jev" and config.jev is not None
+            else LlmDagDecisionEvaluator(vlm)
+        )
+        judge = vlm
+        if gate_config.judge_model:
+            from openviking.models.vlm import VLMFactory
+
+            settings = config.vlm._build_vlm_config_dict()
+            judge = VLMFactory.create({**settings, "model": gate_config.judge_model})
+
+        async def load_content(uri: str, exp_oid: str) -> str | None:
+            try:
+                raw = await viking_fs.show(exp_oid, path=uri, ctx=ctx)
+            except Exception as exc:
+                if is_storage_not_found(exc):
+                    return None
+                raise
+            text = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+            return MemoryFileUtils.read(text, uri=uri).plain_content()
+
+        return ExperienceUpdateGate(
+            config=gate_config,
+            trajectories=list(group),
+            decider=ExperienceDagDecider(config=decider_config, evaluator=evaluator),
+            judge=judge,
+            load_content=load_content,
+        )
+
+    async def _learn_one_trajectory_case(
+        self,
+        *,
+        case_name: str,
+        memories: list[MemoryFile],
+        batch_id: str,
+        ctx: RequestContext,
+        viking_fs: Any,
+        registry: Any,
+        finalize_lock: asyncio.Lock,
+        thinking: bool | None = None,
+        python_edit_mode: str | None = None,
+        update_gate: Any = None,
+        gate_evidence: dict[str, dict[str, Any]] | None = None,
+        allow_oversize: bool = False,
+    ) -> dict[str, Any]:
+        """Learn one already-claimed, bounded Trajectory batch for a Case.
+
+        ``allow_oversize`` admits a gate retry merged with the next batch.
+        """
+        limit = self.streaming_trainer_config.max_gradients_per_update
+        if not memories or (len(memories) > limit and not allow_oversize):
+            raise ValueError("Trajectory learning requires one non-empty bounded batch")
+        target_uri, policy_set, signals, optimizer = await self._trajectory_learning_inputs(
+            case_name=case_name,
+            memories=memories,
+            batch_id=batch_id,
+            ctx=ctx,
+            viking_fs=viking_fs,
+            registry=registry,
+            gate_evidence=gate_evidence,
+        )
 
         async def finalize(training_result: RolloutTrainingResult) -> None:
             plan = training_result.plan
             apply_result = training_result.apply_result
             if apply_result.errors:
                 raise ExperienceTrainingError("; ".join(apply_result.errors))
+            if plan.metadata.get(UPDATE_GATE_REJECTED_KEY) or plan.metadata.get(
+                UPDATE_GATE_NEUTRAL_KEY
+            ):
+                return  # nothing written; the caller carries, drops or releases these
             batch_signals = training_result.gradients
             visible_uris = _visible_experience_snapshot_uris(plan=plan, apply_result=apply_result)
             source_session_uris = [
@@ -1411,7 +1628,7 @@ class SessionCompressorV3:
                     memory=signal.after_file,
                     ctx=ctx,
                     state="applied" if visible_uris else "no_op",
-                    batch_id=batch_id,
+                    batch_id=_claim_batch_id(signal.after_file, batch_id),
                 )
                 completed.append((signal, updated))
             # All signals in this applied chunk have already contributed. An archive
@@ -1434,6 +1651,7 @@ class SessionCompressorV3:
             gradient_estimator=_NoopGradientEstimator(),
             policy_optimizer=optimizer,
             policy_updater=MemoryFilePolicyUpdater(viking_fs=viking_fs, vikingdb=self.vikingdb),
+            policy_update_gate=update_gate,
             context=PipelineContext(
                 gradient_context=ExperienceGradientContext(ctx, [], memory_registry=registry),
                 optimization_context=PatchMergePolicyOptimizerContext(
@@ -1453,12 +1671,23 @@ class SessionCompressorV3:
         visible_uris = _visible_experience_snapshot_uris(
             plan=plan, apply_result=training_result.apply_result
         )
+        chunk_plans = [plan.metadata, *(plan.metadata.get("chunks") or [])]
+        gate_reports = [r for m in chunk_plans for r in m.get(UPDATE_GATE_REPORT_KEY) or []]
         return {
             "case_name": case_name,
             "trajectory_uris": [memory.uri for memory in memories],
             "experience_uri": target_uri,
             "written_experience_uris": visible_uris,
             "plan_metadata": plan.metadata,
+            **(
+                {
+                    "gate_rejected": any(m.get(UPDATE_GATE_REJECTED_KEY) for m in chunk_plans),
+                    "gate_neutral": any(m.get(UPDATE_GATE_NEUTRAL_KEY) for m in chunk_plans),
+                    "update_gate": gate_reports,
+                }
+                if update_gate is not None
+                else {}
+            ),
         }
 
     async def _load_pending_trajectory_memories(
@@ -1569,6 +1798,9 @@ class SessionCompressorV3:
                 "processing",
                 "applied",
                 "no_op",
+                "gate_dropped",
+                "gate_neutral",
+                "failed_exhausted",
                 "failed",
             }:
                 raise ValueError(f"Invalid Trajectory experience_update state: {uri}")
@@ -1584,12 +1816,30 @@ class SessionCompressorV3:
                 continue
             if uri == final_uri:
                 raise ValueError(f"Unfinished Trajectory in archive: {uri}")
+            # Another worker holds it; its outcome decides, even at the limit.
+            if state["state"] == "processing" and not _trajectory_lease_expired(state):
+                continue
             if (
                 not retry_failed
                 and int(state["attempts"] or 0) >= _EXPERIENCE_UPDATE_MAX_AUTO_ATTEMPTS
             ):
-                continue
-            if state["state"] == "processing" and not _trajectory_lease_expired(state):
+                # Left over at the limit (older limit or crashed worker): archive it so the
+                # inbox does not accumulate; keep its last error.
+                exhausted = await self._write_trajectory_update_state(
+                    viking_fs=viking_fs,
+                    memory=memory,
+                    ctx=ctx,
+                    state="failed_exhausted",
+                    batch_id=state["batch_id"],
+                    error=state["error"],
+                )
+                await archive_trajectory(
+                    exhausted,
+                    viking_fs=viking_fs,
+                    ctx=ctx,
+                    registry=registry,
+                    vikingdb=self.vikingdb,
+                )
                 continue
             trajectory_source_session_uri(memory)
             memories.append(memory)
@@ -1631,7 +1881,10 @@ class SessionCompressorV3:
             )
             previous = _trajectory_update_state(latest)
             # A later chunk failure must not undo a completed chunk's terminal state.
-            if state == "failed" and previous["state"] in _EXPERIENCE_UPDATE_TERMINAL_STATES:
+            if (
+                state in {"failed", "failed_exhausted"}
+                and previous["state"] in _EXPERIENCE_UPDATE_TERMINAL_STATES
+            ):
                 return latest
             if previous["state"] in _EXPERIENCE_UPDATE_TERMINAL_STATES:
                 raise ValueError(f"Trajectory learning is already complete: {uri}")

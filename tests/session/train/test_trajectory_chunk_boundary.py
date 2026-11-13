@@ -241,49 +241,42 @@ async def test_failure_stops_only_its_case_and_short_tail_flushes_immediately(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cases", [(1, 2)], indirect=True)
-async def test_failed_batch_retries_on_later_invocations_up_to_three_total_claims(
-    cases, monkeypatch
-):
+async def test_failed_batch_retries_once_then_is_archived_as_failed_exhausted(cases, monkeypatch):
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
     attempts = []
-    fail = True
 
     async def synthesize(estimator, provider, context):
         attempts.append(set(provider.current_trajectory_uris))
-        if fail:
-            raise ExtractionOutputProtocolError("persistent edit failure")
-        return None
+        raise ExtractionOutputProtocolError(f"persistent edit failure {len(attempts)}")
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
     original_evidence = [r.content for r in cases.records]
-    for attempt in range(1, 4):
-        result = await asyncio.wait_for(learn(cases), timeout=3)
-        assert result["failed_count"] == 1 and result["trajectory_count"] == 2
-        assert len(attempts) == attempt  # Never retries its own failed batch in this invocation.
-        assert [s["attempts"] for s in states(cases)] == [attempt] * 2
-        assert [s["state"] for s in states(cases)] == ["failed"] * 2
-        assert all("persistent edit failure" in s["error"] for s in states(cases))
-        assert all(r.uri in cases.fs.files for r in cases.records)
 
-    before = dict(cases.fs.files)
+    # First failure: kept in the inbox for the next invocation.
     result = await asyncio.wait_for(learn(cases), timeout=3)
-    assert result["trajectory_count"] == result["case_count"] == 0
-    assert len(attempts) == 3 and cases.fs.files == before
+    assert result["failed_count"] == 1 and result["trajectory_count"] == 2
+    assert len(attempts) == 1  # Never retries its own failed batch in this invocation.
+    assert [(s["state"], s["attempts"]) for s in states(cases)] == [("failed", 1)] * 2
+    assert all(r.uri in cases.fs.files for r in cases.records)
 
-    # Explicit retry bypasses only the attempt limit and can still finish and archive.
-    fail = False
-    result = await asyncio.wait_for(learn(cases, retry_failed=True), timeout=3)
-    assert result["trajectory_count"] == 2 and result["no_op_count"] == 1
-    assert len(attempts) == 4
-    assert [s["state"] for s in states(cases)] == ["no_op"] * 2
-    assert [s["attempts"] for s in states(cases)] == [4] * 2
-    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-
+    # Second failure uses the last automatic attempt: closed and archived, last error kept.
+    result = await asyncio.wait_for(learn(cases), timeout=3)
+    assert result["failed_count"] == 1 and result["trajectory_count"] == 2
+    assert len(attempts) == 2
+    assert [(s["state"], s["attempts"]) for s in states(cases)] == [("failed_exhausted", 2)] * 2
+    assert all(s["error"] == "persistent edit failure 2" for s in states(cases))
     for record, content in zip(cases.records, original_evidence, strict=True):
         assert record.uri not in cases.fs.files
         archived = MemoryFileUtils.read(cases.fs.files[trajectory_archive_uri(record.uri)])
         assert archived.content == content
-    assert (await learn(cases, retry_failed=True))["trajectory_count"] == 0
-    assert len(attempts) == 4
+
+    # Archived: neither automatic nor explicit retry claims them again.
+    before = dict(cases.fs.files)
+    for retry_failed in (False, True):
+        result = await asyncio.wait_for(learn(cases, retry_failed=retry_failed), timeout=3)
+        assert result["trajectory_count"] == result["case_count"] == 0
+    assert len(attempts) == 2 and cases.fs.files == before
 
 
 @pytest.mark.asyncio
@@ -309,7 +302,11 @@ async def test_failed_retry_stops_this_case_without_claiming_later_records(cases
     assert batches == [{r.uri for r in failed[:2]}]
     assert result["trajectory_count"] == 2 and result["failed_count"] == 1
     assert [s["attempts"] for s in states(cases)] == [2, 2, 1, 1, 0]
-    assert [s["state"] for s in states(cases)] == ["failed"] * 4 + ["pending"]
+    # The claimed pair used its last automatic attempt; the rest stay in the inbox.
+    assert [s["state"] for s in states(cases)] == ["failed_exhausted"] * 2 + ["failed"] * 2 + [
+        "pending"
+    ]
+    assert [r.uri in cases.fs.files for r in cases.records] == [False, False, True, True, True]
     assert pending.uri in cases.fs.files
     assert trajectory_archive_uri(pending.uri) not in cases.fs.files
 
@@ -322,7 +319,7 @@ async def test_eligible_states_share_chronological_batches(cases, monkeypatch):
     for memory, state, attempts in zip(
         cases.records,
         ["failed", "pending", "processing", "failed", "pending"],
-        [1, 0, 1, 2, 0],
+        [1, 0, 1, 1, 0],
         strict=True,
     ):
         memory.extra_fields["experience_update"].update(
@@ -343,7 +340,7 @@ async def test_eligible_states_share_chronological_batches(cases, monkeypatch):
         {cases.records[4].uri},
     ]
     assert result["trajectory_count"] == 5 and result["no_op_count"] == 1
-    assert [s["attempts"] for s in states(cases)] == [2, 1, 2, 3, 1]
+    assert [s["attempts"] for s in states(cases)] == [2, 1, 2, 2, 1]
     assert [s["state"] for s in states(cases)] == ["no_op"] * 5
 
 
@@ -367,22 +364,14 @@ async def test_old_output_failure_does_not_block_newer_work_before_attempt_limit
         return None
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
-    for attempt in [2, 3]:
-        result = await asyncio.wait_for(learn(cases), timeout=3)
-        assert result["failed_count"] == 1
-        assert result["trajectory_count"] == (3 if attempt == 2 else 1)
-        assert [s["attempts"] for s in states(cases)] == [attempt, 1, 1]
-        assert [s["state"] for s in states(cases)] == ["failed", "no_op", "no_op"]
+    result = await asyncio.wait_for(learn(cases), timeout=3)
+    assert result["failed_count"] == 1 and result["trajectory_count"] == 3
+    # The oldest record used its last automatic attempt and is archived; newer work went on.
+    assert [s["attempts"] for s in states(cases)] == [2, 1, 1]
+    assert [s["state"] for s in states(cases)] == ["failed_exhausted", "no_op", "no_op"]
     result = await asyncio.wait_for(learn(cases), timeout=3)
     assert result["trajectory_count"] == result["case_count"] == 0
-    assert batches == [
-        {oldest.uri},
-        {cases.records[1].uri},
-        {cases.records[2].uri},
-        {oldest.uri},
-    ]
-    assert [s["state"] for s in states(cases)] == ["failed", "no_op", "no_op"]
-    assert [s["attempts"] for s in states(cases)] == [3, 1, 1]
+    assert batches == [{oldest.uri}, {cases.records[1].uri}, {cases.records[2].uri}]
 
 
 @pytest.mark.asyncio

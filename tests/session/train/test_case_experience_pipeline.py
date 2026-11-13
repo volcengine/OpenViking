@@ -1131,6 +1131,7 @@ async def test_deferred_experience_learning_records_failed_state(setup_observati
     compressor = SessionCompressorV3(vikingdb=None)
     compressor._load_pending_trajectory_memories = AsyncMock(return_value=[signal.after_file])
     compressor._learn_one_trajectory_case = AsyncMock(side_effect=RuntimeError("synthesis failed"))
+    compressor._experience_update_gate = AsyncMock(return_value=None)  # gate off: no VLM here
 
     result = await compressor.learn_pending_experiences(
         ctx=ctx,

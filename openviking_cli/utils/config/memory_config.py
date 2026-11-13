@@ -42,6 +42,29 @@ class ActionFeedbackConfig(BaseModel):
     max_per_group: int = Field(default=3, ge=1, strict=True)
 
 
+class ExperienceUpdateGateConfig(BaseModel):
+    """Backtest an Experience DAG update on this run's Trajectories before writing it."""
+
+    enabled: bool = Field(default=True, description="Master switch; off keeps learning unchanged.")
+    judge_mode: Literal["absolute", "pairwise"] = Field(
+        default="absolute",
+        description="absolute: estimate success probabilities; pairwise: compare both versions.",
+    )
+    alpha: float = Field(default=1.0, gt=0, description="Weight of estimated gains.")
+    beta: float = Field(default=2.0, gt=0, description="Weight of estimated losses.")
+    max_trajectories_per_slot: int = Field(default=6, ge=1, strict=True)
+    max_per_outcome: int = Field(
+        default=3, ge=1, strict=True, description="Per changed slot: failures and successes each."
+    )
+    judge_model: str | None = Field(
+        default=None, description="Judge model override; None uses the account VLM."
+    )
+    max_state_chars: int = Field(default=32768, ge=1024, strict=True)
+    max_concurrency: int = Field(
+        default=8, ge=1, strict=True, description="Concurrent Trajectory decide/judge calls."
+    )
+
+
 class MemoryConfig(BaseModel):
     """Memory configuration for OpenViking."""
 
@@ -140,6 +163,10 @@ class MemoryConfig(BaseModel):
             "Experience-update feedback display thresholds. Ratios exclude unscored observations; "
             "revision takes precedence if thresholds overlap. Counts remain cumulative by slot_name."
         ),
+    )
+    experience_update_gate: ExperienceUpdateGateConfig = Field(
+        default_factory=ExperienceUpdateGateConfig,
+        description="Backtest gate for Experience updates during Trajectory learning (on by default).",
     )
     session_auto_commit: SessionAutoCommitConfig = Field(
         default_factory=SessionAutoCommitConfig,
