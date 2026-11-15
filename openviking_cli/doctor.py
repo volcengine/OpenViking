@@ -31,6 +31,10 @@ from openviking_cli.utils.config.vlm_config import VLMConfig
 CheckStatus = Literal["pass", "warn", "fail"]
 CheckResult = tuple[bool | CheckStatus, str, Optional[str]]
 
+_REMOTE_VECTOR_BACKENDS = frozenset(
+    {"http", "volcengine", "vikingdb", "opengauss", "pgvector"}
+)
+
 # ANSI helpers (disabled when stdout is not a terminal)
 _USE_COLOR = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
 
@@ -144,6 +148,18 @@ def check_python() -> tuple[bool, str, Optional[str]]:
 
 def check_native_engine() -> tuple[bool, str, Optional[str]]:
     """Check if the native vector engine (PersistStore) is available."""
+    config_path = _find_config()
+    config = _load_config_json(config_path) if config_path is not None else None
+    storage = config.get("storage") if isinstance(config, dict) else None
+    vectordb = storage.get("vectordb") if isinstance(storage, dict) else None
+    backend = vectordb.get("backend") if isinstance(vectordb, dict) else None
+
+    # These built-in adapters never create the local PersistStore. Keep unknown
+    # and custom backends conservative because their native-engine dependency
+    # cannot be inferred from the configured class name.
+    if isinstance(backend, str) and backend in _REMOTE_VECTOR_BACKENDS:
+        return True, f"not required for vectordb backend={backend}", None
+
     try:
         from openviking.storage.vectordb.engine import (
             AVAILABLE_ENGINE_VARIANTS,
