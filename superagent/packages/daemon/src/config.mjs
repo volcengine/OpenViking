@@ -423,9 +423,14 @@ export function getConfig() {
       min: 1_000,
       max: 86_400_000,
     }),
-    // Number of times an undecided chat input is offered again. Its seq comes
-    // with each reminder so the next turn end can settle it, up to this limit.
-    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 3, { min: 0, max: 100 }),
+    // Turn-end reminders an undecided chat input gets before it is recorded
+    // missing. Its seq comes with each reminder so the next turn end can
+    // settle it. One whose delivery the freshness fence held gets one more,
+    // first, from a timer.
+    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 2, { min: 0, max: 100 }),
+    // How long after the fence held its delivery that timer reminds about a
+    // still undecided input (see DecisionPolicy).
+    decisionReminderDelayMs: intEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', 60_000, { min: 1_000, max: 3_600_000 }),
     ovCommitOnly: boolEnv('EXPERIMENTAL_OV_COMMIT_ONLY', false),
     // agents[].scheduler: legacy puts every input into the running turn at
     // once; inbox holds inputs while the model works, notifies it, and lets it
