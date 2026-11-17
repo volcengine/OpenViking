@@ -36,7 +36,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, scheduler = undefined, privacyConsent = undefined } = {}) {
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -50,6 +50,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
+    beforeFinalFreshnessCheck,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
   });
   t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
@@ -1846,6 +1847,28 @@ describe('stay_silent decisions', () => {
     assert.deepEqual(stale, [older.seq]);
   });
 
+  it('rechecks freshness after the test hook can accept a newer input', async (t) => {
+    let inject;
+    const stale = [];
+    const { call, inbound, connectors } = setupOn(t, {
+      onStaleDecision: (info) => stale.push(info.seq),
+      beforeFinalFreshnessCheck: async ({ action }) => {
+        if (action === 'message.reply') inject();
+      },
+    });
+    const older = inbound({ messageId: 'om_hookA12345678', chatId: 'oc_hook123456789' });
+    inject = () => inbound({ messageId: 'om_hookB12345678', chatId: 'oc_hook123456789' });
+
+    await assert.rejects(call('reply_message', {
+      message_id: 'om_hookA12345678',
+      markdown: 'late',
+      decision_id: 'message:om_hookA12345678',
+    }), (error) => error.code === 'stale_decision');
+
+    assert.deepEqual(stale, [older.seq]);
+    assert.equal(connectors.calls.filter(({ action }) => action === 'message.reply').length, 0);
+  });
+
   it('records a requested retraction as the decision on the request, through the freshness fence', async (t) => {
     const { store, service, call, connectors, inbound, logs } = setupOn(t);
     const retract = service.tools().find((tool) => tool.name === 'retract_message');
@@ -2172,7 +2195,8 @@ describe('workers scheduler', () => {
     assert.match(created.text, /^Created t1: a worker is on it\./);
     assert.match(turns[0].prompt, /Leads from the agent's memory lookups\.[^\n]*\n\| viking:\/\/user\/x\/memories\/events\/x-slow\.md — X 上周因缓存失效变慢/);
     assert.match(turns[0].prompt, new RegExp(`line ${first.seq}\nline ${second.seq}`), 'oldest first; the origin answers');
-    assert.equal(store.coveringDecision(first.scopeKey, first.seq), 'silent');
+    assert.equal(store.decisionOutcome(first.seq), 'silent');
+    assert.equal(store.decisionOutcome(second.seq), 'silent');
     assert.match((await call('task_list', {})).text, /^t1 \[running\] "查 X"/);
     await assert.rejects(call('task_route', { task_id: 't9', trigger_ids: ['message:om_taskMore123456'], role: 'owner' }),
       (error) => error.code === 'unknown_task');

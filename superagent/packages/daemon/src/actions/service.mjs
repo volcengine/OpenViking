@@ -172,12 +172,13 @@ export class ActionService {
     onPreferencesChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
+    beforeFinalFreshnessCheck = null,
     loopBreakAfter = LOOP_BREAK_AFTER,
     logger,
   }) {
     Object.assign(this, {
       config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, clock, onTimersChanged, onPreferencesChanged,
-      onNoProgress, onStaleDecision, loopBreakAfter, logger,
+      onNoProgress, onStaleDecision, beforeFinalFreshnessCheck, loopBreakAfter, logger,
     });
     // Loop guard: duplicate outcomes per input in the current turn, cleared
     // by resetLoopGuard() at every turn end.
@@ -843,7 +844,7 @@ export class ActionService {
       caller.trace.newerSeq = newerSeq;
       const next = this.saidThere(decision.scope_key, decision.seq, caller);
       this.staleDecision(decision);
-      throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject. ${next.text} List this input in covers if the new decision settles it too.`, next.quote);
+      throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject; reconsider it and list this input in covers if the new decision settles it too. ${next.text}`, next.quote);
     }
   }
 
@@ -1087,6 +1088,7 @@ export class ActionService {
     // message or a runtime switch could have landed meanwhile. Re-check right
     // before the reservation, with no await in between.
     if (caller.authority) {
+      await this.beforeFinalFreshnessCheck?.({ action, decision: fence });
       this.assertAuthority(caller.authority);
       if (fence) {
         if (!this.isTimerReminder(fence)) this.assertFresh(fence, caller);
