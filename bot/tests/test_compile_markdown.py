@@ -808,6 +808,36 @@ async def test_simple_compile_reports_rejected_output_when_no_page_was_written(
     pipeline.client.write.assert_not_awaited()
 
 
+async def test_simple_rejected_write_retry_reports_current_error(pipeline):
+    calls = [
+        ("openviking_write", {"path": "page.md", "content": INVALID_FRONTMATTER}),
+        (
+            "openviking_write",
+            {"path": "page.md", "content": "---\n type: concept\ntitle: Rules\n---\n"},
+        ),
+    ]
+
+    with pytest.raises(CompileFailure, match=r"page\.md.*line 3, column 1") as caught:
+        await run_simple_compile(pipeline, calls, request=pipeline.request)
+
+    assert caught.value.code == "COMPILE_INCOMPLETE"
+    assert "line 4, column 13" not in str(caught.value)
+
+
+async def test_simple_iteration_limit_keeps_rejected_write_warning(pipeline):
+    pipeline.loop.max_iterations = 1
+    calls = [("openviking_write", {"path": "page.md", "content": INVALID_FRONTMATTER})]
+
+    result = await run_simple_compile(pipeline, calls, request=pipeline.request)
+
+    assert result.page_count == 0
+    assert result.completion_status == "partial"
+    assert any(
+        "page.md" in warning and "line 4, column 13" in warning for warning in result.warnings
+    )
+    assert any("iteration limit" in warning for warning in result.warnings)
+
+
 def scripted_chat(calls, *replies):
     turns = [
         LLMResponse(content="", tool_calls=[ToolCallRequest(str(index), name, args, 0)])
