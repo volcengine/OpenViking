@@ -165,7 +165,10 @@ class CompileRequest(BaseModel):
     instruction: str | None = None
     args: dict[str, Any] | None = Field(
         default=None,
-        description="Ordinary runs accept owner_user_id as the task owner. Named runs use only this argument.",
+        description=(
+            "Ordinary runs accept owner_user_id as the task owner and session-id to "
+            "resume a conversation. Named runs accept only these arguments and loop_turn."
+        ),
     )
 
     @property
@@ -181,8 +184,8 @@ class CompileRequest(BaseModel):
         if "compile_name" in data:
             if set(data) - {"compile_name", "args"}:
                 raise ValueError(
-                    "To run a saved configuration, send compile_name and optional args.owner_user_id "
-                    "to POST /api/v1/compile. "
+                    "To run a saved configuration, send compile_name and optional "
+                    "args.owner_user_id or args.session-id to POST /api/v1/compile. "
                     "Save the execution inputs with compile_name using POST /api/v1/compile/create. "
                     "See https://docs.openviking.ai/en/api/23-agent-runtime"
                 )
@@ -192,7 +195,15 @@ class CompileRequest(BaseModel):
             if args is not None:
                 if not isinstance(args, Mapping):
                     raise ValueError("Named Compile args must be a JSON object")
-                data = {**data, "args": {k: args[k] for k in ("owner_user_id",) if k in args}}
+                data = {
+                    **data,
+                    "args": {
+                        k: args[k]
+                        for k in ("owner_user_id", "session-id", "loop_turn")
+                        if k in args
+                    },
+                }
+                args = data["args"]
         else:
             inputs = CompileInputs.model_validate(data)
             args = inputs.args
@@ -210,10 +221,16 @@ class CompileRequest(BaseModel):
                     "See https://docs.openviking.ai/en/api/23-agent-runtime"
                 )
             data = inputs.model_dump(by_alias=True)
-        if args is not None and "owner_user_id" in args:
-            error = validate_user_id(args["owner_user_id"])
-            if error:
-                raise ValueError(f"Invalid args.owner_user_id: {error}")
+            args = data.get("args")
+        if args is not None:
+            if "owner_user_id" in args:
+                error = validate_user_id(args["owner_user_id"])
+                if error:
+                    raise ValueError(f"Invalid args.owner_user_id: {error}")
+            if "session-id" in args and (
+                not isinstance(args["session-id"], str) or not args["session-id"].strip()
+            ):
+                raise ValueError("args.session-id must be a non-empty string")
         return data
 
 
@@ -739,6 +756,13 @@ class CompileService:
                 {key: record[key] for key in ("from", "to", "skill", "instruction", "args")}
             )
             submitted, submitted_private = {"compile_name": compile_name}, {}
+            # Omitted and explicit self owners share a retry identity.
+            if owner_user_id != ctx.user.user_id:
+                submitted["args"] = {"owner_user_id": owner_user_id}
+            if "session-id" in (request.args or {}):
+                conversation_id = request.args["session-id"]
+                inputs.args = {**(inputs.args or {}), "session-id": conversation_id}
+                submitted.setdefault("args", {})["session-id"] = conversation_id
         else:
             record = None
             inputs = self._normalize_request_uris(request, ctx)

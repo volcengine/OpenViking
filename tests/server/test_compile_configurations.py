@@ -163,7 +163,7 @@ def test_execution_request_rejects_ambiguous_or_legacy_controls(payload, errors,
 
 
 def test_named_execution_guides_mixed_requests_before_validating_inputs():
-    with pytest.raises(ValidationError, match="send compile_name and optional args.owner_user_id"):
+    with pytest.raises(ValidationError, match="send compile_name and optional args to POST"):
         CompileRequest.model_validate({"compile_name": "jj", "from": None})
 
 
@@ -174,12 +174,20 @@ def test_execution_rejects_invalid_owner(owner, payload):
         CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
 
 
-@pytest.mark.parametrize("owner", [{}, {"owner_user_id": "alice"}])
-def test_named_execution_ignores_non_owner_args(owner):
+@pytest.mark.parametrize("selection", [{}, {"owner_user_id": "alice"}, {"session-id": "cmp_first"}])
+def test_named_execution_keeps_only_owner_and_conversation(selection):
     request = CompileRequest.model_validate(
-        {"compile_name": "wiki", "args": {**owner, "model_name": "ignored", "mode": "full"}}
+        {"compile_name": "wiki", "args": {**selection, "model_name": "ignored", "mode": "full"}}
     )
-    assert request.args == owner
+    assert request.args == selection
+
+
+@pytest.mark.parametrize("conversation_id", [None, " ", {"id": "cmp_first"}])
+def test_named_execution_rejects_invalid_conversation(conversation_id):
+    with pytest.raises(ValidationError, match="args.session-id"):
+        CompileRequest.model_validate(
+            {"compile_name": "wiki", "args": {"session-id": conversation_id}}
+        )
 
 
 @pytest.mark.parametrize(
@@ -494,11 +502,18 @@ async def test_delegated_execution_owner_actor_and_retries(
         for user in ("alice", "bob", "executor"):
             created = await client.post(
                 "/api/v1/compile/create",
-                json={**SAVED_INPUTS, "instruction": user, "args": {"owner_user_id": user}},
+                json={
+                    **SAVED_INPUTS,
+                    "instruction": user,
+                    "args": {"owner_user_id": user, "model_name": "saved"},
+                },
             )
             assert created.status_code == 200, created.text
     inputs = {"compile_name": name} if saved else INPUTS
-    payload = {**inputs, "args": {"owner_user_id": "alice"}}
+    payload = {
+        **inputs,
+        "args": {"owner_user_id": "alice", **({"session-id": "cmp_first"} if saved else {})},
+    }
     runtime.create = AsyncMock(wraps=runtime.create)
     commit = AsyncMock(wraps=service.viking_fs.commit)
     monkeypatch.setattr(service.viking_fs, "commit", commit)
@@ -514,6 +529,13 @@ async def test_delegated_execution_owner_actor_and_retries(
     # Execution keeps the executor identity for runtime and filesystem access.
     await service.compile._tasks.execute(task_id, account_id=ctx.account_id, user_id="alice")
     assert "owner_user_id" not in runtime.calls[0]["args"]
+    if saved:
+        assert runtime.calls[0]["args"]["model_name"] == "saved"
+        assert runtime.calls[0]["args"]["session-id"] == "cmp_first"
+        saved_args = (await service.compile.lifecycle.store.get(ctx.account_id, "alice", name))[
+            "args"
+        ]
+        assert "session-id" not in saved_args
     connection = runtime.create.await_args.kwargs["connection"]
     assert (connection["user_id"], connection["api_key"]) == ("executor", "global-key")
     filesystem_ctx = commit.await_args.kwargs["ctx"]
@@ -526,15 +548,20 @@ async def test_delegated_execution_owner_actor_and_retries(
     submission = await client.get(f"/api/v1/compile/submissions/{headers['Idempotency-Key']}")
     assert submission.json()["result"]["task_id"] == task_id
     if saved:
-        run = await service.compile.lifecycle.store.get_run(
-            ctx.account_id, "alice", name, task_id
-        )
+        run = await service.compile.lifecycle.store.get_run(ctx.account_id, "alice", name, task_id)
         assert (run["actor"], run["params"]["instruction"]) == ("executor", "alice")
 
     # Retries are owner-scoped: same owner replays, another owner gets a new task.
     app.dependency_overrides[get_request_context] = lambda: actor
     repeated = await client.post("/api/v1/compile", json=payload, headers=headers)
     assert repeated.json()["result"]["task_id"] == task_id
+    if saved:
+        changed = await client.post(
+            "/api/v1/compile",
+            json={**payload, "args": {**payload["args"], "session-id": "cmp_other"}},
+            headers=headers,
+        )
+        assert changed.status_code == 409, changed.text
     other = await client.post(
         "/api/v1/compile",
         json={**inputs, "args": {"owner_user_id": "bob"}},
