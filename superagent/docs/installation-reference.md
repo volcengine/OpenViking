@@ -187,66 +187,60 @@ ov-superagent login onebot [instance]
 
 Use this to change the address or token, or to rebind the owner. A failed or cancelled login keeps the previous account.
 
-### DWS business reads from an Agent shell
+### DWS business operations from an Agent shell
 
-SuperAgent release archives include DWS 1.0.70 under `libexec` on Linux and
-macOS. Source installations, including Windows preview, can install the
-same pinned executable with `node scripts/install-dws-cli.mjs`. The
-installer verifies the upstream archive digest and copies the executable,
-license and notice only. For the DingTalk Connector, the executable order
-is `dws.cliBin` in the policy, `DWS_CLI_BIN`, the bundled executable and
-then `dws` on PATH. An optional absolute `dws.configDir` sets
-`DWS_CONFIG_DIR` on Connector invocations. Omitting it preserves the
-existing CLI environment and login.
+SuperAgent bundles DWS 1.0.70 on Linux and macOS. Source installs, including
+Windows preview, can run `node scripts/install-dws-cli.mjs`. The installer
+verifies the official archive digest and installs the binary, license and
+notice. `DWS_CLI_BIN` overrides the Agent's binary. A Connector can use a
+separate binary through the existing `dws.cliBin` policy field. Its precedence
+is policy override, `DWS_CLI_BIN`, bundled DWS, then system PATH.
 
-Agent shell discovery is opt-in. Set `agents[].dwsAgentCliBin` in the
-deployment manifest, or `OV_SUPERAGENT_DWS_AGENT_CLI_BIN` for a standalone
-daemon, to the absolute path of an administrator-provisioned executable
-that reaches a separate credential host or OS principal. Give it the name `dws` (or a
-platform shim) for PATH discovery. When the filename differs, the Agent
-policy shows the exact configured executable. The raw DWS binary serves the
-Connector and the credential host. Configure the Agent only on an instance
-whose shell access is limited to users approved for these reads.
+To reuse a verified existing DWS login for the daemon's OS account, set
+`agents[].dwsAuthMode: "shared"` in the deployment manifest, or set
+`OV_SUPERAGENT_DWS_AUTH_MODE=shared` for a standalone daemon. The shell uses
+the account's default DWS profile and credential store. Check
+`dws auth status --format json` as that OS account before enabling shared mode.
+Audit goes to the instance's directory in both modes. Connector profile
+selection continues to follow its own policy.
 
-On the credential side, run `node scripts/dws-readonly.mjs --stdio` as a
-fixed command. The launcher transfers a JSON array of argv strings on
-stdin. Use a dedicated OS account or separate host, and set an absolute
-`DWS_CONFIG_DIR` and `OV_SUPERAGENT_DWS_READ_PROFILE=corpId:userId` there.
-Set `DWS_CLI_BIN` if the matching CLI is installed outside that release.
-Complete DWS login and scope assignment as the operator. Run the launcher
-without interactive login access. It forces structured output, a short
-read deadline, disables update checks, and enables local audit under
-`DWS_CONFIG_DIR/audit`. The Agent runtime strips inherited `DWS_*` and `DINGTALK_*` variables.
-
-For example, on a credential host using OpenSSH, restrict the dedicated
-public key with `restrict,command="/srv/ovsa/dws-readonly-server"`, where
-the protected server launcher sets the fixed environment and executes the
-`--stdio` entry point. A POSIX Agent launcher using that restricted key
-can pass argv as JSON without constructing a remote shell command.
+The default `isolated` mode gives each instance a separate login. To create
+one, sign in using the same DWS binary and these variables. Set the directory to that instance's configured
+`dataDir/dws-cli`, and append `keychain` for the credential store.
 
 ```sh
-#!/bin/sh
-node -e 'process.stdout.write(JSON.stringify(process.argv.slice(1)))' -- "$@" |
-  ssh -T -o BatchMode=yes -o ClearAllForwardings=yes -o ForwardAgent=no dws-agent
+export DWS_CONFIG_DIR="/path/to/instance-data/dws-cli"
+export DWS_KEYCHAIN_DIR="$DWS_CONFIG_DIR/keychain"
+dws auth login --device
+dws profile list
+dws auth status --format json
 ```
 
-Use `--version` to verify the launcher and
-`schema --cli-path "doc search" --compact` to inspect a leaf's parameters,
-effect, risk, confirmation and idempotency. The preview supports selected
-document, wiki, calendar and task read commands. The credential-side
-allowlist enforces the command and parameter scope; the service account's
-DingTalk permissions determine which data a read can return. Chat, writes,
-identity overrides and administration are outside this interface.
-Provider JSON errors keep their original error fields and exit status.
+On PowerShell set `$env:DWS_CONFIG_DIR` and `$env:DWS_KEYCHAIN_DIR` to the
+corresponding absolute paths. If several profiles are authorized in that
+directory, select the intended default with `dws profile use <corpId:userId>`
+as the administrator. A Connector continues using its explicit policy
+profile and existing credential state. A separate Agent authorization lets
+the instance use different office scopes without changing Connector login.
 
-The protected execution environment is a deployment prerequisite. A
-separate configuration directory on its own does not isolate credentials
-from a shell running as the same user. Windows stores its user credentials
-with DPAPI in HKCU; macOS uses the system Keychain by default; the pinned
-Linux CLI uses encrypted file storage. Keep the Connector's authenticated
-OS environment away from untrusted Shell users too. A raw binary reachable
-under another path has whatever authority its OS user and network allow.
-Verify the separation before enabling authenticated Agent reads.
+The Agent shell uses the instance's config, credential and audit directories.
+On Windows the credential root also namespaces the user's registry-backed
+DPAPI storage. On Linux it selects a different encrypted file store. On macOS
+it selects a different ciphertext directory, with key material provided by
+the system keychain. These settings prevent accidental account mixing in
+normal launches. Shell access still has the authority of its operating
+system account. Limit deployment access and grant the DWS account the
+business scopes appropriate to the instance.
+
+Use `dws schema --compact` for discovery, then
+`dws schema --cli-path "<command>" --compact` for the command's actual
+parameters, expected output, effect, risk, confirmation and idempotency.
+The native CLI carries out authorized business reads and writes. Follow its
+confirmation flow and verify the result before reporting a write as complete.
+Use Core message tools for sending and replying to chat, and use DWS for
+authorized history queries and business operations. Directory separation
+and Agent instructions do not enforce command permissions against arbitrary
+shell commands.
 
 ### DingTalk group setup
 
@@ -256,8 +250,8 @@ Select **DingTalk (group bot)** and an owner-capable IM in `ov-superagent setup`
 
 Setup prompts for the app's AppKey, AppSecret (hidden input) and optional RobotCode (defaults to AppKey). It validates the credentials and writes `<dataDir>/dingtalk.json` for the daemon's account. For manual provisioning, create that private file with `clientId`, `clientSecret` and an optional `robotCode`, then include `dingtalk` in `connectors`. To rotate credentials, run `ov-superagent login dingtalk [instance]` for the existing instance.
 
-For a DWS pilot, install DingTalk Workspace CLI 1.0.69 in the Connector's
-execution environment and authorize the dedicated user's profile with
+For a DWS pilot, use the bundled DingTalk Workspace CLI or configure a
+verified CLI binary. Authorize the dedicated Connector profile with
 `dws auth login --device`. Put the group policy in
 `<dataDir>/dingtalk-policy.json`. This file contains routes and identity
 identifiers. DWS retains the user credential in its own profile store.

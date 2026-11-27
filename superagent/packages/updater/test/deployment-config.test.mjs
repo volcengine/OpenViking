@@ -401,16 +401,16 @@ test('foreground selection defaults to defaultInstance and pins every identity b
   });
 });
 
-test('DWS Agent launcher belongs to the selected instance and overrides inherited settings', () => {
+test('DWS host login reuse is explicit and belongs to the selected instance', () => {
   const manifest = validManifest();
-  manifest.agents[0].dwsAgentCliBin = '/srv/dws/agent-alpha/dws';
+  manifest.agents[0].dwsAuthMode = 'shared';
   withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_DWS_AGENT_CLI_BIN: '/inherited/dws' };
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
     const deployment = loadDeploymentManifest(env);
     applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN, '/srv/dws/agent-alpha/dws');
+    assert.equal(env.OV_SUPERAGENT_DWS_AUTH_MODE, 'shared');
     applyDeploymentAgentEnv(env, deployment, 'beta');
-    assert.equal(env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN, '');
+    assert.equal(env.OV_SUPERAGENT_DWS_AUTH_MODE, 'isolated');
   });
 });
 

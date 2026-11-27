@@ -15,7 +15,9 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-cli-smoke-'));
 try {
   const workspace = path.join(home, 'workspace');
   fs.mkdirSync(workspace);
-  const env = sanitizeAgentChildEnv({ HOME: home, PATH: '/usr/bin:/bin', SLACK_DISABLE_TELEMETRY: 'true' });
+  const env = sanitizeAgentChildEnv({ HOME: home, PATH: '/usr/bin:/bin', SLACK_DISABLE_TELEMETRY: 'true' }, {
+    config: { dwsConfigDir: path.join(home, 'dws-cli') },
+  });
   for (const shell of ['/bin/sh', '/bin/bash']) {
     for (const { name, bin, versionArgs } of agentCliCommands()) {
       assert.ok(path.isAbsolute(bin), `${name} must be bundled`);

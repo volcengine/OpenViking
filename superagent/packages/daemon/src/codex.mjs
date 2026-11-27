@@ -7,7 +7,6 @@ import * as platform from './platform/index.mjs';
 import { spawn as nodeSpawn } from './platform/index.mjs';
 import { randomUUID } from 'node:crypto';
 import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs';
-import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { safeError as safe } from './logger.mjs';
 import { captureStartupStderr } from './runtime-diagnostics.mjs';
@@ -182,7 +181,7 @@ export function sanitizeCodexEnv(environment, profile = '', actions = null, conf
   const env = sanitizeAgentChildEnv(environment, {
     profile,
     actions,
-    cliBins: agentCliCommands(config).map(({ bin }) => bin),
+    config,
   });
   // OpenViking's Codex/TraeCode plugin treats an app-server without a terminal
   // as a desktop client and asks the model to append its recall report to the final answer.

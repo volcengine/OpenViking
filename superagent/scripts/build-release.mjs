@@ -129,7 +129,9 @@ async function buildPlatform({ stage, platformId, version, commit, nodeVersion, 
     run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'daemon', 'scripts', 'check-pi.mjs')]);
     run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'daemon', 'scripts', 'check-durable.mjs')]);
     run(slack.bin, ['version', '--skip-update', '--no-color']);
-    const dwsEnv = { ...process.env, DWS_CONFIG_DIR: path.join(out, 'work', '.dws-smoke'), DWS_NO_UPDATE_CHECK: '1' };
+    const dwsConfigDir = path.join(out, 'work', '.dws-smoke');
+    const dwsEnv = { ...process.env, DWS_CONFIG_DIR: dwsConfigDir,
+      DWS_KEYCHAIN_DIR: path.join(dwsConfigDir, 'keychain'), DWS_NO_UPDATE_CHECK: '1' };
     if (!run(dws.bin, ['--version'], dwsEnv).startsWith(`dws version v${dws.version} `)) throw new Error('Unexpected bundled DWS version');
     const leaf = JSON.parse(run(dws.bin, ['schema', '--cli-path', 'doc search', '--compact', '--format=json'], dwsEnv));
     if (leaf.effect !== 'read') throw new Error('Bundled DWS document schema is unavailable');

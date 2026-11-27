@@ -321,8 +321,8 @@ export function getConfig() {
     actionMcpPath: path.join(sourceDir, 'actions', 'mcp.mjs'),
     larkCliBin: cliBin(process.env.LARK_CLI_BIN || bundledLarkCli()),
     dwsCliBin: cliBin(process.env.DWS_CLI_BIN || bundledDwsCli()),
-    dwsAgentCliBin: process.env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN
-      ? path.resolve(process.env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN) : undefined,
+    dwsConfigDir: path.join(dataDir, 'dws-cli'),
+    dwsAuthMode: enumEnv('OV_SUPERAGENT_DWS_AUTH_MODE', 'isolated', ['isolated', 'shared']),
     slackCliBin: cliBin(process.env.SLACK_CLI_BIN || undefined),
     ripgrepBin: cliBin(process.env.RIPGREP_BIN || undefined),
     emailAccounts,

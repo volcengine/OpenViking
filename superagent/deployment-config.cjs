@@ -125,7 +125,7 @@ const AGENT_FIELDS = Object.freeze([
   'fallbackReturnAfterMs',
   'dshHomeMode',
   'dshSkillRoots',
-  'dwsAgentCliBin',
+  'dwsAuthMode',
   'volcSessionId',
   'volcEnvironmentId',
   'meetingNotes',
@@ -464,6 +464,10 @@ function parseAgent(value, index, ignored) {
   if (value.meetingNotes && value.larkMessageAccess === 'bot') {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
+  const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
+  if (!['isolated', 'shared'].includes(dwsAuthMode)) {
+    throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
+  }
   const dshHomeMode = value.dshHomeMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dshHomeMode)) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
@@ -507,7 +511,7 @@ function parseAgent(value, index, ignored) {
     fallbackReturnAfterMs: value.fallbackReturnAfterMs ?? null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
-    dwsAgentCliBin: value.dwsAgentCliBin == null ? null : manifestAbsolutePath(value.dwsAgentCliBin, `${label}.dwsAgentCliBin`),
+    dwsAuthMode,
     volcSessionId,
     volcEnvironmentId,
     meetingNotes: value.meetingNotes ?? false,
@@ -766,8 +770,8 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
+  env.OV_SUPERAGENT_DWS_AUTH_MODE = agent.dwsAuthMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
-  env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN = agent.dwsAgentCliBin || '';
   if (agent.soulUri) env.OV_SUPERAGENT_SOUL_URI = agent.soulUri;
   else delete env.OV_SUPERAGENT_SOUL_URI;
   delete env.OV_SUPERAGENT_ROLE;
