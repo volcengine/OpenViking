@@ -18,11 +18,12 @@ import httpx
 import pytest
 from PIL import Image, ImageDraw, ImageOps
 from pydantic import BaseModel
-from vikingbot.agent.loop import AgentLoop, _inline_media_bytes
+from vikingbot.agent.loop import _inline_media_bytes
 from vikingbot.agent.tools.base import MultimodalToolResult, ToolContext
 from vikingbot.agent.tools.compile import CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.bus.queue import MessageBus
+from vikingbot.compile import simple
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCompileRequest
 from vikingbot.compile.pipeline import Pipeline
@@ -71,7 +72,8 @@ async def runtime(request, tmp_path):
     manager = SimpleNamespace(
         get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "compile-image"
     )
-    loop = AgentLoop(
+    loop = simple.CompileLoop(
+        conversation_key=key,
         bus=MessageBus(),
         provider=_CompileProvider(provider, asyncio.Semaphore(1)),
         workspace=tmp_path,
@@ -515,8 +517,6 @@ async def test_compile_resizes_when_full_resolution_encoding_exceeds_budget(
 
 
 async def test_simple_compile_multi_read_preserves_images_and_per_uri_errors(runtime):
-    from vikingbot.compile import simple
-
     pipeline, _ = runtime
     client = pipeline.client
     with Image.new("RGB", (4096, 128), "white") as original, BytesIO() as output:
@@ -565,7 +565,6 @@ async def test_simple_compile_multi_read_preserves_images_and_per_uri_errors(run
         {},
         AsyncMock(),
         {},
-        conversation_key=pipeline.session_key,
     )
     assert result.created == [target]
 
@@ -689,7 +688,11 @@ async def test_memory_file_worker_uses_image_evidence(runtime, monkeypatch, over
     pipeline.loop.provider._provider.chat.side_effect = respond
     pipeline.timestamp = "2026-11-14T00:00:00Z"
     [document] = await pipeline.generate(
-        "map", "Cite original sources.", assignment, [image.source_id]
+        "map",
+        "Cite original sources.",
+        assignment,
+        [image.source_id],
+        stage="map",
     )
     assert document.path == "cedar.md"
     assert await sandbox.read_file(document.workspace_path) == markdown

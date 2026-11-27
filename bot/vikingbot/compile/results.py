@@ -18,12 +18,14 @@ class Document:
     """A completed Markdown file in a private workspace with assignment-level provenance.
 
     path is relative to the publication root; workspace_path identifies its actual bytes.
-    source_refs tracks assigned source ranges, not proof of semantic coverage.
+    source_refs tracks assigned source ranges. worker_summary is the producing worker's
+    account of its findings and open issues, carried only with the assigned draft.
     """
 
     path: str
     workspace_path: str
     source_refs: list[str] = field(default_factory=list)
+    worker_summary: str = ""
 
 
 @dataclass

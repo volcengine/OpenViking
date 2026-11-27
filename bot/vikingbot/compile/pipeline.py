@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
-from collections import Counter
+import uuid
+from collections import Counter, defaultdict, deque
 from typing import Any
 
 import json_repair
@@ -25,6 +27,7 @@ from vikingbot.compile.plan import PLANNING_RULES, PlanProposal, parse_plan
 from vikingbot.compile.renderer import RenderedBundle, validate_relative_file_path
 from vikingbot.compile.results import Document, Source
 from vikingbot.compile.review import run as review_stage
+from vikingbot.compile.simple import build_handoff, previous_task_history
 
 _PLANNER = """Choose the simplest stage sequence that fulfills the authoritative Skill and
 user instruction. Sources are prepared text ranges and image references. Only their
@@ -34,6 +37,39 @@ Skip Shuffle and Reduce when outputs are independent. Use both when cross-source
 consolidation or integration with existing target content is required.
 The changes field, when present, fixes full or incremental execution; do not change its mode.
 """ + PLANNING_RULES.format(input_binding="The runtime binds p, sources, and target (request.to).")
+
+
+def _handoff_input(messages, current_task_id):
+    """Select stage samples, publication outcome and worker errors for the next complex plan."""
+    request, turns = previous_task_history(messages, current_task_id)
+    context = {"previous_request": request}
+    recent = [m for m in turns if m.get("kind") != "compile_result"]
+    # Keep samples from each stage even when one parallel batch dominates the session tail.
+    samples = defaultdict(lambda: deque(maxlen=2))
+    for message in recent:
+        if message.get("kind") in ("decision", "draft_result", "groups"):
+            stage = message["stage"]
+            samples[stage].append(
+                {
+                    "stage": stage,
+                    "worker": message.get("worker"),
+                    "content": message["content"][:1500],
+                }
+            )
+    context["recent_messages"] = (
+        [message for group in samples.values() for message in group] if samples else recent[-10:]
+    )
+    for message in reversed(turns):
+        if message.get("kind") == "compile_result":
+            context["compile_result"] = json.loads(message["content"])
+            break
+    failures = [m for m in turns if m.get("kind") == "worker_error"]
+    if failures:
+        context["worker_errors"] = [
+            {"worker": m["worker"], "error": m["content"][:500]} for m in failures[:10]
+        ]
+        context["worker_error_count"] = len(failures)
+    return context
 
 
 class Pipeline:
@@ -78,7 +114,7 @@ class Pipeline:
             )
         return text
 
-    async def run_agent(self, stage, registry, messages, *, on_plain_text=None):
+    async def run_agent(self, stage, registry, messages, *, on_plain_text=None, **worker):
         """Run with stage-scoped tools and return the final reply, or None at the turn limit."""
         final, *_ = await self.loop._run_agent_loop(
             messages=messages,
@@ -89,13 +125,14 @@ class Pipeline:
             inject_write_experience=False,
             require_natural_completion=True,
             max_iterations=self.limits.subagent_iterations,
-            agent_id=stage,
+            agent_id=worker.get("worker", stage),
+            channel_metadata={"stage": stage, **worker},
             on_plain_text=on_plain_text,
             token_usage=self.usage,
         )
         return final
 
-    async def ask(self, stage, system, data, schema, validate=None, *, reader=None):
+    async def ask(self, stage, system, data, schema, validate=None, *, reader=None, **worker):
         """Return a validated stage decision; feed invalid replies back within the same loop."""
         registry = ToolRegistry(config=self.loop.config)
         if reader is not None:
@@ -133,12 +170,16 @@ class Pipeline:
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
             ],
             on_plain_text=check_reply,
+            **worker,
         )
         if result is None:
             raise ValueError(f"{stage}: no validated decision within the turn budget: {last_error}")
+        await self.loop.record(
+            self.session_key, result.model_dump_json(), kind="decision", stage=stage, **worker
+        )
         return result
 
-    async def generate(self, stage, instructions, data, source_refs):
+    async def generate(self, worker, instructions, data, source_refs, *, stage):
         """Run one file worker and collect only its completed Markdown output directory."""
         system = (
             "Follow the authoritative Skill and user instruction on the assigned materials.\n"
@@ -156,17 +197,44 @@ class Pipeline:
                 "Preserve unrelated target content and existing facts from unchanged sources. "
                 "Read existing target files before updating them.\n"
             )
-        root = await write_drafts(
-            self,
-            system,
-            {
-                **data,
-                "runtime": {"time": self.timestamp},
-                "changes": self.changes,
-                "to": self.target,
-            },
-            stage,
+        labels = {"stage": stage, "worker": worker, "attempt_id": uuid.uuid4().hex}
+        await self.loop.record(
+            self.session_key,
+            instructions,
+            kind="assignment",
+            source_refs=source_refs,
+            inputs=[d["workspace_path"] for d in data.get("documents", [])],
+            **labels,
         )
+        try:
+            root, summary = await write_drafts(
+                self,
+                system,
+                {
+                    **data,
+                    "runtime": {"time": self.timestamp},
+                    "changes": self.changes,
+                    "to": self.target,
+                },
+                **labels,
+            )
+            documents = await self.collect_drafts(root, source_refs, summary)
+        except (Exception, asyncio.CancelledError) as exc:
+            await self.loop.record(
+                self.session_key, str(exc) or type(exc).__name__, kind="worker_error", **labels
+            )
+            raise
+        await self.loop.record(
+            self.session_key,
+            summary,
+            kind="draft_result",
+            outputs=[doc.path for doc in documents],
+            **labels,
+        )
+        return documents
+
+    async def collect_drafts(self, root, source_refs, summary):
+        """Validate one completed worker directory and attach its handoff to each Markdown draft."""
         root = sanitize_relative_viking_path(root)
         if not root.startswith(COMPILE_DRAFT_ROOT + "/") or not root.endswith("/output"):
             raise ValueError("Invalid private worker output directory")
@@ -179,9 +247,9 @@ class Pipeline:
             content = (await self.files.sandbox.read_file_bytes(entry.path)).decode("utf-8")
             if not path.lower().endswith(".md") or not content.strip():
                 raise ValueError(f"Output must be nonempty Markdown: {path}")
-            documents.append(Document(path, entry.path, list(source_refs)))
+            documents.append(Document(path, entry.path, list(source_refs), summary))
         if not documents and not (has_directory_plan(self.changes) and self.changes.get("head")):
-            raise ValueError(f"{stage}: worker completed without Markdown files")
+            raise ValueError("Worker completed without Markdown files")
         return documents
 
     async def run(self, batches) -> RenderedBundle:
@@ -199,6 +267,12 @@ class Pipeline:
                 ),
                 "changes": self.changes,
             }
+
+            if self.request.conversation_id:
+                handoff = await build_handoff(
+                    self.loop, self.session_key, self.usage, select_input=_handoff_input
+                )
+                context["previous_task_handoff"] = handoff["content"]
 
             def validate(proposal):
                 parse_plan(proposal.plan, proposal.contract)
@@ -219,6 +293,21 @@ class Pipeline:
                     outputs = await map_op.run(self, node, inputs)
                 elif node.op == "shuffle":
                     outputs = await Shuffle(self).run(node, inputs)
+                    groups = [
+                        {
+                            "group": g.group_id,
+                            "drafts": [d.workspace_path for d in g.documents],
+                            "historical_files": g.target_uris,
+                        }
+                        for g in outputs
+                    ]
+                    await self.loop.record(
+                        self.session_key,
+                        json.dumps(groups, ensure_ascii=False),
+                        kind="groups",
+                        stage="shuffle",
+                        worker=node.name,
+                    )
                 elif node.op == "reduce":
                     outputs = await reduce_op.run(self, node, inputs)
                 else:

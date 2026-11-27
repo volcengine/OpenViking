@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import uuid
 from copy import copy
 
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
@@ -14,10 +13,9 @@ from vikingbot.compile.simple import CompileReadTool
 from vikingbot.compile.skill_resources import EvidenceReader
 
 
-async def write_drafts(runtime, system, data, stage):
-    """Run a file worker for this assignment and return its isolated output root on completion."""
-    child_id = uuid.uuid4().hex
-    root = f"{COMPILE_DRAFT_ROOT}/{child_id}"
+async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
+    """Run a file worker for this assignment and return its isolated output root and completion summary."""
+    root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
     output_root = f"{root}/output"
     sandbox = runtime.files.sandbox
     assignment = dict(data)
@@ -28,7 +26,13 @@ async def write_drafts(runtime, system, data, stage):
         await sandbox.write_file(
             f"{root}/{path}", await sandbox.read_file(document["workspace_path"])
         )
-        assignment["documents"].append({"path": document["path"], "content_file": path})
+        assignment["documents"].append(
+            {
+                "path": document["path"],
+                "content_file": path,
+                "worker_summary": document["worker_summary"],
+            }
+        )
         readonly_paths[path] = f"{root}/{path}"
     await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
     registry = ToolRegistry(config=runtime.loop.config)
@@ -69,6 +73,8 @@ async def write_drafts(runtime, system, data, stage):
     final = await runtime.run_agent(
         stage,
         registry,
+        worker=worker,
+        attempt_id=attempt_id,
         messages=[
             {
                 "role": "system",
@@ -88,4 +94,4 @@ async def write_drafts(runtime, system, data, stage):
     )
     if final is None:
         raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
-    return output_root
+    return output_root, final

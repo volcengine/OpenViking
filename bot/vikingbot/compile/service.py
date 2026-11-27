@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import json
 import shutil
 import time
 import uuid
@@ -311,22 +312,21 @@ class BotCompileService:
                     status="accepted",
                     to=existing.sanitized_request.to,
                 )
-            if task.meta["mode"] == "simple":
-                try:
-                    instruction = normalized_request.model_dump_json(
-                        by_alias=True, exclude={"conversation_id"}, exclude_none=True
-                    )
-                    await self.agent_loop.sessions.append_messages(
-                        task.conversation_key,
-                        [{"role": "user", "content": instruction, "task_id": task_id}],
-                        skip_heartbeat=True,
-                    )
-                except Exception as exc:
-                    failure = CompileFailure(
-                        "INTERNAL", "Cannot persist compile conversation.", stage="queued"
-                    )
-                    await self._fail(task_id, failure)
-                    raise failure from exc
+            try:
+                instruction = normalized_request.model_dump_json(
+                    by_alias=True, exclude={"conversation_id"}, exclude_none=True
+                )
+                await self.agent_loop.sessions.append_messages(
+                    task.conversation_key,
+                    [{"role": "user", "content": instruction, "task_id": task_id}],
+                    skip_heartbeat=True,
+                )
+            except Exception as exc:
+                failure = CompileFailure(
+                    "INTERNAL", "Cannot persist compile conversation.", stage="queued"
+                )
+                await self._fail(task_id, failure)
+                raise failure from exc
             runner = asyncio.create_task(
                 self._run_admitted_task(
                     task_id,
@@ -347,6 +347,52 @@ class BotCompileService:
         finally:
             if not runner_started:
                 await self._release_admission(principal_scope)
+
+    async def _finish_task(self, task_id: str, mutate: Callable[[CompileTask], None]) -> None:
+        """Save the terminal transition and append its outcome to the session once."""
+        finished = False
+
+        def finish(task: CompileTask) -> None:
+            nonlocal finished
+            if task.status not in TERMINAL_STATUSES:
+                mutate(task)
+                finished = task.status in TERMINAL_STATUSES
+
+        task = await self.store.update(task_id, finish)
+        if finished:
+            try:
+                await self._record_result(task)
+            except OSError as exc:
+                logger.warning(
+                    "Compile {} could not write its final session result: {}", task_id, exc
+                )
+
+    async def _record_result(self, task: CompileTask) -> None:
+        """Append the durable terminal outcome once, including acknowledged writes on cancellation."""
+        sessions = self.agent_loop.sessions
+        key = task.conversation_key
+        if not sessions.has_persisted(key):
+            return
+        outcome = {"status": task.status, "stage": task.stage}
+        if task.result:
+            outcome["result"] = task.public_dict()["result"]
+        if task.error:
+            outcome["error"] = task.error.model_dump()
+        for field in ("outputs", "unconfirmed"):
+            if task.meta.get(field):
+                outcome[field] = task.meta[field]
+        await sessions.append_messages(
+            key,
+            [
+                {
+                    "role": "assistant",
+                    "kind": "compile_result",
+                    "task_id": task.task_id,
+                    "content": json.dumps(outcome, ensure_ascii=False),
+                }
+            ],
+            skip_heartbeat=True,
+        )
 
     async def get_task(
         self, task_id: str, *, principal_scope: str, include_recovery_proof: bool = False
@@ -473,7 +519,7 @@ class BotCompileService:
             task.error = None
 
         try:
-            await self.store.update(task_id, finish)
+            await self._finish_task(task_id, finish)
         except (FileNotFoundError, ValueError):
             return
 
@@ -485,7 +531,7 @@ class BotCompileService:
     ) -> SanitizedCompileRequest:
         args = request.args or {}
         conversation_id = None
-        if self.config.compile.mode == "simple" and "session-id" in args:
+        if "session-id" in args:
             conversation_id = args["session-id"]
             if not isinstance(conversation_id, str) or not conversation_id.strip():
                 raise CompileFailure(
@@ -810,6 +856,8 @@ class BotCompileService:
                     )
                 )
             loop_args = {
+                "conversation_key": task.conversation_key,
+                "session_manager": self.agent_loop.sessions,
                 "bus": self.agent_loop.bus,
                 "provider": _CompileProvider(self.agent_loop.provider, self._model_slots),
                 "workspace": workspace,
@@ -820,11 +868,9 @@ class BotCompileService:
             }
             if simple_mode:
                 await self._set_state(task_id, status="running", stage="agent")
-                loop = simple.SimpleCompileLoop(
-                    conversation_key=task.conversation_key,
+                loop = simple.CompileLoop(
                     max_iterations=request.loop_turn or self.limits.simple_agent_iterations,
                     memory_window=self.agent_loop.memory_window,
-                    session_manager=self.agent_loop.sessions,
                     **loop_args,
                 )
 
@@ -847,7 +893,6 @@ class BotCompileService:
                     connection,
                     save_progress,
                     agent_usage,
-                    conversation_key=task.conversation_key,
                     exec_enabled=self._compile_capabilities().exec_enabled,
                 )
 
@@ -856,12 +901,12 @@ class BotCompileService:
                         task.status = task.stage = "completed"
                         task.result = result
 
-                await self.store.update(task_id, finish)
+                await self._finish_task(task_id, finish)
                 return
             pipeline = Pipeline(
                 client=client,
                 sandbox=sandbox,
-                loop=AgentLoop(**loop_args),
+                loop=simple.CompileLoop(**loop_args),
                 session_key=session_key,
                 connection=connection,
                 limits=self.limits,
@@ -1040,7 +1085,7 @@ class BotCompileService:
                         else None
                     )
 
-            await self.store.update(task_id, complete)
+            await self._finish_task(task_id, complete)
             # Retain source snapshots and drafts for audit and same-workspace replay.
             return True
         except OpenVikingError as exc:
@@ -1367,7 +1412,7 @@ class BotCompileService:
             task.result = None
             task.error = CompileErrorInfo(code=failure.code, message=str(failure))
 
-        await self.store.update(task_id, mutate)
+        await self._finish_task(task_id, mutate)
 
     @staticmethod
     def _unexpected_error_code(exc: Exception, *, stage: str) -> str:

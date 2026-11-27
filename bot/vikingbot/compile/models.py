@@ -78,7 +78,7 @@ class SanitizedCompileRequest(BaseModel):
     changes: dict[str, Any] | None = None
     # Effective per-task Simple round limit; None uses the service's configured limit.
     loop_turn: int | None = Field(default=None, ge=DEFAULT_SIMPLE_AGENT_ITERATIONS)
-    # First task ID of an existing Simple conversation, or None to start one.
+    # First task ID of an existing compile conversation, or None to start one.
     conversation_id: str | None = None
 
 
@@ -139,7 +139,7 @@ class CompileTask(BaseModel):
 
     @property
     def conversation_key(self) -> SessionKey:
-        """Locate Simple chat history within the authenticated caller's namespace."""
+        """Locate compile chat history within the authenticated caller's namespace."""
         return SessionKey(
             type="compile",
             channel_id=self.principal_scope,

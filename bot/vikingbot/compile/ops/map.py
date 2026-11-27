@@ -35,6 +35,7 @@ async def run(runtime, node, sources):
                     ]
                 },
                 refs,
+                stage="map",
             )
         except BaseException:
             for ref in refs:
