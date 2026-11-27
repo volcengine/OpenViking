@@ -352,6 +352,7 @@ export function assembleWorkerPolicy(config = {}, { runtime = null, preferences 
   return joinSections([
     renderPrompt(config, 'worker.md'),
     ...workerSharedSections(config),
+    config.dwsAgentCliBin ? bundledCliSection(config) : '',
     shellSection(config, { runtime, worker: true }),
     roleSection(config),
     naturalWritingSection(config),
@@ -412,6 +413,7 @@ function bundledCliSection(config) {
     'These CLIs are installed with OpenViking SuperAgent and available in your shell. Use the configured commands below, including when a login shell resets PATH. Follow the connector rules for their use; messages still go through the Core tools.',
     'Use only the identities configured by the daemon; do not log in, configure accounts, or change profiles.',
     ...agentCliCommands(config).map(({ name, bin }) => `- ${name}: ${cliCommandCode(bin)}`),
+    config.dwsAgentCliBin ? 'Use the configured DWS command for authorized document, wiki, calendar and to-do reads. Inspect the exact leaf with `schema --cli-path "<command>" --compact`. Check effect, risk, confirmation and required parameters. Report permission or authorization failures to the owner. Use Core tools for all chat messages.' : '',
   ].join('\n');
 }
 

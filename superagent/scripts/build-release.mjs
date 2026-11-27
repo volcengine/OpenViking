@@ -4,7 +4,7 @@
 
 // Builds the release archives the installer and updater download: one
 // superagent-<version>-<platform>.tar.gz per platform, each holding the committed
-// code, its production dependencies, the pinned lark-cli, Slack CLI and ripgrep binaries
+// code, its production dependencies, the pinned lark-cli, Slack CLI, DWS and ripgrep binaries
 // and the official Node it runs on, plus a release manifest with their SHA-256s.
 //
 //   node scripts/build-release.mjs [--ref HEAD] [--platform linux-x64 ...|--all]
@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import {
   PLATFORMS, artifactName, assertSha256, assertVersion, checksumFor, download, fetchText, hostPlatform, platform, sha256File,
 } from '../packages/updater/src/artifacts.mjs';
+import { installDwsCliBinary } from './release/dws.mjs';
 import { installLarkCliBinary } from './release/lark-cli.mjs';
 import { installRipgrepBinary } from './release/ripgrep.mjs';
 import { installSlackCliBinary } from './release/slack-cli.mjs';
@@ -107,24 +108,31 @@ async function buildPlatform({ stage, platformId, version, commit, nodeVersion, 
 
   say(`fetching lark-cli for ${platformId} ...`);
   await installLarkCliBinary({ packageDir: path.join(root, 'node_modules', '@larksuite', 'cli'), platformId });
+  const dws = await installDwsCliBinary({ root, platformId });
   const slack = await installSlackCliBinary({ root, platformId });
   const ripgrep = await installRipgrepBinary({ root, platformId });
 
   const metadata = {
-    name: 'superagent', version, commit, platform: platformId, node: nodeVersion, slackCli: slack.version, ripgrep: ripgrep.version,
+    name: 'superagent', version, commit, platform: platformId, node: nodeVersion, slackCli: slack.version, ripgrep: ripgrep.version, dwsCli: dws.version,
     builtAt: new Date().toISOString(), ...(downloadBase ? { downloadBase: downloadBase.replace(/\/+$/, '') } : {}),
   };
   fs.writeFileSync(path.join(root, 'release.json'), `${JSON.stringify(metadata, null, 2)}\n`);
 
   if (platformId === hostPlatform()) {
     // Only a release for this machine can be started here; CI checks the rest on their own runners.
-    const run = (command, args) => execFileSync(command, args, { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' }).trim();
+    const run = (command, args, env = process.env) => execFileSync(command, args, {
+      cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',
+    }).trim();
     say(`smoke test: ${run(path.join(root, 'node', 'bin', 'node'), ['--version'])}, `
       + `${run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'cli', 'bin', 'ov-superagent.mjs'), '--version'])}, `
       + `${run(path.join(root, 'node_modules', '@larksuite', 'cli', 'bin', 'lark-cli'), ['--version'])}`);
     run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'daemon', 'scripts', 'check-pi.mjs')]);
     run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'daemon', 'scripts', 'check-durable.mjs')]);
     run(slack.bin, ['version', '--skip-update', '--no-color']);
+    const dwsEnv = { ...process.env, DWS_CONFIG_DIR: path.join(out, 'work', '.dws-smoke'), DWS_NO_UPDATE_CHECK: '1' };
+    if (!run(dws.bin, ['--version'], dwsEnv).startsWith(`dws version v${dws.version} `)) throw new Error('Unexpected bundled DWS version');
+    const leaf = JSON.parse(run(dws.bin, ['schema', '--cli-path', 'doc search', '--compact', '--format=json'], dwsEnv));
+    if (leaf.effect !== 'read') throw new Error('Bundled DWS document schema is unavailable');
     say(run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'daemon', 'scripts', 'check-agent-clis.mjs')]));
   }
 

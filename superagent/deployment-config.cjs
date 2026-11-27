@@ -17,6 +17,7 @@ const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'ag
 const WEB_FIELDS = Object.freeze(['host']);
 const DAEMON_ENV_FIELDS = Object.freeze([
   'LARK_CLI_BIN',
+  'DWS_CLI_BIN',
   'CODEX_BIN',
   'TRAEX_BIN',
   'TRAECLI_BIN',
@@ -124,6 +125,7 @@ const AGENT_FIELDS = Object.freeze([
   'fallbackReturnAfterMs',
   'dshHomeMode',
   'dshSkillRoots',
+  'dwsAgentCliBin',
   'volcSessionId',
   'volcEnvironmentId',
   'meetingNotes',
@@ -505,6 +507,7 @@ function parseAgent(value, index, ignored) {
     fallbackReturnAfterMs: value.fallbackReturnAfterMs ?? null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
+    dwsAgentCliBin: value.dwsAgentCliBin == null ? null : manifestAbsolutePath(value.dwsAgentCliBin, `${label}.dwsAgentCliBin`),
     volcSessionId,
     volcEnvironmentId,
     meetingNotes: value.meetingNotes ?? false,
@@ -764,6 +767,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
+  env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN = agent.dwsAgentCliBin || '';
   if (agent.soulUri) env.OV_SUPERAGENT_SOUL_URI = agent.soulUri;
   else delete env.OV_SUPERAGENT_SOUL_URI;
   delete env.OV_SUPERAGENT_ROLE;

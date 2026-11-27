@@ -11,6 +11,7 @@ export function agentCliCommands(config = {}) {
   return [
     { name: 'lark-cli', bin: config.larkCliBin || bundledLarkCli(), versionArgs: ['--version'] },
     { name: 'slack', bin: config.slackCliBin || bundledSlackCli(), versionArgs: ['version', '--skip-update', '--no-color'] },
+    ...(config.dwsAgentCliBin ? [{ name: 'dws', bin: config.dwsAgentCliBin, versionArgs: ['--version'] }] : []),
     { name: 'rg', bin: config.ripgrepBin || bundledRipgrep(), versionArgs: ['--version'] },
   ];
 }

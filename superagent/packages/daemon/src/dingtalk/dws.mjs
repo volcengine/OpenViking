@@ -15,9 +15,16 @@ const DOWN_LIMIT_MS = 60_000;
 // The shared ConnectorProcess gives pause/stop requests five seconds.
 const STOP_TIMEOUT_MS = 4_500;
 
-export async function checkDws(registry, { cliBin, profile }) {
+function dwsEnv({ configDir }) {
+  const env = sanitizeNonArkChildEnv(process.env);
+  if (configDir) env.DWS_CONFIG_DIR = configDir;
+  env.DWS_NO_UPDATE_CHECK = '1';
+  return env;
+}
+
+export async function checkDws(registry, { cliBin, profile, configDir }) {
   const { code, stdout, stderr, timedOut } = await registry.run(cliBin,
-    ['--profile', profile, 'auth', 'status', '--format', 'json'], { timeoutMs: 15_000 });
+    ['--profile', profile, 'auth', 'status', '--format', 'json'], { timeoutMs: 15_000, env: dwsEnv({ configDir }) });
   if (timedOut) throw new Error('DingTalk DWS authorization check timed out');
   if (code !== 0) throw new Error(`DingTalk DWS authorization check failed (exit ${code}): ${safeError(stderr.trim())}`);
   let status;
@@ -56,7 +63,7 @@ export class DwsSubscription {
     try {
       const result = await this.registry.run(cliBin, [
         '--profile', profile, 'event', 'status', '--event', event, '--format', 'json',
-      ], { timeoutMs: 12_000 });
+      ], { timeoutMs: 12_000, env: dwsEnv(this.config) });
       if (result.code === 0 && !result.timedOut) {
         const live = JSON.parse(result.stdout).bus?.live;
         // Connected and idle both indicate a live source with no traffic requirement.
@@ -81,7 +88,7 @@ export class DwsSubscription {
     const child = this.registry.register(spawn(cliBin, [
       '--profile', profile, 'event', 'consume', event,
       ...(group === null ? [] : ['--group', group]), '--flatten', '-f', 'ndjson', '--ttl', '0',
-    ], { env: sanitizeNonArkChildEnv(process.env), detached: this.registry.detached, stdio: ['pipe', 'pipe', 'pipe'] }));
+    ], { env: dwsEnv(this.config), detached: this.registry.detached, stdio: ['pipe', 'pipe', 'pipe'] }));
     const entry = { timer: setTimeout(() => this.fail('DingTalk DWS subscription did not become ready'), START_TIMEOUT_MS) };
     entry.timer.unref();
     this.children.set(child, entry);
@@ -168,13 +175,13 @@ export function markdownForDws(text) {
 
 // Reuse the Core action's idempotency key and the CLI's delivery receipt.
 // A failed or uncertain send is handed back to the existing Core Outbox.
-export async function sendDws(registry, { cliBin, profile }, { group, message, text, key, cwd, timeoutMs }) {
+export async function sendDws(registry, { cliBin, profile, configDir }, { group, message, text, key, cwd, timeoutMs }) {
   const command = message ? '+messages-reply' : '+messages-send';
   const body = message ? text : markdownForDws(text);
   const args = ['--profile', profile, 'chat', command, '--as', 'user', '--group', group,
     ...(message ? ['--message-id', message, '--content', '-'] : ['--markdown', '-']),
     '--body-stdin', '--idempotency-key', key, '--wait-delivery', '--yes', '--format', 'json'];
-  const result = await registry.run(cliBin, args, { cwd, timeoutMs, input: body });
+  const result = await registry.run(cliBin, args, { cwd, timeoutMs, input: body, env: dwsEnv({ configDir }) });
   if (result.timedOut) throw new Error('DingTalk DWS send timed out before confirming delivery');
   if (result.code !== 0) {
     const detail = safeError(result.stderr.trim());

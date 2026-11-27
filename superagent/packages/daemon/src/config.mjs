@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundledDwsCli } from './dws-cli-bin.mjs';
 import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
@@ -319,6 +320,9 @@ export function getConfig() {
     actionSocketPath: localSocketPath(dataDir),
     actionMcpPath: path.join(sourceDir, 'actions', 'mcp.mjs'),
     larkCliBin: cliBin(process.env.LARK_CLI_BIN || bundledLarkCli()),
+    dwsCliBin: cliBin(process.env.DWS_CLI_BIN || bundledDwsCli()),
+    dwsAgentCliBin: process.env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN
+      ? path.resolve(process.env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN) : undefined,
     slackCliBin: cliBin(process.env.SLACK_CLI_BIN || undefined),
     ripgrepBin: cliBin(process.env.RIPGREP_BIN || undefined),
     emailAccounts,

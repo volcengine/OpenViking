@@ -55,7 +55,7 @@ export class DingTalkClient {
   }
 
   async preflight() {
-    this.policy = await loadPolicy(this.config.dataDir);
+    this.policy = await loadPolicy(this.config.dataDir, this.config.dwsCliBin);
     const mixed = this.policy.stream && this.policy.dws;
     if (this.policy.stream || this.policy.dws?.sendAs === 'robot') {
       let credentials;

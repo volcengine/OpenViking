@@ -401,6 +401,19 @@ test('foreground selection defaults to defaultInstance and pins every identity b
   });
 });
 
+test('DWS Agent launcher belongs to the selected instance and overrides inherited settings', () => {
+  const manifest = validManifest();
+  manifest.agents[0].dwsAgentCliBin = '/srv/dws/agent-alpha/dws';
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_DWS_AGENT_CLI_BIN: '/inherited/dws' };
+    const deployment = loadDeploymentManifest(env);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN, '/srv/dws/agent-alpha/dws');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_DWS_AGENT_CLI_BIN, '');
+  });
+});
+
 test('pins Ark as a generic initial model without misconfiguring Codex', () => {
   const manifest = validManifest();
   manifest.agents[1].model = 'ark';

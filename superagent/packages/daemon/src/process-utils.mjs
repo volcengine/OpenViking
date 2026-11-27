@@ -33,7 +33,7 @@ export function sanitizeAgentChildEnv(environment, {
     NO_COLOR: '1',
   };
   for (const key of Object.keys(safeEnv)) {
-    if (/^(?:LARK|FEISHU|LARKSUITE|OV_SUPERAGENT)_/i.test(key)
+    if (/^(?:LARK|FEISHU|LARKSUITE|DINGTALK|DWS|OV_SUPERAGENT)_/i.test(key)
       || (stripClaudeCode && key === 'CLAUDECODE')) delete safeEnv[key];
   }
   if (profile) safeEnv.LARKSUITE_CLI_PROFILE = profile;
