@@ -116,9 +116,55 @@ edit＋drop＋overwrite 与 sed＋overwrite。模型可像生产一样选择方�
 
 所有探索结果保留在 `result/edit_sed_eval/overwrite_goal_20261026_tdKLKA/`；G03和G04曾首轮100、复测98，没有被当作最终成功。最终证据为 `G14/report.json`、`G14/repeat/report.json`、`G14/completion_audit.json` 及对应 `manifest.json`、`token_budget.json`。这是固定20题的组件验证，不是完整学习链路或未见任务的100%保证。
 
+## 整行改写补充题（line_rewrite，2026-10-30）
+
+`line_rewrite_cases.jsonl` 是独立的补充题库，不并入上面冻结的 20 题，也不改变 G14 成绩口径。
+7 题都来自 `run_airline_20261028_221454` 的经验学习 trace（Jaeger `openviking-streaming-policy-trainer.flush`）：
+模型用 `src[:starts[a]] + X + src[ends[b]:]` 整行替换，但 X 结尾没带换行，而 `ends[b]` 在换行之后，
+新语句和下一行拼成一行，DAG 校验报 `invalid syntax`。其中 001、003、007（epoch 1/3/5）首轮和修复轮都失败、整轮学习失败；
+002、004～006 首轮失败，同一请求的修复轮补上换行后通过（004、005 的修复结果与本题 GT 逐字符一致）。
+
+与 20 题的区别：
+
+- 变更写成 `{"start_line", "end_line", "new_lines"}`。`new_lines` 是模型当时自己写的新行文本，按行拆开、不含换行符；
+  请求只说明这些是替换该范围的完整新行，**不给出带结尾换行的 replacement_text**，换行要模型自己处理。
+- GT 保持原文行结构：最后一个新行沿用被替换末行的原换行（LF/CRLF；无末尾换行的末行保持无换行）；
+  `end_line=start_line-1` 在该行前插入整行；在无末尾换行的最后一行之后追加时，新行前补一个换行。
+- `snapshots/` 保存 trace/span、失败输出、原始模型输入和参考程序。测试会用生产执行器重放首个失败输出：加入下文的门禁兼容修复后，它应恢复为 GT。
+- 同样只评单次请求，不覆盖修复轮；也不考察“该改哪一行”，行号由题目给定。
+
+当前生产配置基线（2026-10-30，Lite、Thinking=False、overwrite-only、每题5次、8并发）：**0/35**。
+35 次全部使用 overwrite，全部因与真实实验同一行的 `invalid syntax` 被内容门禁拒绝，复现稳定。
+报告：`result/edit_sed_eval/line_rewrite_baseline_20261030/report.json`（同目录保存构建脚本）。
+
+### 修复方案对比（2026-10-30，同上参数）
+
+| 方案 | line_rewrite 7题 | 冻结 20 题 |
+|---|---:|---:|
+| 对照（当前代码） | 0/35 | 99/100 |
+| A：`ends[b]` 改到换行之前 + 改 Editing 说明 | 26/35 | 74/100 |
+| B：绑定索引改为要求 X 带结尾换行 | 28/35 | 92/100 |
+| B2：说明 `src[ends[b]:]` 从下一行开始、已有换行不再加 | 27/35 | 94/100 |
+| **C：DAG 门禁兼容修复 + 语法报错附出错行** | **35/35** | **99/100** |
+| C 独立复测 | 35/35 | 99/100 |
+
+只改首轮提示或 `ends` 语义会互相拉扯：line_rewrite 的错误是少换行，冻结 20 题的错误是多换行（给定的替换文本已带 `\n`，模型再补一个）。
+C 不改首轮请求：`normalize_dag_source` 在整份内容语法错误时，只在报错行、由 tokenizer 确认的 `)` 紧接标识符处补上该行原有风格的换行，
+修复后整份内容仍须完整编译，否则原样报错，并在报错里附出错行文本供修复轮定位。生产写入的就是门禁返回值，
+评测因此按门禁修复后的正文计分（仅保留门禁会去掉的首尾空白）。冻结 20 题 C 两轮的 1 次失败（020、001 各一次）与对照的 1 次（001）同属模型偶发。
+
+报告：`result/edit_sed_eval/line_rewrite_fix_20261030/{control,A_ends_before_newline,B_hint,B2_hint,C_gate_repair,C_gate_repair/repeat}/`。
+
+```bash
+.venv/bin/python -m tests.eval_edit_sed --dataset benchmark/edit_sed_eval/line_rewrite_cases.jsonl --dry-run
+.venv/bin/python -m tests.eval_edit_sed --dataset benchmark/edit_sed_eval/line_rewrite_cases.jsonl \
+  --config ~/.openviking/ov.conf --trials 5 --output <report.json>
+```
+
 ## 文件
 
 - `cases.jsonl`：题号、类别、输入/来源快照哈希、GT 哈希与来源定位。
+- `line_rewrite_cases.jsonl`：整行改写补充题（见上节），格式与 `cases.jsonl` 相同。
 - `inputs/*.json`：完整 `original_text` 和标注的 `changes`；只有这些题目字段进入当前模型请求。
 - `snapshots/*.json`：历史 trace/span、原始失败、格式化模型输入、通过校验的 after、冻结参考程序。含 GT，仅供评测器/审计使用。
 - `tests/eval_edit_sed.py`：独立入口；默认读取生产编辑模式、40 并发、每题1次。模型参数和 schema 沿用生产配置；CLI 覆盖只对本轮生效。

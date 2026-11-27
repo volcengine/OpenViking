@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from benchmark.tau2.common.tau2_env.tau2_environment import (
+    _TAU2_DONE_RULE,
     Tau2UserSimulatorError,
     _tau2_user_stop_marker,
 )
@@ -346,71 +347,84 @@ class VikingBotTau2RolloutExecutor:
         stage_started_at = time.perf_counter()
         Tau2BenchToolProvider = _tool_provider_cls()
         provider = Tau2BenchToolProvider(domain, task_id, data_root=data_root)
-        await asyncio.to_thread(provider.reset)
-        timings.record("provider_reset", stage_started_at)
+        termination_reason = "agent_error"
+        try:
+            await asyncio.to_thread(provider.reset)
+            timings.record("provider_reset", stage_started_at)
 
-        stage_started_at = time.perf_counter()
-        agent = await asyncio.to_thread(
-            _build_agent,
-            self.config_path,
-            max_iterations=self.max_iterations,
-        )
-        timings.record("build_agent", stage_started_at)
+            stage_started_at = time.perf_counter()
+            agent = await asyncio.to_thread(
+                _build_agent,
+                self.config_path,
+                max_iterations=self.max_iterations,
+            )
+            timings.record("build_agent", stage_started_at)
 
-        stage_started_at = time.perf_counter()
-        _configure_tools(
-            agent,
-            provider,
-            keep_default_tools=self.keep_default_tools,
-            record_tool_timing=timings.record_tool,
-            task_id=task_id,
-            task_no=task_no,
-            data_split=data_split,
-        )
-        timings.record("configure_tools", stage_started_at)
+            stage_started_at = time.perf_counter()
+            _configure_tools(
+                agent,
+                provider,
+                keep_default_tools=self.keep_default_tools,
+                record_tool_timing=timings.record_tool,
+                task_id=task_id,
+                task_no=task_no,
+                data_split=data_split,
+            )
+            timings.record("configure_tools", stage_started_at)
 
-        stage_started_at = time.perf_counter()
-        system_prompt = _build_system_prompt(
-            provider.policy,
-            keep_default_tools=self.keep_default_tools,
-        )
-        user_prompt = provider.user_query
-        SessionKey = _vikingbot_imports()["SessionKey"]
-        trial_suffix = "" if trial is None else f"_r{int(trial)}"
-        stage = _safe_session_fragment(str(context.metadata.get("stage") or "rollout"))
-        runtime = getattr(agent, "_tau2_dag_runtime", None)
-        # Each rollout is a new conversation, even when task/trial numbers repeat
-        # in another experiment. Never reuse its persisted client delivery facts.
-        conversation_suffix = f"_{runtime.runtime_id}" if runtime else ""
-        session_key = SessionKey(
-            type="cli",
-            channel_id="tau2",
-            chat_id=f"tau2_{stage}_{data_split}_{task_no}{trial_suffix}{conversation_suffix}",
-        )
-        timings.record("prepare_prompt", stage_started_at)
+            stage_started_at = time.perf_counter()
+            system_prompt = _build_system_prompt(
+                provider.policy,
+                keep_default_tools=self.keep_default_tools,
+            )
+            user_prompt = provider.user_query
+            SessionKey = _vikingbot_imports()["SessionKey"]
+            trial_suffix = "" if trial is None else f"_r{int(trial)}"
+            stage = _safe_session_fragment(str(context.metadata.get("stage") or "rollout"))
+            runtime = getattr(agent, "_tau2_dag_runtime", None)
+            # Each rollout is a new conversation, even when task/trial numbers repeat
+            # in another experiment. Never reuse its persisted client delivery facts.
+            conversation_suffix = f"_{runtime.runtime_id}" if runtime else ""
+            session_key = SessionKey(
+                type="cli",
+                channel_id="tau2",
+                chat_id=f"tau2_{stage}_{data_split}_{task_no}{trial_suffix}{conversation_suffix}",
+            )
+            timings.record("prepare_prompt", stage_started_at)
 
-        initial_llm_request: dict[str, Any] = {}
-        (
-            final_content,
-            final_reasoning_content,
-            tools_used,
-            token_usage,
-            iteration,
-            memory_content,
-            experience_messages,
-            execution_error,
-        ) = await _run_agent(
-            agent=agent,
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            session_key=session_key,
-            sender_id="tau2_user",
-            keep_default_tools=self.keep_default_tools,
-            timings=timings,
-            initial_llm_request=initial_llm_request,
-            case_lookup=_tau2_case_lookup(case),
-            should_stop=lambda: provider.env.terminated,
-        )
+            initial_llm_request: dict[str, Any] = {}
+            (
+                final_content,
+                final_reasoning_content,
+                tools_used,
+                token_usage,
+                iteration,
+                memory_content,
+                experience_messages,
+                execution_error,
+            ) = await _run_agent(
+                agent=agent,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                session_key=session_key,
+                sender_id="tau2_user",
+                keep_default_tools=self.keep_default_tools,
+                timings=timings,
+                initial_llm_request=initial_llm_request,
+                case_lookup=_tau2_case_lookup(case),
+                should_stop=lambda: provider.env.terminated,
+            )
+
+            if provider.env is not None:
+                execution_error = provider.env.execution_error or execution_error
+            if execution_error is None:
+                termination_reason = (
+                    "max_steps" if iteration >= self.max_iterations else "agent_stop"
+                )
+        finally:
+            stage_started_at = time.perf_counter()
+            await asyncio.to_thread(provider.close, termination_reason=termination_reason)
+            timings.record("provider_close", stage_started_at)
 
         reward = None
         evaluation_result = None
@@ -563,21 +577,30 @@ def _append_final_answer_for_tau2_evaluation(provider_env: Any, final_content: s
         append_message(str(final_content))
 
 
-# Tokens tau2's user simulator emits to signal that the conversation should end.
+# Agent-side control-only outputs; user STOP closes dialogue but not the task.
 _TAU2_USER_STOP_TOKENS = ("###STOP###", "Task Terminated")
+_TAU2_USER_TRANSFER_TOKENS = ("###TRANSFER###", "###OUT-OF-SCOPE###")
 
 
 def _tau2_user_reply_terminates(reply: Any) -> bool:
     text = str(reply or "").strip()
-    return text == "Task Terminated" or _tau2_user_stop_marker(text) is not None
+    return text == "Task Terminated" or any(tok in text for tok in _TAU2_USER_TRANSFER_TOKENS)
+
+
+def _is_tau2_environment_notice(reply: Any) -> bool:
+    text = str(reply or "").strip()
+    return text == "Task Terminated" or text.startswith(
+        ("Error:", "Error executing ", "Error calling ")
+    )
 
 
 def _is_real_tau2_user_reply(reply: Any) -> bool:
     text = str(reply or "").strip()
     return bool(
         text
+        and _tau2_user_stop_marker(text) is None
         and not _tau2_user_reply_terminates(text)
-        and not text.startswith(("Error:", "Error executing ", "Error calling "))
+        and not _is_tau2_environment_notice(text)
     )
 
 
@@ -669,7 +692,8 @@ def _make_tau2_plain_text_router(
                 "auto": True,
             }
         ]
-        messages.append({"role": "user", "content": str(user_reply)})
+        reply_role = "system" if _is_tau2_environment_notice(user_reply) else "user"
+        messages.append({"role": reply_role, "content": str(user_reply)})
         if (
             execute_success
             and record_user_message is not None
@@ -736,9 +760,7 @@ def _configure_tools(
     tool_lock = _AsyncRWLock()
     write_tool_names = _classify_write_tools(provider)
     agent._tau2_dag_runtime = (
-        Tau2DagExperienceRuntime(review_tools=write_tool_names - {"communicate_with_user"})
-        if keep_default_tools
-        else None
+        Tau2DagExperienceRuntime(review_tools=write_tool_names) if keep_default_tools else None
     )
     for schema in provider.list_openai_tools():
         fn_name = str((schema.get("function") or {}).get("name") or "")
@@ -852,11 +874,7 @@ def _build_system_prompt(policy: str, *, keep_default_tools: bool) -> str:
         "dates, names, or other values from tool results, include the exact original value "
         "verbatim even if the surrounding response is in another language."
     )
-    instructions.append(
-        "When the task is finished or terminated, send any final customer-facing message "
-        "through `communicate_with_user` before calling `done`. After `done`, do not call "
-        "any more tools and do not emit extra ending content."
-    )
+    instructions.append(_TAU2_DONE_RULE)
     return "\n".join(instructions)
 
 
@@ -1176,7 +1194,9 @@ def _build_rollout_messages(
             tool_input = _as_tool_input(args)
             result = tool_info.get("result")
             has_result = result is not None
-            if _is_communicate_with_user(tool_name):
+            if _is_communicate_with_user(tool_name) and not (
+                has_result and _is_tau2_environment_notice(result)
+            ):
                 assistant_text = _communicate_text_from_tool_input(
                     tool_input, auto_forwarded=tool_info.get("auto") is True
                 )
@@ -1204,7 +1224,7 @@ def _build_rollout_messages(
             messages.append(
                 Message(
                     id=f"tau2-tool-{idx}",
-                    role="user" if has_result else "assistant",
+                    role="assistant",
                     parts=[
                         ToolPart(
                             tool_id=f"tau2-tool-{idx}",

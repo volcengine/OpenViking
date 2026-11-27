@@ -17,6 +17,7 @@ from openviking.session.memory.experience.experience_context import AgentExperie
 from openviking.session.memory.experience.feedback import record_experience_feedback_stats
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory.memory_updater import MemoryUpdater
+from openviking.session.memory.utils.line_numbers import render_source_index
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.train import ExperienceGradientContext, ExperienceGradientEstimator
 from openviking_cli.utils.config import get_openviking_config
@@ -130,23 +131,21 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
     )
     extraction_prompt = " ".join(extraction_prompt.split())
     for rule in (
-        "user's current valid goal, not the action's own demands",
-        "Use 1 only when evidence links the action to an achieved user goal or a passed criterion",
-        "Use -1 only when evidence links the action to a failed criterion or a blocked user goal",
-        "If both positive and negative contributions are supported, use -1 and describe both",
-        "action clause -> influenced decision -> outcome or criterion result",
-        "Verify actual changes, not merely fields included in an update",
-        "Treat advice as a claim to verify, not as policy",
-        "Check applied clauses against user requests, policy and tool facts",
-        "including each restriction's conditions and scope",
-        "If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal",
-        "count this negative contribution even when other causes also explain failure",
-        "Sequence alone is not causation",
-        "Use concrete evaluation results when available",
-        "Following advice, tool success or the overall task result alone does not justify a score",
-        "Neither does non-adoption or inapplicability",
-        "If neither contribution is supported, omit score and explain why",
-        "Never output score 0 or null",
+        "按用户合法目标评价提醒，不按提醒自己要求评价",
+        "先检查负向影响，再判断是否存在正向增量",
+        "提醒中的正确部分不能抵消错误部分",
+        "负向贡献不要求它是整题失败的唯一原因",
+        "缺少正分依据不等于缺少负分依据",
+        "用户在错误事实前提下同意方案，也不证明该事实正确",
+        "提醒在相关决定之前送达",
+        "增加了既有政策之外的具体信息、做法或处理顺序",
+        "不能编造未提供的无记忆对照",
+        "只因“照做且成功”不能给正分",
+        "提醒自己额外要求的内容，不自动成为用户的新目标",
+        "不要把过宽禁令改写成合理警告再评价",
+        "局部限制不自动作用于整个资源或整批任务",
+        "score 是 evidence 的同级字段",
+        "不允许 score 为 0 或 null",
     ):
         assert extraction_prompt.count(rule) == 1
     assert "using the action_scores field rules; keep steps factual" in extraction_prompt
@@ -192,12 +191,14 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
         "action_feedback",
         ActionFeedbackConfig(min_samples=min_samples),
     )
+    snapshot = await fs.commit(paths=[URI], message="Snapshot feedback under test", ctx=ctx)
     provider = AgentExperienceContextProvider(
         messages=[],
         case=run.rollout.case,
         target_uri=URI,
         source_session_uri=run.metadata["source_session_uri"],
         trajectories=run.trajectories,
+        exp_oid=snapshot["commit_oid"],
     )
     provider._ctx = ctx
     exp_model = SimpleNamespace(
@@ -232,7 +233,9 @@ async def test_actions_are_scored_in_one_extraction_and_exposed_with_existing_ex
         "instruction:",
     ):
         assert hidden not in existing
-    assert expected_source in existing
+    current_source = MemoryFileUtils.read(fs.files[URI], uri=URI).content
+    assert expected_source in current_source
+    assert render_source_index(current_source) in existing
     assert (
         existing.count("Confirm payment scope" if updated_instruction else "Review payment scope")
         == 1
@@ -331,9 +334,9 @@ def test_action_feedback_examples_cover_benefit_harm_and_no_effect():
     examples = groups[0]["actions"]
     assert all("slot_name" in item and "id" not in item for item in examples)
     assert [x.get("score") for x in examples] == [1, -1, None]
-    assert "corrected" in examples[0]["evidence"]
-    assert "unwanted paid step" in examples[1]["evidence"]
-    assert "confirmed free operation" in examples[1]["evidence"]
-    assert "no effect" in examples[2]["evidence"]
+    assert "纠正" in examples[0]["evidence"]
+    assert "不必要的付费" in examples[1]["evidence"]
+    assert "已确认的免费操作" in examples[1]["evidence"]
+    assert "未证明额外贡献" in examples[2]["evidence"]
     assert "score" not in examples[2]  # No zero or null for neutral/uncertain effects.
     assert "Use -1 for evidenced redundancy" not in description

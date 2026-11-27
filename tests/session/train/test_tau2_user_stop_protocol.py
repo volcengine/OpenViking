@@ -1,4 +1,4 @@
-"""Only standalone user control markers terminate; other text is delivered unchanged."""
+"""Tau owns user STOP; only transfer/out-of-scope end the task before done."""
 
 from __future__ import annotations
 
@@ -70,26 +70,10 @@ def call_user(generate):
 
 
 @pytest.mark.parametrize("marker", ["###STOP###", "###TRANSFER###", "###OUT-OF-SCOPE###"])
-def test_only_standalone_markers_terminate_and_mixed_text_is_not_an_error(monkeypatch, marker):
-    monkeypatch.setattr(UserSimulator, "is_stop", classmethod(env_module._tau2_user_is_stop))
-    for text in (marker, f" \n{marker}\n "):
+def test_tau_user_markers_preserve_text_and_only_hard_stops_end_the_agent_loop(marker):
+    for text in (marker, f" \n{marker}\n ", f"Yes, please proceed.\n{marker}"):
         assert UserSimulator.is_stop(UserMessage(role="user", content=text))
-        assert _tau2_user_reply_terminates(text)
-        generate = Mock(spec=[], return_value=reply(text))
-        assert call_user(generate).content == text
-        generate.assert_called_once()
-    for text in (
-        f"谢谢，已经解决了。{marker}",
-        f"Thank you!\n{marker}",
-        f"Yes, please proceed.\n{marker}",
-        f"{marker} I still need the change.",
-        f'Quoted: "{marker}"',
-        f"```\n{marker}\n```",
-        f"{marker}\n{marker}",
-        f"{marker}\n###STOP###",
-    ):
-        assert not UserSimulator.is_stop(UserMessage(role="user", content=text))
-        assert not _tau2_user_reply_terminates(text)
+        assert _tau2_user_reply_terminates(text) is (marker != "###STOP###")
         generate = Mock(spec=[], return_value=reply(text))
         assert call_user(generate).content == text
         generate.assert_called_once()
@@ -98,10 +82,15 @@ def test_only_standalone_markers_terminate_and_mixed_text_is_not_an_error(monkey
 @pytest.mark.parametrize("content", [None, "###STOP###", "Thank you!\n###STOP###"])
 @pytest.mark.parametrize("calls", [[], [ToolCall(id="call", name="task", arguments={})]])
 def test_tool_call_is_not_a_stop_or_format_error(monkeypatch, content, calls):
-    monkeypatch.setattr(UserSimulator, "is_stop", classmethod(env_module._tau2_user_is_stop))
     assert not UserSimulator.is_stop(UserMessage(role="user", content=content, tool_calls=calls))
     response = reply(content, tool_calls=calls)
     generate = Mock(spec=[], return_value=response)
+    if content is None and not calls:
+        # No text and no tool call would fail UserMessage.validate(); retry, then fail typed.
+        with pytest.raises(env_module.Tau2UserSimulatorError, match="no reply content"):
+            call_user(generate)
+        assert generate.call_count == env_module._TAU2_OUTPUT_MAX_ATTEMPTS
+        return
     assert call_user(generate) is response
     generate.assert_called_once()
 
@@ -110,9 +99,9 @@ def test_tool_call_is_not_a_stop_or_format_error(monkeypatch, content, calls):
     "text, terminal",
     [
         ("###STOP###", True),
-        ("Thank you!\n###STOP###", False),
-        ("谢谢，已经解决了。###STOP###", False),
-        ("Yes, proceed.\n###STOP###", False),
+        ("Thank you!\n###STOP###", True),
+        ("谢谢，已经解决了。###STOP###", True),
+        ("Yes, proceed.\n###STOP###", True),
     ],
 )
 def test_reply_is_committed_intact_without_format_repair(monkeypatch, text, terminal):
@@ -120,7 +109,6 @@ def test_reply_is_committed_intact_without_format_repair(monkeypatch, text, term
     monkeypatch.setattr(
         user_simulator, "generate", env_module._wrap_tau2_generate_with_rate_limit_retry(generate)
     )
-    monkeypatch.setattr(UserSimulator, "is_stop", classmethod(env_module._tau2_user_is_stop))
     user = UserSimulator(llm="offline", instructions="Wait for completion.", tools=None)
     previous = UserMessage(role="user", content="Please change my reservation.")
     state = user.get_init_state([previous])
@@ -142,13 +130,12 @@ def test_authorization_without_marker_remains_a_normal_reply():
     generate.assert_called_once()
 
 
-def test_mixed_authorization_continues_until_a_later_standalone_stop(monkeypatch):
+def test_mixed_authorization_is_preserved_for_deferred_stop(monkeypatch):
     mixed = "Yes, please cancel.\n###STOP###"
-    generate = Mock(spec=[], side_effect=[reply(mixed), reply("###STOP###")])
+    generate = Mock(spec=[], return_value=reply(mixed))
     monkeypatch.setattr(
         user_simulator, "generate", env_module._wrap_tau2_generate_with_rate_limit_retry(generate)
     )
-    monkeypatch.setattr(UserSimulator, "is_stop", classmethod(env_module._tau2_user_is_stop))
     user = UserSimulator(
         llm="offline", instructions="Confirm then wait for completion.", tools=None
     )
@@ -158,13 +145,10 @@ def test_mixed_authorization_continues_until_a_later_standalone_stop(monkeypatch
     confirmation = AssistantMessage(role="assistant", content="Please confirm the cancellation.")
     authorized, _ = user.generate_next_message(confirmation, state)
     assert authorized.content == mixed
-    assert not UserSimulator.is_stop(authorized)
+    assert UserSimulator.is_stop(authorized)
+    assert not _tau2_user_reply_terminates(authorized.content)
     generate.assert_called_once()
-    completed = AssistantMessage(role="assistant", content="The cancellation is complete.")
-    stopped, _ = user.generate_next_message(completed, state)
-    assert UserSimulator.is_stop(stopped)
-    assert generate.call_count == 2
-    assert state.messages == [previous, confirmation, authorized, completed, stopped]
+    assert state.messages == [previous, confirmation, authorized]
     assert state.system_messages == original_system
 
 
@@ -277,7 +261,6 @@ def failing_gym(monkeypatch):
     monkeypatch.setattr(
         user_simulator, "generate", env_module._wrap_tau2_generate_with_rate_limit_retry(generate)
     )
-    monkeypatch.setattr(UserSimulator, "is_stop", classmethod(env_module._tau2_user_is_stop))
     user = UserSimulator(llm="offline", instructions="Wait for completion.", tools=None)
     previous = UserMessage(role="user", content="Please change my reservation.")
     state = user.get_init_state([previous])
@@ -447,7 +430,7 @@ def test_initial_non_control_message_does_not_retry(text):
         ).content
         == text
     )
-    assert not _tau2_user_reply_terminates(text)
+    assert _tau2_user_reply_terminates(text) is ("###TRANSFER###" in text)
     generate.assert_called_once()
 
 
@@ -496,6 +479,7 @@ def installed_real_stop_handlers(monkeypatch):
     from tau2.gym.gym_agent import GymAgent
 
     native_stop = LLMAgent.is_stop.__func__
+    user_stop = UserSimulator.is_stop.__func__
     for cls in (GymAgent, LLMAgent, UserSimulator):
         # Preserve inherited classmethods as well as methods defined on the class itself.
         monkeypatch.setattr(cls, "is_stop", getattr_static(cls, "is_stop"))
@@ -513,7 +497,7 @@ def installed_real_stop_handlers(monkeypatch):
     assert modules["tau2.utils.llm_utils"].generate is wrapped
     assert GymAgent.is_stop.__func__ is env_module._tau2_gym_agent_is_stop
     assert LLMAgent.is_stop.__func__ is native_stop
-    assert UserSimulator.is_stop.__func__ is env_module._tau2_user_is_stop
+    assert UserSimulator.is_stop.__func__ is user_stop
     generate.assert_not_called()
     return {"gym": GymAgent, "native": LLMAgent}
 

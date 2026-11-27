@@ -80,7 +80,9 @@ def test_gym_user_simulator_enables_thinking_and_preserves_defaults(monkeypatch)
 
     env_module._GymTau2BenchEnv("airline", "offline")
 
+    gym_constructor.call_args.kwargs["user_llm_args"]["extra_body"].pop("prompt_cache_key")
     assert gym_constructor.call_args.kwargs == {
+        "defer_user_stop": True,
         "domain": "airline",
         "task_id": "offline",
         "user_llm": "openai/doubao-test-user",

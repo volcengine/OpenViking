@@ -895,3 +895,101 @@ class TestLiteLLMVLMModelResolution:
         )
 
         assert vlm._resolve_model("zai/custom-model") == "gemini/zai/custom-model"
+
+
+class TestVolcEngineReasoningEffort:
+    """A caller-chosen depth reaches Ark only while thinking is enabled."""
+
+    @pytest.mark.parametrize(
+        "effort,thinking,expected",
+        [
+            (None, True, None),  # unchanged: Ark keeps its own default depth
+            ("medium", True, "medium"),
+            ("medium", False, None),  # Ark rejects non-minimal effort with thinking disabled
+            (None, False, None),
+        ],
+    )
+    def test_async_request_carries_only_caller_effort(self, effort, thinking, expected):
+        vlm = VolcEngineVLM(
+            {
+                "api_key": "k",
+                "api_base": "https://ark.cn-beijing.volces.com/api/v3",
+                "reasoning_effort": "low",  # global config is not used for Ark
+            }
+        )
+        client = MagicMock()
+        raw = MagicMock()
+        raw.parse = AsyncMock(return_value=MagicMock())
+        client.chat.completions.with_raw_response.create = AsyncMock(return_value=raw)
+        with (
+            patch.object(vlm, "get_async_client", return_value=client),
+            patch.object(vlm, "_build_vlm_response", return_value="ok"),
+            patch.object(vlm, "_update_token_usage_from_response"),
+        ):
+            asyncio.run(vlm.get_completion_async("hi", thinking=thinking, reasoning_effort=effort))
+        body = client.chat.completions.with_raw_response.create.call_args.kwargs
+        assert body["thinking"] == {"type": "enabled" if thinking else "disabled"}
+        assert body.get("reasoning_effort") == expected
+
+    def test_sync_request_never_sends_depth(self):
+        vlm = VolcEngineVLM({"api_key": "k", "reasoning_effort": "low"})
+        client = MagicMock()
+        with (
+            patch.object(vlm, "get_client", return_value=client),
+            patch.object(vlm, "_build_vlm_response", return_value="ok"),
+            patch.object(vlm, "_update_token_usage_from_response"),
+        ):
+            vlm.get_completion("hi", thinking=True)
+        assert "reasoning_effort" not in client.chat.completions.create.call_args.kwargs
+
+
+def test_vlm_config_forwards_reasoning_effort():
+    """ExtractLoop calls VLMConfig directly; the depth must not be dropped or rejected."""
+    config = VLMConfig(model="m", provider="volcengine", api_key="k")
+    instance = MagicMock()
+    instance.get_completion_async = AsyncMock(return_value="ok")
+    with patch.object(VLMConfig, "get_vlm_instance", return_value=instance):
+        asyncio.run(config.get_completion_async("hi", thinking=True, reasoning_effort="medium"))
+    assert instance.get_completion_async.call_args.kwargs["reasoning_effort"] == "medium"
+
+
+class TestPromptCacheKey:
+    """prompt_cache_key is optional and only sent by the openai/volcengine providers."""
+
+    @staticmethod
+    def _volc_body(key):
+        vlm = VolcEngineVLM({"api_key": "k", "provider": "volcengine"})
+        client = MagicMock()
+        raw = MagicMock()
+        raw.parse = AsyncMock(return_value=MagicMock())
+        client.chat.completions.with_raw_response.create = AsyncMock(return_value=raw)
+        with (
+            patch.object(vlm, "get_async_client", return_value=client),
+            patch.object(vlm, "_build_vlm_response", return_value="ok"),
+            patch.object(vlm, "_update_token_usage_from_response"),
+        ):
+            asyncio.run(vlm.get_completion_async("hi", prompt_cache_key=key))
+        return client.chat.completions.with_raw_response.create.call_args.kwargs
+
+    def test_volcengine_sends_key_in_extra_body(self):
+        assert self._volc_body("s1")["extra_body"] == {"prompt_cache_key": "s1"}
+
+    def test_volcengine_omits_key_by_default(self):
+        assert "extra_body" not in self._volc_body(None)
+
+    @pytest.mark.parametrize("provider,sent", [("openai", True), ("azure", False), ("kimi", False)])
+    def test_openai_family_gates_by_provider_and_keeps_extra_body(self, provider, sent):
+        vlm = OpenAIVLM(
+            {"api_key": "k", "provider": provider, "model": "m", "extra_request_body": {"seed": 7}}
+        )
+        body = vlm._build_text_kwargs("hi", prompt_cache_key="s1")["extra_body"]
+        assert body.get("seed") == 7
+        assert ("prompt_cache_key" in body) is sent
+
+    def test_vlm_config_forwards_key(self):
+        config = VLMConfig(model="m", provider="volcengine", api_key="k")
+        instance = MagicMock()
+        instance.get_completion_async = AsyncMock(return_value="ok")
+        with patch.object(VLMConfig, "get_vlm_instance", return_value=instance):
+            asyncio.run(config.get_completion_async("hi", prompt_cache_key="s1"))
+        assert instance.get_completion_async.call_args.kwargs["prompt_cache_key"] == "s1"

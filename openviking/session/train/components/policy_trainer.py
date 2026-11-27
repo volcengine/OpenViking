@@ -112,10 +112,14 @@ class StreamingPolicyTrainerConfig:
     timer_check_interval_seconds: float = 1.0
     trace_console: bool = False
     max_concurrent_cases: int = 10
+    # Per-Case chunk estimates in flight; merges stay serial. 1 keeps fully sequential chunks.
+    max_concurrent_gradient_estimates: int = 4
 
     def __post_init__(self) -> None:
         if self.max_concurrent_cases <= 0:
             raise ValueError("max_concurrent_cases must be > 0")
+        if self.max_concurrent_gradient_estimates <= 0:
+            raise ValueError("max_concurrent_gradient_estimates must be > 0")
         if self.max_gradients_per_update <= 0:
             raise ValueError("max_gradients_per_update must be > 0")
         if self.max_wait_seconds <= 0:

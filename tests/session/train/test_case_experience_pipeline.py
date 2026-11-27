@@ -535,7 +535,7 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     ):
         assert record["content"] == _trajectory_model_content(trajectory.content)
     assert "Output JSON only." in records[1]["content"]
-    assert "booking: duplicate" not in records[1]["content"]
+    assert '"booking": "duplicate"' in records[1]["content"]
     assert "not_in_content" not in records[1]["content"]
     existing = [
         message for message in messages if message["content"].startswith("# Existing Experience\n")

@@ -313,6 +313,7 @@ class ExperienceGradientEstimator:
             context_provider=provider,
             isolation_handler=isolation,
             python_edit_mode=context.python_edit_mode,
+            prompt_cache_key=f"experience_learn:{provider.case.name}",
             thinking=(
                 context.thinking
                 if context.thinking is not None

@@ -28,6 +28,9 @@ MAX_EVIDENCE_CHARS = 64_000
 EXPERIENCE_EXECUTION_EVIDENCE_ID = "experience_execution"
 TRAJECTORY_FORMAT = "ordered_markdown_v3"
 TRAJECTORY_OUTCOME_TAG = "trajectory_outcome"
+# A Trajectory's own success does not depend on whether its batch's update was written,
+# so gate outcomes count; failed_exhausted (learning errored, processing incomplete) does not.
+SUCCESS_REFERENCE_STATES = frozenset({"applied", "no_op", "gate_neutral", "gate_dropped"})
 TRAJECTORY_ANN_QUERY_TOKENS = 2048
 _TRAJECTORY_ANN_CANDIDATES = 8
 
@@ -249,7 +252,7 @@ def _processed_success(memory: MemoryFile, case_name: str) -> Trajectory | None:
             state = json.loads(state)
         except ValueError:
             return None
-    if not isinstance(state, dict) or state.get("state") not in {"applied", "no_op"}:
+    if not isinstance(state, dict) or state.get("state") not in SUCCESS_REFERENCE_STATES:
         return None
     try:
         source = trajectory_source_session_uri(memory)

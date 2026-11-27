@@ -246,6 +246,7 @@ def render_trajectory_template(trajectory):
         schema.content_template,
         {
             **trajectory.metadata,
+            "trajectory_name": trajectory.name,
             "outcome": trajectory.outcome,
             "context_rules": trajectory.metadata.get("context_rules", ""),
             "steps": trajectory.metadata.get("steps", trajectory.content),

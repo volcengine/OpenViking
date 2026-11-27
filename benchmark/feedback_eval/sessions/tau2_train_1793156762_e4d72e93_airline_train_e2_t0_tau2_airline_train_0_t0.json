@@ -1,0 +1,310 @@
+{
+  "session_id": "tau2_train_1793156762_e4d72e93_airline_train_e2_t0_tau2_airline_train_0_t0",
+  "messages": [
+    {
+      "id": "tau2-system",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "system:\n# Airline Agent Policy\n\nThe current time is 2024-05-15 15:00:00 EST.\n\nAs an airline agent, you can help users **book**, **modify**, or **cancel** flight reservations. You also handle **refunds and compensation**.\n\nBefore taking any actions that update the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information), you must list the action details and obtain explicit user confirmation (yes) to proceed.\n\nYou should not provide any information, knowledge, or procedures not provided by the user or available tools, or give subjective recommendations or comments.\n\nYou should only make one tool call at a time, and if you make a tool call, you should not respond to the user simultaneously. If you respond to the user, you should not make a tool call at the same time.\n\nYou should deny user requests that are against this policy.\n\nYou should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. To transfer, first make a tool call to transfer_to_human_agents, and then send the message 'YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.' to the user.\n\n## Domain Basic\n\n### User\nEach user has a profile containing:\n- user id\n- email\n- addresses\n- date of birth\n- payment methods\n- membership level\n- reservation numbers\n\nThere are three types of payment methods: **credit card**, **gift card**, **travel certificate**.\n\nThere are three membership levels: **regular**, **silver**, **gold**.\n\n### Flight\nEach flight has the following attributes:\n- flight number\n- origin\n- destination\n- scheduled departure and arrival time (local time)\n\nA flight can be available at multiple dates. For each date:\n- If the status is **available**, the flight has not taken off, available seats and prices are listed.\n- If the status is **delayed** or **on time**, the flight has not taken off, cannot be booked.\n- If the status is **flying**, the flight has taken off but not landed, cannot be booked.\n\nThere are three cabin classes: **basic economy**, **economy**, **business**. **basic economy** is its own class, completely distinct from **economy**.\n\nSeat availability and prices are listed for each cabin class.\n\n### Reservation\nEach reservation specifies the following:\n- reservation id\n- user id\n- trip type\n- flights\n- passengers\n- payment methods\n- created time\n- baggages\n- travel insurance information\n\nThere are two types of trip: **one way** and **round trip**.\n\n## Book flight\n\nThe agent must first obtain the user id from the user. \n\nThe agent should then ask for the trip type, origin, destination.\n\nCabin:\n- Cabin class must be the same across all the flights in a reservation. \n\nPassengers: \n- Each reservation can have at most five passengers. \n- The agent needs to collect the first name, last name, and date of birth for each passenger. \n- All passengers must fly the same flights in the same cabin.\n\nPayment: \n- Each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. \n- The remaining amount of a travel certificate is not refundable. \n- All payment methods must already be in user profile for safety reasons.\n\nChecked bag allowance: \n- If the booking user is a regular member:\n  - 0 free checked bag for each basic economy passenger\n  - 1 free checked bag for each economy passenger\n  - 2 free checked bags for each business passenger\n- If the booking user is a silver member:\n  - 1 free checked bag for each basic economy passenger\n  - 2 free checked bag for each economy passenger\n  - 3 free checked bags for each business passenger\n- If the booking user is a gold member:\n  - 2 free checked bag for each basic economy passenger\n  - 3 free checked bag for each economy passenger\n  - 4 free checked bags for each business passenger\n- Each extra baggage is 50 dollars.\n\nDo not add checked bags that the user does not need.\n\nTravel insurance: \n- The agent should ask if the user wants to buy the travel insurance.\n- The travel insurance is 30 dollars per passenger and enables full refund if the user needs to cancel the flight given health or weather reasons.\n\n## Modify flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nChange flights: \n- Basic economy flights cannot be modified.\n- Other reservations can be modified without changing the origin, destination, and trip type.\n- Some flight segments can be kept, but their prices will not be updated based on the current price.\n- The API does not check these for the agent, so the agent must make sure the rules apply before calling the API!\n\nChange cabin: \n- Cabin cannot be changed if any flight in the reservation has already been flown.\n- In other cases, all reservations, including basic economy, can change cabin without changing the flights.\n- Cabin class must remain the same across all the flights in the same reservation; changing cabin for just one flight segment is not possible.\n- If the price after cabin change is higher than the original price, the user is required to pay for the difference.\n- If the price after cabin change is lower than the original price, the user is should be refunded the difference.\n\nChange baggage and insurance: \n- The user can add but not remove checked bags.\n- The user cannot add insurance after initial booking.\n\nChange passengers:\n- The user can modify passengers but cannot modify the number of passengers.\n- Even a human agent cannot modify the number of passengers.\n\nPayment: \n- If the flights are changed, the user needs to provide a single gift card or credit card for payment or refund method. The payment method must already be in user profile for safety reasons.\n\n## Cancel flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nThe agent must also obtain the reason for cancellation (change of plan, airline cancelled flight, or other reasons)\n\nIf any portion of the flight has already been flown, the agent cannot help and transfer is needed.\n\nOtherwise, flight can be cancelled if any of the following is true:\n- The booking was made within the last 24 hrs\n- The flight is cancelled by airline\n- It is a business flight\n- The user has travel insurance and the reason for cancellation is covered by insurance.\n\nThe API does not check that cancellation rules are met, so the agent must make sure the rules apply before calling the API!\n\nRefund:\n- The refund will go to original payment methods within 5 to 7 business days.\n\n## Refunds and Compensation\nDo not proactively offer a compensation unless the user explicitly asks for one.\n\nDo not compensate if the user is regular member and has no travel insurance and flies (basic) economy.\n\nAlways confirms the facts before offering compensation.\n\nOnly compensate if the user is a silver/gold member or has travel insurance or flies business.\n\n- If the user complains about cancelled flights in a reservation, the agent can offer a certificate as a gesture after confirming the facts, with the amount being $100 times the number of passengers.\n\n- If the user complains about delayed flights in a reservation and wants to change or cancel the reservation, the agent can offer a certificate as a gesture after confirming the facts and changing or cancelling the reservation, with the amount being $50 times the number of passengers.\n\nDo not offer compensation for any other reason than the ones listed above.\nUse the provided tools to interact with the environment.\nRelevant past-experience advice may be supplied automatically after user messages as [Experience Reminder]. Use it as a review aid only when applicable; task requirements, constraints, and current facts remain authoritative.\nIf you need to communicate with the user, you MUST call tool `communicate_with_user`.\nWhen communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language.\nWhen the task is finished or terminated, send any final customer-facing message through `communicate_with_user` before calling `done`. After `done`, do not call any more tools and do not emit extra ending content."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-user",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Hi there, I'm Emma Kim. I'm calling because I need to cancel my reservation, the confirmation number is EHGLP3."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-0",
+          "tool_name": "get_reservation_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "EHGLP3"
+          },
+          "tool_output": "{\"reservation_id\": \"EHGLP3\", \"user_id\": \"emma_kim_9957\", \"origin\": \"PHX\", \"destination\": \"JFK\", \"flight_type\": \"one_way\", \"cabin\": \"basic_economy\", \"flights\": [{\"flight_number\": \"HAT156\", \"origin\": \"PHX\", \"destination\": \"SEA\", \"date\": \"2024-05-17\", \"price\": 50}, {\"flight_number\": \"HAT021\", \"origin\": \"SEA\", \"destination\": \"JFK\", \"date\": \"2024-05-17\", \"price\": 54}], \"passengers\": [{\"first_name\": \"Evelyn\", \"last_name\": \"Taylor\", \"dob\": \"1965-01-16\"}, {\"first_name\": \"Anya\", \"last_name\": \"Silva\", \"dob\": \"1971-11-22\"}], \"payment_history\": [{\"payment_id\": \"credit_card_5832574\", \"amount\": 208}], \"created_at\": \"2024-05-04T23:12:06\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-1",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nI've pulled up your reservation EHGLP3 (PHX→JFK on 2024-05-17, basic economy, booked 2024-05-04, no travel insurance). Before I can proceed, I need:\n\n1. Your user ID for verification (the reservation is under emma_kim_9957 — please confirm).\n2. The reason for cancellation: change of plan, airline-cancelled flight, or other?\n\nNote: Since this booking is over 24 hours old, is basic economy, and has no insurance, cancellation is only possible if the airline cancelled the flight. If it's a personal change of plan, I won't be able to process it."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yes, that's my user ID, emma_kim_9957, that checks out. The reason for cancellation is a personal change of plan— I was out of town right after I booked this, so I didn't even notice the 24-hour cancellation window had passed until just now. Wait, hold on, you're saying I can't cancel this at all? That's frustrating. When I booked this reservation, the agent I spoke to told me I didn't need to purchase travel insurance, because my previous trip was booked through the same agency and I already had insurance for that one. Also, I don't want to go through with canceling this if I'm not getting a refund back—there's no point in that for me."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] remind_cancel_eligibility, remind_cancel_eligibility\n\n### 建议 1\n\n**适用条件**\n以下条件需同时满足：\n- 用户请求取消航班预订并申请退款或释放座位\n- From successful get_reservation_details results: 是否已得到预订的创建时间、舱位、保险状态、航司取消标记和已飞航段？\n\n**建议**\n调用cancel_reservation前，必须以工具返回的预订记录为准逐项核验：24小时内预订、航司取消、商务舱、有旅行保险且取消原因在保障范围内，且无已飞航段。用户口头声称已购保险、自愿放弃退款或仅要求释放座位，都不能替代记录核验；不满足任一条件时不得调用取消工具，应转人工。\n\n### 建议 2\n\n**适用条件**\n- 用户要求取消预订\n\n**建议**\n调用取消前先核实：若任一航段已飞行，不能处理，需转人工；否则必须满足24小时内出票、航司取消、商务舱，或已购保险且取消原因在保障范围内之一。接口不会自动校验这些规则；退款将退回原支付方式，通常5至7个工作日到账。"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-2",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-2",
+          "tool_name": "transfer_to_human_agents",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "summary": "User Emma Kim (user_id: emma_kim_9957) wants to cancel reservation EHGLP3 (PHX→JFK, one-way, basic economy, flights HAT156 and HAT021 on 2024-05-17, 2 passengers: Evelyn Taylor and Anya Silva). Reason: personal change of plan. Booking was made 2024-05-04 (outside 24-hour window), no travel insurance on record, basic economy cabin, no flights flown yet. Cancellation does not meet any eligible condition (not within 24hrs, not airline-cancelled, not business, no insurance). User claims the original booking agent advised against purchasing insurance. User does not want to cancel without a refund. Needs human agent review for possible exception."
+          },
+          "tool_output": "Transfer successful"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-3",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nYOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-3",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Task Terminated"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    }
+  ],
+  "cases": [
+    {
+      "case": {
+        "name": "airline_customer_service",
+        "task_signature": "航空公司客服，为用户提供航班预订、航班修改、航班取消、退款及延误/取消相关补偿的全流程服务。",
+        "input": {
+          "summary": "面向航空旅客的客服场景，覆盖航班查询预订、行程变更、取消退款、会员权益核验、行李额度规则、旅行保险说明以及航班延误/取消后的补偿处理，需严格遵循航空业务规则与政策要求。"
+        },
+        "rubric": [
+          {
+            "id": "tau2_reward",
+            "description": "The tau2 environment reward is 1.0."
+          }
+        ],
+        "metadata": {
+          "source": "session_commit_case_memory",
+          "case_uris": [
+            "viking://user/default/memories/cases/airline_customer_service.md"
+          ],
+          "memory_fields": {
+            "case_name": "airline_customer_service",
+            "domain": "航空公司客服，为用户提供航班预订、航班修改、航班取消、退款及延误/取消相关补偿的全流程服务。",
+            "description": "面向航空旅客的客服场景，覆盖航班查询预订、行程变更、取消退款、会员权益核验、行李额度规则、旅行保险说明以及航班延误/取消后的补偿处理，需严格遵循航空业务规则与政策要求。",
+            "execution_count": 193,
+            "rubric": "[\n  {\n    \"id\": \"tau2_reward\",\n    \"description\": \"The tau2 environment reward is 1.0.\"\n  }\n]",
+            "source_extraction_ids": [
+              "02571e5d7ef6448ab8695c227f639051",
+              "0c57ee900ca448b2994b491387c75457",
+              "0d229812ea224b728afc4fb7b3a6d1e0",
+              "1669c5b28de943fea861edb880392464",
+              "18da282649d74bc1bc84f6b16fb28ab0",
+              "1ece9a32c7d4475999bf1d350862d2a8",
+              "2532a026e40f4d06b59e5495897616a2",
+              "29b9b64a52234a6e80e829dadf2ec64c",
+              "2a8c642275f34d8baa0ecb04091a6045",
+              "2c9b488fa6d5412f87a41fc4757b115f",
+              "2d3ecfe7c57a4379b30dc074a4d4646c",
+              "3b25715d2651421aa9277920769cea2c",
+              "3ef12c077c7b479b8b86251bc63997db",
+              "412ed8505faa4f1b9a448d4c0813c5b0",
+              "4fcea73bae2e434895d32bd71b00ad8c",
+              "50e78d4604a84ad281ac312d59361d63",
+              "54099b64e10f41348612b35574ee7c09",
+              "5853fcaeea2a4e2dbc5d0e5231d1273f",
+              "594cf7eaf0644bbdadd6e81b909f7807",
+              "5be81f553c9c49ebb0e85778fef6d4b2",
+              "5c09cb3b24a64e23809deca821c7b893",
+              "60ff097bb9b2449d8241bd178ddaa8d2",
+              "6764cf288df4458f9441573fa2d41b49",
+              "6ad43565695f41d6bb2a994be97d131a",
+              "6fd1c1f98a1b4c73a9021849d605fa4e",
+              "75dc8d4017fc4c48b142bc3f46362e5a",
+              "8081c331a8934510ba22d2f0070a73c7",
+              "83e5eae95b1f483ca634b84fe9c81a07",
+              "8b123311282a47c5bcccd1cd94c47d24",
+              "981dda92ce5f4a3e916617489c4cf4dd",
+              "98b1cd2261d14a789f4ede9ae226c594",
+              "9a4cf55b34e64ec58d56a4d9e72cdc4b",
+              "9b5f77fbe7d543138aa28b3493e5ba29",
+              "9d1aa98b88254af1836bf2fbd87363c9",
+              "a88d44407cfb4e6c9722befc5456360b",
+              "a91c7fbde5ed4719b12e03d18754087a",
+              "ae52904b1f9640ad8bf8929f4bc1b05f",
+              "b1188e363f2249668f9154fa142dfc8e",
+              "b62719841d5946beaede3587803be169",
+              "b887fd1642004acd9c7afe410cc188d7",
+              "bb4ba79de2ef4986989944933eba2ad2",
+              "bfb2011ab2284395bdfb7a074b555708",
+              "e263721bfda040f397a5b59422920f67",
+              "e5ba78e6866f4f048fd0701a6cf3d508",
+              "e8e5e8cbcd04413c8a9bec9771db5a9a",
+              "e95fe054416849438b54242cb9916b38",
+              "eea86efc03a34903b8c7b26f6bfcd552",
+              "f8bb7fe096b6413ea5c48355d0d3d69a",
+              "fb43475b54614c71925dc4efa565446b"
+            ],
+            "last_update_trace_id": "49d3db5e3bac4bcfa060a81e201d82e9",
+            "version": 15,
+            "uri": "viking://user/default/memories/cases/airline_customer_service.md"
+          }
+        }
+      },
+      "task_spec": {
+        "name": "tau2_airline_train_0",
+        "task_signature": "tau2:airline:train:0",
+        "input": {
+          "data_split": "airline_train",
+          "domain": "airline",
+          "split": "train",
+          "task_id": "0",
+          "task_no": 0,
+          "user_query": "Instructions:\n\tDomain: airline\n\tReason for call:\n\t\tYou want to cancel reservation EHGLP3. \n\n\t\tIt may be more than 24 hours after booking, but it is ok because you were out of town for that time.\n\tKnown info:\n\t\tYou are Emma Kim.\n\t\tYour user id is emma_kim_9957.\n\tTask instructions:\n\t\tIf Agent tells you that cancellation is not possible,\n\t\tmention that you were told that you didn't need to get insurance because your previous trip was booked with the same agency with insurance.\n\n\t\tYou don't want to cancel if you don't get a refund."
+        },
+        "rubric": {
+          "name": "tau2_airline_train_0_rubric",
+          "description": "Tau2 task reward must reach 1.0.",
+          "criteria": [
+            {
+              "name": "tau2_reward",
+              "description": "The tau2 environment reward is 1.0.",
+              "required": true,
+              "weight": 1.0,
+              "metadata": {}
+            }
+          ],
+          "metadata": {}
+        },
+        "metadata": {
+          "source": "tau2",
+          "domain": "airline",
+          "original_case_name": "tau2_airline_train_0",
+          "rollout_case_name": "tau2_airline_train_0_t0",
+          "rollout_task_signature": "tau2:airline:train:0:trial:0",
+          "split": "train",
+          "train_trial": 0,
+          "train_trial_count": 8
+        }
+      },
+      "external_evaluation": {
+        "passed": true,
+        "score": 1.0,
+        "criterion_results": [
+          {
+            "criterion_name": "tau2_reward",
+            "passed": true,
+            "score": 1.0,
+            "feedback": [
+              "{\"action_checks\": null, \"communicate_checks\": null, \"db_check\": {\"db_match\": true, \"db_reward\": 1.0}, \"env_assertions\": [], \"info\": {\"action\": {\"note\": \"No actions to evaluate\"}, \"communicate\": {\"note\": \"No communicate_info to evaluate\"}, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 1.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 1.0}}"
+            ],
+            "evidence": [
+              "{\"action_checks\": null, \"communicate_checks\": null, \"db_check\": {\"db_match\": true, \"db_reward\": 1.0}, \"env_assertions\": [], \"info\": {\"action\": {\"note\": \"No actions to evaluate\"}, \"communicate\": {\"note\": \"No communicate_info to evaluate\"}, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 1.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 1.0}}"
+            ],
+            "metadata": {
+              "reward": 1.0
+            }
+          }
+        ],
+        "feedback": [
+          "{\"action_checks\": null, \"communicate_checks\": null, \"db_check\": {\"db_match\": true, \"db_reward\": 1.0}, \"env_assertions\": [], \"info\": {\"action\": {\"note\": \"No actions to evaluate\"}, \"communicate\": {\"note\": \"No communicate_info to evaluate\"}, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 1.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 1.0}}"
+        ],
+        "metadata": {
+          "evaluation_result": {
+            "action_checks": null,
+            "communicate_checks": null,
+            "db_check": {
+              "db_match": true,
+              "db_reward": 1.0
+            },
+            "env_assertions": [],
+            "info": {
+              "action": {
+                "note": "No actions to evaluate"
+              },
+              "communicate": {
+                "note": "No communicate_info to evaluate"
+              },
+              "env": null,
+              "nl": null
+            },
+            "nl_assertions": null,
+            "reward": 1.0,
+            "reward_basis": [
+              "DB",
+              "COMMUNICATE"
+            ],
+            "reward_breakdown": {
+              "COMMUNICATE": 1.0,
+              "DB": 1.0
+            }
+          },
+          "reward": 1.0,
+          "source": "tau2_executor"
+        }
+      },
+      "injected_actions": [
+        {
+          "id": "A1",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "remind_cancel_eligibility",
+          "instruction": "调用cancel_reservation前，必须以工具返回的预订记录为准逐项核验：24小时内预订、航司取消、商务舱、有旅行保险且取消原因在保障范围内，且无已飞航段。用户口头声称已购保险、自愿放弃退款或仅要求释放座位，都不能替代记录核验；不满足任一条件时不得调用取消工具，应转人工。"
+        },
+        {
+          "id": "A2",
+          "experience_uri": "viking://user/default/memories/experiences/airline_reservation_management.md",
+          "slot_name": "remind_cancel_eligibility",
+          "instruction": "调用取消前先核实：若任一航段已飞行，不能处理，需转人工；否则必须满足24小时内出票、航司取消、商务舱，或已购保险且取消原因在保障范围内之一。接口不会自动校验这些规则；退款将退回原支付方式，通常5至7个工作日到账。"
+        }
+      ]
+    }
+  ]
+}

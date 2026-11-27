@@ -1120,6 +1120,7 @@ async def merge_one_memory_type_operations(
         isolation_handler=isolation_handler,
         max_iterations=1,
         python_edit_mode=memory_config.python_edit_mode,
+        prompt_cache_key=f"memory_merge:{memory_type}",
         thinking=(
             memory_type in {"trajectories", "experiences"}
             and memory_config.trajectory_experience_thinking

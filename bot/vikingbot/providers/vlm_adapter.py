@@ -21,6 +21,7 @@ import httpcore
 import httpx
 from loguru import logger
 
+from openviking.models.vlm.backends.openai_vlm import apply_prompt_cache_key
 from openviking.models.vlm.backends.volcengine_vlm import build_volcengine_request_headers
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
@@ -522,6 +523,8 @@ class VLMProviderAdapter(LLMProvider):
                         thinking=getattr(self._vlm, "thinking", None),
                         tools=response_tools,
                         tool_choice="auto" if response_tools else None,
+                        # One session shares its growing prefix; route it to one cache.
+                        **({"prompt_cache_key": session_id} if session_id else {}),
                     )
                     break
                 except Exception as e:
@@ -620,6 +623,7 @@ class VLMProviderAdapter(LLMProvider):
                 max_tokens=max_tokens,
                 temperature=temperature,
                 diagnostics=diagnostics,
+                prompt_cache_key=session_id,
             ):
                 yield event
             outcome = "success"
@@ -691,6 +695,7 @@ class VLMProviderAdapter(LLMProvider):
         max_tokens: int | None,
         temperature: float,
         diagnostics: _ModelCallDiagnostics,
+        prompt_cache_key: str | None = None,
     ) -> AsyncIterator[LLMStreamEvent]:
         stream_backend = partial(
             self._chat_stream_backend,
@@ -700,6 +705,7 @@ class VLMProviderAdapter(LLMProvider):
             max_tokens=max_tokens,
             temperature=temperature,
             diagnostics=diagnostics,
+            prompt_cache_key=prompt_cache_key,
         )
         stream_with_failover = getattr(vlm, "stream_with_failover", None)
         use_failover = callable(stream_with_failover)
@@ -760,6 +766,7 @@ class VLMProviderAdapter(LLMProvider):
         max_tokens: int | None,
         temperature: float,
         diagnostics: _ModelCallDiagnostics,
+        prompt_cache_key: str | None = None,
     ) -> AsyncIterator[LLMStreamEvent]:
         kwargs = self._build_stream_kwargs(
             vlm,
@@ -768,6 +775,7 @@ class VLMProviderAdapter(LLMProvider):
             model=model,
             max_tokens=max_tokens,
             temperature=temperature,
+            prompt_cache_key=prompt_cache_key,
         )
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
@@ -857,6 +865,7 @@ class VLMProviderAdapter(LLMProvider):
         model: str | None,
         max_tokens: int | None,
         temperature: float,
+        prompt_cache_key: str | None = None,
     ) -> dict[str, Any]:
         provider = getattr(vlm, "provider", None)
         configured_max_tokens = getattr(vlm, "max_tokens", None)
@@ -888,6 +897,7 @@ class VLMProviderAdapter(LLMProvider):
             if tools:
                 kwargs["tools"] = tools
                 kwargs["tool_choice"] = "auto"
+            apply_prompt_cache_key(kwargs, provider, prompt_cache_key)
             return kwargs
 
         kwargs = vlm._build_text_kwargs(
@@ -896,6 +906,7 @@ class VLMProviderAdapter(LLMProvider):
             tool_choice="auto" if tools else None,
             thinking=getattr(vlm, "thinking", None),
         )
+        apply_prompt_cache_key(kwargs, provider, prompt_cache_key)
         kwargs["model"] = effective_model
         kwargs["stream"] = True
         kwargs["stream_options"] = {"include_usage": True}
@@ -990,9 +1001,18 @@ class VLMProviderAdapter(LLMProvider):
             content=result.content,
             tool_calls=tool_calls,
             finish_reason=result.finish_reason,
-            usage=result.usage,
+            usage=self._with_cache_read_tokens(result.usage),
             reasoning_content=result.reasoning_content,
         )
+
+    @classmethod
+    def _with_cache_read_tokens(cls, usage: Any) -> Any:
+        """Expose provider prefix-cache hits under the key the agent loop aggregates."""
+        if not isinstance(usage, dict) or "cache_read_input_tokens" in usage:
+            return usage
+        details = usage.get("prompt_tokens_details")
+        cached = cls._usage_value(details, "cached_tokens") if details else 0
+        return {**usage, "cache_read_input_tokens": cached} if cached else usage
 
     def get_default_model(self) -> str:
         return self._default_model

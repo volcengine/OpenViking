@@ -71,6 +71,22 @@ def _build_openai_client_kwargs(
     return kwargs
 
 
+# prompt_cache_key is an OpenAI Chat field Ark also honors; other OpenAI-compatible
+# gateways may reject unknown body fields, so only these providers send it.
+PROMPT_CACHE_KEY_PROVIDERS = frozenset({"openai", "volcengine"})
+
+
+def apply_prompt_cache_key(
+    kwargs: Dict[str, Any], provider: Optional[str], prompt_cache_key: Optional[str]
+) -> None:
+    """Add an optional prefix-cache routing key via extra_body (works on any SDK version)."""
+    if prompt_cache_key and provider in PROMPT_CACHE_KEY_PROVIDERS:
+        kwargs["extra_body"] = {
+            **(kwargs.get("extra_body") or {}),
+            "prompt_cache_key": prompt_cache_key,
+        }
+
+
 class OpenAIVLM(VLMBase):
     """OpenAI / Azure OpenAI VLM backend"""
 
@@ -254,6 +270,7 @@ class OpenAIVLM(VLMBase):
         messages: Optional[List[Dict[str, Any]]] = None,
         thinking: Optional[bool] = None,
         max_tokens: Optional[int] = None,
+        prompt_cache_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         effective_thinking = self.thinking if thinking is None else thinking
         kwargs_messages = sanitize_openai_messages(
@@ -265,6 +282,7 @@ class OpenAIVLM(VLMBase):
             "messages": kwargs_messages,
         }
         self._apply_completion_params(kwargs, effective_thinking, max_tokens=max_tokens)
+        apply_prompt_cache_key(kwargs, self.provider, prompt_cache_key)
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice or "auto"
@@ -348,12 +366,20 @@ class OpenAIVLM(VLMBase):
         tool_choice: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,  # Ark-only depth; ignored here.
+        prompt_cache_key: Optional[str] = None,
     ) -> Union[str, VLMResponse]:
         """Get text completion asynchronously"""
         effective_thinking = self.thinking if thinking is None else thinking
         client = self.get_async_client()
         kwargs = self._build_text_kwargs(
-            prompt, tools, tool_choice, messages, effective_thinking, max_tokens=max_tokens
+            prompt,
+            tools,
+            tool_choice,
+            messages,
+            effective_thinking,
+            max_tokens=max_tokens,
+            prompt_cache_key=prompt_cache_key,
         )
 
         async def _call() -> Union[str, VLMResponse]:

@@ -918,3 +918,59 @@ async def test_default_run_uses_configured_capabilities_schema_and_thinking(
     assert row["method"] == "overwrite" and row["correct"]
     assert report["by_mode"]["overwrite"]["native_editor_correct"] == 0
     assert cfg.memory.trajectory_experience_thinking is configured_thinking
+
+
+LINE_REWRITE_DATASET = DEFAULT_DATASET.with_name("line_rewrite_cases.jsonl")
+
+
+@pytest.mark.parametrize(
+    "original,change,expected",
+    [
+        ("a\nb\nc\n", {"start_line": 2, "end_line": 2, "new_lines": ["B"]}, "a\nB\nc\n"),
+        ("a\r\nb\r\n", {"start_line": 1, "end_line": 1, "new_lines": ["A"]}, "A\r\nb\r\n"),
+        ("a\nb", {"start_line": 2, "end_line": 2, "new_lines": ["B", "C"]}, "a\nB\nC"),
+        ("a\nb\n", {"start_line": 2, "end_line": 1, "new_lines": ["x"]}, "a\nx\nb\n"),
+        ("a\nb", {"start_line": 3, "end_line": 2, "new_lines": ["c"]}, "a\nb\nc"),
+        ("a\nb\nc\n", {"start_line": 2, "end_line": 2, "new_lines": []}, "a\nc\n"),
+    ],
+)
+def test_new_lines_keep_the_source_line_structure(original, change, expected):
+    assert requested_after({"original_text": original, "changes": [change]}) == expected
+
+
+def test_new_lines_reject_embedded_terminators():
+    with pytest.raises(ValueError):
+        requested_after(
+            {
+                "original_text": "a\n",
+                "changes": [{"start_line": 1, "end_line": 1, "new_lines": ["x\n"]}],
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_line_rewrite_cases_replay_the_real_missing_terminator_failures():
+    cases = load_dataset(LINE_REWRITE_DATASET)
+    assert [c["id"] for c in cases] == [f"line_rewrite_{n:03d}" for n in range(1, 8)]
+    assert len({c["source"]["trace_id"] for c in cases}) == 7
+    for case in cases:
+        assert all(
+            set(ch) == {"start_line", "end_line", "new_lines"} for ch in case["input"]["changes"]
+        )
+        # Each first historical output differs from the GT only by the dropped line terminators,
+        # which the production DAG gate now restores deterministically.
+        failed = case["snapshot"]["historical_failure"]["failed_attempts"][0]
+        assert "invalid syntax" in failed["error"]
+        protocol, context, _ = make_context(case["input"]["original_text"], "overwrite")
+        replay = await execute_program(failed["response"], protocol, context)
+        assert replay["after"] == case["snapshot"]["after"]
+        assert case["snapshot"]["historical_model_input"].rstrip().endswith("=== End Messages ===")
+
+
+def test_line_rewrite_request_names_lines_without_the_replacement_text_rule():
+    case = load_dataset(LINE_REWRITE_DATASET)[0]
+    _, _, messages = build_messages(case["input"], "overwrite")
+    assert "new_lines lists the complete new lines" in messages[2]["content"]
+    assert case["snapshot"]["after"] not in messages[1]["content"]
+    _, _, old = build_messages(load_dataset()[0]["input"], "overwrite")
+    assert "new_lines" not in old[2]["content"]

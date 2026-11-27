@@ -15,6 +15,7 @@ from typing import Any
 
 from openviking.server.config import load_server_config
 from openviking.server.identity import AuthMode
+from openviking.session.train import checkpoints
 from openviking.session.train.components.dataset_service import rollout_from_dict, rollout_to_dict
 from openviking.session.train.components.event_recorder import (
     CompositeEventRecorder,
@@ -71,6 +72,7 @@ class BatchTrainEvalConfig:
     commit_keep_recent_count: int = 0
     commit_poll_interval_seconds: float = 2.0
     commit_timeout_seconds: float | None = None
+    rollout_timeout_seconds: float = 3600.0
     commit_concurrency: int = 200
     trajectory_experience_thinking: bool | None = None
     python_edit_mode: str | None = None
@@ -91,6 +93,9 @@ class BatchTrainEvalConfig:
     result_dir_name: str = "train"
     git_notes_commit: str | None = None
     git_notes_launch_command: str | None = None
+    resume_from: str | None = None
+    resume_checkpoint: str | None = None
+    force_resume: bool = False
     run_timestamp: str = field(default_factory=lambda: datetime.now().strftime("%Y%m%d_%H%M%S"))
 
     def __post_init__(self) -> None:
@@ -110,6 +115,8 @@ class BatchTrainEvalConfig:
             raise ValueError("commit_poll_interval_seconds must be > 0")
         if self.commit_timeout_seconds is not None and self.commit_timeout_seconds <= 0:
             raise ValueError("commit_timeout_seconds must be > 0")
+        if self.rollout_timeout_seconds <= 0:
+            raise ValueError("rollout_timeout_seconds must be > 0")
         if self.commit_concurrency <= 0:
             raise ValueError("commit_concurrency must be > 0")
         self.train_index = _normalize_index_filter(self.train_index, label="train_index")
@@ -220,6 +227,7 @@ class BatchTrainEvalReport:
     final_eval_source: str | None = None
     git: dict[str, Any] = field(default_factory=dict)
     run_metadata_path: str | None = None
+    resume: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -262,6 +270,7 @@ class BatchTrainEvalReport:
             "final_eval_source": self.final_eval_source,
             "git": self.git,
             "run_metadata_path": self.run_metadata_path,
+            "resume": self.resume,
         }
 
 
@@ -276,14 +285,27 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
         if git_notes_reporter is not None:
             git_notes_reporter.record_run_start(dataset=config.dataset, domain=config.domain)
         _configure_openviking_config(config.config_path)
+        if config.resume_from:
+            _adopt_resume_run_dir(config)
         _clean_result_dir(config)
         run_dir = _run_output_dir(config)
         git_metadata = _git_metadata()
         effective_eval_index = _effective_eval_index(config)
-        run_metadata_path = str(_write_run_metadata(run_dir, config, git_metadata))
+        identity = _config_identity(config)
+        resume_chain = _load_resume_chain(config, run_dir, identity) if config.resume_from else []
+        if config.resume_from:
+            # Keep the original run_metadata.json; the resume event records the new git state.
+            run_metadata_path = str(run_dir / "run_metadata.json")
+        else:
+            run_metadata_path = str(_write_run_metadata(run_dir, config, git_metadata))
         client = _build_http_client(config)
         await client.initialize()
         policy_root_uri = f"viking://user/{config.user_id}/memories/experiences"
+        resume_info = (
+            await _validate_resume_policy(config, client, policy_root_uri, resume_chain)
+            if resume_chain
+            else None
+        )
         policy_set = ExperienceSet(
             root_uri=policy_root_uri,
             policies=[],
@@ -297,9 +319,13 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
                 "run_timestamp": config.run_timestamp,
             },
         )
+        if config.resume_from:
+            # ponytail: continue the appended file's sequence numbers.
+            event_recorder._sequence = checkpoints.last_event_sequence(event_recorder.path)
         await event_recorder.record(
-            "run_start",
-            stage="run_start",
+            "run_resume" if config.resume_from else "run_start",
+            stage="run_resume" if config.resume_from else "run_start",
+            **({"resume": resume_info or {"checkpoint": None}} if config.resume_from else {}),
             git=git_metadata,
             run_metadata_path=run_metadata_path,
             epochs=config.epochs,
@@ -343,6 +369,24 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
             client=client,
             latest_pointer_path=_latest_rollouts_path(config),
         )
+        if resume_chain:
+            _restore_rollout_index(rollout_artifact_recorder, run_dir)
+        checkpoint_recorder = checkpoints.CheckpointRecorder(
+            run_dir,
+            client=client,
+            policy_root_uri=policy_root_uri,
+            git=git_metadata,
+            identity=identity,
+            parent=Path(resume_chain[-1]["_path"]).name if resume_chain else None,
+        )
+        baseline_done, resumed_baseline, prior_train_reports, prior_eval_reports = (
+            checkpoints.chain_reports(resume_chain)
+        )
+        start_epoch, skip_start_epoch_training = (
+            checkpoints.resume_point(resume_chain[-1], eval_each_epoch=config.eval_each_epoch)
+            if resume_chain
+            else (0, False)
+        )
         remote_executor = getattr(pipeline, "rollout_executor", None)
         if isinstance(
             remote_executor, (RemoteRolloutExecutor, CachedEpochZeroTrainRolloutExecutor)
@@ -354,8 +398,8 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
             (event_recorder, RolloutArtifactEventRecorder(rollout_artifact_recorder))
         )
 
-        baseline_eval: dict[str, Any] | None = None
-        baseline_cache_hit = False
+        baseline_eval: dict[str, Any] | None = resumed_baseline
+        baseline_cache_hit = bool((resumed_baseline or {}).get("baseline_cache_hit"))
         baseline_cache_path = (
             None
             if config.skip_baseline_eval or config.eval_split is None
@@ -374,7 +418,8 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
             )
         )
         if (
-            eval_loader is not None
+            not baseline_done
+            and eval_loader is not None
             and not config.skip_baseline_eval
             and await eval_loader.split_exists()
         ):
@@ -413,6 +458,8 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
                             },
                             context=None,
                         )
+        if not baseline_done:
+            await checkpoint_recorder.record(epoch=-1, stage="baseline", report=baseline_eval)
 
         train_loader = _case_loader(
             config,
@@ -450,20 +497,27 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
         # are written incrementally after each epoch/eval, instead of waiting
         # for the full run to finish.
         train_context.lifecycle_hooks = list(train_context.lifecycle_hooks) + [
-            rollout_artifact_recorder
+            rollout_artifact_recorder,
+            checkpoint_recorder,
         ]
         if git_notes_reporter is not None:
-            git_notes_reporter.mark_stage("train epoch 0", epoch=0)
+            git_notes_reporter.mark_stage(f"train epoch {start_epoch}", epoch=start_epoch)
+        train_kwargs = (
+            {"start_epoch": start_epoch, "skip_start_epoch_training": skip_start_epoch_training}
+            if resume_chain
+            else {}
+        )
         train_result = await pipeline.train(
             case_loader=train_loader,
             policy_set=policy_set,
             context=train_context,
+            **train_kwargs,
         )
         policy_set = train_result.apply_result.updated_policy_set
         # Note: per-epoch rollout artifacts are written incrementally via the
         # rollout_artifact_recorder lifecycle hook registered on train_context.
 
-        epoch_eval_reports = _epoch_eval_reports(train_result)
+        epoch_eval_reports = prior_eval_reports + _epoch_eval_reports(train_result)
         final_eval_source: str | None = None
         if config.skip_final_eval:
             if epoch_eval_reports:
@@ -500,7 +554,9 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
 
         accuracy_delta = report_builder.accuracy_delta(baseline_eval, final_eval)
         rollout_artifact_index = rollout_artifact_recorder.finalize()
-        train_epoch_reports = list(train_result.metadata.get("train_reports", []))
+        train_epoch_reports = prior_train_reports + list(
+            train_result.metadata.get("train_reports", [])
+        )
         train_error_count = sum(len(report.get("errors") or []) for report in train_epoch_reports)
         report = BatchTrainEvalReport(
             dataset=config.dataset,
@@ -544,6 +600,7 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
             final_eval_source=final_eval_source,
             git=git_metadata,
             run_metadata_path=run_metadata_path,
+            resume=resume_info,
         )
         _write_report(report, config)
         await event_recorder.record(
@@ -596,6 +653,134 @@ async def run_batch_train_eval(config: BatchTrainEvalConfig) -> BatchTrainEvalRe
     finally:
         if client is not None:
             await client.close()
+
+
+def _config_identity(config: BatchTrainEvalConfig) -> dict[str, Any]:
+    return checkpoints.config_identity(
+        config.dataset,
+        config.domain,
+        {key: getattr(config, key) for key in checkpoints.IDENTITY_KEYS},
+    )
+
+
+def _adopt_resume_run_dir(config: BatchTrainEvalConfig) -> None:
+    """Point the config at the run being resumed so paths resolve to the same run_dir."""
+    resume_dir = Path(config.resume_from or "").expanduser().resolve()
+    metadata_path = resume_dir / "run_metadata.json"
+    if not metadata_path.is_file():
+        raise FileNotFoundError(f"--resume-from has no run_metadata.json: {resume_dir}")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    if (metadata.get("dataset"), metadata.get("domain")) != (config.dataset, config.domain):
+        raise ValueError(
+            f"--resume-from run is {metadata.get('dataset')}/{metadata.get('domain')}, "
+            f"not {config.dataset}/{config.domain}"
+        )
+    if not config.output_path:
+        config.run_timestamp = str(metadata["run_timestamp"])
+        config.result_dir_name = str(metadata.get("result_dir_name") or config.result_dir_name)
+    if _run_output_dir(config).resolve() != resume_dir:
+        raise ValueError(
+            f"--resume-from {resume_dir} does not match this run's output dir "
+            f"{_run_output_dir(config).resolve()}; drop --output/--result-dir-name overrides"
+        )
+
+
+def _load_resume_chain(
+    config: BatchTrainEvalConfig, run_dir: Path, identity: dict[str, Any]
+) -> list[dict[str, Any]]:
+    if not checkpoints.list_checkpoints(run_dir) and _events_path(config).is_file():
+        written = checkpoints.bootstrap_from_events(
+            run_dir,
+            _events_path(config),
+            identity=checkpoints.config_identity(
+                config.dataset,
+                config.domain,
+                json.loads((run_dir / "run_metadata.json").read_text(encoding="utf-8"))[
+                    "parameters"
+                ],
+            ),
+            baseline_event=_eval_rollout_stage("baseline", config.eval_split),
+            epoch_eval_event=_eval_rollout_stage("epoch", config.eval_split),
+        )
+        print(
+            f"[batch-train-eval] derived {len(written)} checkpoints from events: "
+            + ", ".join(path.name for path in written),
+            flush=True,
+        )
+    if not checkpoints.list_checkpoints(run_dir):
+        print(f"[batch-train-eval] no completed stage in {run_dir}; rerunning all", flush=True)
+        return []
+    chain = checkpoints.load_chain(run_dir, config.resume_checkpoint)
+    selected = chain[-1]
+    if selected.get("config_fingerprint") != checkpoints.fingerprint(identity):
+        changed = sorted(
+            key
+            for key in set(identity) | set(selected.get("config") or {})
+            if identity.get(key) != (selected.get("config") or {}).get(key)
+        )
+        message = f"resume config differs from checkpoint {selected['_path']}: {changed}"
+        if not config.force_resume:
+            raise ValueError(message + " (pass --force-resume to override)")
+        print(f"[batch-train-eval] WARNING {message}; continuing (--force-resume)", flush=True)
+    return chain
+
+
+async def _validate_resume_policy(
+    config: BatchTrainEvalConfig,
+    client: AsyncHTTPClient,
+    policy_root_uri: str,
+    chain: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Refuse to resume when live Experience content differs from the checkpoint's."""
+    selected = chain[-1]
+    expected = (selected.get("policy") or {}).get("fingerprint")
+    live = await checkpoints.policy_state(client, policy_root_uri)
+    info = {
+        "checkpoint": selected["_path"],
+        "epoch": selected["epoch"],
+        "stage": selected["stage"],
+        "is_latest": selected["_is_latest"],
+        "checkpoint_source": selected.get("source"),
+        "expected_policy_fingerprint": expected,
+        "live_policy": live,
+        "forced": config.force_resume,
+    }
+    if expected is None:
+        info["policy_verified"] = False
+        print(
+            f"[batch-train-eval] WARNING checkpoint {selected['_path']} has no policy fingerprint "
+            "(derived from events); live Experience state is NOT verified",
+            flush=True,
+        )
+    elif live.get("fingerprint") != expected:
+        info["policy_verified"] = False
+        message = (
+            f"live Experience state under {policy_root_uri} does not match checkpoint "
+            f"{selected['_path']} (expected fingerprint {expected}, live "
+            f"{live.get('fingerprint')}, checkpoint experience_oid "
+            f"{(selected.get('policy') or {}).get('experience_oid')})"
+        )
+        if not config.force_resume:
+            raise RuntimeError(message + "; restore it or pass --force-resume")
+        print(f"[batch-train-eval] WARNING {message}; continuing (--force-resume)", flush=True)
+    else:
+        info["policy_verified"] = True
+    if not selected["_is_latest"]:
+        print(
+            "[batch-train-eval] WARNING resuming from an older checkpoint: Experience content "
+            "matches it, but Trajectory inbox/archive and Session state are from later stages",
+            flush=True,
+        )
+    return info
+
+
+def _restore_rollout_index(recorder: RolloutArtifactRecorder, run_dir: Path) -> None:
+    index_path = run_dir / "rollouts_index.json"
+    if not index_path.is_file():
+        return
+    groups = json.loads(index_path.read_text(encoding="utf-8")).get("case_groups") or []
+    # ponytail: seeds the recorder's private index so finalize() keeps pre-resume rollouts.
+    recorder._case_groups = {group["case_group_id"]: group for group in groups}
 
 
 def _configure_openviking_config(config_path: str | None) -> None:
@@ -778,6 +963,7 @@ def _build_pipeline(
         service_url=_require_benchmark_service_url(config),
         rollout_log_dir=_run_output_dir(config) / "logs" / "rollouts",
         concurrency=config.concurrency,
+        execution_timeout_seconds=config.rollout_timeout_seconds,
         show_progress=True,
         progress_label="rollout",
         options={
@@ -1081,6 +1267,7 @@ def _write_run_metadata(
         "batch_size",
         "concurrency",
         "commit_concurrency",
+        "rollout_timeout_seconds",
         "max_iterations",
         "train_index",
         "eval_index",
@@ -1137,11 +1324,18 @@ def _train_rollout_cache_dir(config: BatchTrainEvalConfig) -> Path:
     )
 
 
+# Reward is official DB x COMMUNICATE again (NL judged as diagnostics only);
+# bumped so cached NL-scored rewards are not reused.
+_REWARD_VERSION = "db_communicate_v3_nl_scored"
+
+
 def _train_rollout_cache_key_prefix(config: BatchTrainEvalConfig) -> str:
     payload = {
         "dataset": config.dataset,
         "domain": config.domain,
         "split": "train",
+        # Bump when the reward definition changes so old cached rewards are not reused.
+        "reward": _REWARD_VERSION,
         "train_index": _index_payload(config.train_index),
         "train_trials": config.train_trials,
         "max_iterations": config.max_iterations,
@@ -1159,6 +1353,7 @@ def _baseline_cache_key(config: BatchTrainEvalConfig) -> str:
         "dataset": config.dataset,
         "domain": config.domain,
         "split": config.eval_split,
+        "reward": _REWARD_VERSION,
         "eval_index": _index_payload(effective_eval_index),
         "trials": config.trials,
         "max_iterations": config.max_iterations,

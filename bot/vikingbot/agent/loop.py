@@ -1431,8 +1431,8 @@ class AgentLoop:
                 behavior is unchanged.
             experience_context_provider: Optional async iterator accepting messages and the
                 keyword before_tools. Called before each model decision (False), and with an
-                uncommitted assistant tool proposal (True) before execution. New guidance at
-                the tool boundary defers the entire batch for a fresh model decision.
+                uncommitted assistant tool proposal or routed plain-text reply (True) before
+                execution/delivery. New guidance defers the proposal for a fresh model decision.
             experience_context_injected: Optional async callback invoked after returned experience
                 guidance is inserted into the model-facing messages. When supplied, the provider
                 owns identity-based deduplication; identical display text is not an identity.
@@ -1902,6 +1902,9 @@ class AgentLoop:
                 text = (response.content or "").strip()
                 routed = False
                 if text and on_plain_text is not None:
+                    if await inject_experience_context({"role": "assistant", "content": text}):
+                        # The draft has not entered history or reached the external recipient.
+                        continue
                     try:
                         route = await on_plain_text(
                             _PlainTextContext(

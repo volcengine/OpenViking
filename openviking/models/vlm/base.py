@@ -118,6 +118,8 @@ class VLMBase(ABC):
         tool_choice: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        prompt_cache_key: Optional[str] = None,
     ) -> Union[str, VLMResponse]:
         """Get text completion asynchronously
 
@@ -128,6 +130,8 @@ class VLMBase(ABC):
             tool_choice: Optional tool choice mode ("auto", "none", or specific tool name)
             messages: Optional list of message dicts (takes precedence over prompt)
             max_tokens: Optional per-call output cap; overrides the configured value
+            prompt_cache_key: Optional prefix-cache routing key; sent only by the
+                openai/volcengine providers, ignored elsewhere
 
         Returns:
             str if no tools provided, VLMResponse if tools provided
@@ -645,6 +649,8 @@ class FailoverVLM(VLMBase):
         tool_choice: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        prompt_cache_key: Optional[str] = None,
     ) -> Union[str, VLMResponse]:
         """Get text completion asynchronously with failover support."""
         return await self._get_completion_with_failover_async(
@@ -655,6 +661,8 @@ class FailoverVLM(VLMBase):
             tool_choice=tool_choice,
             messages=messages,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+            prompt_cache_key=prompt_cache_key,
         )
 
     def get_vision_completion(
@@ -1039,6 +1047,8 @@ class MultiCredentialVLM(VLMBase):
         tool_choice: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        prompt_cache_key: Optional[str] = None,
     ) -> Union[str, VLMResponse]:
         """Get text completion asynchronously with multi-credential failover support."""
         return await self._get_completion_with_failover_async(
@@ -1049,6 +1059,8 @@ class MultiCredentialVLM(VLMBase):
             tool_choice=tool_choice,
             messages=messages,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+            prompt_cache_key=prompt_cache_key,
         )
 
     def get_vision_completion(

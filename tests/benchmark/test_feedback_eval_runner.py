@@ -159,7 +159,7 @@ async def test_real_loop_grades_only_annotated_labels(cases, isolated_config, ou
     assert set(payload) == {"cases", "source_steps"}  # GT is not model input.
     prompt = request["messages"][0]["content"]
     assert "using the action_scores field rules" in prompt
-    assert "an achieved user goal or a passed criterion" in prompt
+    assert "先检查负向影响，再判断是否存在正向增量" in prompt
 
 
 @pytest.mark.asyncio
@@ -388,7 +388,7 @@ async def test_five_trials_share_one_global_limit_and_isolate_inputs(monkeypatch
     calls = Counter()
     active = peak = 0
 
-    async def evaluate(case, model, registry, account):
+    async def evaluate(case, model, registry, account, *, thinking=False):
         nonlocal active, peak
         session_id = case["session_id"]
         calls[session_id] += 1

@@ -42,8 +42,8 @@ CONFIG="${OPENVIKING_CONFIG_FILE:-${HOME}/.openviking/ov.conf}"
 KILL_EXISTING=1
 ROLLOUT_BACKEND="${TAU2_ROLLOUT_BACKEND:-vikingbot}"
 NATIVE_THREAD_WORKERS="${TAU2_NATIVE_THREAD_WORKERS:-128}"
-MAX_ROLLOUT_CONCURRENCY="${TAU2_MAX_ROLLOUT_CONCURRENCY:-200}"
-ROLLOUT_THREAD_WORKERS="${TAU2_ROLLOUT_THREAD_WORKERS:-200}"
+MAX_ROLLOUT_CONCURRENCY="${TAU2_MAX_ROLLOUT_CONCURRENCY:-100}"
+ROLLOUT_THREAD_WORKERS="${TAU2_ROLLOUT_THREAD_WORKERS:-100}"
 REPAIR_VIKINGBOT_GYM="${TAU2_REPAIR_VIKINGBOT_GYM:-1}"
 
 while [[ $# -gt 0 ]]; do
@@ -149,12 +149,19 @@ export OPENAI_API_BASE="${OPENAI_API_BASE:-https://ark.cn-beijing.volces.com/api
 export OPENAI_BASE_URL="${OPENAI_BASE_URL:-${OPENAI_API_BASE}}"
 export AGENT_API_BASE="${AGENT_API_BASE:-${OPENAI_API_BASE}}"
 export USER_API_BASE="${USER_API_BASE:-${OPENAI_API_BASE}}"
+# NL-assertion judge (part of the tau2 reward): same model as the user simulator, with
+# thinking enabled for more reliable judgments; a fenced JSON reply is unwrapped by tau2.
+export TAU2_NL_ASSERTIONS_LLM="${TAU2_NL_ASSERTIONS_LLM:-openai/doubao-seed-2-1-lite-260915}"
+_nl_judge_args='{"temperature": 0.0, "extra_body": {"thinking": {"type": "enabled"}}}'
+export TAU2_NL_ASSERTIONS_LLM_ARGS="${TAU2_NL_ASSERTIONS_LLM_ARGS:-${_nl_judge_args}}"
 
 check_vikingbot_user_simulator() {
   "${PYTHON_BIN}" - <<'PY' >/dev/null 2>&1
+from inspect import signature
 from tau2.gym.gym_agent import AgentGymEnv
 import gymnasium  # noqa: F401
-assert AgentGymEnv is not None
+assert "defer_user_stop" in signature(AgentGymEnv).parameters
+assert "termination_reason" in signature(AgentGymEnv.close).parameters
 PY
 }
 

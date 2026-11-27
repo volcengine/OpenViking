@@ -88,6 +88,12 @@ fields:
         Ground it in the supplied user messages, assistant messages or tool results.
         Split independently decidable conditions into separate nodes; express their logic with
         all_of/any_of and if_true/if_false branches, not inside the question text.
+      - Phrase a condition in the plain terms of the situation it detects, so it holds however the
+        user or tool evidence expresses that situation. Do not narrow it to tool-argument or internal
+        vocabulary (record IDs, schema field names, parameter combinations) unless that exact detail
+        is what decides the rule.
+      - Do not join unrelated situations with "or" in one condition; give each its own `check(...)`
+        and combine them with any_of. Listing alternative wordings of one situation is fine.
       - Trigger the reminder as soon as its situation is recognizable. A trigger describes why
         the reminder applies, not whether the agent has already completed the work requested by
         the reminder. Do not make facts such as "all records have been retrieved", "the total has

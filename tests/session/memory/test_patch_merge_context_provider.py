@@ -875,3 +875,20 @@ async def test_empty_business_content_is_an_edit_not_a_file_delete():
     text = (await provider.prefetch())[0]["content"]
     assert "delete:" not in text
     assert "-Old facts" in text
+
+
+def test_merge_instruction_treats_patches_as_independent_and_cases_by_domain():
+    case = PatchMergeContextProvider(
+        memory_type="cases", required_file_uris=[], patches=[]
+    ).instruction()
+    other = PatchMergeContextProvider(
+        memory_type="entities", required_file_uris=[], patches=[]
+    ).instruction()
+
+    for instruction in (case, other):
+        assert "independent extraction run" in instruction
+        assert "Judge identity by the schema, not by name" in instruction
+        assert "merge every matching proposal into it" in instruction
+        assert "never keep one new memory per proposed name" in instruction
+    assert "identity is its business domain, not its case_name" in case
+    assert "business domain" not in other

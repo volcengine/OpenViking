@@ -244,6 +244,7 @@ class SessionRolloutAnalyzer:
             context_provider=provider,
             isolation_handler=isolation,
             python_edit_mode=context.python_edit_mode,
+            prompt_cache_key="trajectory_observe",
             thinking=(
                 context.thinking
                 if context.thinking is not None
@@ -430,6 +431,7 @@ class SessionRolloutAnalyzer:
             ctx=ctx,
             context_provider=provider,
             isolation_handler=isolation,
+            prompt_cache_key="session_skill_extract",
             thinking=False,
         )
         operations, _ = await orchestrator.run()

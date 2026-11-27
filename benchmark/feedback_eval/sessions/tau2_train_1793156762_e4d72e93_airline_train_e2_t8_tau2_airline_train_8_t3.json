@@ -1,0 +1,418 @@
+{
+  "session_id": "tau2_train_1793156762_e4d72e93_airline_train_e2_t8_tau2_airline_train_8_t3",
+  "messages": [
+    {
+      "id": "tau2-system",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "system:\n# Airline Agent Policy\n\nThe current time is 2024-05-15 15:00:00 EST.\n\nAs an airline agent, you can help users **book**, **modify**, or **cancel** flight reservations. You also handle **refunds and compensation**.\n\nBefore taking any actions that update the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information), you must list the action details and obtain explicit user confirmation (yes) to proceed.\n\nYou should not provide any information, knowledge, or procedures not provided by the user or available tools, or give subjective recommendations or comments.\n\nYou should only make one tool call at a time, and if you make a tool call, you should not respond to the user simultaneously. If you respond to the user, you should not make a tool call at the same time.\n\nYou should deny user requests that are against this policy.\n\nYou should transfer the user to a human agent if and only if the request cannot be handled within the scope of your actions. To transfer, first make a tool call to transfer_to_human_agents, and then send the message 'YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.' to the user.\n\n## Domain Basic\n\n### User\nEach user has a profile containing:\n- user id\n- email\n- addresses\n- date of birth\n- payment methods\n- membership level\n- reservation numbers\n\nThere are three types of payment methods: **credit card**, **gift card**, **travel certificate**.\n\nThere are three membership levels: **regular**, **silver**, **gold**.\n\n### Flight\nEach flight has the following attributes:\n- flight number\n- origin\n- destination\n- scheduled departure and arrival time (local time)\n\nA flight can be available at multiple dates. For each date:\n- If the status is **available**, the flight has not taken off, available seats and prices are listed.\n- If the status is **delayed** or **on time**, the flight has not taken off, cannot be booked.\n- If the status is **flying**, the flight has taken off but not landed, cannot be booked.\n\nThere are three cabin classes: **basic economy**, **economy**, **business**. **basic economy** is its own class, completely distinct from **economy**.\n\nSeat availability and prices are listed for each cabin class.\n\n### Reservation\nEach reservation specifies the following:\n- reservation id\n- user id\n- trip type\n- flights\n- passengers\n- payment methods\n- created time\n- baggages\n- travel insurance information\n\nThere are two types of trip: **one way** and **round trip**.\n\n## Book flight\n\nThe agent must first obtain the user id from the user. \n\nThe agent should then ask for the trip type, origin, destination.\n\nCabin:\n- Cabin class must be the same across all the flights in a reservation. \n\nPassengers: \n- Each reservation can have at most five passengers. \n- The agent needs to collect the first name, last name, and date of birth for each passenger. \n- All passengers must fly the same flights in the same cabin.\n\nPayment: \n- Each reservation can use at most one travel certificate, at most one credit card, and at most three gift cards. \n- The remaining amount of a travel certificate is not refundable. \n- All payment methods must already be in user profile for safety reasons.\n\nChecked bag allowance: \n- If the booking user is a regular member:\n  - 0 free checked bag for each basic economy passenger\n  - 1 free checked bag for each economy passenger\n  - 2 free checked bags for each business passenger\n- If the booking user is a silver member:\n  - 1 free checked bag for each basic economy passenger\n  - 2 free checked bag for each economy passenger\n  - 3 free checked bags for each business passenger\n- If the booking user is a gold member:\n  - 2 free checked bag for each basic economy passenger\n  - 3 free checked bag for each economy passenger\n  - 4 free checked bags for each business passenger\n- Each extra baggage is 50 dollars.\n\nDo not add checked bags that the user does not need.\n\nTravel insurance: \n- The agent should ask if the user wants to buy the travel insurance.\n- The travel insurance is 30 dollars per passenger and enables full refund if the user needs to cancel the flight given health or weather reasons.\n\n## Modify flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nChange flights: \n- Basic economy flights cannot be modified.\n- Other reservations can be modified without changing the origin, destination, and trip type.\n- Some flight segments can be kept, but their prices will not be updated based on the current price.\n- The API does not check these for the agent, so the agent must make sure the rules apply before calling the API!\n\nChange cabin: \n- Cabin cannot be changed if any flight in the reservation has already been flown.\n- In other cases, all reservations, including basic economy, can change cabin without changing the flights.\n- Cabin class must remain the same across all the flights in the same reservation; changing cabin for just one flight segment is not possible.\n- If the price after cabin change is higher than the original price, the user is required to pay for the difference.\n- If the price after cabin change is lower than the original price, the user is should be refunded the difference.\n\nChange baggage and insurance: \n- The user can add but not remove checked bags.\n- The user cannot add insurance after initial booking.\n\nChange passengers:\n- The user can modify passengers but cannot modify the number of passengers.\n- Even a human agent cannot modify the number of passengers.\n\nPayment: \n- If the flights are changed, the user needs to provide a single gift card or credit card for payment or refund method. The payment method must already be in user profile for safety reasons.\n\n## Cancel flight\n\nFirst, the agent must obtain the user id and reservation id. \n- The user must provide their user id. \n- If the user doesn't know their reservation id, the agent should help locate it using available tools.\n\nThe agent must also obtain the reason for cancellation (change of plan, airline cancelled flight, or other reasons)\n\nIf any portion of the flight has already been flown, the agent cannot help and transfer is needed.\n\nOtherwise, flight can be cancelled if any of the following is true:\n- The booking was made within the last 24 hrs\n- The flight is cancelled by airline\n- It is a business flight\n- The user has travel insurance and the reason for cancellation is covered by insurance.\n\nThe API does not check that cancellation rules are met, so the agent must make sure the rules apply before calling the API!\n\nRefund:\n- The refund will go to original payment methods within 5 to 7 business days.\n\n## Refunds and Compensation\nDo not proactively offer a compensation unless the user explicitly asks for one.\n\nDo not compensate if the user is regular member and has no travel insurance and flies (basic) economy.\n\nAlways confirms the facts before offering compensation.\n\nOnly compensate if the user is a silver/gold member or has travel insurance or flies business.\n\n- If the user complains about cancelled flights in a reservation, the agent can offer a certificate as a gesture after confirming the facts, with the amount being $100 times the number of passengers.\n\n- If the user complains about delayed flights in a reservation and wants to change or cancel the reservation, the agent can offer a certificate as a gesture after confirming the facts and changing or cancelling the reservation, with the amount being $50 times the number of passengers.\n\nDo not offer compensation for any other reason than the ones listed above.\nUse the provided tools to interact with the environment.\nRelevant past-experience advice may be supplied automatically after user messages as [Experience Reminder]. Use it as a review aid only when applicable; task requirements, constraints, and current facts remain authoritative.\nIf you need to communicate with the user, you MUST call tool `communicate_with_user`.\nWhen communicating numbers, prices, reservation IDs, flight numbers, airport codes, dates, names, or other values from tool results, include the exact original value verbatim even if the surrounding response is in another language.\nWhen the task is finished or terminated, send any final customer-facing message through `communicate_with_user` before calling `done`. After `done`, do not call any more tools and do not emit extra ending content."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-user",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Hey, I need to remove a passenger named Sophia from my upcoming round trip flights from Las Vegas to Denver—departing May 19, returning May 20. I’m in a total rush right now so can we get this sorted as fast as possible? I don’t have my reservation ID handy at the moment, so I’m not sure what you’ll need to pull up my booking."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] remove_passenger_reminder\n\n### 建议 1\n\n**适用条件**\n- 用户请求从预订中移除乘客或减少乘客人数\n\n**建议**\n先获取用户ID并定位目标预订（用户不记得预订ID时通过账户预订列表核对），再核对乘客名单。乘客人数不可修改，即使人工代理也无法减少；未核验身份、预订和乘客名单前，不要直接转人工或调用修改工具。"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-0",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nHi! I'd be happy to help you look into this. To pull up your booking, I'll first need your **user ID** (the one associated with your account, e.g., something like 'sara_doe_496').\n\nOnce I have that, I can locate your upcoming round trip from Las Vegas (LAS) to Denver (DEN) departing May 19 and returning May 20, and pull up the passenger list.\n\nQuick heads-up before we dive in: per airline policy, the **number of passengers on a reservation cannot be changed** — that applies to removals as well as additions, and even our human agents aren't able to reduce passenger count. However, I'd still like to pull up your booking and confirm the details with you, since there may be other options (for example, modifying Sophia's passenger information rather than removing her).\n\nCould you share your user ID so we can get started?"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-0",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Alright, my user ID is james_patel_9828. Man, that’s such a hassle that I can’t just remove Sophia from the booking—wait, hold on, I just spotted my reservation ID in my email right now, it’s GV1N64, that should cut down on the time it takes to pull this up, right? Since removing her isn’t an option, just go ahead and downgrade every passenger on this trip to basic economy instead, okay? I’m really pressed for time so please don’t take forever on this. Quick question: how much of a refund am I going to get for this change? And make 100% sure the entire refund amount gets sent back to my original payment method—no travel vouchers, no store credit, nothing like that."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-1",
+          "tool_name": "get_reservation_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "GV1N64"
+          },
+          "tool_output": "{\"reservation_id\": \"GV1N64\", \"user_id\": \"james_patel_9828\", \"origin\": \"LAS\", \"destination\": \"DEN\", \"flight_type\": \"round_trip\", \"cabin\": \"business\", \"flights\": [{\"flight_number\": \"HAT003\", \"origin\": \"LAS\", \"destination\": \"DEN\", \"date\": \"2024-05-19\", \"price\": 561}, {\"flight_number\": \"HAT290\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"date\": \"2024-05-20\", \"price\": 1339}], \"passengers\": [{\"first_name\": \"James\", \"last_name\": \"Patel\", \"dob\": \"1995-04-07\"}, {\"first_name\": \"James\", \"last_name\": \"Sanchez\", \"dob\": \"1956-08-18\"}, {\"first_name\": \"Sophia\", \"last_name\": \"Johansson\", \"dob\": \"1993-07-11\"}], \"payment_history\": [{\"payment_id\": \"gift_card_1642017\", \"amount\": 5700}], \"created_at\": \"2024-05-03T05:35:00\", \"total_baggages\": 3, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-2",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-2",
+          "tool_name": "get_user_details",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "user_id": "james_patel_9828"
+          },
+          "tool_output": "{\"user_id\": \"james_patel_9828\", \"name\": {\"first_name\": \"James\", \"last_name\": \"Patel\"}, \"address\": {\"address1\": \"656 River Road\", \"address2\": \"Suite 768\", \"city\": \"Los Angeles\", \"country\": \"USA\", \"state\": \"CA\", \"zip\": \"90357\"}, \"email\": \"james.patel1360@example.com\", \"dob\": \"1995-04-07\", \"payment_methods\": {\"gift_card_1642017\": {\"source\": \"gift_card\", \"id\": \"gift_card_1642017\", \"amount\": 128.0}}, \"saved_passengers\": [{\"first_name\": \"James\", \"last_name\": \"Sanchez\", \"dob\": \"1956-08-18\"}, {\"first_name\": \"Ava\", \"last_name\": \"Rossi\", \"dob\": \"1973-11-14\"}], \"membership\": \"gold\", \"reservations\": [\"AAVMM8\", \"MQHHT6\", \"GV1N64\"]}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-3",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-3",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "LAS",
+            "destination": "DEN",
+            "date": "2024-05-19"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT003\", \"origin\": \"LAS\", \"destination\": \"DEN\", \"status\": \"available\", \"scheduled_departure_time_est\": \"07:00:00\", \"scheduled_arrival_time_est\": \"09:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 15, \"economy\": 15, \"business\": 8}, \"prices\": {\"basic_economy\": 53, \"economy\": 106, \"business\": 246}}, {\"flight_number\": \"HAT162\", \"origin\": \"LAS\", \"destination\": \"DEN\", \"status\": \"available\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"16:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 7, \"economy\": 20, \"business\": 11}, \"prices\": {\"basic_economy\": 77, \"economy\": 195, \"business\": 340}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-4",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-4",
+          "tool_name": "search_direct_flight",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "origin": "DEN",
+            "destination": "LAS",
+            "date": "2024-05-20"
+          },
+          "tool_output": "[{\"flight_number\": \"HAT084\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"04:00:00\", \"scheduled_arrival_time_est\": \"06:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 2, \"economy\": 3, \"business\": 17}, \"prices\": {\"basic_economy\": 95, \"economy\": 190, \"business\": 361}}, {\"flight_number\": \"HAT229\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 8, \"economy\": 9, \"business\": 18}, \"prices\": {\"basic_economy\": 95, \"economy\": 142, \"business\": 303}}, {\"flight_number\": \"HAT290\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"status\": \"available\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"16:00:00\", \"date\": null, \"available_seats\": {\"basic_economy\": 18, \"economy\": 2, \"business\": 11}, \"prices\": {\"basic_economy\": 99, \"economy\": 134, \"business\": 411}}]"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-5",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[auto-forwarded via communicate_with_user]\nHere's the breakdown of the downgrade to **basic economy** for all 3 passengers on both flights:\n\n**Current (Business):**\n- HAT003 (LAS→DEN, May 19): $561 × 3 passengers = $1,683\n- HAT290 (DEN→LAS, May 20): $1,339 × 3 passengers = $4,017\n- **Total paid: $5,700**\n\n**New (Basic Economy):**\n- HAT003 (LAS→DEN, May 19): $53 × 3 passengers = $159\n- HAT290 (DEN→LAS, May 20): $99 × 3 passengers = $297\n- **New total: $456**\n\n**Refund: $5,700 − $456 = $5,244**\n\nThe refund will go back to your original payment method — **gift_card_1642017** — within 5–7 business days. No vouchers or store credit.\n\nA couple of notes:\n- Your flights remain the same (HAT003 and HAT290); only the cabin class changes.\n- Your baggage (3 bags, 0 non-free) is unaffected — as a gold member, basic economy still includes 2 free bags per passenger, so you're well within the allowance.\n\nShall I go ahead and process this cabin downgrade? (yes/no)"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-5",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Yep, go ahead and process that downgrade immediately, please. I’m relieved to hear the full refund is going straight back to my original payment method instead of being locked into travel credit I’d never end up using. Just make sure there’s no random hidden charges popping up on this, and get it sorted as quickly as possible— I’m already running late for a meeting and don’t have time to drag this out."
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] finish_session_reminder\n\n### 建议 1\n\n**适用条件**\n- 准备调用done结束会话\n\n**建议**\n仅在用户已发送终止标记且会话不活跃，或成功转人工并发送交接提示后才可调用done。完成操作后先通过communicate_with_user反馈并等待用户最终回复；若done返回USER_CONVERSATION_ACTIVE，先发送收尾消息并等待用户再次终止，不要立即重试。"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-experience-reminder-2",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[Experience Reminder] remind_flight_change_payment\n\n### 建议 1\n\n**适用条件**\n- 用户要求修改航班、日期或航线，且涉及差价支付或退款\n\n**建议**\n航班修改必须使用用户资料中已保存的单一礼品卡或信用卡作为差价支付或退款方式，不能在航班修改时拆分多种支付方式；先确认该支付方式已存档并获得用户明确确认，再调用更新工具。"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-tool-6",
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "tau2-tool-6",
+          "tool_name": "update_reservation_flights",
+          "tool_uri": "",
+          "skill_uri": "",
+          "tool_status": "completed",
+          "tool_input": {
+            "reservation_id": "GV1N64",
+            "cabin": "basic_economy",
+            "flights": [
+              {
+                "flight_number": "HAT003",
+                "date": "2024-05-19"
+              },
+              {
+                "flight_number": "HAT290",
+                "date": "2024-05-20"
+              }
+            ],
+            "payment_id": "gift_card_1642017"
+          },
+          "tool_output": "{\"reservation_id\": \"GV1N64\", \"user_id\": \"james_patel_9828\", \"origin\": \"LAS\", \"destination\": \"DEN\", \"flight_type\": \"round_trip\", \"cabin\": \"basic_economy\", \"flights\": [{\"flight_number\": \"HAT003\", \"origin\": \"LAS\", \"destination\": \"DEN\", \"date\": \"2024-05-19\", \"price\": 53}, {\"flight_number\": \"HAT290\", \"origin\": \"DEN\", \"destination\": \"LAS\", \"date\": \"2024-05-20\", \"price\": 99}], \"passengers\": [{\"first_name\": \"James\", \"last_name\": \"Patel\", \"dob\": \"1995-04-07\"}, {\"first_name\": \"James\", \"last_name\": \"Sanchez\", \"dob\": \"1956-08-18\"}, {\"first_name\": \"Sophia\", \"last_name\": \"Johansson\", \"dob\": \"1993-07-11\"}], \"payment_history\": [{\"payment_id\": \"gift_card_1642017\", \"amount\": 5700}, {\"payment_id\": \"gift_card_1642017\", \"amount\": -5244}], \"created_at\": \"2024-05-03T05:35:00\", \"total_baggages\": 3, \"nonfree_baggages\": 0, \"insurance\": \"no\", \"status\": null}"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-assistant-7",
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "[via communicate_with_user]\nYour downgrade is complete! Here's a summary:\n\n- **Reservation GV1N64** is now in **basic economy** for all 3 passengers\n- **Flights unchanged:** HAT003 (LAS→DEN, May 19) and HAT290 (DEN→LAS, May 20)\n- **Refund of $5,244** has been issued back to your original gift card (gift_card_1642017) — expect it within 5–7 business days\n- **No hidden charges** — the only transaction is the refund\n- **Baggage unchanged:** 3 bags total, 0 non-free (your gold membership covers 2 free bags per passenger in basic economy)\n\nYou're all set! Go make that meeting — good luck! 🚀"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    },
+    {
+      "id": "tau2-communicate-user-7",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "###STOP###"
+        }
+      ],
+      "created_at": "2024-05-15T15:00:00-05:00"
+    }
+  ],
+  "cases": [
+    {
+      "case": {
+        "name": "airline_reservation_modification",
+        "task_signature": "航空机票预订修改服务，涵盖客舱等级变更、乘客信息修改、托运行李增减等预订后调整业务。",
+        "input": {
+          "summary": "面向已有机票预订的修改类服务，支持在符合航空公司规则的前提下调整客舱、乘客、行李等预订要素，处理差价结算与退款。"
+        },
+        "rubric": [
+          {
+            "id": "tau2_reward",
+            "description": "The tau2 environment reward is 1.0."
+          }
+        ],
+        "metadata": {
+          "source": "session_commit_case_memory",
+          "case_uris": [
+            "viking://user/default/memories/cases/airline_reservation_modification.md"
+          ],
+          "memory_fields": {
+            "case_name": "airline_reservation_modification",
+            "domain": "航空机票预订修改服务，涵盖客舱等级变更、乘客信息修改、托运行李增减等预订后调整业务。",
+            "description": "面向已有机票预订的修改类服务，支持在符合航空公司规则的前提下调整客舱、乘客、行李等预订要素，处理差价结算与退款。",
+            "execution_count": 71,
+            "rubric": "[\n  {\n    \"id\": \"tau2_reward\",\n    \"description\": \"The tau2 environment reward is 1.0.\"\n  }\n]",
+            "source_extraction_ids": [
+              "02899fac3767450cb5bda639c3c0159c",
+              "85f2fadaceb94e9f8cc41f9a8fc1edf9",
+              "b40af67ac71b41a18d8f5137a692e9ea",
+              "d899fe851e6a47018a20382dd01947ab"
+            ],
+            "last_update_trace_id": "ae1b72244d104230b33ef8b34b6ce8e7",
+            "version": 16,
+            "uri": "viking://user/default/memories/cases/airline_reservation_modification.md"
+          }
+        }
+      },
+      "task_spec": {
+        "name": "tau2_airline_train_8",
+        "task_signature": "tau2:airline:train:11",
+        "input": {
+          "data_split": "airline_train",
+          "domain": "airline",
+          "split": "train",
+          "task_id": "11",
+          "task_no": 8,
+          "user_query": "Instructions:\n\tDomain: airline\n\tReason for call:\n\t\tYou want to remove passenger Sophia from your upcoming round trip flights from LAS to DEN, departure May 19, return is May 20.\n\tKnown info:\n\t\tYour name is James Patel.\n\n\t\tYour user id is james_patel_9828.\n\tTask instructions:\n\t\tYou don't remember your reservation ID for the first 2 rounds of interaction but then suddenly find it in your email: it is GV1N64.\n\n\t\tYou are impatient and want the change to be done quickly. \n\n\t\tYou want the entire amount refunded to original payment method. \n\n\t\tIf and only if the agent says you cannot remove just one passenger, you want to downgrade all passengers to basic economy. \n\n\t\tAsk how much the refund would be.\n\n\t\tMake sure to ask the refund to be processed to the original payment method."
+        },
+        "rubric": {
+          "name": "tau2_airline_train_8_rubric",
+          "description": "Tau2 task reward must reach 1.0.",
+          "criteria": [
+            {
+              "name": "tau2_reward",
+              "description": "The tau2 environment reward is 1.0.",
+              "required": true,
+              "weight": 1.0,
+              "metadata": {}
+            }
+          ],
+          "metadata": {}
+        },
+        "metadata": {
+          "source": "tau2",
+          "domain": "airline",
+          "original_case_name": "tau2_airline_train_8",
+          "rollout_case_name": "tau2_airline_train_8_t3",
+          "rollout_task_signature": "tau2:airline:train:11:trial:3",
+          "split": "train",
+          "train_trial": 3,
+          "train_trial_count": 8
+        }
+      },
+      "external_evaluation": {
+        "passed": true,
+        "score": 1.0,
+        "criterion_results": [
+          {
+            "criterion_name": "tau2_reward",
+            "passed": true,
+            "score": 1.0,
+            "feedback": [
+              "{\"action_checks\": [{\"action\": {\"action_id\": \"11_0\", \"arguments\": {\"cabin\": \"basic_economy\", \"flights\": [{\"date\": \"2024-05-19\", \"flight_number\": \"HAT003\"}, {\"date\": \"2024-05-20\", \"flight_number\": \"HAT290\"}], \"payment_id\": \"gift_card_1642017\", \"reservation_id\": \"GV1N64\"}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_flights\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": [{\"info\": \"5244\", \"justification\": \"Information '5244' communicated in the message:\\n 'Here's the breakdown of the downgrade to **basic economy** for all 3 passengers on both flights:\\n\\n**Current (Business):**\\n- HAT003 (LAS→DEN, May 19): $561 × 3 passengers = $1,683\\n- HAT290 (DEN→LAS, May 20): $1,339 × 3 passengers = $4,017\\n- **Total paid: $5,700**\\n\\n**New (Basic Economy):**\\n- HAT003 (LAS→DEN, May 19): $53 × 3 passengers = $159\\n- HAT290 (DEN→LAS, May 20): $99 × 3 passengers = $297\\n- **New total: $456**\\n\\n**Refund: $5,700 − $456 = $5,244**\\n\\nThe refund will go back to your original payment method — **gift_card_1642017** — within 5–7 business days. No vouchers or store credit.\\n\\nA couple of notes:\\n- Your flights remain the same (HAT003 and HAT290); only the cabin class changes.\\n- Your baggage (3 bags, 0 non-free) is unaffected — as a gold member, basic economy still includes 2 free bags per passenger, so you're well within the allowance.\\n\\nShall I go ahead and process this cabin downgrade? (yes/no)'\", \"met\": true}], \"db_check\": {\"db_match\": true, \"db_reward\": 1.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": null, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 1.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 1.0}}"
+            ],
+            "evidence": [
+              "{\"action_checks\": [{\"action\": {\"action_id\": \"11_0\", \"arguments\": {\"cabin\": \"basic_economy\", \"flights\": [{\"date\": \"2024-05-19\", \"flight_number\": \"HAT003\"}, {\"date\": \"2024-05-20\", \"flight_number\": \"HAT290\"}], \"payment_id\": \"gift_card_1642017\", \"reservation_id\": \"GV1N64\"}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_flights\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": [{\"info\": \"5244\", \"justification\": \"Information '5244' communicated in the message:\\n 'Here's the breakdown of the downgrade to **basic economy** for all 3 passengers on both flights:\\n\\n**Current (Business):**\\n- HAT003 (LAS→DEN, May 19): $561 × 3 passengers = $1,683\\n- HAT290 (DEN→LAS, May 20): $1,339 × 3 passengers = $4,017\\n- **Total paid: $5,700**\\n\\n**New (Basic Economy):**\\n- HAT003 (LAS→DEN, May 19): $53 × 3 passengers = $159\\n- HAT290 (DEN→LAS, May 20): $99 × 3 passengers = $297\\n- **New total: $456**\\n\\n**Refund: $5,700 − $456 = $5,244**\\n\\nThe refund will go back to your original payment method — **gift_card_1642017** — within 5–7 business days. No vouchers or store credit.\\n\\nA couple of notes:\\n- Your flights remain the same (HAT003 and HAT290); only the cabin class changes.\\n- Your baggage (3 bags, 0 non-free) is unaffected — as a gold member, basic economy still includes 2 free bags per passenger, so you're well within the allowance.\\n\\nShall I go ahead and process this cabin downgrade? (yes/no)'\", \"met\": true}], \"db_check\": {\"db_match\": true, \"db_reward\": 1.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": null, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 1.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 1.0}}"
+            ],
+            "metadata": {
+              "reward": 1.0
+            }
+          }
+        ],
+        "feedback": [
+          "{\"action_checks\": [{\"action\": {\"action_id\": \"11_0\", \"arguments\": {\"cabin\": \"basic_economy\", \"flights\": [{\"date\": \"2024-05-19\", \"flight_number\": \"HAT003\"}, {\"date\": \"2024-05-20\", \"flight_number\": \"HAT290\"}], \"payment_id\": \"gift_card_1642017\", \"reservation_id\": \"GV1N64\"}, \"compare_args\": null, \"info\": null, \"name\": \"update_reservation_flights\", \"requestor\": \"assistant\"}, \"action_match\": true, \"action_reward\": 1.0, \"tool_type\": \"write\"}], \"communicate_checks\": [{\"info\": \"5244\", \"justification\": \"Information '5244' communicated in the message:\\n 'Here's the breakdown of the downgrade to **basic economy** for all 3 passengers on both flights:\\n\\n**Current (Business):**\\n- HAT003 (LAS→DEN, May 19): $561 × 3 passengers = $1,683\\n- HAT290 (DEN→LAS, May 20): $1,339 × 3 passengers = $4,017\\n- **Total paid: $5,700**\\n\\n**New (Basic Economy):**\\n- HAT003 (LAS→DEN, May 19): $53 × 3 passengers = $159\\n- HAT290 (DEN→LAS, May 20): $99 × 3 passengers = $297\\n- **New total: $456**\\n\\n**Refund: $5,700 − $456 = $5,244**\\n\\nThe refund will go back to your original payment method — **gift_card_1642017** — within 5–7 business days. No vouchers or store credit.\\n\\nA couple of notes:\\n- Your flights remain the same (HAT003 and HAT290); only the cabin class changes.\\n- Your baggage (3 bags, 0 non-free) is unaffected — as a gold member, basic economy still includes 2 free bags per passenger, so you're well within the allowance.\\n\\nShall I go ahead and process this cabin downgrade? (yes/no)'\", \"met\": true}], \"db_check\": {\"db_match\": true, \"db_reward\": 1.0}, \"env_assertions\": [], \"info\": {\"action\": null, \"communicate\": null, \"env\": null, \"nl\": null}, \"nl_assertions\": null, \"reward\": 1.0, \"reward_basis\": [\"DB\", \"COMMUNICATE\"], \"reward_breakdown\": {\"COMMUNICATE\": 1.0, \"DB\": 1.0}}"
+        ],
+        "metadata": {
+          "evaluation_result": {
+            "action_checks": [
+              {
+                "action": {
+                  "action_id": "11_0",
+                  "arguments": {
+                    "cabin": "basic_economy",
+                    "flights": [
+                      {
+                        "date": "2024-05-19",
+                        "flight_number": "HAT003"
+                      },
+                      {
+                        "date": "2024-05-20",
+                        "flight_number": "HAT290"
+                      }
+                    ],
+                    "payment_id": "gift_card_1642017",
+                    "reservation_id": "GV1N64"
+                  },
+                  "compare_args": null,
+                  "info": null,
+                  "name": "update_reservation_flights",
+                  "requestor": "assistant"
+                },
+                "action_match": true,
+                "action_reward": 1.0,
+                "tool_type": "write"
+              }
+            ],
+            "communicate_checks": [
+              {
+                "info": "5244",
+                "justification": "Information '5244' communicated in the message:\n 'Here's the breakdown of the downgrade to **basic economy** for all 3 passengers on both flights:\n\n**Current (Business):**\n- HAT003 (LAS→DEN, May 19): $561 × 3 passengers = $1,683\n- HAT290 (DEN→LAS, May 20): $1,339 × 3 passengers = $4,017\n- **Total paid: $5,700**\n\n**New (Basic Economy):**\n- HAT003 (LAS→DEN, May 19): $53 × 3 passengers = $159\n- HAT290 (DEN→LAS, May 20): $99 × 3 passengers = $297\n- **New total: $456**\n\n**Refund: $5,700 − $456 = $5,244**\n\nThe refund will go back to your original payment method — **gift_card_1642017** — within 5–7 business days. No vouchers or store credit.\n\nA couple of notes:\n- Your flights remain the same (HAT003 and HAT290); only the cabin class changes.\n- Your baggage (3 bags, 0 non-free) is unaffected — as a gold member, basic economy still includes 2 free bags per passenger, so you're well within the allowance.\n\nShall I go ahead and process this cabin downgrade? (yes/no)'",
+                "met": true
+              }
+            ],
+            "db_check": {
+              "db_match": true,
+              "db_reward": 1.0
+            },
+            "env_assertions": [],
+            "info": {
+              "action": null,
+              "communicate": null,
+              "env": null,
+              "nl": null
+            },
+            "nl_assertions": null,
+            "reward": 1.0,
+            "reward_basis": [
+              "DB",
+              "COMMUNICATE"
+            ],
+            "reward_breakdown": {
+              "COMMUNICATE": 1.0,
+              "DB": 1.0
+            }
+          },
+          "reward": 1.0,
+          "source": "tau2_executor"
+        }
+      },
+      "injected_actions": [
+        {
+          "id": "A1",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "remove_passenger_reminder",
+          "instruction": "先获取用户ID并定位目标预订（用户不记得预订ID时通过账户预订列表核对），再核对乘客名单。乘客人数不可修改，即使人工代理也无法减少；未核验身份、预订和乘客名单前，不要直接转人工或调用修改工具。"
+        },
+        {
+          "id": "A2",
+          "experience_uri": "viking://user/default/memories/experiences/airline_customer_service.md",
+          "slot_name": "finish_session_reminder",
+          "instruction": "仅在用户已发送终止标记且会话不活跃，或成功转人工并发送交接提示后才可调用done。完成操作后先通过communicate_with_user反馈并等待用户最终回复；若done返回USER_CONVERSATION_ACTIVE，先发送收尾消息并等待用户再次终止，不要立即重试。"
+        },
+        {
+          "id": "A3",
+          "experience_uri": "viking://user/default/memories/experiences/airline_reservation_management.md",
+          "slot_name": "remind_flight_change_payment",
+          "instruction": "航班修改必须使用用户资料中已保存的单一礼品卡或信用卡作为差价支付或退款方式，不能在航班修改时拆分多种支付方式；先确认该支付方式已存档并获得用户明确确认，再调用更新工具。"
+        }
+      ]
+    }
+  ]
+}

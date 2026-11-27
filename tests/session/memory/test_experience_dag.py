@@ -387,3 +387,33 @@ def test_branch_targets_must_be_distinct(factory, method, repeated_calls):
 value = {factory}
 note = tell("Review")
 {relations}""")
+
+
+GLUE_BASE = (
+    'dag = workflow("Support")\nready = check("Ready")\nnote = tell("old")\nready.if_true(note)'
+)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_gate_restores_newline_lost_by_whole_line_overwrite(newline, monkeypatch):
+    from openviking.session.memory.experience import compiler
+
+    logged = []
+    monkeypatch.setattr(compiler.tracer, "info", logged.append)
+    expected = GLUE_BASE.replace("\n", newline).replace('tell("old")', 'tell("new")')
+    glued = expected.replace(f'tell("new"){newline}', 'tell("new")')
+    assert compiler.normalize_dag_source(glued) == expected
+    assert logged == ["[dag_gate] restored lost line terminators: count=1"]
+    logged.clear()
+    assert compiler.normalize_dag_source(expected) == expected
+    assert logged == []
+
+
+def test_gate_does_not_split_inside_strings_or_fix_other_errors():
+    from openviking.session.memory.experience.compiler import normalize_dag_source
+
+    # `)name` inside a string is text, and an unrelated syntax error stays an error.
+    text = GLUE_BASE.replace('tell("old")', 'tell("call f)x first")')
+    assert normalize_dag_source(text) == text
+    with pytest.raises(ValueError, match="line text: note = tell"):
+        normalize_dag_source(GLUE_BASE.replace('tell("old")', 'tell("old"'))

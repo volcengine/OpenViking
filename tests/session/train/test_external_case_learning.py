@@ -179,6 +179,9 @@ async def cases(setup_observation, monkeypatch, request):
             max_gradients_per_update=2,
             max_wait_seconds=3600,
             max_concurrent_cases=4,
+            # These tests pin the sequential chunk contract; look-ahead estimates are
+            # covered in test_concurrent_gradient_estimates.py.
+            max_concurrent_gradient_estimates=1,
         ),
     )
     fs.commit = AsyncMock()

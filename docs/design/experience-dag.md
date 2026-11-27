@@ -374,7 +374,10 @@ The internal `evaluation` includes optional `details` for original termination r
 non-null evaluator information and errors. Those nonredundant details remain in the body,
 so removing duplicate status/score or dialogue does not hide
 `max_steps` or evaluation failures. Scores, criteria, confirmations, rejected tool calls and
-actual STOP events retain their existing meanings. This changes newly produced observations;
+actual STOP events are retained as evidence. In the VikingBot deferred-STOP Gym protocol,
+user STOP closes dialogue while authorized task actions may finish before `done`; it is not
+itself task termination. Agent tool calls/results use the assistant role, and environment
+communication refusals are not projected as user replies. This changes newly produced observations;
 it does not rewrite existing archives, Trajectories or cached rollouts.
 
 

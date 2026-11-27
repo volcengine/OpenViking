@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -163,8 +164,13 @@ async def test_cancel_queued_rollout_does_not_execute_it(concurrency):
             second = (await client.post("/v1/rollouts/execute", json=payload(0.03))).json()[
                 "execution_id"
             ]
+            await asyncio.sleep(0.1)
+            # Queueing does not consume the execution budget: still waiting for a slot.
+            queued = (await client.get(f"/v1/rollouts/executions/{second}")).json()
+            assert queued["status"] == "running" and queued["started_at"] is None
+            await client.post(f"/v1/rollouts/executions/{second}/cancel")
             result = await terminal(client, second)
-            assert result["status"] == "failed" and "TimeoutError" in result["error"]
+            assert result["status"] == "failed" and "client_cancelled" in result["error"]
             assert executor.calls == 1
             await client.post(f"/v1/rollouts/executions/{first}/cancel")
             await terminal(client, first)
@@ -231,3 +237,50 @@ async def test_remote_client_notifies_server_on_local_timeout_or_cancellation(ca
 def test_rejects_invalid_server_deadlines(timeout):
     with pytest.raises(ValueError):
         RolloutExecuteRequest(**payload(timeout))
+
+
+@pytest.mark.asyncio
+async def test_remote_client_budget_excludes_service_queueing():
+    """A rollout queued past its budget still completes; the budget starts at started_at."""
+    from openviking.session.train.components.dataset_service import rollout_to_dict
+
+    done = rollout_to_dict(Rollout(case=case(), messages=[], policy_snapshot_id="test"))
+    polls = 0
+
+    async def handle(request):
+        nonlocal polls
+        if request.url.path == "/v1/rollouts/execute":
+            return httpx.Response(200, json={"execution_id": "exec"})
+        polls += 1
+        if polls <= 6:  # ~0.06s queued, longer than the 0.03s budget
+            return httpx.Response(200, json={"status": "running", "started_at": None})
+        return httpx.Response(200, json={"status": "completed", "started_at": 1.0, "rollout": done})
+
+    remote = RemoteRolloutExecutor(
+        "http://test", execution_timeout_seconds=0.03, poll_interval_seconds=0.01
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://test"
+    ) as client:
+        rollout = await remote._execute_one(client, case(), policy(), ExecutionContext("test"))
+    assert rollout.case.name == "offline" and polls == 7
+
+
+@pytest.mark.asyncio
+async def test_remote_client_times_out_after_service_start():
+    async def handle(request):
+        if request.url.path == "/v1/rollouts/execute":
+            return httpx.Response(200, json={"execution_id": "exec"})
+        if request.url.path.endswith("/cancel"):
+            return httpx.Response(200, json={"status": "running"})
+        return httpx.Response(200, json={"status": "running", "started_at": 1.0})
+
+    remote = RemoteRolloutExecutor(
+        "http://test", execution_timeout_seconds=0.02, poll_interval_seconds=0.01
+    )
+    with patch("openviking.session.train.components.remote._DEADLINE_GRACE_S", 0.0):
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handle), base_url="http://test"
+        ) as client:
+            with pytest.raises(TimeoutError):
+                await remote._execute_one(client, case(), policy(), ExecutionContext("test"))

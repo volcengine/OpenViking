@@ -72,7 +72,11 @@ class OfflinePolicyOptimizationPipeline:
         case_loader: CaseLoader,
         policy_set: ExperienceSet,
         context: PipelineContext | Any,
+        *,
+        start_epoch: int = 0,
+        skip_start_epoch_training: bool = False,
     ) -> PipelineResult:
+        """Run epochs ``start_epoch..max_epochs-1``; resume may skip the first epoch's training."""
         ctx = context if isinstance(context, PipelineContext) else PipelineContext()
         requested_epochs = ctx.max_epochs if ctx.max_epochs is not None else 1
         max_epochs = max(0, int(requested_epochs))
@@ -83,29 +87,30 @@ class OfflinePolicyOptimizationPipeline:
         train_epoch_reports: list[dict[str, Any]] = []
         stop_decision: PipelineHookDecision | None = None
 
-        for epoch in range(max_epochs):
+        for epoch in range(max(0, int(start_epoch)), max_epochs):
             ctx.execution_metadata["epoch"] = epoch
-            await _emit_epoch_start(ctx, epoch)
-            epoch_result = await self._run_training_epoch(
-                epoch=epoch,
-                case_loader=case_loader,
-                policy_set=current_policy_set,
-                ctx=ctx,
-            )
-            epoch_results.append(epoch_result)
-            current_policy_set = epoch_result.apply_result.updated_policy_set
-            hook_decision = await _emit_epoch_end(
-                epoch_result=epoch_result,
-                policy_set=current_policy_set,
-                ctx=ctx,
-            )
-            train_report = hook_decision.report if hook_decision is not None else None
-            if train_report is not None:
-                train_epoch_reports.append(train_report)
-            await _emit_train_report(ctx, train_report)
-            if hook_decision is not None and hook_decision.stop_training:
-                stop_decision = hook_decision
-                break
+            if not (skip_start_epoch_training and epoch == start_epoch):
+                await _emit_epoch_start(ctx, epoch)
+                epoch_result = await self._run_training_epoch(
+                    epoch=epoch,
+                    case_loader=case_loader,
+                    policy_set=current_policy_set,
+                    ctx=ctx,
+                )
+                epoch_results.append(epoch_result)
+                current_policy_set = epoch_result.apply_result.updated_policy_set
+                hook_decision = await _emit_epoch_end(
+                    epoch_result=epoch_result,
+                    policy_set=current_policy_set,
+                    ctx=ctx,
+                )
+                train_report = hook_decision.report if hook_decision is not None else None
+                if train_report is not None:
+                    train_epoch_reports.append(train_report)
+                await _emit_train_report(ctx, train_report)
+                if hook_decision is not None and hook_decision.stop_training:
+                    stop_decision = hook_decision
+                    break
             epoch_eval = await self._run_epoch_evaluation_pass(
                 epoch=epoch,
                 policy_set=current_policy_set,

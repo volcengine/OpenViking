@@ -411,6 +411,7 @@ class SessionCompressorV3:
             ctx=ctx,
             context_provider=context_provider,
             isolation_handler=isolation_handler,
+            prompt_cache_key="memory_extract",
         )
 
     def _get_or_create_updater(self, registry, transaction_handle=None) -> MemoryUpdater:
@@ -1117,6 +1118,18 @@ class SessionCompressorV3:
             finalize_lock = asyncio.Lock()
 
             async def learn_case(case_name: str) -> dict[str, Any]:
+                estimates: list[asyncio.Task] = []
+                try:
+                    return await learn_case_chunks(case_name, estimates)
+                finally:
+                    # Discard look-ahead estimates of chunks never merged after a stop.
+                    for task in estimates:
+                        task.cancel()
+                    await asyncio.gather(*estimates, return_exceptions=True)
+
+            async def learn_case_chunks(
+                case_name: str, estimates: list[asyncio.Task]
+            ) -> dict[str, Any]:
                 group = grouped[case_name]
                 chunk_size = self.streaming_trainer_config.max_gradients_per_update
                 if chunk_size <= 0:
@@ -1143,6 +1156,26 @@ class SessionCompressorV3:
                 ]
                 # The fixed inbox snapshot visits each batch only once per invocation.
                 batch_ids = [uuid4().hex for _ in chunks]
+                window = self.streaming_trainer_config.max_concurrent_gradient_estimates
+
+                def start_estimates(stop: int) -> None:
+                    # Estimates read only their chunk and baseline OID, so up to `window`
+                    # run ahead; claims, merges and finalization stay serial in chunk order.
+                    for index in range(len(estimates), min(stop, len(chunks))):
+                        estimates.append(
+                            asyncio.create_task(
+                                self._estimate_trajectory_chunk(
+                                    case_name=case_name,
+                                    memories=chunks[index][1],
+                                    batch_id=batch_ids[index],
+                                    ctx=ctx,
+                                    viking_fs=viking_fs,
+                                    registry=registry,
+                                    thinking=thinking,
+                                    python_edit_mode=python_edit_mode,
+                                )
+                            )
+                        )
 
                 processed_count = 0
                 # Update gate (on by default): a rejected batch stays claimed and is merged
@@ -1216,6 +1249,8 @@ class SessionCompressorV3:
                             f"unclaimed={len(group) - offset - len(claimed)}"
                         )
                         learning_started = True
+                        if window > 1 and chunk_index < len(chunks):
+                            start_estimates(chunk_index + window)
                         chunk_result = await self._learn_one_trajectory_case(
                             case_name=case_name,
                             memories=claimed,
@@ -1226,6 +1261,12 @@ class SessionCompressorV3:
                             finalize_lock=finalize_lock,
                             thinking=thinking,
                             python_edit_mode=python_edit_mode,
+                            # A merged retry changes the inputs; its look-ahead estimate is stale.
+                            estimates=(
+                                estimates[chunk_index]
+                                if window > 1 and not retried and chunk_index < len(estimates)
+                                else None
+                            ),
                             update_gate=update_gate,
                             gate_evidence=carry_evidence if retried else None,
                             allow_oversize=bool(retried),
@@ -1566,6 +1607,23 @@ class SessionCompressorV3:
             load_content=load_content,
         )
 
+    async def _estimate_trajectory_chunk(
+        self,
+        *,
+        thinking: bool | None,
+        python_edit_mode: str | None,
+        **inputs: Any,
+    ) -> dict[str, Any]:
+        """Run one chunk's estimate ahead of its serialized merge; it reads only its OID."""
+        _, policy_set, signals, optimizer = await self._trajectory_learning_inputs(**inputs)
+        return await optimizer.estimate(
+            signals,
+            policy_set,
+            PatchMergePolicyOptimizerContext(
+                request_context=inputs["ctx"], thinking=thinking, python_edit_mode=python_edit_mode
+            ),
+        )
+
     async def _learn_one_trajectory_case(
         self,
         *,
@@ -1578,6 +1636,7 @@ class SessionCompressorV3:
         finalize_lock: asyncio.Lock,
         thinking: bool | None = None,
         python_edit_mode: str | None = None,
+        estimates: Awaitable[Any] | None = None,
         update_gate: Any = None,
         gate_evidence: dict[str, dict[str, Any]] | None = None,
         allow_oversize: bool = False,
@@ -1598,6 +1657,7 @@ class SessionCompressorV3:
             registry=registry,
             gate_evidence=gate_evidence,
         )
+        optimizer.estimates = estimates
 
         async def finalize(training_result: RolloutTrainingResult) -> None:
             plan = training_result.plan
@@ -2128,6 +2188,13 @@ def _case_rubric_model_evidence(
         )
     if evaluation is not None:
         report = asdict(evaluation)
+        # Task-specific checks (e.g. per-task NL assertions) belong to Trajectories,
+        # never to the domain-wide Case rubric.
+        report["criterion_results"] = [
+            result
+            for result in report["criterion_results"]
+            if not result.get("metadata", {}).get("task_specific")
+        ]
         for result in report["criterion_results"]:
             # Criterion names are evaluation identifiers, not task routing metadata.
             # Preserve them even when task-derived; enrich matching reports with their definitions.

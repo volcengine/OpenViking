@@ -42,7 +42,9 @@ def _make_gym(monkeypatch):
 
     calls = []
     raw = SimpleNamespace(
-        _orchestrator=SimpleNamespace(agent=SimpleNamespace(is_stop=lambda message: False)),
+        _orchestrator=SimpleNamespace(
+            agent=SimpleNamespace(is_stop=lambda message: False), user_dialogue_closed=False
+        ),
         _get_orchestrator=lambda: SimpleNamespace(run=lambda: None),
         transfer_result="Transfer successful",
         replies=iter([("Please add two checked bags.", False), ("###STOP###", True)]),

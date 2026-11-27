@@ -747,3 +747,29 @@ def test_rollout_cache_never_owns_log_paths(tmp_path):
     data["rollout"]["metadata"]["rollout_log_path"] = "/deleted-run/log"
     path.write_text(json.dumps(data))
     assert "rollout_log_path" not in cached._load(_case()).metadata
+
+
+def test_rollout_timeout_cli_reaches_remote_executor(monkeypatch):
+    from openviking.session.train.batch_runner import _build_pipeline
+    from openviking.session.train.run_batch_train_eval import parse_args
+
+    argv = [
+        "train",
+        "--dataset",
+        "tau2",
+        "--domain",
+        "airline",
+        "--rollout-timeout-seconds",
+        "7200",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    args = parse_args()
+    config = BatchTrainEvalConfig(
+        dataset=args.dataset,
+        domain=args.domain,
+        benchmark_service_url="http://test",
+        reuse_train_rollout_cache=False,
+        rollout_timeout_seconds=args.rollout_timeout_seconds,
+    )
+    pipeline = _build_pipeline(config, policy_trainer=Mock())
+    assert pipeline.rollout_executor.execution_timeout_seconds == 7200.0

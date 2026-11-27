@@ -778,6 +778,79 @@ def test_python_create_uses_fixed_case_experience_schema():
 
 
 @pytest.mark.asyncio
+async def test_experience_system_prompt_is_stable_across_baseline_batches():
+    """Per-batch baseline/OID text must stay out of the cacheable system prefix."""
+    from openviking.session.memory.experience.experience_context import (
+        _EXPERIENCE_DAG_EXAMPLE,
+        AgentExperienceContextProvider,
+    )
+    from openviking.session.train import Case, Rubric, Trajectory
+    from openviking.session.train.components.trajectory_observation import TRAJECTORY_FORMAT
+
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(resolve_memory_templates_dir() / "experiences.yaml"))
+    uri = "viking://user/u/memories/experiences/case_a.md"
+    protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
+
+    async def render(exp_oid, inferred):
+        metadata = {"trajectory_format": TRAJECTORY_FORMAT}
+        if inferred:
+            metadata["experience_baseline"] = {"exp_oid": exp_oid}
+        trajectory = Trajectory(
+            name="sample",
+            uri="viking://user/u/memories/trajectories/sample.md",
+            outcome="failure",
+            content="# Session Context\n\n# Trajectory\n\n1. `user` Requests the total\n",
+            metadata=metadata,
+        )
+        trajectory.content = render_trajectory_template(trajectory)
+        provider = AgentExperienceContextProvider(
+            messages=[],
+            case=Case("case_a", "signature", {}, Rubric("reward", "", [])),
+            target_uri=uri,
+            source_session_uri="viking://session/s/archives/1",
+            exp_oid=exp_oid,
+            trajectories=[trajectory],
+            memory_registry=registry,
+        )
+        provider._eval_memory = AsyncMock(
+            return_value={
+                "experience": (
+                    {"uri": uri, "experience_name": "case_a", "content": _EXPERIENCE_DAG_EXAMPLE}
+                    if exp_oid
+                    else {"error": f"File not found: {uri}"}
+                )
+            }
+        )
+        context = _context(
+            [registry.get("experiences")], available_tools=(), template_context={"language": "en"}
+        )
+        provider.configure_output_context(context)
+        system = protocol.render_system_message(provider.instruction(), context)["content"]
+        messages = provider.format_prefetch_messages(
+            protocol.render_prefetch_messages(await provider.prefetch(), context)
+        )
+        existing = next(m["content"] for m in messages if m["content"].startswith("# Existing"))
+        return system, existing
+
+    oid_a, oid_b = "a" * 40, "b" * 40
+    rendered = [
+        await render(None, False),
+        await render(oid_a, False),
+        await render(oid_b, False),
+        await render(oid_b, True),
+    ]
+    assert len({system for system, _ in rendered}) == 1
+    system = rendered[0][0]
+    assert "snapshot commit OID is" not in system and oid_a not in system
+    assert "Its snapshot commit OID is none (empty baseline)." in rendered[0][1]
+    assert f"Its snapshot commit OID is {oid_a}." in rendered[1][1]
+    assert "immutable snapshot used by these Trajectories" in rendered[2][1]
+    assert "inferred from a fixed current snapshot" in rendered[3][1]
+    assert "immutable snapshot" not in rendered[3][1]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("case_name", ["case_a", '案例_"fixed"', "case_\\with'''quotes"])
 @pytest.mark.parametrize(
     ("existing", "method"),
@@ -3559,7 +3632,7 @@ def test_trajectory_prompt_template_uses_outer_triple_single_quotes():
     )
     instruction = provider.instruction()
     program = instruction.split("Use:\n", 1)[1].split("\nthen sdk.commit().", 1)[0]
-    program = program.replace("<YAML list>", "[]")
+    program = program.replace("<YAML list>", "[]").replace("<JSON list>", "[]")
     assert "context_rules='''" in program
     assert "steps='''" in program
     assert "# Session Context" not in program and "# Trajectory" not in program
@@ -4136,3 +4209,34 @@ def test_shared_sdk_code_examples_use_outer_triple_single_quotes():
                 assert token.string.startswith(("'''", "r'''", "f'''"))
     assert "peer_id='''bob'''" in contract
     assert "link_type='''related_to'''" in contract
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "memory_types,thinking,expected",
+    [
+        (("trajectories",), True, "medium"),
+        (("experiences",), True, "medium"),
+        (("trajectories",), False, None),  # thinking off: request unchanged
+        (("preferences",), True, None),  # other extraction keeps the model default depth
+        (("trajectories", "preferences"), True, None),
+    ],
+)
+async def test_only_trajectory_experience_thinking_uses_medium_depth(
+    memory_types, thinking, expected
+):
+    completion = AsyncMock(return_value="sdk.commit()")
+    loop = ExtractLoop(
+        vlm=SimpleNamespace(model="test", get_completion_async=completion),
+        viking_fs=MagicMock(),
+        context_provider=MagicMock(),
+        thinking=thinking,
+    )
+    loop._output_protocol = create_extraction_output_protocol("python")
+    loop._output_context = SimpleNamespace(
+        schemas=tuple(SimpleNamespace(memory_type=t) for t in memory_types)
+    )
+    loop._output_protocol.render_binding_index = lambda: ""
+    loop._parse_operations = MagicMock(return_value=None)
+    await loop._call_llm([{"role": "system", "content": "Instructions"}])
+    assert completion.call_args.kwargs.get("reasoning_effort") == expected

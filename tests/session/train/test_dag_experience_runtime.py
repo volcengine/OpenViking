@@ -137,7 +137,7 @@ async def test_each_user_turn_recalls_once_and_short_replies_keep_context():
     "names,expected",
     [
         (("get_booking",), False),
-        (("communicate_with_user",), False),
+        (("communicate_with_user",), True),
         (("write_booking",), True),
         (("done",), True),
         (("transfer_to_human_agents",), True),

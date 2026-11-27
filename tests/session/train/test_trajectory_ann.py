@@ -254,3 +254,26 @@ async def test_outcome_tag_is_enqueued_with_first_trajectory_vector(
     assert message.context_data["search_tags"] == ["trajectory_outcome=" + outcome]
     assert message.context_data["_upsert_options"]["search_tag_mode"] == "append"
     assert run.trajectories[0].outcome == outcome
+
+
+@pytest.mark.parametrize(
+    "state,accepted",
+    [
+        ("applied", True),
+        ("no_op", True),
+        ("gate_neutral", True),
+        ("gate_dropped", True),
+        ("failed_exhausted", False),
+        ("pending", False),
+        ("failed", False),
+    ],
+)
+def test_success_reference_accepts_gate_outcomes_but_not_unfinished_or_exhausted(state, accepted):
+    from openviking.session.train.components.trajectory_observation import _processed_success
+
+    memory = success_file()
+    memory.extra_fields["experience_update"] = {"state": state}
+    selected = _processed_success(memory, "case_a")
+    assert (selected is not None) == accepted
+    if accepted:
+        assert selected.uri == SUCCESS_URI and selected.outcome == "success"

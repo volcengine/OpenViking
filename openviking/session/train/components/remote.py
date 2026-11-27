@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import tempfile
 from collections.abc import AsyncIterator
@@ -33,6 +34,10 @@ from openviking.session.train.domain import (
 from openviking.session.train.utils import call_hook
 
 logger = logging.getLogger(__name__)
+
+
+# Client-side slack beyond the service deadline so the service reports the timeout.
+_DEADLINE_GRACE_S = 60.0
 
 
 @dataclass(slots=True)
@@ -206,11 +211,9 @@ class RemoteRolloutExecutor:
         rollout = None
         failure = None
         try:
-            # A stalled polling HTTP request must not extend the execution budget.
-            rollout = await asyncio.wait_for(
-                self._poll_execution(client, execution_id, case=case),
-                timeout=self.execution_timeout_seconds,
-            )
+            # The poll loop owns the budget: it starts when the service reports the
+            # rollout slot (queueing excluded); each poll request has its own timeout.
+            rollout = await self._poll_execution(client, execution_id, case=case)
         except (TimeoutError, asyncio.CancelledError) as exc:
             try:
                 response = await asyncio.wait_for(
@@ -331,7 +334,10 @@ class RemoteRolloutExecutor:
     ) -> Rollout:
         loop = asyncio.get_running_loop()
         started_at = loop.time()
+        # Older services do not report started_at; keep their submit-time budget.
         deadline = started_at + self.execution_timeout_seconds
+        slot_observed = False
+        last_reachable = started_at
         missing_execution_deadline = started_at + self.missing_execution_grace_seconds
         transient_errors = 0
         missing_execution_errors = 0
@@ -339,17 +345,24 @@ class RemoteRolloutExecutor:
         last_transient_response: httpx.Response | None = None
         while True:
             try:
-                response = await client.get(f"/v1/rollouts/executions/{execution_id}")
+                # A stalled poll request must not outlive the remaining budget.
+                remaining = deadline - loop.time()
+                response = await asyncio.wait_for(
+                    client.get(f"/v1/rollouts/executions/{execution_id}"),
+                    timeout=min(self.request_timeout_seconds, max(remaining, 0.0)),
+                )
                 transient_errors = 0
             except (
                 httpx.ReadError,
                 httpx.ConnectError,
                 httpx.RemoteProtocolError,
                 httpx.TimeoutException,
+                TimeoutError,
             ) as exc:
                 transient_errors += 1
                 last_transient_error = exc
-                if asyncio.get_running_loop().time() >= deadline:
+                now = asyncio.get_running_loop().time()
+                if now >= deadline or now >= last_reachable + self.execution_timeout_seconds:
                     raise TimeoutError(
                         f"rollout execution {execution_id} polling timed out for case {case.name} "
                         f"after {self.execution_timeout_seconds}s; last polling error: "
@@ -373,7 +386,8 @@ class RemoteRolloutExecutor:
             if _is_retryable_poll_response(response):
                 transient_errors += 1
                 last_transient_response = response
-                if loop.time() >= deadline:
+                now = loop.time()
+                if now >= deadline or now >= last_reachable + self.execution_timeout_seconds:
                     raise TimeoutError(
                         f"rollout execution {execution_id} polling timed out for case {case.name} "
                         f"after {self.execution_timeout_seconds}s; last polling response: "
@@ -383,6 +397,14 @@ class RemoteRolloutExecutor:
                 continue
             response.raise_for_status()
             data = response.json()
+            last_reachable = loop.time()
+            if "started_at" in data and not slot_observed:
+                if data["started_at"] is None:
+                    deadline = math.inf  # Queued for a service slot: no budget consumed.
+                else:
+                    slot_observed = True
+                    # Grace lets the service report its own deadline error first.
+                    deadline = loop.time() + self.execution_timeout_seconds + _DEADLINE_GRACE_S
             log_path = data.get("rollout_log_path")
             log_hint = f"; rollout_log_path={log_path}" if log_path else ""
             status = data.get("status")
@@ -394,6 +416,13 @@ class RemoteRolloutExecutor:
                     )
                 return rollout_from_dict(rollout_data)
             if status == "failed":
+                error_text = str(data.get("error") or "")
+                if error_text.startswith("TimeoutError"):
+                    # The service enforced the budget; keep the client's timeout type.
+                    raise TimeoutError(
+                        f"rollout execution {execution_id} failed for case {case.name}: "
+                        f"{error_text}{log_hint}"
+                    )
                 raise RuntimeError(
                     f"rollout execution {execution_id} failed for case {case.name}: "
                     f"{data.get('error') or 'unknown error'}{log_hint}"

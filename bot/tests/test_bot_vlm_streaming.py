@@ -203,3 +203,50 @@ async def test_credential_stream_does_not_replay_after_a_visible_delta():
     assert events[-1].type == "response"
     assert events[-1].response.finish_reason == "error"
     assert backup_completions.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "vlm_cls,provider_name,session_id,expected",
+    [
+        (VolcEngineVLM, "volcengine", "s1", {"prompt_cache_key": "s1"}),
+        (OpenAIVLM, "openai", "s1", {"prompt_cache_key": "s1"}),
+        (OpenAIVLM, "azure", "s1", None),
+        (VolcEngineVLM, "volcengine", None, None),
+    ],
+)
+async def test_vlm_adapter_stream_routes_session_to_prompt_cache_key(
+    vlm_cls, provider_name, session_id, expected
+):
+    completions = FakeCompletions(chunks=[stream_chunk("ok", finish_reason="stop")])
+    vlm = vlm_cls({"provider": provider_name, "model": "m", "api_key": "k"})
+    attach_client(vlm, completions)
+    if provider_name == "azure":
+        # Azure is not a native-stream provider; only check the kwargs builder.
+        kwargs = make_adapter(vlm, "m")._build_stream_kwargs(
+            vlm,
+            messages=[{"role": "user", "content": "hi"}],
+            tools=None,
+            model="m",
+            max_tokens=None,
+            temperature=0.1,
+            prompt_cache_key=session_id,
+        )
+        assert "prompt_cache_key" not in (kwargs.get("extra_body") or {})
+        return
+
+    async for _ in make_adapter(vlm, "m").chat_stream(
+        messages=[{"role": "user", "content": "hi"}], session_id=session_id
+    ):
+        pass
+    assert completions.calls[0].get("extra_body") == expected
+
+
+def test_non_stream_usage_exposes_provider_cache_hits():
+    # The agent loop sums usage["cache_read_input_tokens"]; non-stream VLM usage
+    # carries hits only in prompt_tokens_details, which used to report 0.
+    details = SimpleNamespace(cached_tokens=4698)
+    usage = {"prompt_tokens": 5000, "prompt_tokens_details": details}
+    assert VLMProviderAdapter._with_cache_read_tokens(usage)["cache_read_input_tokens"] == 4698
+    assert VLMProviderAdapter._with_cache_read_tokens({"prompt_tokens": 1}) == {"prompt_tokens": 1}
+    assert VLMProviderAdapter._with_cache_read_tokens(None) is None

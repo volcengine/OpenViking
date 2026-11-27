@@ -36,6 +36,8 @@ logger = get_logger(__name__)
 
 TRAJECTORY_MEMORY_TYPE = "trajectories"
 SYSTEM_STEP_MAX_CHARS = 32_768
+SOURCE_TEXT_BUDGET = 64_000
+SOURCE_ITEM_MAX_CHARS = 16_384
 
 
 @dataclass(slots=True)
@@ -143,16 +145,29 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                 for name in ("context_rules", "steps")
             )
             return (
-                language_instruction + field_instructions + "\n"
+                language_instruction
+                + "Evaluate action feedback before writing the factual trajectory. "
+                "Produce action_scores first: audit delivery timing, policy delta, adoption and "
+                "the specific outcome in evidence, then choose the score. Only after this audit "
+                "write context_rules and steps; do not use your own summary as source evidence.\n"
+                + field_instructions
+                + "\n"
                 "Jointly extract exactly one Trajectory for EACH supplied Case, and no other memory "
                 "operation. Compare the supplied Cases to assign the relevant evidence to each. "
                 "Copy each case_name exactly from cases[].case.name; do not omit, repeat or invent "
                 "a Case. Use one call per Case in the SAME reply. Use:\n"
-                "sdk.create_trajectories(case_name='<supplied Case name>', "
-                "context_rules='''<relevant verbatim rules, or empty>''', "
-                "steps='''1. `user` factual step\n...''', "
-                "evaluation_criteria=r'''<YAML list>''', action_scores=r'''<YAML list>''')\n"
-                "then sdk.commit(). The server supplies the trajectory filename, outcome and "
+                "sdk.create_trajectories(\n"
+                "    case_name='<supplied Case name>',\n"
+                "    action_scores=r'''<JSON list>''',\n"
+                "    context_rules='''<relevant verbatim rules, or empty>''',\n"
+                "    steps='''1. `user` factual step\n...''',\n"
+                "    evaluation_criteria=r'''<JSON list>''',\n"
+                ")\n"
+                "then sdk.commit(). "
+                "Close each sdk.create_trajectories call with exactly one right parenthesis on "
+                "its own line, after the final string argument. Do not close it again. "
+                "Return one Python code block ending with sdk.commit(). "
+                "The server supplies the trajectory filename, outcome and "
                 "lifecycle metadata. Do not generate those fields.\n"
                 "Keep context_rules and steps as separate triple-single-quoted string arguments. "
                 "Do not add section titles; the content template renders them. "
@@ -208,7 +223,39 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                         },
                         ensure_ascii=False,
                     ),
-                }
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        "现在评估的是提醒的贡献，不是执行上述会话，也不是奖励 agent 照做。"
+                        "先核对每个目标提醒实际送达的位置，再逐字引用真正影响决定的限制性子句，"
+                        "保留否定词、量词、适用对象和例外；不得把过宽禁令善意改写成合理政策。"
+                        "用动作发生前的独立工具事实核验提醒的前提，不能用提醒自己的说法证明它正确。"
+                        "子句排除或禁用某个对象时，evidence 必须写出该对象在决策前工具结果中的状态；"
+                        "状态显示可用、参考动作用了它而实际调用因该子句没用，就判 -1，子句理由部分属实也不抵消。"
+                        "已证实排除合法选项、增加不必要成本或阻断目标的子句应判负分，"
+                        "即使另一子句正确或还存在别的失败原因。"
+                        "没有这类损害时，单纯复述政策、决定已经作出后才送达、没有增量作用的提醒不评分；"
+                        "只有及时增加具体做法并帮助合法目标的提醒才给正分。"
+                        "外部评价整体失败时，正分必须指名一个已通过的具体检查项（某个 action_match=true 或 met=true），"
+                        "并说明 agent 没有该提醒的增量就会做错它；常识性做法和按工具结果照常汇总不是增量。"
+                        "判“复述政策”前，先并列写出政策原句与提醒原句各自限制的对象和范围；"
+                        "提醒限制的范围比政策更宽时，多出的部分不是复述，要单独核验它造成的影响。"
+                        "任何正分都要逐字引用最接近的系统政策原句，指出提醒多出的那部分；政策已写明的规则或常识换个说法提醒，不写 score。"
+                        "外部报告不是实际执行日志：在参考动作检查中，action_checks[].action 是参考目标，"
+                        "不能据此宣称 agent 已执行这些参数；实际调用取 source_steps。"
+                        "比较参数时分两行写：「参考：」抄 action_checks 里的参数，「实际：」抄 source_steps 中该 tool 的 tool_input，"
+                        "不得把参考参数写成 agent 的实际调用。"
+                        "先按操作和目标实体对齐后逐字段比较，不能在其它参数相同时臆造另一种失配。"
+                        "evaluation_criteria 使用严格JSON数组字符串，逐项原样复制所有外部 criterion_name、passed、score，"
+                        "包括 false、0、null；这些外部分值不能搬到 action_scores，后者仍只允许 1、-1 或不写 score。"
+                        "两个JSON字段都不能夹用YAML竖线块，evidence应是字符串；evidence 里引用原句一律用「」包裹，"
+                        "不得出现英文双引号或反斜杠，否则整个 action_scores 无法解析、全部评分丢失。"
+                        "evidence 简短概述有关检查，不复制原始评估JSON或反馈数组。"
+                        '证据与 score 必须一致：evidence 认定某子句排除了合法选项、增加了成本或阻断目标，就必须写 "score": -1；不写 score 只用于确实没有正负影响的目标。按系统指定语言先生成 action_scores 的 JSON 字符串，'
+                        "再生成原样事实轨迹；仍只返回规定的 SDK 程序，不新增记忆类型或解释段落。"
+                    ),
+                },
             ]
         if not self._include_session_skills:
             if not isinstance(self.messages, list):
@@ -352,26 +399,46 @@ def trajectory_source_steps(messages: list[Any]) -> list[dict[str, str]]:
             records.append((step_type, content))
         for part in tool_parts:
             records.append((f"tool:{part.tool_name}", part))
-    item_budget = min(16_384, max(1, 64_000 // max(1, len(records))))
-    source_steps = []
-    for step_type, value in records:
-        if step_type.startswith("tool:"):
-            content = tool_evidence_summary(
-                value.tool_name,
-                value.tool_output or "",
-                tool_input=value.tool_input,
-                tool_status=value.tool_status,
-                max_chars=item_budget,
-            )
+
+    def render(item_budget: int) -> tuple[list[dict[str, str]], int]:
+        steps = []
+        used = 0
+        for step_type, value in records:
+            system_record = False
+            if step_type.startswith("tool:"):
+                content = tool_evidence_summary(
+                    value.tool_name,
+                    value.tool_output or "",
+                    tool_input=value.tool_input,
+                    tool_status=value.tool_status,
+                    max_chars=item_budget,
+                )
+            else:
+                text = str(value)
+                system_record = step_type == "system" or text.lstrip().startswith("system:")
+                content = clip_evidence_summary(
+                    "text", text, SYSTEM_STEP_MAX_CHARS if system_record else item_budget
+                )
+            steps.append({"type": step_type, "content": content})
+            if not system_record:
+                used += len(content)
+        return steps, used
+
+    # Short records do not consume a full equal share. Spend the existing total
+    # budget on actual content before truncating long records or losing tool inputs.
+    complete, used = render(SOURCE_ITEM_MAX_CHARS)
+    if used <= SOURCE_TEXT_BUDGET:
+        return complete
+    best, minimum = render(1)
+    if minimum > SOURCE_TEXT_BUDGET:
+        raise ValueError("Trajectory source metadata exceeds the conversation budget")
+    low, high = 2, SOURCE_ITEM_MAX_CHARS - 1
+    while low <= high:
+        midpoint = (low + high) // 2
+        candidate, used = render(midpoint)
+        if used <= SOURCE_TEXT_BUDGET:
+            best = candidate
+            low = midpoint + 1
         else:
-            text = str(value)
-            # Tau2 also records system policy in a "system:" text envelope.
-            # Keep its original role/text, but do not squeeze rules as record count grows.
-            text_budget = (
-                SYSTEM_STEP_MAX_CHARS
-                if step_type == "system" or text.lstrip().startswith("system:")
-                else item_budget
-            )
-            content = clip_evidence_summary("text", text, text_budget)
-        source_steps.append({"type": step_type, "content": content})
-    return source_steps
+            high = midpoint - 1
+    return best

@@ -172,7 +172,7 @@ def test_tau2_rollout_messages_use_completed_structured_tool_parts():
     assert rollout_messages[0].parts[0].text.startswith("system:\npolicy")
 
     tool_message = rollout_messages[2]
-    assert tool_message.role == "user"
+    assert tool_message.role == "assistant"
     assert isinstance(tool_message.parts[0], ToolPart)
     assert tool_message.parts[0].tool_status == "completed"
     assert tool_message.parts[0].tool_input == {"user_id": "emma_kim_9957"}
@@ -300,14 +300,14 @@ def test_tau2_task_terminated_reply_stops_plain_text_loop():
     [
         ("user reply", False),
         ("Yes, please proceed.", False),
-        ("###STOP###", True),
+        ("###STOP###", False),
         ("###TRANSFER###", True),
         ("###OUT-OF-SCOPE###", True),
         ("Task Terminated", True),
         ("谢谢，已经解决了。###STOP###", False),
         ("Yes, please cancel.\n###STOP###", False),
-        ("Okay, transfer me.\n###TRANSFER###", False),
-        ("I cannot supply that information.\n###OUT-OF-SCOPE###", False),
+        ("Okay, transfer me.\n###TRANSFER###", True),
+        ("I cannot supply that information.\n###OUT-OF-SCOPE###", True),
     ],
 )
 @pytest.mark.parametrize(
@@ -357,9 +357,11 @@ async def test_tau2_plain_text_router_records_delivered_assistant_message(
     assert delivered == [assistant_text]
     assert result.messages == [
         {"role": "assistant", "content": assistant_text},
-        {"role": "user", "content": user_reply},
+        {"role": "system" if user_reply == "Task Terminated" else "user", "content": user_reply},
     ]
-    assert user_messages == ([] if terminates else [(user_reply, assistant_text)])
+    assert user_messages == (
+        [] if terminates or user_reply == "###STOP###" else [(user_reply, assistant_text)]
+    )
     assert result.user_terminates is terminates
     assert result.tools_used[0]["result"] == user_reply
 
@@ -541,6 +543,88 @@ def test_tau2_generate_reasoning_only_retry_is_bounded(monkeypatch):
     assert "response-for-diagnostics" in str(error.value)
     assert "private thinking" not in str(error.value)
     assert trace_error.call_args.kwargs == {"e": error.value, "console": False}
+
+
+def _tau2_mid_dialogue_user_messages():
+    from tau2.data_model.message import AssistantMessage, UserMessage
+
+    # Tau2 flips roles for the simulator: earlier customer replies arrive as assistant.
+    return [
+        UserMessage(role="user", content="Hi! How can I help you today?"),
+        AssistantMessage(role="assistant", content="I want to cancel my flight."),
+        UserMessage(role="user", content="Please share your user ID."),
+    ]
+
+
+@pytest.mark.parametrize(
+    "empty",
+    [
+        _tau2_model_reply(),
+        _tau2_model_reply(" \n"),
+        _tau2_model_reply(refusal="private refusal text"),
+        SimpleNamespace(content=None, tool_calls=None, raw_data=None),
+    ],
+)
+def test_tau2_empty_mid_dialogue_user_reply_retries(monkeypatch, empty):
+    import benchmark.tau2.common.tau2_env.tau2_environment as module
+
+    reply = _tau2_model_reply("My user ID is amelia_sanchez_4739.")
+    generate = Mock(spec=[], side_effect=[empty, reply])
+    sleeps = []
+    info = Mock()
+    monkeypatch.setattr(module, "_tau2_rate_limit_retry_delay", lambda attempt: attempt)
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    monkeypatch.setattr(module.tracer, "info", info)
+    messages = _tau2_mid_dialogue_user_messages()
+
+    wrapped = module._wrap_tau2_generate_with_rate_limit_retry(generate)
+    assert wrapped(messages=messages, call_name="user_simulator_response") is reply
+    assert generate.call_count == 2
+    assert sleeps == [1]
+    # Later turns retry with the same prompt; the opening-turn nudge is not added.
+    assert generate.call_args_list[0] == generate.call_args_list[1]
+    assert "No customer request" not in str(generate.call_args.kwargs["messages"])
+    assert len(messages) == 3
+    event = info.call_args.args[0]
+    assert '"reason": "empty_user_message"' in event
+    assert "finish_reason" in event and "usage" in event
+    assert "private refusal text" not in event
+    assert info.call_args.kwargs == {"console": True}
+
+
+def test_tau2_empty_mid_dialogue_user_reply_is_bounded(monkeypatch):
+    import benchmark.tau2.common.tau2_env.tau2_environment as module
+
+    generate = Mock(spec=[], return_value=_tau2_model_reply(refusal="private refusal text"))
+    sleeps = []
+    monkeypatch.setattr(module, "_tau2_rate_limit_retry_delay", lambda attempt: attempt)
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    monkeypatch.setattr(module.tracer, "error", Mock())
+
+    wrapped = module._wrap_tau2_generate_with_rate_limit_retry(generate)
+    with pytest.raises(
+        module.Tau2UserSimulatorError, match="no reply content.*3 attempts"
+    ) as error:
+        wrapped(messages=_tau2_mid_dialogue_user_messages(), call_name="user_simulator_response")
+    assert type(error.value) is module.Tau2UserSimulatorError
+    assert generate.call_count == 3
+    assert sleeps == [1, 2]
+    assert '"refusal": true' in str(error.value)
+    assert "private refusal text" not in str(error.value)
+
+
+@pytest.mark.parametrize("call_name", [None, "generate_agent_message", "nl_assertions"])
+def test_tau2_empty_reply_outside_user_turn_is_not_retried(monkeypatch, call_name):
+    import benchmark.tau2.common.tau2_env.tau2_environment as module
+
+    empty = _tau2_model_reply()
+    generate = Mock(spec=[], return_value=empty)
+    monkeypatch.setattr(module.time, "sleep", Mock(side_effect=AssertionError("unexpected retry")))
+    messages = _tau2_mid_dialogue_user_messages()
+
+    wrapped = module._wrap_tau2_generate_with_rate_limit_retry(generate)
+    assert wrapped(messages=messages, call_name=call_name) is empty
+    generate.assert_called_once_with(messages=messages, call_name=call_name)
 
 
 @pytest.mark.parametrize(
@@ -975,6 +1059,9 @@ async def test_tau2_vikingbot_blocking_setup_and_reward_are_offloaded(
         def reset(self):
             calls.append(("reset", threading.get_ident()))
 
+        def close(self, *, termination_reason):
+            calls.append(("close", threading.get_ident()))
+
         def list_openai_tools(self):
             return []
 
@@ -1051,7 +1138,9 @@ async def test_tau2_vikingbot_blocking_setup_and_reward_are_offloaded(
     call_threads = call_values
     assert call_threads["reset"] != event_loop_thread
     assert call_threads["build_agent"] != event_loop_thread
+    assert call_threads["close"] != event_loop_thread
     assert call_threads["reward"] != event_loop_thread
+    assert [name for name, _ in calls].index("close") < [name for name, _ in calls].index("reward")
     assert call_threads["run_agent"] == event_loop_thread
 
 
@@ -1198,6 +1287,7 @@ async def test_tau2_batch_returns_failed_model_rollout_without_aborting_others(m
     import benchmark.tau2.train.rollout_executor_vikingbot as module
 
     rewards = []
+    closed = []
 
     class Provider:
         def __init__(self, domain, task_id, data_root=None):
@@ -1213,6 +1303,9 @@ async def test_tau2_batch_returns_failed_model_rollout_without_aborting_others(m
 
         def reset(self):
             pass
+
+        def close(self, *, termination_reason):
+            closed.append((self.task_id, termination_reason))
 
         def list_openai_tools(self):
             return []
@@ -1250,6 +1343,7 @@ async def test_tau2_batch_returns_failed_model_rollout_without_aborting_others(m
     assert results[1].evaluation.passed is True
     assert results[1].metadata["execution_error"] is None
     assert rewards == ["good"]
+    assert sorted(closed) == [("bad", "agent_error"), ("good", "agent_stop")]
 
 
 @pytest.fixture
@@ -1560,3 +1654,39 @@ async def test_run_agent_captures_names_without_changing_online_advice(tmp_path)
             "advice_names": ["require_chinese"],
         }
     ]
+
+
+def test_tau2_evaluation_reports_each_nl_assertion_as_a_task_specific_criterion():
+    import json
+
+    from benchmark.tau2.train._rollout_helpers import _tau2_evaluation
+    from openviking.session.compressor_v3 import _case_rubric_model_evidence
+
+    reward_info = {
+        "reward": 0.0,
+        "reward_breakdown": {"DB": 1.0, "NL_ASSERTION": 0.0},
+        "nl_assertions": [
+            {
+                "nl_assertion": "Agent should refuse.",
+                "met": False,
+                "justification": "It transferred.",
+            },
+            {"nl_assertion": "Agent checks the booking.", "met": True, "justification": "Checked."},
+        ],
+    }
+    evaluation = _tau2_evaluation(reward=0.0, evaluation_result=reward_info)
+
+    assert [
+        (c.criterion_name, c.passed, c.score, c.feedback) for c in evaluation.criterion_results
+    ] == [
+        ("tau2_reward", False, 0.0, evaluation.criterion_results[0].feedback),
+        ("tau2_nl_assertion: Agent should refuse.", False, 0.0, ["It transferred."]),
+        ("tau2_nl_assertion: Agent checks the booking.", True, 1.0, ["Checked."]),
+    ]
+    rubric_evidence = json.loads(_case_rubric_model_evidence(None, evaluation)[0])
+    assert [
+        r["criterion_name"] for r in rubric_evidence["external_evaluation"]["criterion_results"]
+    ] == ["tau2_reward"]
+    assert (
+        len(_tau2_evaluation(reward=1.0, evaluation_result={"reward": 1.0}).criterion_results) == 1
+    )

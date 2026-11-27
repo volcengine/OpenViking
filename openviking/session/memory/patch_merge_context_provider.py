@@ -264,6 +264,21 @@ Keep the fixed name; write natural-language DAG descriptions in {output_language
             if self._case_sources
             else ""
         )
+        identity = (
+            "\nTreat every patch as coming from an independent extraction run: a run cannot see "
+            "other runs' proposals or memories written after it started, so one identity often "
+            "arrives under different names or wording. Judge identity by the schema, not by "
+            "name. If an existing memory has the same identity, merge every matching proposal into it. "
+            "If none exists, merge all new proposals of one identity into a single new memory; "
+            "never keep one new memory per proposed name.\n"
+        )
+        if self.memory_type == "cases":
+            identity += (
+                "A Case's identity is its business domain, not its case_name: proposals for the "
+                "same business domain are one Case even when their names or wording differ. "
+                "Keep the existing Case's name; among only new proposals, use the most frequently "
+                "proposed name.\n"
+            )
         return f"""You are a memory patch merge agent.
 
 You are given original schema business fields and their diffs. Merge them by producing final memory operations that follow the provided JSON schema.
@@ -287,7 +302,7 @@ variants. For new segments, use singular snake_case for English and one concise
 canonical term for Chinese; e.g. book not books, 书籍 not 书/图书. If a loser URI
 is a verified duplicate existing file, put it in delete_ids with the fact-complete
 canonical replacement; if it is only a duplicate new proposal, omit it.
-{case_sources}
+{identity}{case_sources}
 """
 
     def get_tools(self) -> list[str]:

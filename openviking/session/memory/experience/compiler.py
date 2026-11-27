@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import ast
+import io
+import tokenize
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +26,7 @@ from openviking.session.memory.experience.dag import (
     SlotValueSchema,
     TellAgent,
 )
+from openviking.telemetry import tracer
 
 _NODE_FACTORIES = {"ask", "call", "check", "tell", "all_of", "any_of"}
 _RELATION_METHODS = {"if_true", "if_false", "case", "default"}
@@ -145,8 +148,69 @@ def normalize_dag_source(source: str, _base_source: str | None = None) -> str:
     if _base_source is not None:
         raise ValueError("Experience updates must be complete standalone DAG source")
     source = _normalize_source(source)
-    _compile_source(source)
+    try:
+        _compile_source(source)
+    except ValueError:
+        repaired = _split_glued_statements(source)
+        if repaired is None:
+            raise
+        _compile_source(repaired)
+        # Count this fallback: frequent hits mean the editing prompt still drops newlines.
+        tracer.info(
+            "[dag_gate] restored lost line terminators: "
+            f"count={repaired.count(chr(10)) - source.count(chr(10))}"
+        )
+        return repaired
     return source
+
+
+def _split_glued_statements(source: str) -> str | None:
+    """Restore newlines lost when a whole-line overwrite omitted its line terminator.
+
+    A dropped terminator glues `...)` to the next line's statement (`)name = ...` or
+    `)name.if_true(...)`). Only the reported syntax-error line is split, only where the
+    tokenizer sees `)` directly followed by a name (never inside strings), and the caller
+    still requires the whole result to compile.
+    """
+    # ponytail: heuristic for this one known failure shape; other syntax errors stay errors.
+    for _ in range(64):
+        try:
+            ast.parse(source)
+            return source
+        except SyntaxError as exc:
+            lineno = exc.lineno
+        except RecursionError:
+            return None
+        if not lineno:
+            return None
+        lines = source.splitlines(keepends=True)
+        offset = sum(len(line) for line in lines[: lineno - 1])
+        cut = None
+        try:
+            tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+        except (tokenize.TokenError, SyntaxError, IndentationError):
+            return None
+        for left, right in zip(tokens, tokens[1:], strict=False):
+            if (
+                left.type == tokenize.OP
+                and left.string == ")"
+                and right.type == tokenize.NAME
+                and left.end == right.start
+                and left.end[0] == lineno
+            ):
+                cut = offset + left.end[1]
+                break
+        if cut is None:
+            return None
+        # Reuse the glued line's own terminator, or its predecessor's at an unterminated EOF.
+        nearby = (
+            lines[lineno - 1]
+            if lines[lineno - 1].endswith("\n")
+            else lines[lineno - 2 : lineno - 1]
+        )
+        newline = "\r\n" if "".join(nearby).endswith("\r\n") else "\n"
+        source = source[:cut] + newline + source[cut:]
+    return None
 
 
 def _normalize_source(source: str) -> str:
@@ -161,7 +225,16 @@ def _normalize_source(source: str) -> str:
 def _compile_source(source: str) -> Dag:
     try:
         tree = ast.parse(source)
-    except (SyntaxError, RecursionError) as exc:
+    except SyntaxError as exc:
+        # Show the offending line: a bare line number cannot reveal two glued statements.
+        line = (exc.text or "").rstrip("\r\n")
+        if len(line) > 240 and exc.offset:
+            start = max(0, exc.offset - 160)
+            line = ("..." if start else "") + line[start : exc.offset + 80] + "..."
+        raise ValueError(
+            f"Invalid DAG source: {exc}" + (f"; line text: {line}" if line else "")
+        ) from exc
+    except RecursionError as exc:
         raise ValueError(f"Invalid DAG source: {exc}") from exc
     if not tree.body or sum(1 for _ in ast.walk(tree)) > 12000:
         raise ValueError("DAG source is empty or too complex")

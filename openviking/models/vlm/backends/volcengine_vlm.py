@@ -19,7 +19,7 @@ from openviking.utils.multimodal import redact_image_data_urls
 from openviking_cli.utils import get_logger
 
 from ..base import VLMResponse
-from .openai_vlm import OpenAIVLM
+from .openai_vlm import OpenAIVLM, apply_prompt_cache_key
 
 logger = get_logger(__name__)
 
@@ -65,6 +65,14 @@ class VolcEngineVLM(OpenAIVLM):
             self.api_base = "https://ark.cn-beijing.volces.com/api/v3"
         if not self.model:
             self.model = "doubao-seed-2-0-lite-260428"
+
+    @staticmethod
+    def _thinking_fields(thinking: bool, reasoning_effort: Optional[str] = None) -> Dict[str, Any]:
+        """Ark thinking switch; a caller-chosen depth is sent only while thinking is enabled."""
+        fields: Dict[str, Any] = {"thinking": {"type": "enabled" if thinking else "disabled"}}
+        if thinking and reasoning_effort:
+            fields["reasoning_effort"] = reasoning_effort
+        return fields
 
     def _build_vlm_response(self, response, has_tools: bool) -> Union[str, VLMResponse]:
         """Build response from Chat Completions response. Returns str or VLMResponse based on has_tools."""
@@ -187,7 +195,7 @@ class VolcEngineVLM(OpenAIVLM):
             "model": self.model or "doubao-seed-2-0-lite-260428",
             "messages": kwargs_messages,
             "temperature": self.temperature,
-            "thinking": {"type": "disabled" if not effective_thinking else "enabled"},
+            **self._thinking_fields(effective_thinking),
             "extra_headers": build_volcengine_request_headers(self.extra_headers),
         }
         if self.max_tokens is not None:
@@ -218,6 +226,8 @@ class VolcEngineVLM(OpenAIVLM):
         tool_choice: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        prompt_cache_key: Optional[str] = None,
     ) -> Union[str, VLMResponse]:
         """Get text completion asynchronously via Chat Completions API."""
         effective_thinking = self.thinking if thinking is None else thinking
@@ -229,9 +239,10 @@ class VolcEngineVLM(OpenAIVLM):
             "model": self.model or "doubao-seed-2-0-lite-260428",
             "messages": kwargs_messages,
             "temperature": self.temperature,
-            "thinking": {"type": "disabled" if not effective_thinking else "enabled"},
+            **self._thinking_fields(effective_thinking, reasoning_effort),
             "extra_headers": build_volcengine_request_headers(self.extra_headers),
         }
+        apply_prompt_cache_key(kwargs, self.provider, prompt_cache_key)
         if effective_max_tokens is not None:
             kwargs["max_tokens"] = effective_max_tokens
         if tools:
@@ -419,7 +430,7 @@ class VolcEngineVLM(OpenAIVLM):
             "model": self.model or "doubao-seed-2-0-lite-260428",
             "messages": kwargs_messages,
             "temperature": self.temperature,
-            "thinking": {"type": "disabled" if not effective_thinking else "enabled"},
+            **self._thinking_fields(effective_thinking),
             "extra_headers": build_volcengine_request_headers(self.extra_headers),
         }
         if self.max_tokens is not None:
@@ -467,7 +478,7 @@ class VolcEngineVLM(OpenAIVLM):
             "model": self.model or "doubao-seed-2-0-lite-260428",
             "messages": kwargs_messages,
             "temperature": self.temperature,
-            "thinking": {"type": "disabled" if not effective_thinking else "enabled"},
+            **self._thinking_fields(effective_thinking),
             "extra_headers": build_volcengine_request_headers(self.extra_headers),
         }
         if self.max_tokens is not None:

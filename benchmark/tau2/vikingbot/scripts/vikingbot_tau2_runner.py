@@ -24,6 +24,7 @@ for _path in (OPENVIKING_ROOT,):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+from benchmark.tau2.common.tau2_env.tau2_environment import _TAU2_DONE_RULE
 from benchmark.tau2.common.tau2_env.tau2_tool_provider import (
     Tau2BenchToolProvider,
     load_task_id,
@@ -167,6 +168,8 @@ async def _run_agent(
         publish_events=False,
         sender_id=sender_id,
         ov_tools_enable=keep_default_tools,
+        stop_tool_names=["done"],
+        inject_write_experience=False,
     )
     if messages_output_path is not None:
         messages_output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -222,50 +225,56 @@ def main() -> None:
     domain, task_id = load_task_id(args.data_split, args.task_no)
     print("[Runner] Initializing tau2 environment...", flush=True)
     provider = Tau2BenchToolProvider(domain, task_id)
-    provider.reset()
+    termination_reason = "agent_error"
+    try:
+        provider.reset()
 
-    user_query = provider.user_query
-    policy = provider.policy
-    ground_truth = provider.ground_truth
+        user_query = provider.user_query
+        policy = provider.policy
+        ground_truth = provider.ground_truth
 
-    agent = _build_agent(args.config)
-    if args.max_iterations is not None:
-        agent.max_iterations = args.max_iterations
+        agent = _build_agent(args.config)
+        if args.max_iterations is not None:
+            agent.max_iterations = args.max_iterations
 
-    if not args.keep_default_tools:
-        for tool_name in list(agent.tools.tool_names):
-            # print(tool_name)
-            agent.tools.unregister(tool_name)
+        if not args.keep_default_tools:
+            for tool_name in list(agent.tools.tool_names):
+                # print(tool_name)
+                agent.tools.unregister(tool_name)
 
-    agent.tools.unregister("openviking_memory_commit")
-    for schema in provider.list_openai_tools():
-        agent.tools.register(Tau2Tool(schema, provider))
+        agent.tools.unregister("openviking_memory_commit")
+        for schema in provider.list_openai_tools():
+            agent.tools.register(Tau2Tool(schema, provider))
 
-    instructions = []
-    if policy:
-        instructions.append(policy)
-    instructions.append("Use the provided tools to interact with the environment.")
-    if args.keep_default_tools:
+        instructions = []
+        if policy:
+            instructions.append(policy)
+        instructions.append("Use the provided tools to interact with the environment.")
+        if args.keep_default_tools:
+            instructions.append(
+                "Before you attend to customer, you MUST read relevant agent memory that stores experiences distilled from similar tasks and carefully learn them."
+            )
         instructions.append(
-            "Before you attend to customer, you MUST read relevant agent memory that stores experiences distilled from similar tasks and carefully learn them."
+            "If you need to communicate with the user, you MUST call tool `communicate_with_user`."
         )
-    instructions.append(
-        "If you need to communicate with the user, you MUST call tool `communicate_with_user`."
-    )
-    instructions.append(
-        "When the task is finished or terminated, call tool `done` first and output an ending content without using any tool calling for the next round to exit."
-    )
+        instructions.append(_TAU2_DONE_RULE)
 
-    system_prompt = "\n".join(instructions)
-    user_prompt = user_query
+        system_prompt = "\n".join(instructions)
+        user_prompt = user_query
 
-    session_id = args.session or f"tau2_{args.data_split}_{args.task_no}"
-    session_key = SessionKey(type="cli", channel_id="tau2", chat_id=session_id)
+        session_id = args.session or f"tau2_{args.data_split}_{args.task_no}"
+        session_key = SessionKey(type="cli", channel_id="tau2", chat_id=session_id)
 
-    messages_output_path = _derive_messages_path(output_path)
+        messages_output_path = _derive_messages_path(output_path)
 
-    final_content, final_reasoning_content, tools_used, token_usage, iteration, memory_content = (
-        asyncio.run(
+        (
+            final_content,
+            final_reasoning_content,
+            tools_used,
+            token_usage,
+            iteration,
+            memory_content,
+        ) = asyncio.run(
             _run_agent(
                 agent,
                 system_prompt,
@@ -276,7 +285,10 @@ def main() -> None:
                 messages_output_path,
             )
         )
-    )
+
+        termination_reason = "max_steps" if iteration >= agent.max_iterations else "agent_stop"
+    finally:
+        provider.close(termination_reason=termination_reason)
 
     reward = None
     evaluation_result = None

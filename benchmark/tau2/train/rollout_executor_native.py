@@ -228,7 +228,7 @@ class NativeTau2RolloutExecutor:
             llm_args_user=llm_args_user,
             max_steps=self.max_steps,
             max_errors=self.max_errors,
-            evaluation_type=EvaluationType.ALL,
+            evaluation_type=EvaluationType.ALL_WITH_NL_ASSERTIONS,
             seed=seed,
         )
         reward_info = simulation.reward_info
@@ -237,7 +237,7 @@ class NativeTau2RolloutExecutor:
                 domain=domain,
                 task=task,
                 simulation=simulation,
-                evaluation_type=EvaluationType.ALL,
+                evaluation_type=EvaluationType.ALL_WITH_NL_ASSERTIONS,
                 solo_mode=False,
             )
             simulation.reward_info = reward_info

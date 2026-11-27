@@ -192,23 +192,33 @@ preserving unrelated LLM arguments. Restart the Tau2 rollout service to load thi
 Use `--no-reuse-train-rollout-cache --force-baseline-recompute` when comparing against older
 runs: existing cached rollouts and scores are not regenerated or deleted automatically.
 
-The simulator is instructed to output an end marker by itself. After trimming whitespace,
-only an exact `###STOP###`, `###TRANSFER###`, or `###OUT-OF-SCOPE###` without tool calls ends
-the conversation. Tau2 termination and VikingBot routing share this parser. Text containing,
-quoting, repeating or combining markers is ordinary dialogue: preserve and deliver it unchanged,
-without a format retry or error. For example, `Yes, please cancel. ###STOP###` continues the
-conversation; only a later standalone marker ends it. The assistant plain-text route likewise
-does not terminate just because its explanation mentions a marker. The adapter also installs
-exact STOP matching on Tau2's real `GymAgent`, which the orchestrator calls; otherwise its
-original substring check can still stop on quoted text. GymAgent's existing `done` stop tool
-remains supported. Ordinary native `LLMAgent` does not declare agent-side termination and is
-left unchanged. No sibling Tau2 source files or global configuration are modified.
+The VikingBot Gym adapter requires the compatible deferred-STOP Tau checkout documented in
+[`../vikingbot/README.md`](../vikingbot/README.md#install--config). It enables
+`defer_user_stop=True`: user `###STOP###`, including one attached to a confirmation,
+closes customer dialogue without terminating the task. Further communication is rejected
+as an environment notice, not a new customer reply. The agent may complete only actions
+already authorized under the policy, then call `done`. The existing premature-`done` guard
+now checks Tau's `user_dialogue_closed` state rather than waiting for task termination.
+`###TRANSFER###` and `###OUT-OF-SCOPE###` still terminate immediately under Tau's user protocol.
 
-A standalone marker on the opening user turn still retries once; existing reasoning-only,
-rate-limit and execution-error handling is unchanged. No semantic judge is added. A premature
-standalone marker is still a simulator error in intent, and repeatedly mixed closing replies
-can use extra turns up to existing rollout limits. Restart the rollout service to load the
-change; existing cached rollouts, scores, `ov.conf`, and thinking settings are unchanged.
+OpenViking no longer overrides `UserSimulator.is_stop`. It retains exact control-marker
+matching for assistant-side `GymAgent` messages so merely quoting STOP does not terminate
+the agent. Ordinary native `LLMAgent` behavior is unchanged. Control-only opening replies
+still retry once; reasoning-only, rate-limit and simulator execution-error handling remain.
+`TAU2_USER_LLM_ARGS` may supply a JSON object to override the simulator arguments explicitly;
+when absent, the local thinking-enabled defaults remain in effect.
+
+Both VikingBot entrypoints close the provider before evaluation, including reset/setup
+failure, model error, cancellation and iteration exhaustion. Closing may still wait for an
+in-flight Gym step to release its lock; this is not a hard cancellation of a blocked network call.
+Agent tool records are exported
+as `role=assistant`; rejected communication remains a structured tool record, not fabricated
+customer dialogue. Outcome evaluation stays outside the business conversation.
+
+This changes the evaluation protocol. Record Tau's commit with the experiment and use
+`--no-reuse-train-rollout-cache --force-baseline-recompute` for a fresh comparison.
+No existing cached rollout, score or configuration is rewritten automatically; restart the
+rollout service when deliberately activating the new implementation.
 
 Every fresh VikingBot rollout (baseline, train, per-epoch evaluation, and final evaluation)
 uses exactly the tools from `Tau2BenchToolProvider.list_openai_tools()`. The setup removes
@@ -463,7 +473,7 @@ extraction output and does not impose Chinese on rollout replies.
 | `--domain` | `airline` | Benchmark domain to run |
 | `--epochs` | `1`; restart default `2` | Number of training epochs. Use `0` for eval-only. |
 | `--batch-size` | whole split | Train/eval batch size (cases per batch) |
-| `--concurrency` | `200` in Tau2 wrapper | Max concurrent rollout executions |
+| `--concurrency` | `100` in Tau2 wrapper | Max concurrent rollout executions |
 | `--commit-concurrency` | `200` in Tau2 wrapper | Max concurrent `session.commit` submissions during training |
 | `--trials` | `8` | Run each eval case N times and aggregate scores |
 | `--train-trials` | `1` | Run each train case N times per epoch |
@@ -509,8 +519,8 @@ Service options:
 | `--config` | `~/.openviking/ov.conf` | ov.conf for VikingBot / OpenViking access |
 | `--rollout-backend` | `vikingbot` | Rollout implementation backend. `native` for fast Python executor, `vikingbot` for full VikingBot AgentLoop. |
 | `--native-thread-workers` | `128` | Thread pool size for native rollout executor. |
-| `--rollout-thread-workers` | `200` | Maximum workers in each of the separate outer and shared inner rollout pools. Use `0` to disable threaded hosting. |
-| `--max-rollout-concurrency` | `200` | Maximum concurrent rollout executions accepted by the service. |
+| `--rollout-thread-workers` | `100` | Maximum workers in each of the separate outer and shared inner rollout pools. Use `0` to disable threaded hosting. |
+| `--max-rollout-concurrency` | `100` | Maximum concurrent rollout executions accepted by the service. |
 
 With threaded hosting enabled, each service owns two separate bounded executors: the outer
 pool hosts rollout event loops, and one shared inner pool runs their `asyncio.to_thread()`
@@ -543,7 +553,7 @@ bash openviking/session/train/run_batch_train_eval.sh \
   --dataset tau2 \
   --domain airline \
   --eval-each-epoch \
-  --concurrency 200 \
+  --concurrency 100 \
   --commit-concurrency 200 \
   --benchmark-service-url http://127.0.0.1:1944
 ```
@@ -581,6 +591,63 @@ Streaming JSONL events are written to
 `result/tau2/<result-dir-name>/run_<domain>_<timestamp>/events.jsonl`; train
 commit events include `trace_id` for live `tail -f` debugging. Use
 `--events-output` to override the path.
+
+### Resume an interrupted run
+
+After each completed stage the runner writes a state-only checkpoint (no data is copied):
+
+```text
+run_<domain>_<timestamp>/checkpoints/<seq>_<epoch>_<stage>.json
+  001_-1_baseline.json  002_0_train.json  003_0_eval.json  004_1_train.json ...
+```
+
+Stages are `baseline`, then per epoch `train` (rollouts + Session commits + Experience learning)
+and `eval` (the `--eval-each-epoch` pass). The final eval is not checkpointed. Each checkpoint
+holds the stage report, a `parent` link, a fingerprint of the live Experience content (files
+under `memories/experiences`, hidden `.abstract`/`.overview` files and memory metadata
+excluded), an Experience snapshot `experience_oid`, git commit/dirty/worktree fingerprint at
+write time and the run-identity config (`train/eval index`, `eval_split`, `trials`,
+`train_trials`, `max_iterations`, `eval_each_epoch`).
+
+Resume in place, on the live OpenViking data:
+
+```bash
+# Services already running (data untouched):
+bash benchmark/tau2/train/run_batch_train_eval.sh \
+  --server-url http://127.0.0.1:1933 \
+  --resume-from result/tau2/train/run_airline_<timestamp>
+
+# Or restart services after code fixes; with --resume-from the data dir is kept, not wiped:
+bash benchmark/tau2/train/restart_vikingbot_train_eval.sh \
+  --resume-from result/tau2/train/run_airline_<timestamp>
+```
+
+The restart launcher has no separate keep-data flag: `--resume-from` alone makes it skip the
+data-dir wipe (Step 0b of `bot/scripts/restart_openviking_server.sh`); every other launch still
+wipes the data dir as before.
+
+- The original `run_metadata.json` parameters are the defaults; explicit flags override them
+  (note `run_batch_train_eval.sh` always passes `--concurrency 100 --commit-concurrency 200`;
+  append e.g. `--commit-concurrency 20` to keep the original value).
+- Completed stages are skipped; the interrupted stage reruns from its start. `events.jsonl` is
+  appended with a `run_resume` event; `report.json` merges prior checkpoint reports with the new
+  stages and records the resume under `resume`. `run_metadata.json` is kept.
+- The runner refuses to start when the live Experience fingerprint or run identity differs from
+  the checkpoint. `--force-resume` continues anyway.
+- Runs started before checkpoints existed: with no `checkpoints/`, the completed stages are
+  derived from `events.jsonl` (`baseline_cache_hit`/`baseline_*_rollout`, `train_result`,
+  `epoch_*_rollout`). These carry no Experience fingerprint, so the live state is reported as
+  unverified rather than checked; derived train reports have commit trace/task ids instead of
+  `commit_results`.
+- `--checkpoint <file>` resumes after an older checkpoint. Data is not rolled back: the run starts
+  only if the live Experience content still matches that checkpoint (e.g. rerunning an epoch eval
+  after a later failed stage). Restoring Experience content from the recorded `experience_oid`
+  (snapshot restore of `memories/experiences`) is manual, and Trajectory inbox/archive, Cases and
+  Sessions from later stages cannot be restored, so treat such a resume as a new experiment.
+- An interrupted `train` stage reruns rollouts and Session commits. If it died after some commits,
+  their Trajectories are already in the Case inbox and the rerun adds a second set. If it died
+  inside Experience learning, the inbox may be partially consumed; the rerun's learn step
+  processes what remains.
 
 ### Stateless advice search
 

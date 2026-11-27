@@ -47,7 +47,11 @@ class Tau2DagExperienceRuntime:
 
     def __init__(self, *, review_tools: set[str] | None = None) -> None:
         self.runtime_id = f"tau2_advice_{uuid.uuid4().hex}"
-        self.review_tools = set(review_tools or ()) | {"transfer_to_human_agents", "done"}
+        self.review_tools = set(review_tools or ()) | {
+            "communicate_with_user",
+            "transfer_to_human_agents",
+            "done",
+        }
         self.client: Any = None
         self.events: list[dict[str, Any]] = []
         self.experience_oids: dict[str, str] = {}
@@ -117,13 +121,28 @@ class Tau2DagExperienceRuntime:
         self, messages: list[dict[str, Any]], *, before_tools: bool = False
     ) -> AsyncIterator[str]:
         if before_tools:
-            calls = messages[-1].get("tool_calls", []) if messages else []
-            names = [call["function"]["name"] for call in calls]
-            if self.review_tools.isdisjoint(names):
-                return
+            proposal = messages[-1] if messages else {}
+            calls = proposal.get("tool_calls", [])
             index = len(self._user_messages) - 1
-            query = f"Before executing tools: {', '.join(names)}\n\n{self._query(index)}"
-            if note := await self._search(query, messages, index, "before_action"):
+            if calls:
+                names = [call["function"]["name"] for call in calls]
+                if self.review_tools.isdisjoint(names):
+                    return
+                query = f"Before executing tools: {', '.join(names)}\n\n{self._query(index)}"
+                trigger = "before_action"
+            else:
+                text = proposal.get("content")
+                if (
+                    proposal.get("role") != "assistant"
+                    or not isinstance(text, str)
+                    or not text.strip()
+                ):
+                    return
+                query = (
+                    f"Before replying to the user (draft not sent):\n{text}\n\n{self._query(index)}"
+                )
+                trigger = "before_reply"
+            if note := await self._search(query, messages, index, trigger):
                 yield note
             return
         while self._next_user_message < len(self._user_messages):
@@ -141,7 +160,9 @@ class Tau2DagExperienceRuntime:
         status, note = "unavailable", None
         try:
             state = _session_state(
-                messages, delivered_assistant_messages=self._delivered_assistant_messages
+                messages,
+                delivered_assistant_messages=self._delivered_assistant_messages,
+                proposed_last_message=trigger in {"before_action", "before_reply"},
             )
             if self.client is None:
                 from vikingbot.openviking_mount.ov_server import VikingClient
@@ -272,12 +293,15 @@ class Tau2DagExperienceRuntime:
 
 
 def _session_state(
-    messages: list[dict[str, Any]], *, delivered_assistant_messages: list[str] | None = None
+    messages: list[dict[str, Any]],
+    *,
+    delivered_assistant_messages: list[str] | None = None,
+    proposed_last_message: bool = False,
 ) -> list[dict[str, Any]]:
     """Keep native policy/history/tool fields, not private model reasoning or synthetic evidence."""
     delivered = Counter(delivered_assistant_messages or [])
     selected = []
-    for message in reversed(messages):
+    for position, message in enumerate(reversed(messages)):
         text = str(message.get("content") or "")
         if text.strip() == "Reflect on the results and decide next steps.":
             continue
@@ -288,10 +312,14 @@ def _session_state(
         }
         if not text.strip() and not item.get("tool_calls"):
             continue
-        if item.get("role") == "assistant" and text.strip():
-            item["delivered_to_user"] = delivered[text.strip()] > 0
-            if item["delivered_to_user"]:
-                delivered[text.strip()] -= 1
+        if item.get("role") == "assistant":
+            if proposed_last_message and position == 0:
+                # A draft can repeat earlier sent text; do not consume that delivery fact.
+                item["delivered_to_user"] = False
+            elif text.strip():
+                item["delivered_to_user"] = delivered[text.strip()] > 0
+                if item["delivered_to_user"]:
+                    delivered[text.strip()] -= 1
         selected.append(item)
     return bound_session_state(
         redact_image_data_urls(list(reversed(selected))), MAX_SESSION_STATE_CHARS

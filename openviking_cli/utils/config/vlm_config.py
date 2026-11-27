@@ -816,6 +816,8 @@ class VLMConfig(BaseModel):
         tool_choice: Optional[Any] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
         max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        prompt_cache_key: Optional[str] = None,
     ) -> Union[str, Any]:
         """Get LLM completion asynchronously."""
         effective_thinking = self.thinking if thinking is None else thinking
@@ -826,6 +828,8 @@ class VLMConfig(BaseModel):
             tool_choice=tool_choice,
             messages=messages,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+            prompt_cache_key=prompt_cache_key,
         )
 
     def is_available(self) -> bool:

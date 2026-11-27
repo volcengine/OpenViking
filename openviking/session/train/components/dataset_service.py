@@ -8,6 +8,7 @@ import asyncio
 import atexit
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -133,11 +134,24 @@ class RolloutExecuteRequest(BaseModel):
 class _RolloutControl:
     """Thread-safe cancellation targeting the actual execution loop and task."""
 
-    deadline: float
+    timeout: float
+    # Infinite until a worker starts executing: queueing does not consume the budget.
+    deadline: float = math.inf
     reason: str | None = None
+    on_start: Callable[[], None] | None = None
     _loop: asyncio.AbstractEventLoop | None = None
     _task: asyncio.Task | None = None
     _lock: Any = field(default_factory=threading.Lock)
+
+    def start(self) -> None:
+        """Start the execution budget once, from whichever loop/thread runs the rollout."""
+        with self._lock:
+            if self.deadline != math.inf:
+                return
+            self.deadline = time.monotonic() + self.timeout
+            on_start = self.on_start
+        if on_start is not None:
+            on_start()
 
     def bind(self, loop: asyncio.AbstractEventLoop, task: asyncio.Task) -> None:
         with self._lock:
@@ -167,6 +181,8 @@ class RolloutExecution:
     updated_at: float
     case_name: str
     finished_at: float | None = None
+    # Wall time when the execution obtained a service rollout slot; None while queued.
+    started_at: float | None = None
     # ``rollout`` is only populated on copies returned by ``get()`` for
     # completed executions. Filesystem-backed records never keep Rollout
     # objects alive across requests, so large payloads (messages, tool outputs,
@@ -289,6 +305,9 @@ class RolloutExecutionStore:
                 finished_at=(
                     float(data["finished_at"]) if data.get("finished_at") is not None else None
                 ),
+                started_at=(
+                    float(data["started_at"]) if data.get("started_at") is not None else None
+                ),
                 rollout=rollout,
                 error=data.get("error"),
                 rollout_log_path=data.get("rollout_log_path"),
@@ -307,6 +326,15 @@ class RolloutExecutionStore:
                 execution_ids.update(self._unpersisted_failures)
             counts[status] = len(execution_ids)
         return counts
+
+    async def mark_started(self, execution_id: str) -> None:
+        """Record slot acquisition; the execution budget is counted from here."""
+        running_path = self._path(self._RUNNING, execution_id)
+        meta = self._read_meta(running_path)
+        if meta is None:
+            return  # Already terminal; nothing to annotate.
+        now = time.time()
+        _atomic_write_json(running_path, {**meta, "started_at": now, "updated_at": now})
 
     async def mark_completed(self, execution_id: str, rollout: Rollout) -> None:
         now = time.time()
@@ -515,7 +543,7 @@ def create_dataset_service_app(
             log_dir=app.state.rollout_log_dir,
             metadata=request.execution_context.get("metadata"),
         )
-        control = _RolloutControl(time.monotonic() + request.execution_timeout_seconds)
+        control = _RolloutControl(request.execution_timeout_seconds)
         app.state.rollout_controls[execution.execution_id] = control
         task = asyncio.create_task(
             _run_rollout_execution(
@@ -612,13 +640,27 @@ async def _run_rollout_execution(
 ) -> None:
     with rollout_log_session(log_path, redact=redact_sensitive) as session_log:
         case = case_from_dict(request.case)
-        timer = asyncio.get_running_loop().call_later(
-            max(0.0, control.deadline - time.monotonic()),
-            _cancel_rollout_execution,
-            app,
-            execution_id,
-            "deadline",
-        )
+        service_loop = asyncio.get_running_loop()
+        timer: asyncio.TimerHandle | None = None
+        finished = False
+
+        def arm_deadline() -> None:
+            # Runs on the service loop once a worker starts the rollout.
+            nonlocal timer
+            if finished:
+                return
+            timer = service_loop.call_later(
+                max(0.0, control.deadline - time.monotonic()),
+                _cancel_rollout_execution,
+                app,
+                execution_id,
+                "deadline",
+            )
+            service_loop.create_task(app.state.rollout_executions.mark_started(execution_id))
+            if session_log is not None:
+                session_log.write(f"rollout execution began execution_id={execution_id}")
+
+        control.on_start = lambda: service_loop.call_soon_threadsafe(arm_deadline)
         try:
             if session_log is not None:
                 session_log.write(f"rollout started execution_id={execution_id} case={case.name}")
@@ -658,7 +700,9 @@ async def _run_rollout_execution(
                 error_text,
             )
         finally:
-            timer.cancel()
+            finished = True
+            if timer is not None:
+                timer.cancel()
             app.state.rollout_tasks.pop(execution_id, None)
             app.state.rollout_controls.pop(execution_id, None)
 
@@ -697,6 +741,7 @@ async def _execute_rollout_request_scoped(
     control: _RolloutControl,
 ) -> Rollout:
     loop = asyncio.get_running_loop()
+    control.start()
     remaining = control.deadline - time.monotonic()
     if remaining <= 0:
         control.cancel("deadline")
@@ -780,6 +825,8 @@ def execution_to_dict(execution: RolloutExecution) -> dict[str, Any]:
         "case_name": execution.case_name,
         "created_at": execution.created_at,
         "updated_at": execution.updated_at,
+        # Always present so clients can tell a queued execution (None) from an old server.
+        "started_at": execution.started_at,
         "error": execution.error,
     }
     if execution.finished_at is not None:

@@ -11,6 +11,8 @@ BOT_PORT="18790"
 CONFIG="${OPENVIKING_CONFIG_FILE:-${HOME}/.openviking/ov.conf}"
 DATA_DIR="${OPENVIKING_DATA_DIR:-${HOME}/.openviking/data}"
 KILL_ALL_VIKINGBOT="${OPENVIKING_KILL_ALL_VIKINGBOT:-1}"
+# Internal: set only by benchmark/tau2/train/restart_vikingbot_train_eval.sh for --resume-from.
+KEEP_DATA="${OPENVIKING_RESTART_KEEP_DATA:-0}"
 
 usage() {
     echo "Usage: $0 [--port PORT] [--bot-port PORT] [--config PATH] [--data-dir PATH] [--no-kill-all-vikingbot]"
@@ -89,7 +91,9 @@ fi
 
 echo ""
 echo "Step 0b: Deleting data directory $DATA_DIR..."
-if [ -d "$DATA_DIR" ]; then
+if [[ "$KEEP_DATA" == "1" ]]; then
+    echo "  ✓ Kept data directory (resuming a train run)"
+elif [ -d "$DATA_DIR" ]; then
     if ! rm -rf "$DATA_DIR"; then
         echo "  ⏳ Data directory changed during cleanup; retrying..."
         sleep 1

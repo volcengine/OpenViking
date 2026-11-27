@@ -12,6 +12,7 @@ import yaml
 from openviking.session.archive_store import is_storage_not_found
 from openviking.session.memory.dataclass import MemoryFile, ResolvedOperation, ResolvedOperations
 from openviking.session.memory.experience.dag import Check, Dag, GeneralNode, clip_evidence_summary
+from openviking.session.memory.utils.json_parser import JsonUtils
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking_cli.utils.config.memory_config import ActionFeedbackConfig
 
@@ -49,7 +50,11 @@ def normalize_action_scores(value: Any, supplied: list[dict[str, Any]]) -> list[
         try:
             value = yaml.safe_load(value)
         except (yaml.YAMLError, RecursionError):
-            value = []
+            # Models often leave unescaped quotes inside JSON evidence; repair before dropping all.
+            try:
+                value = JsonUtils.loads(value)
+            except (ValueError, RecursionError):
+                value = []
     results = {
         group["experience_uri"]: {
             action["slot_name"]: {"slot_name": action["slot_name"], "evidence": ""}

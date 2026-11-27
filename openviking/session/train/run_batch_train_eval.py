@@ -14,12 +14,76 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
-def parse_args() -> argparse.Namespace:
+# run_metadata.json parameter -> argparse dest, for --resume-from defaults.
+_RESUME_PARAMETER_DESTS = {
+    "epochs": "epochs",
+    "batch_size": "batch_size",
+    "concurrency": "concurrency",
+    "commit_concurrency": "commit_concurrency",
+    "rollout_timeout_seconds": "rollout_timeout_seconds",
+    "max_iterations": "max_iterations",
+    "train_index": "train_index",
+    "eval_index": "eval_index",
+    "eval_split": "eval_split",
+    "trials": "trials",
+    "train_trials": "train_trials",
+    "eval_each_epoch": "eval_each_epoch",
+    "reuse_train_rollout_cache": "reuse_train_rollout_cache",
+    "baseline_force_recompute": "force_baseline_recompute",
+    "skip_baseline_eval": "skip_baseline_eval",
+    "skip_final_eval": "skip_final_eval",
+}
+
+
+def _resume_defaults(run_dir: str) -> dict:
+    """Original run parameters become defaults; explicit CLI flags still override them."""
+    import json
+
+    metadata = json.loads(
+        (Path(run_dir).expanduser() / "run_metadata.json").read_text(encoding="utf-8")
+    )
+    defaults = {"dataset": metadata["dataset"], "domain": metadata["domain"]}
+    for name, value in (metadata.get("parameters") or {}).items():
+        if name not in _RESUME_PARAMETER_DESTS:
+            continue
+        if name in ("train_index", "eval_index") and isinstance(value, list):
+            value = ",".join(str(item) for item in value)
+        elif name == "eval_split" and value is None:
+            value = "none"
+        defaults[_RESUME_PARAMETER_DESTS[name]] = value
+    return defaults
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     from openviking.session.train.domain import DEFAULT_MAX_ROLLOUT_ITERATIONS
 
+    pre_parser = argparse.ArgumentParser(add_help=False)
+    pre_parser.add_argument("--resume-from", default=None)
+    resume_from = pre_parser.parse_known_args(argv)[0].resume_from
+
     parser = argparse.ArgumentParser(description="Run remote benchmark batch policy train/eval")
-    parser.add_argument("--dataset", required=True, help="Remote benchmark dataset")
-    parser.add_argument("--domain", required=True, help="Benchmark domain")
+    parser.add_argument("--dataset", required=resume_from is None, help="Remote benchmark dataset")
+    parser.add_argument("--domain", required=resume_from is None, help="Benchmark domain")
+    parser.add_argument(
+        "--resume-from",
+        default=None,
+        help=(
+            "Resume an interrupted run in place from its run directory: skip completed stages "
+            "and continue on the live OpenViking data (never copied or wiped). The original "
+            "run_metadata.json parameters become defaults."
+        ),
+    )
+    parser.add_argument(
+        "--checkpoint",
+        default="latest",
+        help="Checkpoint file (or name under <run_dir>/checkpoints) to resume after; "
+        "default: latest.",
+    )
+    parser.add_argument(
+        "--force-resume",
+        action="store_true",
+        help="Resume even if the live Experience state or run config differs from the checkpoint.",
+    )
     parser.add_argument("--epochs", type=int, default=1, help="Training epochs (default: 1)")
     parser.add_argument(
         "--batch-size",
@@ -30,8 +94,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--concurrency",
         type=int,
-        default=200,
-        help="Concurrent rollout executions for train and eval (default: 200)",
+        default=100,
+        help="Concurrent rollout executions for train and eval (default: 100)",
     )
     parser.add_argument(
         "--commit-concurrency",
@@ -44,6 +108,15 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=None,
         help="Max seconds to wait for each OpenViking session.commit task. Default waits indefinitely.",
+    )
+    parser.add_argument(
+        "--rollout-timeout-seconds",
+        type=float,
+        default=3600.0,
+        help=(
+            "Max seconds for one rollout, counted from when it gets a service rollout slot "
+            "(queueing is excluded). Default: 3600"
+        ),
     )
     parser.add_argument("--config", default=None, help="ov.conf path (optional)")
     parser.add_argument(
@@ -188,7 +261,9 @@ def parse_args() -> argparse.Namespace:
         help="Override the Python memory editing protocol for this run; "
         "when omitted, use memory.python_edit_mode from the server configuration.",
     )
-    return parser.parse_args()
+    if resume_from is not None:
+        parser.set_defaults(**_resume_defaults(resume_from))
+    return parser.parse_args(argv)
 
 
 def _parse_indices_arg(value: str | None) -> list[int] | None:
@@ -224,6 +299,7 @@ async def main_async() -> int:
             trajectory_experience_thinking=args.trajectory_experience_thinking,
             python_edit_mode=args.python_edit_mode,
             commit_timeout_seconds=args.commit_timeout_seconds,
+            rollout_timeout_seconds=args.rollout_timeout_seconds,
             config_path=str(Path(args.config).expanduser()) if args.config else None,
             server_url=args.server_url,
             api_key=args.api_key,
@@ -249,6 +325,9 @@ async def main_async() -> int:
             keep_recent_results=args.keep_recent_results,
             git_notes_commit=os.environ.get("OPENVIKING_TRAIN_GIT_NOTES_COMMIT"),
             git_notes_launch_command=os.environ.get("OPENVIKING_TRAIN_LAUNCH_COMMAND"),
+            resume_from=args.resume_from,
+            resume_checkpoint=args.checkpoint,
+            force_resume=args.force_resume,
         )
     )
     return 1 if any(epoch.get("errors") for epoch in report.train_epochs) else 0

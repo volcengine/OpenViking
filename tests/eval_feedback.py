@@ -180,7 +180,7 @@ def build_provider(case: dict, vlm: Any, registry: MemoryTypeRegistry, account: 
 
 
 async def evaluate_session(
-    case: dict, vlm: Any, registry: MemoryTypeRegistry, account: str
+    case: dict, vlm: Any, registry: MemoryTypeRegistry, account: str, *, thinking: bool = False
 ) -> dict:
     started = time.monotonic()
     recorder = RecordingVLM(vlm)
@@ -194,7 +194,7 @@ async def evaluate_session(
             ctx=ctx,
             context_provider=provider,
             isolation_handler=isolation,
-            thinking=False,  # Evaluation-only override; leave ov.conf defaults unchanged.
+            thinking=thinking,  # Evaluation-only override; leave ov.conf defaults unchanged.
         ).run()
         errors = await provider.validate_resolved_operations(operations)
         if errors:
@@ -291,7 +291,14 @@ def write_report(path: Path, report: dict) -> None:
 
 
 async def run_dataset(
-    cases: list[dict], vlm: Any, output: Path, concurrency: int, account: str, *, trials: int = 1
+    cases: list[dict],
+    vlm: Any,
+    output: Path,
+    concurrency: int,
+    account: str,
+    *,
+    trials: int = 1,
+    thinking: bool = False,
 ) -> dict:
     if concurrency < 1 or trials < 1:
         raise ValueError("concurrency and trials must be positive")
@@ -311,7 +318,9 @@ async def run_dataset(
 
     async def run_one(case: dict, trial: int) -> None:
         async with semaphore:
-            result = await evaluate_session(copy.deepcopy(case), vlm, registry, account)
+            result = await evaluate_session(
+                copy.deepcopy(case), vlm, registry, account, thinking=thinking
+            )
             result["eval_trial"] = trial  # Run metadata only; never added to the model input.
             results.append(result)
             save("running")
@@ -372,6 +381,9 @@ async def main_async(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run", action="store_true", help="validate/list selected data without loading a model"
     )
+    parser.add_argument(
+        "--thinking", action="store_true", help="enable model thinking for this run (default off)"
+    )
     args = parser.parse_args(argv)
     try:
         cases = load_dataset(args.dataset)
@@ -405,7 +417,13 @@ async def main_async(argv: list[str] | None = None) -> int:
         parser.error(f"Cannot initialize model configuration: {exc}")
     try:
         report = await run_dataset(
-            cases, vlm, args.output, args.concurrency, config.default_account, trials=args.trials
+            cases,
+            vlm,
+            args.output,
+            args.concurrency,
+            config.default_account,
+            trials=args.trials,
+            thinking=args.thinking,
         )
     finally:
         config.vlm.close()

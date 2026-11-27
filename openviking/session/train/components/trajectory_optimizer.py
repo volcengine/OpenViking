@@ -34,9 +34,12 @@ class TrajectoryExperienceOptimizer:
     viking_fs: Any
     estimator: ExperienceGradientEstimator
     memory_registry: Any = None
+    # Awaitable of a precomputed estimate() result; reused by every plan() attempt.
+    estimates: Any = None
 
-    @tracer("train.experience.synthesize_trajectories", ignore_args=True, ignore_result=True)
-    async def plan(self, gradients, policy_set, context):
+    @tracer("train.experience.estimate_trajectories", ignore_args=True, ignore_result=True)
+    async def estimate(self, gradients, policy_set, context):
+        """Estimate each Case against its immutable baseline OID, never the live Experience."""
         groups = defaultdict(list)
         for signal in gradients:
             if not isinstance(signal, ObservationGradient):
@@ -44,7 +47,7 @@ class TrajectoryExperienceOptimizer:
                     "Trajectory optimizer requires observation signals, not DAG patches"
                 )
             groups[signal.target_uri].append(signal)
-        items, gates, comparisons = [], [], []
+        estimates = {}
         for target, group in groups.items():
             first = group[0]
             if any(g.target_name != first.target_name for g in group):
@@ -84,6 +87,17 @@ class TrajectoryExperienceOptimizer:
                 },
             )
             proposals = await self.estimator.estimate(analysis, policy_set, gradient_context)
+            estimates[target] = (first, exp_oid, current, trajectories, proposals)
+        return estimates
+
+    @tracer("train.experience.synthesize_trajectories", ignore_args=True, ignore_result=True)
+    async def plan(self, gradients, policy_set, context):
+        if self.estimates is None:
+            estimates = await self.estimate(gradients, policy_set, context)
+        else:
+            estimates = await self.estimates
+        items, gates, comparisons = [], [], []
+        for target, (first, exp_oid, current, trajectories, proposals) in estimates.items():
             gates.extend(proposal.metadata["experience_proposal_gate"] for proposal in proposals)
             case_items = []
             latest = next((p for p in policy_set.policies if p.uri == target), None)
@@ -142,7 +156,7 @@ class TrajectoryExperienceOptimizer:
             )
         return PolicyUpdatePlan(
             items=items,
-            read_policy_uris=sorted(groups),
+            read_policy_uris=sorted(estimates),
             metadata={
                 "optimizer": "trajectory_comparison",
                 "comparisons": comparisons,

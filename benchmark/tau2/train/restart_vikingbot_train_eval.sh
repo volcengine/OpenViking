@@ -13,6 +13,7 @@ set -euo pipefail
 #              uses separate ports, OpenViking config/data, logs, and result dir.
 #   --enable-agent-evolution   Enable Experience/DAG learning for the selected slot account.
 #   --auto-commit   Commit all Git-visible pending changes before restarting services.
+# Passing --resume-from RUN_DIR (a train/eval arg) keeps the OpenViking data dir on restart.
 # Tau2 response language follows the task policy and conversation, independently of
 # OpenViking memory extraction language.
 
@@ -25,6 +26,7 @@ AUTO_COMMIT=false
 
 SLOT="${TAU2_TRAIN_SLOT:-0}"
 ENABLE_AGENT_EVOLUTION="${TAU2_ENABLE_AGENT_EVOLUTION:-0}"
+KEEP_DATA=0
 declare -a TRAIN_CLI_ARGS=()
 
 usage() {
@@ -49,6 +51,9 @@ Launcher options:
             Persist Agent Evolution enabled for the selected account after OpenViking starts.
 
 All remaining args are passed to benchmark/tau2/train/run_batch_train_eval.sh.
+  --resume-from RUN_DIR
+            Resume an interrupted run in place; services restart but the OpenViking data dir
+            is kept (not wiped). Without it the data dir is wiped as before.
   --python-edit-mode overwrite|sed|edit
             Override this run's editor; omit to use memory.python_edit_mode (default: overwrite).
             This is a request override and does not rewrite ov.conf.
@@ -83,12 +88,23 @@ parse_launcher_args() {
         ENABLE_AGENT_EVOLUTION=1
         shift 1
         ;;
+      --resume-from|--resume-from=*)
+        # Resuming continues on the live data; never wipe it.
+        KEEP_DATA=1
+        TRAIN_CLI_ARGS+=("$1")
+        shift 1
+        ;;
       -h|--help)
         usage
         exit 0
         ;;
       --)
         shift
+        for arg in "$@"; do
+          if [[ "${arg}" == --resume-from || "${arg}" == --resume-from=* ]]; then
+            KEEP_DATA=1
+          fi
+        done
         TRAIN_CLI_ARGS+=("$@")
         break
         ;;
@@ -136,7 +152,7 @@ OPENVIKING_BOT_PORT="${OPENVIKING_BOT_PORT:-${DEFAULT_OPENVIKING_BOT_PORT}}"
 TAU2_SERVICE_HOST="${TAU2_SERVICE_HOST:-127.0.0.1}"
 TAU2_SERVICE_PORT="${TAU2_SERVICE_PORT:-${DEFAULT_TAU2_SERVICE_PORT}}"
 TAU2_ROLLOUT_BACKEND="${TAU2_ROLLOUT_BACKEND:-vikingbot}"
-TAU2_MAX_ROLLOUT_CONCURRENCY="${TAU2_MAX_ROLLOUT_CONCURRENCY:-150}"
+TAU2_MAX_ROLLOUT_CONCURRENCY="${TAU2_MAX_ROLLOUT_CONCURRENCY:-100}"
 TAU2_ROLLOUT_THREAD_WORKERS="${TAU2_ROLLOUT_THREAD_WORKERS:-${TAU2_MAX_ROLLOUT_CONCURRENCY}}"
 WAIT_TIMEOUT_SECONDS="${WAIT_TIMEOUT_SECONDS:-180}"
 RESULT_DIR_NAME="${RESULT_DIR_NAME:-${DEFAULT_RESULT_DIR_NAME}}"
@@ -329,7 +345,7 @@ start_openviking_server() {
   log "slot=${SLOT} result_dir=result/tau2/${RESULT_DIR_NAME}"
   log "slot root: ${SLOT_ROOT}"
   log "OpenViking config: ${OPENVIKING_CONFIG_FILE}"
-  log "OpenViking data: ${OPENVIKING_DATA_DIR}"
+  log "OpenViking data: ${OPENVIKING_DATA_DIR} keep_data=${KEEP_DATA}"
   log "restarting OpenViking server on port ${OPENVIKING_PORT}, bot port ${OPENVIKING_BOT_PORT}"
   log "OpenViking log: ${OPENVIKING_LOG}"
   : > "${OPENVIKING_LOG}"
@@ -339,6 +355,7 @@ start_openviking_server() {
   (
     cd "${REPO_ROOT}"
     export OPENVIKING_CONFIG_FILE
+    export OPENVIKING_RESTART_KEEP_DATA="${KEEP_DATA}"
     exec bot/scripts/restart_openviking_server.sh \
       --port "${OPENVIKING_PORT}" \
       --bot-port "${OPENVIKING_BOT_PORT}" \

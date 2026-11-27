@@ -124,16 +124,20 @@ async def test_auto_advice_reaches_model_for_each_user_turn_without_skills_or_ma
     delivery_recording_order = []
 
     async def search(query, messages, index, trigger):
-        if trigger == "before_action":
-            return None  # No new guidance at the final done checkpoint.
+        if trigger != "user_message":
+            return None  # Reply/done checkpoints add no guidance in this user-turn test.
         if status == "advice" and returned_notes:
             assert returned_notes[-1] in delivery_recording_order
         note = _note(status, len(returned_notes))
         returned_notes.append(note)
         return note
 
+    async def record_injected(note, *, captured_message):
+        assert captured_message["content"] == note
+        delivery_recording_order.append(note)
+
     runtime._search = AsyncMock(side_effect=search)
-    runtime.record_injected = AsyncMock(side_effect=delivery_recording_order.append)
+    runtime.record_injected = AsyncMock(side_effect=record_injected)
     monkeypatch.setattr(runtime_module, "Tau2DagExperienceRuntime", lambda **kwargs: runtime)
 
     skill = tmp_path / "skills/unwanted/SKILL.md"
@@ -202,7 +206,7 @@ async def test_auto_advice_reaches_model_for_each_user_turn_without_skills_or_ma
                         )
                     ],
                 )
-            assert runtime._search.await_count == 3
+            assert sum(c.args[3] == "user_message" for c in runtime._search.await_args_list) == 3
             return LLMResponse(content=None, tool_calls=[ToolCallRequest("end", "done", {}, 0)])
 
     imports = module._vikingbot_imports()
@@ -247,10 +251,20 @@ async def test_auto_advice_reaches_model_for_each_user_turn_without_skills_or_ma
         keep_default_tools=True,
         initial_llm_request=captured,
     )
-    assert runtime._search.await_count == 4
-    assert [c.args[3] for c in runtime._search.await_args_list] == ["user_message"] * 3 + [
-        "before_action"
-    ]
+    reply_trigger = "before_reply" if reply_kind == "plain" else "before_action"
+    expected_triggers = (
+        ["user_message", "before_action", "user_message", "user_message", "before_action"]
+        if reply_kind == "batch"
+        else [
+            "user_message",
+            reply_trigger,
+            "user_message",
+            reply_trigger,
+            "user_message",
+            "before_action",
+        ]
+    )
+    assert [c.args[3] for c in runtime._search.await_args_list] == expected_triggers
     assert len(result[6]) == (3 if status == "advice" else 0)
     assert runtime.record_injected.await_count == (3 if status == "advice" else 0)
     assert bool(result[5]) == (status == "advice")
@@ -308,7 +322,11 @@ def test_reports_count_automatic_recalls_separately_from_model_tool_calls():
             messages=[],
             policy_snapshot_id="snapshot",
             metadata={
-                "advice_recalls": [{"status": "no_match"}, {"status": "advice"}],
+                "advice_recalls": [
+                    {"status": "no_match"},
+                    {"status": "advice"},
+                    {"status": "unavailable"},
+                ],
                 "memory": "actual advice",
                 "tools_used": [],
             },
@@ -323,8 +341,12 @@ def test_reports_count_automatic_recalls_separately_from_model_tool_calls():
     summary = PipelineReportBuilder().memory_usage_from_analyses(
         [SimpleNamespace(metadata={"rollout": rollout}) for rollout in rollouts]
     )
-    assert summary["advice_recall_total"] == 2
+    assert summary["advice_recall_total"] == 3
     assert summary["advice_recall_rollout_count"] == 1
+    # Decider failures are surfaced instead of silently dropping guidance.
+    assert summary["advice_recall_status_counts"] == {"no_match": 1, "advice": 1, "unavailable": 1}
+    assert summary["advice_recall_unavailable_total"] == 1
+    assert summary["advice_recall_unavailable_rollout_count"] == 1
     assert summary["memory_context_count"] == 1
     assert summary["memory_tool_call_total"] == 0
 

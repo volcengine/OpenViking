@@ -21,6 +21,14 @@ content_template: |-
   {{ record | to_yaml }}
   ```
 
+  {% if experience_execution -%}
+  # Experience Execution
+
+  ```json
+  {{ {"trajectory_name": trajectory_name, "experience_execution": experience_execution} | tojson(indent=2) }}
+  ```
+
+  {% endif -%}
   # Session Context
 
   {{ context_rules }}
@@ -105,7 +113,15 @@ fields:
     type: string
     init_value: "[]"
     description: |
-      Use one YAML list for external results and context-based assessments.
+      Use one JSON array for external results and context-based assessments.
+      Evaluation checks are not an execution trace. In reference-action matching reports,
+      action_checks[].action represents a reference/expected action, and action_match reports
+      whether it was matched; do not describe the listed arguments as observed execution.
+      communicate_checks[].info is required information, not a message the agent already sent.
+      Actual calls, arguments and utterances must come from source_steps.
+      Copy only the externally reported ID and judgment values exactly. Summarize the relevant
+      evidence in concise prose. Never paste raw evaluator JSON or whole feedback/evidence arrays
+      into the evidence string; they remain available in the input and need not be duplicated.
       For each external_evaluation.criterion_results entry with a reported passed or score,
       copy criterion_name verbatim as id and copy the reported passed/score unchanged,
       including false, zero and null. Use the external ID even when the Case uses another ID.
@@ -120,57 +136,99 @@ fields:
       description. Include score only when explicitly reported for that criterion.
       Preserve other relevant context-based assessments with their descriptions; do not duplicate
       or contradict externally reported judgments. Do not invent unsupported requirements.
-      Write evidence as a YAML block scalar (evidence: |) so quotes and multiple lines need
-      no JSON escaping. The server preserves model descriptions and fills missing descriptions
+      Use JSON string values for evidence, escaping internal quotes and newlines. Keep id,
+      passed, score and evidence as separate sibling keys; never mix YAML block scalars with JSON.
+      The server preserves model descriptions and fills missing descriptions
       from matching Case criteria; an unmatched ID does not discard the assessment.
       For context-based judgments, use null when evidence is insufficient or the criterion is
       inapplicable. Partial or empty results are allowed only when no reported external judgments
       are omitted. Malformed model-only entries are omitted without blocking the factual Trajectory;
       missing or changed external judgments require repair. Keep exactly one entry per external ID.
-      YAML example (use the external criterion's exact ID, judgment and score when provided):
-      - id: "criterion_id"
-        passed: false
-        score: 0.0
-        evidence: |
-          The tool updated the record before the user confirmed the change.
+      JSON example (use the external criterion's exact ID, judgment and score when provided):
+      [
+        {
+          "id": "criterion_id",
+          "passed": false,
+          "score": 0.0,
+          "evidence": "The tool updated the record before the user confirmed the change.\n"
+        }
+      ]
     merge_op: immutable
   - name: action_scores
     type: string
     init_value: '[]'
     description: |
-      Assess each injected action against the user's current valid goal, not the action's own demands.
-      Return a YAML list grouped by the supplied experience_uri. Each group has experience_uri
-      and actions; each action has its supplied slot_name, concise evidence, and score when supported.
-      Use each supplied Experience/slot pair exactly once. Do not emit id or A-number aliases.
-      A slot's instructions list contains the distinct texts actually injected for that slot;
-      assess their combined contribution once, not one score per text. Do not copy whole instructions
-      into action_scores. Never invent an Experience URI or slot_name.
-      Use 1 only when evidence links the action to an achieved user goal or a passed criterion.
-      Use -1 only when evidence links the action to a failed criterion or a blocked user goal.
-      If both positive and negative contributions are supported, use -1 and describe both.
-      For a mismatch, quote the clause that directed that choice, then give its effect.
-      Verify actual changes, not merely fields included in an update.
-      Check advice against policy and pre-action facts, not the advice's own rules.
-      For example, pending refunds do not make an existing available balance unusable.
-      If advice causes a valid option to be discarded or avoidable cost contrary to the user's goal,
-      count this negative contribution even when other causes also explain failure.
-      Compare feedback expectations with actual tool arguments.
-      Trace the specific mismatch or matched requirement to the adopted clause.
-      The assistant's claims are not independent evidence of validity.
-      If neither contribution is supported, omit score and explain why. Never output score 0 or null.
-      Use evidence: | for multiline text. With no injected actions, return [].
+      按用户合法目标评价提醒，不按提醒自己要求评价。评分单位是给定的 experience_uri + slot_name。
+      同一 slot 的多个指令文本合并判断一次；不同 Experience 的同名 slot 不混淆。
+      只返回给定目标，不能编造 URI、slot_name、id 或 A 编号。
+
+      先检查负向影响，再判断是否存在正向增量。对整条指令检查，不只看第一句：
+      1. 负分 -1：提醒的某个子句被采纳，导致合法选项被错误排除、不必要的额外成本、错误值、
+         未完成的要求或目标受阻。提醒中的正确部分不能抵消错误部分。
+         负向贡献不要求它是整题失败的唯一原因；缺少正分依据不等于缺少负分依据。
+         agent 忠实执行了提醒，不代表提醒正确。用户在错误事实前提下同意方案，也不证明该事实正确。
+      2. 在没有上述损害时，只有同时满足以下条件才给正分 1：
+         提醒在相关决定之前送达；增加了既有政策之外的具体信息、做法或处理顺序；
+         agent 采纳了这个增量；它帮助达成用户合法目标或通过相关评价项。
+      新增内容必须直接来自提醒原句，不是工具查到的新事实，也不是按政策算出的具体值。
+      将通用政策落实到当前用户、当前对象或当前数量，不等于提醒增加了决策方法。
+      只有原政策之外的决策区分、处理顺序或例外处理，才进入正向增量判断。
+      政策只说明某事不能做时，提醒补充的后续做法（先核验、给出合法替代、不直接升级或终止）属于政策之外的增量。
+         不要求 agent 明说受到了提醒，但不能编造未提供的无记忆对照。
+      3. 其他情况不写 score：只复述政策、相关决定已作出才送达、没有采纳、证据不足，
+         或结果与该提醒无关。只因“照做且成功”不能给正分。
+         一项已通过的独立目标可以有正向贡献，但必须通过上述增量检查，不能沿用整题奖励。
+         提醒自己额外要求的内容，不自动成为用户的新目标。正负贡献并存时取 -1，并说明两者。
+
+      依据链：实际送达时点 → 逐字原句 → 独立事实/政策 → 采纳的决定 → 具体影响。
+      逐字引用决定性的限制短句，保留“任何/所有/仅/不得”等范围和例外；
+      不要把过宽禁令改写成合理警告再评价。不得把 agent 的主张当成独立事实或既有政策。
+      核对政策原文的动作范围，不能用常识扩张；局部限制不自动作用于整个资源或整批任务。
+
+      外部评估里的比较目标不是实际执行：在参考动作匹配报告中，action_checks[].action 是期望动作，
+      action_match 只说明匹配结果；真实调用和参数只能从 source_steps 取。
+      先按操作及目标实体对齐参考与实际，再逐字段比较。其它字段相同就不能臆造其它参数错误；
+      匹配成功本身也不证明提醒有贡献，仍须核对送达、增量和实际影响。
+
+      数值要匹配对象、时点和范围。用户问的是哪一批对象、哪个时点，不能被提醒新增的筛选规则改写。
+      正确计算了错误范围的子集仍可能造成失败。遇到已报告的数值失败，先用原始值核算其所指目标，
+      不要未经核算就说它无关；按真正导致差异的子句归因，不按 slot 名字或共同词语归因。
+
+      先写 evidence 再写 score，二者必须一致。证据按六部分简短列出：
+      操作/政策：真实涉及的操作及适用的政策原句，不能用另一种操作的限制；
+      提醒原句：逐字引用决定评分的子句，保留完整限制对象、范围和例外；
+      参考要求：用户要求或外部检查的比较目标，没有提供则明说未提供；
+      实际轨迹：source_steps中的真实参数、选择或拒绝，并注明提醒是否先于相关决定；
+      精确差异：逐项写出外部检查未通过的项（未匹配动作的不同字段、未传达的数值），
+      用原始值核算每项缺少的对象或金额来自哪里；不能编造其它差异；
+      影响：该差异与提醒原句的证据联系，以及对合法目标的正向或负向作用。
+      复合提醒须逐段核对涉及的操作，不能只挑容易证明正确的部分；展开决定最终分数的那条因果链。
+      请按系统指定语言写新文本，引文保留原语言。
+      不写 score 表示未评分，不允许 score 为 0 或 null。
+      此字段用严格 JSON 数组字符串：每组含 experience_uri 和 actions；每个 action 含 slot_name、
+      evidence 和可选的数值 score。score 是 evidence 的同级字段，不得藏进 evidence 文本。
+      只引用短句，不复制全部提醒或工具记录；引用用「」标记，JSON 字符串内不得出现未转义的双引号或换行。
+      无已注入 action 时返回 []。
       Example (use the supplied Experience URI, slot names and actual evidence):
-      - experience_uri: "<supplied experience_uri>"
-        actions:
-        - slot_name: "verify_scope"
-          score: 1
-          evidence: |
-            The agent checked the suggested source and corrected the selected value to match the user's request.
-        - slot_name: "require_paid_step"
-          score: -1
-          evidence: |
-            The reminder made an unwanted paid step a prerequisite. The agent deferred the confirmed free operation; the user stopped without completion.
-        - slot_name: "unrelated_hint"
-          evidence: |
-            The reminder did not apply. The agent ignored it and no effect on the task was observed.
+      [
+        {
+          "experience_uri": "<supplied experience_uri>",
+          "actions": [
+            {
+              "slot_name": "verify_scope",
+              "evidence": "时点：在决定前。增量：提醒指出政策未要求的额外来源核对。采纳：agent 核对后纠正了选择值。后果：纠正值满足用户要求。",
+              "score": 1
+            },
+            {
+              "slot_name": "require_paid_step",
+              "evidence": "时点：在操作前。原句增加了不必要的付费前置要求，政策并未要求。agent 因此推迟已确认的免费操作，用户目标受阻。",
+              "score": -1
+            },
+            {
+              "slot_name": "policy_only",
+              "evidence": "提醒及时到达，但只重复已有政策要求的检查。工具返回当前对象的属性，agent 按原政策算出正确结果；这些具体事实和结果不是提醒提供的新内容，未证明额外贡献。"
+            }
+          ]
+        }
+      ]
     merge_op: immutable

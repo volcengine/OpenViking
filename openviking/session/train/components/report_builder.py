@@ -274,6 +274,10 @@ class PipelineReportBuilder:
         memory_tool_call_total = 0
         advice_recall_total = 0
         advice_recall_rollout_count = 0
+        # "unavailable" = the DAG decision/search failed (e.g. decider 429), so that
+        # turn silently ran without Experience guidance.
+        advice_recall_status_counts: dict[str, int] = {}
+        advice_recall_unavailable_rollout_count = 0
         for rollout in rollouts:
             metadata = rollout.metadata or {}
             if str(metadata.get("memory") or "").strip():
@@ -282,6 +286,11 @@ class PipelineReportBuilder:
             if recalls:
                 advice_recall_rollout_count += 1
                 advice_recall_total += len(recalls)
+            statuses = [str(recall.get("status") or "unknown") for recall in recalls]
+            for status in statuses:
+                advice_recall_status_counts[status] = advice_recall_status_counts.get(status, 0) + 1
+            if "unavailable" in statuses:
+                advice_recall_unavailable_rollout_count += 1
             tool_call_count = self.memory_tool_call_count(metadata.get("tools_used"))
             if tool_call_count:
                 memory_tool_call_rollout_count += 1
@@ -298,6 +307,9 @@ class PipelineReportBuilder:
             "memory_tool_call_total": memory_tool_call_total,
             "advice_recall_rollout_count": advice_recall_rollout_count,
             "advice_recall_total": advice_recall_total,
+            "advice_recall_status_counts": advice_recall_status_counts,
+            "advice_recall_unavailable_total": advice_recall_status_counts.get("unavailable", 0),
+            "advice_recall_unavailable_rollout_count": advice_recall_unavailable_rollout_count,
         }
 
     def memory_tool_call_count(self, tools_used: Any) -> int:

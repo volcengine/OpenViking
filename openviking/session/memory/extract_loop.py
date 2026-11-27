@@ -116,6 +116,10 @@ def _preview_text(content: str, *, limit: int = 240) -> str:
     return text[: limit - 3] + "..."
 
 
+TRAJECTORY_EXPERIENCE_TYPES = frozenset({"trajectories", "experiences"})
+TRAJECTORY_EXPERIENCE_REASONING_EFFORT = "medium"
+
+
 class ExtractLoop:
     """
     Simplified ReAct orchestrator for memory updates.
@@ -139,6 +143,7 @@ class ExtractLoop:
         thinking: bool = False,
         max_output_tokens: Optional[int] = None,
         python_edit_mode: str | None = None,
+        prompt_cache_key: Optional[str] = None,
     ):
         """
         Initialize the ExtractLoop.
@@ -157,6 +162,8 @@ class ExtractLoop:
                 configured vlm.max_tokens is used, falling back to a value large enough for
                 full memory rewrites so providers do not apply a small server-side default
                 (e.g. Ark's 4096) and truncate the program mid-string.
+            prompt_cache_key: Optional provider prefix-cache routing key shared by calls
+                of the same extraction kind; None sends no key.
         """
         self.vlm = vlm
         self.viking_fs = viking_fs or get_viking_fs()
@@ -168,6 +175,7 @@ class ExtractLoop:
         if python_edit_mode is not None and python_edit_mode not in ("overwrite", "sed", "edit"):
             raise ValueError("python_edit_mode must be overwrite, sed or edit")
         self.python_edit_mode = python_edit_mode
+        self.prompt_cache_key = prompt_cache_key
         self.max_output_tokens = max_output_tokens
         # Resolved in run() via _resolve_effective_max_output_tokens(); default to
         # the extraction floor so a direct _call_llm() before run() stays safe.
@@ -1279,6 +1287,16 @@ class ExtractLoop:
             binding_index = self._output_protocol.render_binding_index()
             if binding_index:
                 request_messages = [*messages, {"role": "user", "content": binding_index}]
+        depth = {}
+        schemas = getattr(getattr(self, "_output_context", None), "schemas", ())
+        if (
+            self.thinking
+            and schemas
+            and {s.memory_type for s in schemas} <= TRAJECTORY_EXPERIENCE_TYPES
+        ):
+            # Trajectory/Experience extraction thinks at a fixed medium depth; others unchanged.
+            depth["reasoning_effort"] = TRAJECTORY_EXPERIENCE_REASONING_EFFORT
+        cache_routing = {"prompt_cache_key": self.prompt_cache_key} if self.prompt_cache_key else {}
         with bind_telemetry_stage("memory_extract"):
             response = await self.vlm.get_completion_async(
                 messages=request_messages,
@@ -1286,6 +1304,8 @@ class ExtractLoop:
                 tool_choice=tool_choice,
                 thinking=self.thinking,
                 max_tokens=self._effective_max_output_tokens,
+                **depth,
+                **cache_routing,
             )
         self._last_llm_failure_kind = None
         self._last_llm_failure_content = ""

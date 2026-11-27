@@ -40,11 +40,13 @@ class Tau2UserSimulatorInitializationError(Tau2UserSimulatorError):
 _GYM_INITIAL_OBSERVATION_TIMEOUT_SECONDS = 120.0
 _GYM_INITIAL_OBSERVATION_POLL_SECONDS = 0.01
 _TAU2_DONE_RULE = (
-    "Finish only after the user conversation has ended or transfer_to_human_agents has succeeded. "
-    "After completing operations, report the results via communicate_with_user and handle the "
-    "user's follow-up requests. After a successful transfer, send the final handoff notice via "
-    "communicate_with_user; no further user reply is needed. Otherwise, do not call done while "
-    "the user conversation is still active."
+    "A user ###STOP### closes the user dialogue, not the task. Do not contact the user "
+    "again or assume any new confirmation after STOP. Complete only actions already "
+    "authorized under the policy, then call done. While the dialogue remains open, "
+    "report results through communicate_with_user and handle the user's follow-up requests; "
+    "do not call done prematurely. After a successful transfer_to_human_agents, send "
+    "the final handoff notice through communicate_with_user; no further user reply is needed. "
+    "After done, do not call more tools or emit extra ending content."
 )
 
 _TAU2_RUNTIME_MODULES = (
@@ -94,6 +96,25 @@ def _tau2_reasoning_only_diagnostics(response: Any) -> dict[str, Any] | None:
     }
 
 
+def _tau2_empty_user_reply_diagnostics(response: Any) -> dict[str, Any] | None:
+    """Identify a user reply Tau2 would reject; reports metadata only, never model text."""
+    if (
+        (getattr(response, "content", None) or "").strip()
+        or (getattr(response, "audio_content", None) or "").strip()
+        or getattr(response, "tool_calls", None)
+    ):
+        return None
+    raw = getattr(response, "raw_data", None) or {}
+    choice = (raw.get("choices") or [{}])[0]
+    return {
+        "reason": "empty_user_message",
+        "response_id": raw.get("id"),
+        "finish_reason": choice.get("finish_reason"),
+        "refusal": bool((choice.get("message") or {}).get("refusal")),
+        "usage": raw.get("usage"),
+    }
+
+
 def _wrap_tau2_generate_with_rate_limit_retry(generate: Callable[..., Any]) -> Callable[..., Any]:
     if getattr(generate, "_openviking_tau2_rate_limit_retry", False):
         return generate
@@ -139,6 +160,9 @@ def _wrap_tau2_generate_with_rate_limit_retry(generate: Callable[..., Any]) -> C
                 continue
 
             diagnostics = _tau2_reasoning_only_diagnostics(response)
+            if user_call and not initial_user_turn and diagnostics is None:
+                # Tau2 turns an empty reply into an invalid UserMessage that ends the rollout.
+                diagnostics = _tau2_empty_user_reply_diagnostics(response)
             if initial_user_turn:
                 text = (response.content or "").strip()
                 marker = _tau2_user_stop_marker(text)
@@ -172,11 +196,19 @@ def _wrap_tau2_generate_with_rate_limit_retry(generate: Callable[..., Any]) -> C
                 return response
             invalid_outputs += 1
             detail = json.dumps(diagnostics, ensure_ascii=False)
-            tracer.info(f"tau2 invalid model output attempt={invalid_outputs} diagnostics={detail}")
+            tracer.info(
+                f"tau2 invalid model output attempt={invalid_outputs} diagnostics={detail}",
+                console=True,
+            )
             if invalid_outputs >= max_outputs:
                 if initial_user_turn:
                     error = Tau2UserSimulatorInitializationError(
                         "tau2 user simulator produced no valid opening message "
+                        f"after {invalid_outputs} attempts; diagnostics={detail}"
+                    )
+                elif diagnostics.get("reason") == "empty_user_message":
+                    error = Tau2UserSimulatorError(
+                        "tau2 user simulator produced no reply content "
                         f"after {invalid_outputs} attempts; diagnostics={detail}"
                     )
                 else:
@@ -195,15 +227,11 @@ def _wrap_tau2_generate_with_rate_limit_retry(generate: Callable[..., Any]) -> C
 
 
 def _tau2_user_stop_marker(text: str | None) -> str | None:
-    """Only a standalone marker is a control signal; mixed text remains ordinary dialogue."""
+    """Recognize control-only replies for startup validation and agent-side termination."""
     from tau2.user.user_simulator import OUT_OF_SCOPE, STOP, TRANSFER
 
     text = (text or "").strip()
     return text if text in (STOP, TRANSFER, OUT_OF_SCOPE) else None
-
-
-def _tau2_user_is_stop(cls: Any, message: Any) -> bool:
-    return not message.is_tool_call() and _tau2_user_stop_marker(message.content) is not None
 
 
 def _tau2_gym_agent_is_stop(cls: Any, message: Any) -> bool:
@@ -213,7 +241,7 @@ def _tau2_gym_agent_is_stop(cls: Any, message: Any) -> bool:
 
 
 def _install_tau2_litellm_rate_limit_retry() -> None:
-    """Install Tau2 model retries and consistent standalone-marker termination.
+    """Install model retries and exact agent-side control markers.
 
     AgentGymEnv's user simulator and orchestrator call tau2.utils.llm_utils.generate
     through synchronous module globals imported with ``from ... import generate``.
@@ -251,9 +279,8 @@ def _install_tau2_litellm_rate_limit_retry() -> None:
             or getattr(module_generate, "_openviking_tau2_rate_limit_retry", False)
         ):
             module.generate = wrapped
-        if module_name == "tau2.user.user_simulator":
-            module.UserSimulator.is_stop = classmethod(_tau2_user_is_stop)
-        elif module_name == "tau2.gym.gym_agent":
+        # User STOP semantics belong to Tau's deferred-stop state machine.
+        if module_name == "tau2.gym.gym_agent":
             module.GymAgent.is_stop = classmethod(_tau2_gym_agent_is_stop)
 
 
@@ -379,7 +406,16 @@ class Tau2BenchEnv:
     def tool_call(self, tool_name: str, arguments: dict) -> str:
         response = self._impl.tool_call(tool_name, arguments)
         self.terminated = self._impl.terminated
+        if self.terminated and not response:
+            return "Task Terminated"
         return response
+
+    def close(self, *, termination_reason: str = "max_steps") -> None:
+        """Finalize a simulation when its external agent loop exits."""
+        if isinstance(self._impl, _GymTau2BenchEnv):
+            self._impl.env.close(termination_reason=termination_reason)
+        self._impl.terminated = True
+        self.terminated = True
 
     def append_agent_message(self, content: str) -> None:
         append_message = getattr(self._impl, "append_agent_message", None)
@@ -409,11 +445,28 @@ class _GymTau2BenchEnv:
 
         _install_tau2_litellm_rate_limit_retry()
         _install_tau2_litellm_unknown_cost_suppression()
+        raw_user_args = os.getenv("TAU2_USER_LLM_ARGS")
+        user_args = (
+            json.loads(raw_user_args)
+            if raw_user_args
+            else _tau2_llm_args_with_thinking(DEFAULT_LLM_ARGS_USER or {}, enabled=True)
+        )
+        if not isinstance(user_args, dict):
+            raise ValueError("TAU2_USER_LLM_ARGS must be a JSON object")
+        user_llm = os.getenv("TAU2_USER_LLM") or DEFAULT_TAU2_USER_LLM
+        if user_llm.startswith("openai/"):
+            # One env instance is one rollout; a stable key routes its growing dialogue to
+            # one Ark prefix cache. Other LiteLLM providers may reject unknown body fields.
+            user_args = {**user_args, "extra_body": dict(user_args.get("extra_body") or {})}
+            user_args["extra_body"].setdefault(
+                "prompt_cache_key", f"tau2-user:{domain}:{task_id}:{uuid4().hex[:12]}"
+            )
         self.env = AgentGymEnv(
             domain=domain,
             task_id=task_id,
-            user_llm=os.getenv("TAU2_USER_LLM") or DEFAULT_TAU2_USER_LLM,
-            user_llm_args=_tau2_llm_args_with_thinking(DEFAULT_LLM_ARGS_USER or {}, enabled=True),
+            user_llm=user_llm,
+            user_llm_args=user_args,
+            defer_user_stop=True,
         )
         self.terminated = False
         self._handoff_pending = False
@@ -474,9 +527,13 @@ class _GymTau2BenchEnv:
     def tool_call(self, tool_name: str, arguments: dict) -> str:
         if self.terminated:
             return "Task Terminated"
-        if tool_name == "done" and not self._handoff_pending:
-            # A normal write result is not a finished conversation. A successful handoff
-            # permits Gym's native done path even if the user never emits a stop marker.
+        if (
+            tool_name == "done"
+            and not self._handoff_pending
+            and not self.env._orchestrator.user_dialogue_closed
+        ):
+            # STOP closes dialogue without ending the task. Once closed, done may
+            # finalize authorized work; an ordinary write alone is not completion.
             return f"Error: USER_CONVERSATION_ACTIVE. {_TAU2_DONE_RULE}"
 
         if tool_name == CommunicateWithUser.name:
@@ -638,7 +695,7 @@ class _NativeTau2BenchEnv:
         from tau2.registry import registry
 
         self._evaluate_simulation = evaluate_simulation
-        self._evaluation_type = EvaluationType.ALL
+        self._evaluation_type = EvaluationType.ALL_WITH_NL_ASSERTIONS
         self.env = registry.get_env_constructor(self.domain)()
         tasks = registry.get_tasks_loader(self.domain)()
         task_by_id = {str(task.id): task for task in tasks}

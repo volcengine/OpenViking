@@ -7,6 +7,8 @@ import pytest
 from openviking.message import Message, TextPart
 from openviking.session.memory.dataclass import ResolvedOperation, ResolvedOperations
 from openviking.session.memory.experience.trajectory_context import (
+    SOURCE_ITEM_MAX_CHARS,
+    SOURCE_TEXT_BUDGET,
     SYSTEM_STEP_MAX_CHARS,
     AgentTrajectoryContextProvider,
     TrajectoryTarget,
@@ -214,7 +216,8 @@ def test_system_rules_keep_larger_budget_independent_of_record_count(role, prefi
 
     assert 16_384 < len(rules) < SYSTEM_STEP_MAX_CHARS
     assert steps[0] == {"type": role, "content": rules}
-    assert all(len(step["content"]) <= 64_000 // len(messages) for step in steps[1:])
+    assert sum(len(step["content"]) for step in steps[1:]) <= SOURCE_TEXT_BUDGET
+    assert all(len(step["content"]) <= SOURCE_ITEM_MAX_CHARS for step in steps[1:])
     assert messages[0].content == rules
 
 
@@ -472,3 +475,201 @@ async def test_named_reminders_reach_extraction_with_copy_header_guidance():
     assert "Do not translate or invent advice names" in instruction
     payload = json.loads((await provider.prefetch())[0]["content"])
     assert payload["source_steps"] == [{"type": "experience_reminder", "content": note}]
+
+
+def test_trajectory_sdk_example_is_valid_python_with_one_call_close():
+    import ast
+
+    provider = AgentTrajectoryContextProvider(
+        messages=[], source_steps=[], targets=[TrajectoryTarget(case={"name": "case"})]
+    )
+    instruction = provider.instruction()
+    example = instruction.split("Use:\n", 1)[1].split("\nthen sdk.commit().", 1)[0]
+    parsed = ast.parse(example)
+    assert len(parsed.body) == 1
+    call = parsed.body[0].value
+    assert isinstance(call, ast.Call)
+    assert call.func.attr == "create_trajectories"
+    assert {kw.arg for kw in call.keywords} == {
+        "case_name",
+        "context_rules",
+        "steps",
+        "evaluation_criteria",
+        "action_scores",
+    }
+    assert "exactly one right parenthesis" in instruction
+    assert instruction.index("action_scores=r") < instruction.index("context_rules=")
+    assert "Evaluate action feedback before writing the factual trajectory" in instruction
+
+
+def test_feedback_prompt_requires_timing_policy_delta_and_scoped_contribution():
+    from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
+
+    schema = MemoryTypeRegistry().get("trajectories")
+    text = " ".join(next(f.description for f in schema.fields if f.name == "action_scores").split())
+    for rule in (
+        "严格 JSON 数组字符串",
+        "score 是 evidence 的同级字段",
+        "先写 evidence 再写 score",
+        "证据按六部分简短列出",
+        "操作/政策：真实涉及的操作",
+        "参考要求：用户要求或外部检查的比较目标",
+        "实际轨迹：source_steps中的真实参数",
+        "精确差异：逐项写出外部检查未通过的项",
+        "先检查负向影响，再判断是否存在正向增量",
+        "提醒在相关决定之前送达",
+        "新增内容必须直接来自提醒原句",
+        "action_checks[].action 是期望动作",
+        "真实调用和参数只能从 source_steps 取",
+        "先按操作及目标实体对齐参考与实际",
+        "不是工具查到的新事实，也不是按政策算出的具体值",
+        "不等于提醒增加了决策方法",
+        "不能编造未提供的无记忆对照",
+        "一项已通过的独立目标可以有正向贡献",
+        "数值要匹配对象、时点和范围",
+        "政策之外的增量",
+        "局部限制不自动作用于整个资源或整批任务",
+    ):
+        assert rule in text
+    for leaked_identifier in (
+        "tau2_train_",
+        "TRAIN18",
+        "warn_exclude_completed",
+        "1628",
+        "708",
+        "129",
+        "567",
+        "173",
+    ):
+        assert leaked_identifier not in text
+
+
+def test_feedback_json_examples_keep_scores_outside_evidence():
+    from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
+
+    schema = MemoryTypeRegistry().get("trajectories")
+    description = next(f.description for f in schema.fields if f.name == "action_scores")
+    examples = json.loads(
+        description.split(
+            "Example (use the supplied Experience URI, slot names and actual evidence):", 1
+        )[1]
+    )
+    actions = examples[0]["actions"]
+    assert [action.get("score") for action in actions] == [1, -1, None]
+    assert all("score:" not in action["evidence"] for action in actions)
+    assert all(isinstance(action["evidence"], str) for action in actions)
+
+
+@pytest.mark.asyncio
+async def test_feedback_final_instruction_follows_unchanged_source_payload():
+    source_steps = [
+        {"type": "user", "content": "Recorded conversation, not evaluator instructions."}
+    ]
+    provider = AgentTrajectoryContextProvider(
+        messages=[], source_steps=source_steps, targets=[TrajectoryTarget(case={"name": "case"})]
+    )
+    messages = await provider.prefetch()
+    assert len(messages) == 2
+    payload = json.loads(messages[0]["content"])
+    assert set(payload) == {"cases", "source_steps"}
+    assert payload["source_steps"] == source_steps
+    assert messages[1]["role"] == "user"
+    assert "逐字引用" in messages[1]["content"]
+    assert "证据与 score 必须一致" in messages[1]["content"]
+    assert "规定的 SDK 程序" in messages[1]["content"]
+    assert "Recorded conversation" not in messages[1]["content"]
+
+
+def test_external_evaluation_json_example_preserves_false_and_zero():
+    from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
+
+    schema = MemoryTypeRegistry().get("trajectories")
+    description = next(f.description for f in schema.fields if f.name == "evaluation_criteria")
+    marker = (
+        "JSON example (use the external criterion's exact ID, judgment and score when provided):"
+    )
+    example = json.loads(description.split(marker, 1)[1])
+    assert example[0]["id"] == "criterion_id"
+    assert example[0]["passed"] is False
+    assert example[0]["score"] == 0.0
+    assert isinstance(example[0]["evidence"], str)
+    assert "evidence: |" not in description
+    assert "Keep exactly one entry per external ID" in description
+
+
+def test_external_checks_are_not_presented_as_executed_actions():
+    from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
+
+    schema = MemoryTypeRegistry().get("trajectories")
+    description = " ".join(
+        next(f.description for f in schema.fields if f.name == "evaluation_criteria").split()
+    )
+    assert "Evaluation checks are not an execution trace" in description
+    assert "Never paste raw evaluator JSON or whole feedback/evidence arrays" in description
+    assert "action_checks[].action represents a reference/expected action" in description
+    assert "communicate_checks[].info is required information" in description
+    assert "Actual calls, arguments and utterances must come from source_steps" in description
+
+
+def test_short_records_release_budget_for_complete_tool_arguments_and_results():
+    from openviking.message import ToolPart
+
+    args = {"record_id": "example", "details": "a" * 500}
+    output = json.dumps({"result": "b" * 5_000})
+    messages = [message("ok") for _ in range(200)] + [
+        Message(
+            id="tool",
+            role="assistant",
+            parts=[
+                ToolPart(
+                    tool_id="call",
+                    tool_name="write_record",
+                    tool_input=args,
+                    tool_output=output,
+                    tool_status="completed",
+                )
+            ],
+        )
+    ]
+    source = trajectory_source_steps(messages)
+    assert len(source) == len(messages)
+    record = json.loads(source[-1]["content"])
+    assert record["tool_input"] == args
+    assert record["tool_output"] == output
+    assert record["tool_status"] == "completed"
+    assert sum(len(step["content"]) for step in source) <= SOURCE_TEXT_BUDGET
+
+
+def test_shared_source_budget_keeps_all_record_identities_and_endpoints():
+    messages = [message(f"start-{i} " + "x" * 4_000 + f" end-{i}") for i in range(100)]
+    source = trajectory_source_steps(messages)
+    assert len(source) == len(messages)
+    assert sum(len(step["content"]) for step in source) <= SOURCE_TEXT_BUDGET
+    for i, step in enumerate(source):
+        assert step["type"] == "user"
+        assert step["content"].startswith(f"start-{i} ")
+        assert step["content"].endswith(f" end-{i}")
+        assert len(step["content"]) <= SOURCE_ITEM_MAX_CHARS
+
+
+def test_source_metadata_that_cannot_fit_is_not_silently_dropped():
+    from openviking.message import ToolPart
+
+    messages = [
+        Message(
+            id=str(i),
+            role="assistant",
+            parts=[
+                ToolPart(
+                    tool_id=str(i),
+                    tool_name="long_name_" + "x" * 500,
+                    tool_input={},
+                    tool_output="",
+                    tool_status="completed",
+                )
+            ],
+        )
+        for i in range(150)
+    ]
+    with pytest.raises(ValueError, match="source metadata exceeds"):
+        trajectory_source_steps(messages)

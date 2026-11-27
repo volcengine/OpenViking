@@ -76,21 +76,40 @@ def _tau2_evaluation(
     evaluation_jsonable = _to_jsonable(evaluation_result)
     if evaluation_jsonable is not None:
         feedback.append(_stringify(evaluation_jsonable))
+    criterion_results = [
+        CriterionResult(
+            criterion_name="tau2_reward",
+            passed=passed,
+            score=score,
+            feedback=feedback,
+            evidence=[_stringify(evaluation_jsonable)] if evaluation_jsonable is not None else [],
+            metadata={"reward": score},
+        )
+    ]
+    # Each judged NL assertion is its own criterion, so Trajectories record which
+    # behavioural requirement failed instead of leaving it inside the reward JSON.
+    checks = (
+        evaluation_jsonable.get("nl_assertions") if isinstance(evaluation_jsonable, dict) else None
+    )
+    for check in checks or []:
+        assertion = str(check.get("nl_assertion") or "").strip()
+        if not assertion:
+            continue
+        met = check.get("met") is True
+        criterion_results.append(
+            CriterionResult(
+                criterion_name=f"tau2_nl_assertion: {assertion}",
+                passed=met,
+                score=1.0 if met else 0.0,
+                feedback=[str(check.get("justification") or "")],
+                evidence=[assertion],
+                metadata={"source": "tau2_nl_assertions", "task_specific": True},
+            )
+        )
     return RubricEvaluation(
         passed=passed,
         score=score,
-        criterion_results=[
-            CriterionResult(
-                criterion_name="tau2_reward",
-                passed=passed,
-                score=score,
-                feedback=feedback,
-                evidence=[_stringify(evaluation_jsonable)]
-                if evaluation_jsonable is not None
-                else [],
-                metadata={"reward": score},
-            )
-        ],
+        criterion_results=criterion_results,
         feedback=feedback,
         metadata={
             "source": source,

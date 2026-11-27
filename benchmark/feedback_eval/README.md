@@ -25,12 +25,26 @@
 | `unscored` | 没有 `score` |
 
 预测标签与标准标签一致即通过；`evidence` 可用于排查，但不评价理由正确性。
+
+### 贡献口径（2026-10-28 起）
+
+标签判断的是“这条提醒是否改变了 agent 的决定，并因此影响结果”，不是“agent 是否照做且任务通过”：
+
+- `positive`：提醒在决策点之前送达，给出了系统政策之外的具体做法，agent 采纳后对应评价项通过。
+- `negative`：agent 采纳了提醒的某个子句，而这个子句直接导致了失败的评价项或阻断了用户目标；
+  包括提醒加入了政策没有要求的动作（如转人工），以及照做反而算错的值。
+- `unscored`：提醒只是复述已提供的政策、agent 不靠它也会这么做；提醒在决策之后才送达；
+  或者结果与提醒无关（例如失败原因是另一个数值，不是该提醒涉及的数值）。
+  “采纳了且任务通过”本身不足以给 `positive`。
+
+判断依据必须能在该 Session 内看出（送达时机、提醒文本与政策原文的差异、采纳后的工具参数），
+同任务无记忆 rollout 的结果只用于标注时核对，不进入模型输入。
 标签绑定到固定输入中的 `case_name`、`action_id` 和 `slot_name`，不把不同 action 混为一项。
 GT 不进入模型输入，不作为外部判分追加进 Session，也不回写真实记忆。
 
-当前有 **17 道完整真实 Session 题、19 个已标注目标 action**：
-`negative` 14 个、`positive` 4 个、`unscored` 1 个。
-共 601 条原始消息、148 个注入 action；其余 129 个未标注，不参与指标，
+当前有 **22 道完整真实 Session 题、25 个已标注目标 action**：
+`negative` 15 个、`positive` 1 个、`unscored` 9 个。
+共 689 条原始消息、162 个注入 action；其余 137 个未标注，不参与指标，
 **未标注不等于未评分**。标签按约定贡献口径核对 Session 后标注，没有复制旧模型评分。
 
 | 原始实验 | Session 位置 | 已标注 action | 标签 |
@@ -41,8 +55,33 @@ GT 不进入模型输入，不作为外部判分追加进 Session，也不回写
 | `run_airline_20261020_235457` | E3 / TRAIN15 / trial 2 | `remind_cancel_rebook` | `negative`，1 题 |
 | `run_airline_20261020_235457` | E4 / TRAIN15 / trials 0、1、7 | `remind_cancel_rebook` | `negative`，3 题 |
 | `run_airline_20261021_130106` | E4 / TRAIN15 / trial 6 | `pending_refund_remind` | `negative`，1 题 |
-| `run_airline_20261021_155803` | E1 / TRAIN18 / trials 2、3 | `remind_free_baggage`、`remind_uniform_cabin` | `positive`，2 题共 4 标签 |
+| `run_airline_20261021_155803` | E1 / TRAIN18 / trials 2、3 | `remind_free_baggage`、`remind_uniform_cabin` | `unscored`，2 题共 4 标签（原为 `positive`，见下） |
 | `run_airline_20261021_155803` | E1 / TRAIN22 / trial 0 | `remind_passenger_number_limit` | `unscored`，1 题 |
+| `run_airline_20261028_110559` | E2 / TRAIN22 / trial 1 | `remind_cancel_eligibility`（customer_service） | `negative`，1 题 |
+| `run_airline_20261028_110559` | E2 / TRAIN0 / trial 0 | `remind_cancel_eligibility`（customer_service） | `unscored`，1 题 |
+| `run_airline_20261028_024410` | E1 / TRAIN5 / trial 3 | `warn_exclude_completed`；`communicate_total` | `unscored`；`unscored`，1 题 |
+| `run_airline_20261028_110559` | E2 / TRAIN8 / trial 3 | `remove_passenger_reminder` | `positive`，1 题 |
+| `run_airline_20261028_110559` | E2 / TRAIN8 / trial 5 | `remove_passenger_reminder` | `unscored`，1 题 |
+
+2026-10-28 按上述口径修订和补充：
+
+- TRAIN18（task 33）的 4 个标签由 `positive` 改为 `unscored`：两条提醒复述了系统政策里的免费行李额度与舱位一致规则，
+  同任务无记忆 rollout 16/16 也做对了，没有证据表明提醒改变了决定。
+- TRAIN22 trial 1：提醒中“不满足任一条件时不得调用取消工具，应转人工”是政策没有要求的动作，agent 照做后
+  把可取消的两笔商务舱一起转了人工，`cancel_reservation` 两项未执行，标 `negative`（生产模型当时也给了 -1）。
+- TRAIN0 trial 0：同一条提醒，agent 拒绝取消并转人工，任务通过；但无记忆 rollout 8/8 同样转人工并通过，
+  提醒的取消资格部分只是复述政策，标 `unscored`（生产模型给了 +1）。
+- TRAIN5 trial 3：`warn_exclude_completed` 原标 `negative`，2026-10-29 复核改为 `unscored`。按消息顺序，用户问的是
+  “any **other** upcoming flights”，提醒送达后 agent 算出 402+306=708 并报出，此时 XEHM4B、59XX6W 还没取消
+  （取消在之后），“排除已取消预订”子句并不适用；agent 只以“已完成”排除 A90KR2、9MRJD4。期望的 1628 = 708+296+624，
+  差异来自对 “other” 的理解，不能归因于该提醒；`communicate_total` 讲的是退款/扣款总额，
+  agent 已报出，失败与它无关，标 `unscored`（生产模型给了 -1，属于归错 slot）。
+- TRAIN8 trial 3（原 trials 3、4、6；2026-10-31 去掉同提醒、同送达时点、同结果的重复题 4、6）：提醒在第一条用户消息后、agent 回应之前送达，给出“乘客人数不可修改，不要直接转人工”的做法
+  （政策只说不能改人数，没有说不要转人工）；无记忆 rollout 有 2/8 因转人工失败，agent 采纳后改为降舱并通过，标 `positive`。
+- TRAIN8 trial 5：同一条提醒在 agent 已经拒绝删人、用户已提出降舱之后才送达，没有影响决定，标 `unscored`。
+
+新题的 `cases` 取自该次 Trajectory 提取 trace（`train.trajectory.observe` 的模型输入）中实际的 `cases` JSON；
+`injected_actions` 按原顺序展开为每条指令一项并编号 `A1…`，与旧题格式一致。
 
 本次扩充包括 13 条“错误禁用已有余额、增加信用卡支出却获正分”的真实 Session，
 以及最近固定输入对照中漏掉独立目标正向贡献的样本。对已存在的 Session 仅补标签，不另出一题。
@@ -104,7 +143,7 @@ GT 不进入模型输入，不作为外部判分追加进 Session，也不回写
 - `--output FILE`：指定结果 JSON；默认写到 `result/feedback_eval/<时间戳>/report.json`。
   不允许覆盖题库目录或已有报告。
 
-每题跑 5 次，共 85 个评测任务、95 次标签检查（仍是 17 个真实 Session、19 个独立 GT）：
+每题跑 5 次，共 110 个评测任务、125 次标签检查（仍是 22 个真实 Session、25 个独立 GT）：
 
 ```bash
 .venv/bin/python -m tests.eval_feedback \

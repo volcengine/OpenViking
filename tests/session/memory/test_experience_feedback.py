@@ -644,6 +644,16 @@ async def test_policy_snapshot_preserves_newer_feedback_only_for_unchanged_actio
     assert "observed_trajectories" not in stats(fs)
 
 
+def test_scores_recover_json_with_unescaped_quotes_in_evidence():
+    raw = (
+        f'[{{"experience_uri": "{URI}", "actions": [{{"slot_name": "reminder", '
+        '"evidence": "原句："do NOT use it"，排除了可用余额", "score": -1}]}]'
+    )
+    result = normalize_action_scores(raw, supplied(source()))
+    assert result[0]["actions"][0]["score"] == -1
+    assert "do NOT use it" in result[0]["actions"][0]["evidence"]
+
+
 def test_nested_score_yaml_is_unscored_without_blocking():
     import sys
 

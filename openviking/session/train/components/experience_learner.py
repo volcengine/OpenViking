@@ -219,6 +219,11 @@ class RemoteExperienceLearner:
                             "trajectory_count": len(item.get("trajectory_uris", [])),
                             "experience_uri": item.get("experience_uri"),
                             "error": item.get("error"),
+                            **(
+                                {"gate_verdicts": item["gate_verdicts"]}
+                                if "gate_verdicts" in item
+                                else {}
+                            ),
                         }
                         for item in learning.get("results", [])
                     ],

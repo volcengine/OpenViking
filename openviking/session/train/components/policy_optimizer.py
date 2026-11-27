@@ -200,6 +200,7 @@ class PatchMergePolicyOptimizer:
             isolation_handler=isolation_handler,
             max_iterations=1,
             python_edit_mode=context.python_edit_mode,
+            prompt_cache_key=f"patch_merge:{self.memory_type}",
             thinking=(
                 self.memory_type in {"trajectories", "experiences"}
                 and (
