@@ -142,7 +142,7 @@ async def backup_ovpack(
     body: BackupRequest | None = None,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Back up all public OpenViking scopes as a restore-only .ovpack file."""
+    """Back up the current account as a restore-only .ovpack file."""
     service = get_service()
     if body is not None and not body.wait:
         result = await service.pack.tasks.submit(
