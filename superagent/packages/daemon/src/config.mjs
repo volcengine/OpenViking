@@ -336,7 +336,7 @@ export function getConfig() {
     primaryRuntime,
     fallbackRuntime,
     fallbackReturnAfterMs: intEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', 600_000, { min: 0, max: 86_400_000 }),
-    codexEffort: enumEnv('OV_SUPERAGENT_CODEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']),
+    codexEffort: enumEnv('OV_SUPERAGENT_CODEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
     traexEffort: enumEnv('OV_SUPERAGENT_TRAEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
     claudeModel: process.env.OV_SUPERAGENT_CLAUDE_MODEL || '',
     claudeEffort: enumEnv('OV_SUPERAGENT_CLAUDE_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
@@ -433,6 +433,13 @@ export function getConfig() {
     // read them at a checkpoint (inbox.mjs); workers adds worker sessions
     // the main session hands longer work to (tasks.mjs). Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'legacy', ['legacy', 'inbox', 'workers']),
+    // Worker turns running at once, plus how many more only a follow-up to
+    // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
+    // RESERVED_SLOTS these defaults must equal; worker-settings.mjs
+    // MAX_WORKER_SLOTS bounds both). /workers slots overrides them for one
+    // instance.
+    workerSlots: intEnv('OV_SUPERAGENT_WORKER_SLOTS', 3, { min: 1, max: 64 }),
+    workerReservedSlots: intEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', 1, { min: 0, max: 64 }),
     // Directories of ended worker tasks (<workspace>/tasks): dependency
     // folders are deleted after the first number of days, the whole directory
     // and its worker sessions after the second; past the budget (GB) the
