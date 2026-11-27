@@ -105,7 +105,7 @@ class CompileChildTool(Tool):
             if self.name == "read_file":
                 parameters["properties"][field]["description"] += (
                     " Only files in this directory are readable. Read Skill references with "
-                    "read_skill_resource and source text with read_evidence when available. "
+                    "openviking_multi_read and source text with read_evidence when available. "
                     "Use offset/limit for large files."
                 )
             return parameters

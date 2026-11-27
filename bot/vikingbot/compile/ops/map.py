@@ -48,7 +48,6 @@ async def run(runtime, node, sources):
         enumerate(jobs),
         generate,
         concurrency=runtime.limits.source_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return [document for job in outputs for document in job]

@@ -34,7 +34,7 @@ class CompileLimits(BaseModel):
     simple_agent_iterations: int = Field(
         default=DEFAULT_SIMPLE_AGENT_ITERATIONS, ge=1, description="Simple compile rounds."
     )
-    # Maximum model/tool rounds for one complex pipeline file worker.
+    # Maximum model turns, including tool calls and corrections, per complex assignment.
     subagent_iterations: int = Field(default=70, ge=1)
     # Per-task Map workers, also used for Resource source subagents.
     source_concurrency: int = Field(default=6, ge=1)

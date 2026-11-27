@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from openviking.models.model_error import ModelError
 from openviking.utils.media_limits import (
     MAX_INLINE_TOOL_RESULT_MEDIA_BYTES as MAX_INLINE_TOOL_RESULT_MEDIA_BYTES,
 )
@@ -251,6 +252,7 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
         max_iterations: int | None = None,
         *,
         require_natural_completion: bool = False,
+        token_usage: dict[str, int] | None = None,
     ) -> tuple[str | None, str | None, list[dict], dict[str, int], int]:
         """
         Run the core agent loop: call LLM, execute tools, repeat until done.
@@ -269,9 +271,9 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
             openviking_connection: Request-scoped OpenViking identity for tools
             stop_tool_names: Tool names that terminate the loop immediately after execution
             on_plain_text: Optional async callback invoked when the model returns a non-empty
-                plain-text reply (no tool calls). It receives (messages, text, iteration) and
-                must return a PlainTextRouteResult to either deliver the text and continue the
-                loop (e.g. forward it to a user simulator) or treat it as the final reply. When
+                plain-text reply (no tool calls). It receives a _PlainTextContext and returns
+                _PlainTextDelivered with the messages for the next turn, or _PlainTextFinal
+                to accept the reply. When
                 None, plain text is treated as the final assistant reply (default chatbot
                 semantics).
             channel_metadata: Channel-specific metadata for tools that publish outbound messages
@@ -279,10 +281,11 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
                 turn and the tool calls/results produced by that same model response. Reasoning
                 content is intentionally excluded.
             tool_registry: Optional request-scoped registry used for tool definitions and
-                execution. Defaults to the agent's shared tool registry.
+                execution. An empty registry disables all tools; None uses the agent's registry.
             openviking_tool_names: Optional collection of tool names allowed to receive the
                 request-scoped OpenViking connection. None preserves the legacy behavior of
                 forwarding the connection to all tools; an empty collection forwards it to none.
+            token_usage: Optional task totals updated after each response, including failed turns.
             require_natural_completion: Return None for a spent tool budget; reject failed,
                 truncated or empty model replies before treating them as a completed task.
             allow_final_fallback: Whether to make a final tool-free LLM call after the
@@ -311,7 +314,7 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
         if max_iterations is not None and max_iterations < 1:
             raise ValueError("max_iterations must be positive")
         iteration = 0
-        active_tools = tool_registry or self.tools
+        active_tools = self.tools if tool_registry is None else tool_registry
         scoped_openviking_tools = (
             set(openviking_tool_names) if openviking_tool_names is not None else None
         )
@@ -328,12 +331,16 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
         final_content = None
         final_reasoning_content = None
         tools_used: list[dict] = []
-        token_usage = {
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-            "total_tokens": 0,
-            "cache_read_input_tokens": 0,
-        }
+        if token_usage is None:
+            token_usage = {}
+        usage_fields = (
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "cache_read_input_tokens",
+        )
+        for name in usage_fields:
+            token_usage.setdefault(name, 0)
         write_exp_injected = False
         stop_tools = set(stop_tool_names or [])
         compact_pending = False
@@ -344,11 +351,8 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
         def accumulate_token_usage(response: Any) -> None:
             if not response.usage:
                 return
-            cur_token = response.usage
-            token_usage["prompt_tokens"] += cur_token.get("prompt_tokens", 0)
-            token_usage["completion_tokens"] += cur_token.get("completion_tokens", 0)
-            token_usage["total_tokens"] += cur_token.get("total_tokens", 0)
-            token_usage["cache_read_input_tokens"] += cur_token.get("cache_read_input_tokens", 0)
+            for name in usage_fields:
+                token_usage[name] += response.usage.get(name, 0)
 
         while iteration < iteration_limit:
             if should_stop is not None and should_stop():
@@ -429,7 +433,13 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
             )
             accumulate_token_usage(response)
             if require_natural_completion:
-                if response.error_kind or response.finish_reason not in {
+                if response.error_kind:
+                    raise ModelError(
+                        response.error_kind, response.content or "Model request failed"
+                    )
+                if response.finish_reason == "error" and response.content:
+                    raise ValueError(response.content)
+                if response.finish_reason not in {
                     "stop",
                     "end_turn",
                     "tool_calls",

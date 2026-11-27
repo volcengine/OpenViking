@@ -2,7 +2,6 @@
 
 from collections import Counter
 
-from openviking.core.namespace import relative_uri_path
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
 from vikingbot.compile.renderer import output_path_key
@@ -24,9 +23,7 @@ async def run(runtime, node, groups):
                 "Read selected historical files before updating; preserve unrelated content.",
                 {
                     "documents": [vars(doc) for doc in group.documents],
-                    "historical_files": [
-                        relative_uri_path(runtime.target, uri) for uri in group.target_uris
-                    ],
+                    "historical_files": group.target_uris,
                     "inputs": [{"payload": {"source_ranges": refs}}],
                 },
                 refs,
@@ -44,7 +41,6 @@ async def run(runtime, node, groups):
         groups,
         merge,
         concurrency=runtime.limits.merge_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return [document for job in outputs for document in job]
@@ -114,7 +110,6 @@ async def resolve_files(runtime, documents):
         ((path, items) for path, items in candidates.items() if len(items) > 1),
         resolve,
         concurrency=runtime.limits.merge_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return unique + [doc for job in resolved for doc in job]

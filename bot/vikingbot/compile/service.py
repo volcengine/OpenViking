@@ -24,7 +24,6 @@ from openviking.utils.path_safety import (
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils.config.vlm_config import VLMConfig
 from vikingbot.agent.loop import AgentLoop
-from vikingbot.agent.tools.base import ToolContext
 from vikingbot.compile import file_ops, simple
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import (
@@ -44,7 +43,6 @@ from vikingbot.compile.models import (
     utc_now,
 )
 from vikingbot.compile.pipeline import Pipeline
-from vikingbot.compile.pipeline_agent import agent_runner as pipeline_agent_runner
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
 from vikingbot.compile.sources import (
@@ -811,20 +809,23 @@ class BotCompileService:
                         fail_task=lambda failure: self._fail(task_id, failure),
                     )
                 )
+            loop_args = {
+                "bus": self.agent_loop.bus,
+                "provider": _CompileProvider(self.agent_loop.provider, self._model_slots),
+                "workspace": workspace,
+                "model": self.agent_loop.model,
+                "temperature": self.agent_loop.temperature,
+                "sandbox_manager": sandbox_manager,
+                "config": task_config,
+            }
             if simple_mode:
                 await self._set_state(task_id, status="running", stage="agent")
                 loop = simple.SimpleCompileLoop(
                     conversation_key=task.conversation_key,
-                    bus=self.agent_loop.bus,
-                    provider=_CompileProvider(self.agent_loop.provider, self._model_slots),
-                    workspace=workspace,
-                    model=self.agent_loop.model,
-                    temperature=self.agent_loop.temperature,
                     max_iterations=request.loop_turn or self.limits.simple_agent_iterations,
                     memory_window=self.agent_loop.memory_window,
                     session_manager=self.agent_loop.sessions,
-                    sandbox_manager=sandbox_manager,
-                    config=task_config,
+                    **loop_args,
                 )
 
                 async def save_progress(writer):
@@ -857,36 +858,18 @@ class BotCompileService:
 
                 await self.store.update(task_id, finish)
                 return
-            focused_loop = None
-
-            async def run_focused_agent(*args, **kwargs):
-                """Create the shared child-loop context only for required complex transforms."""
-                nonlocal focused_loop
-                if focused_loop is None:
-                    focused_loop = AgentLoop(
-                        bus=self.agent_loop.bus,
-                        provider=_CompileProvider(self.agent_loop.provider, self._model_slots),
-                        workspace=workspace,
-                        model=self.agent_loop.model,
-                        temperature=self.agent_loop.temperature,
-                        sandbox_manager=sandbox_manager,
-                        config=task_config,
-                    )
-                return await pipeline_agent_runner(
-                    focused_loop, session_key, connection, self.limits
-                )(*args, **kwargs)
-
-            preserve_workspace = await self._run_pipeline(
-                task_id=task_id,
-                request=request,
+            pipeline = Pipeline(
                 client=client,
                 sandbox=sandbox,
-                skill_text=skill_text,
-                source_files=source_files,
+                loop=AgentLoop(**loop_args),
+                session_key=session_key,
+                connection=connection,
+                limits=self.limits,
+                request=request,
+                skill=skill_text,
                 usage=agent_usage,
-                agent_runner=run_focused_agent,
-                tool_context=ToolContext(session_key=session_key, openviking_connection=connection),
             )
+            preserve_workspace = await self._run_pipeline(task_id, pipeline, source_files)
         except BaseException as exc:
             # Source and merge evidence must survive failed or cancelled pipeline execution.
             preserve_workspace = preserve_workspace or target_type in {"resource", "skill"}
@@ -915,19 +898,7 @@ class BotCompileService:
                 preserve_workspace=preserve_workspace,
             )
 
-    async def _run_pipeline(
-        self,
-        *,
-        task_id,
-        request,
-        client,
-        sandbox,
-        skill_text,
-        source_files,
-        usage,
-        agent_runner=None,
-        tool_context=None,
-    ) -> bool:
+    async def _run_pipeline(self, task_id, pipeline, source_files) -> bool:
         """Run the shared collection pipeline and publish through the target namespace API.
 
         The API/task identity, admission, cancellation and target locks are owned by
@@ -935,24 +906,7 @@ class BotCompileService:
         Return whether the workspace must remain available for audit and replay.
         The surrounding lifecycle also preserves shards on failure/cancellation.
         """
-        pipeline = Pipeline(
-            client=client,
-            sandbox=sandbox,
-            provider=_CompileProvider(self.agent_loop.provider, self._model_slots),
-            model=self.agent_loop.model,
-            temperature=self.agent_loop.temperature,
-            limits=self.limits,
-            request=request,
-            skill=skill_text,
-            usage=usage,
-        )
-        pipeline.model.agent_runner = agent_runner
-        pipeline.tools = {
-            name: tool
-            for name in ("openviking_search", "openviking_multi_read")
-            if (tool := self.agent_loop.tools.get(name)) is not None
-        }
-        pipeline.tool_context = tool_context
+        client, request, usage = pipeline.client, pipeline.request, pipeline.usage
 
         def record_metrics(task):
             """Expose token totals and existing error summaries, without per-call counters."""
@@ -973,7 +927,6 @@ class BotCompileService:
             if source_files is not None
             else await self._list_pipeline_source_files(client, request)
         )
-        await pipeline.files.put("inputs", dict.fromkeys(ordered, "pending"))
 
         source_limits = self.limits.model_copy(
             update={"source_batch_chars": min(self.limits.source_batch_chars, 10_000)}
@@ -992,9 +945,6 @@ class BotCompileService:
                 readable = []
                 for uri, content in zip(uris, contents, strict=True):
                     if isinstance(content, Exception):
-                        manifest = await pipeline.files.get("inputs")
-                        manifest[uri] = "failed"
-                        await pipeline.files.put("inputs", manifest)
                         pipeline.failures.append(f"Source read failed: {uri}: {str(content)[:400]}")
                     elif isinstance(content, BaseException):
                         raise content
@@ -1040,10 +990,8 @@ class BotCompileService:
                     *rendered.unchanged,
                 ]
             )
-            await pipeline.write_coverage(published)
-            counts = (await pipeline.files.get("coverage") or {}).get("counts", {})
-            partial = bool(pipeline.failures or conflicts) or any(
-                counts.get(state, 0) for state in ("failed", "pending", "unreferenced")
+            partial = bool(pipeline.failures or conflicts) or not pipeline.fully_published(
+                ordered, published
             )
             recovery_proof = None
             if (
@@ -1051,17 +999,11 @@ class BotCompileService:
                 and not partial
                 and not pipeline.warnings
                 and not rendered.operations
-                and counts.get("prepared") == len(ordered)
                 and pipeline.evidence.keys() <= pipeline.recovery_evidence
             ):
                 recovery_proof = await verify_recovery_sources(
                     client, request.changes, source_hashes
                 )
-            summary = await pipeline.files.get("summary")
-            summary["committed"] = True
-            summary["warnings"] = pipeline.warnings
-            summary["conflicts"] = conflicts
-            await pipeline.files.put("summary", summary)
             compiled = CompileResult(
                 from_=request.from_,
                 to=request.to,
@@ -1099,7 +1041,7 @@ class BotCompileService:
                     )
 
             await self.store.update(task_id, complete)
-            # Retain accepted artifacts and call evidence for audit and same-workspace replay.
+            # Retain source snapshots and drafts for audit and same-workspace replay.
             return True
         except OpenVikingError as exc:
             code = "WRITE_CONFLICT" if exc.code in {"CONFLICT", "ALREADY_EXISTS"} else exc.code

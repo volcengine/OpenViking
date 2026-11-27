@@ -15,8 +15,8 @@ from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
 from vikingbot.bus.queue import MessageBus
+from vikingbot.compile import pipeline as compile_pipeline
 from vikingbot.compile import simple
-from vikingbot.compile.file_ops import DocumentReader
 from vikingbot.compile.models import (
     CompileFailure,
     CompileLimits,
@@ -28,8 +28,7 @@ from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
-from vikingbot.compile.pipeline_agent import TargetReader, agent_runner
-from vikingbot.compile.plan import Contract, PlanProposal, Transform, parse_plan
+from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.results import Document, Group, RouteResponse
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.sources import split_source
@@ -51,21 +50,13 @@ MERGE = (
 
 
 def contract(merge=False):
-    return Contract.model_validate(
-        {
-            "extract": {"instructions": "Write source facts as Markdown."},
-            **(
-                {
-                    "routing": {
-                        "mode": "semantic",
-                        "instructions": "Group complementary facts about one topic.",
-                    },
-                    "reduce": {"instructions": "Merge Markdown, preserving source references."},
-                }
-                if merge
-                else {}
-            ),
-        }
+    extract = Transform(instructions="Write source facts as Markdown.")
+    if not merge:
+        return Contract(extract=extract)
+    return Contract(
+        extract=extract,
+        routing=Routing(instructions="Group complementary facts about one topic."),
+        reduce=Transform(instructions="Merge Markdown, preserving source references."),
     )
 
 
@@ -88,23 +79,33 @@ async def pipeline(tmp_path):
         stat=AsyncMock(side_effect=NotFoundError("file")),
         list_resources=AsyncMock(return_value=[]),
         read_raw=AsyncMock(return_value="source fact"),
-        download_bytes=AsyncMock(),
+        download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
+    )
+    manager = SimpleNamespace(
+        get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "test"
+    )
+    loop = AgentLoop(
+        bus=MessageBus(),
+        provider=provider,
+        workspace=tmp_path,
+        model="test-model",
+        config=config,
+        sandbox_manager=manager,
+        session_manager=SessionManager(tmp_path),
     )
     pipeline = Pipeline(
         client=client,
         sandbox=sandbox,
-        provider=provider,
-        model="test-model",
-        temperature=0,
+        loop=loop,
+        session_key=key,
+        connection=None,
         limits=CompileLimits(source_concurrency=1, merge_concurrency=1),
         request=SanitizedCompileRequest(
-            **{
-                "from": ["viking://resources/source"],
-                "to": "viking://resources/wiki",
-                "skill": "viking://agent/skills/wiki",
-                "instruction": "Compile facts.",
-            }
+            from_=["viking://resources/source"],
+            to="viking://resources/wiki",
+            skill="viking://agent/skills/wiki",
+            instruction="Compile facts.",
         ),
         skill="Write Markdown with original source citations.",
         usage={},
@@ -116,23 +117,8 @@ async def pipeline(tmp_path):
 
 
 @pytest.fixture
-def agent_loop(pipeline, tmp_path):
-    """Provide agent tools only to tests that execute worker or file-tool calls."""
-    sandbox = pipeline.files.sandbox
-    key = sandbox.session_key
-    manager = SimpleNamespace(
-        get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "test"
-    )
-    loop = AgentLoop(
-        bus=MessageBus(),
-        provider=pipeline.model.provider,
-        workspace=tmp_path,
-        model="test-model",
-        config=Config(),
-        sandbox_manager=manager,
-        session_manager=SessionManager(tmp_path),
-    )
-    return loop, key, manager
+def agent_loop(pipeline):
+    return pipeline.loop, pipeline.session_key, pipeline.loop.sandbox_manager
 
 
 def test_plan_selects_optional_routing_and_has_no_record_configuration():
@@ -161,7 +147,9 @@ def test_plan_rejects_unsafe_or_invalid_flows(program):
         parse_plan(program, contract(True))
 
 
-async def configure_pipeline(pipeline, merge=False, fail_second=False, invalid_sibling=False):
+async def configure_pipeline(
+    pipeline, monkeypatch, merge=False, fail_second=False, invalid_sibling=False
+):
     """Use actual file collection with controlled agent jobs and JSON control responses."""
     proposal = PlanProposal(contract=contract(merge), plan=MERGE if merge else MAP_ONLY)
 
@@ -172,10 +160,10 @@ async def configure_pipeline(pipeline, merge=False, fail_second=False, invalid_s
             return LLMResponse(content=proposal.model_dump_json())
         return LLMResponse(content='{"action":"continue"}')
 
-    pipeline.model.provider.chat = AsyncMock(side_effect=chat)
+    pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
     calls = []
 
-    async def worker(system, data, model, *, stage, runtime):
+    async def worker(runtime, system, data, stage):
         calls.append(stage)
         root = f"__compile_staging__/drafts/{stage}/output"
         name = "topic.md" if merge or len(calls) == 1 else "independent.md"
@@ -183,17 +171,17 @@ async def configure_pipeline(pipeline, merge=False, fail_second=False, invalid_s
         if data.get("documents"):
             assert len(data["documents"]) == 2
             content += "Combined details from both drafts.\n"
-        await model.files.sandbox.write_file(f"{root}/{name}", content)
+        await runtime.files.sandbox.write_file(f"{root}/{name}", content)
         if invalid_sibling:
-            await model.files.sandbox.write_file(f"{root}/bad.md", INVALID_FRONTMATTER)
-        await model.files.sandbox.write_file(
+            await runtime.files.sandbox.write_file(f"{root}/bad.md", INVALID_FRONTMATTER)
+        await runtime.files.sandbox.write_file(
             root.rsplit("/", 1)[0] + "/scratch.md", "private scratch"
         )
         if fail_second and len(calls) == 2:
             raise ValueError("Worker stopped after a partial write")
         return root
 
-    pipeline.model.agent_runner = worker
+    monkeypatch.setattr("vikingbot.compile.pipeline.write_drafts", worker)
     return calls
 
 
@@ -202,17 +190,53 @@ async def sources(count=2):
         yield split_source(f"viking://resources/source/{index}.md", f"Fact {index}", 1000)
 
 
-async def test_map_only_collects_only_completed_output_directories(pipeline):
-    calls = await configure_pipeline(pipeline, fail_second=True)
+@pytest.mark.parametrize("corrected", [True, False])
+async def test_plan_corrects_invalid_replies_in_the_same_loop(pipeline, corrected):
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
+    invalid = PlanProposal(
+        contract=contract(), plan=MAP_ONLY.replace("finalize(drafts", "finalize(missing")
+    )
+    valid = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    calls = []
+
+    async def chat(**kwargs):
+        assert kwargs["tools"] == []
+        calls.append(kwargs["messages"])
+        if len(calls) == 2:
+            assert any(
+                "Unbound or multiply consumed dataset: missing" in m["content"] for m in calls[-1]
+            )
+        reply = valid if corrected and len(calls) == 2 else invalid
+        return LLMResponse(reply.model_dump_json(), usage={"prompt_tokens": 7})
+
+    pipeline.loop.provider.chat = chat
+    decision = pipeline.ask(
+        "plan", "Choose a plan", {}, PlanProposal, lambda p: parse_plan(p.plan, p.contract)
+    )
+    if corrected:
+        assert await decision == valid
+    else:
+        with pytest.raises(
+            ValueError, match="turn budget.*Unbound or multiply consumed dataset: missing"
+        ):
+            await decision
+    assert len(calls) == 2 and pipeline.usage["prompt_tokens"] == 14
+
+
+async def test_map_only_collects_only_completed_output_directories(pipeline, monkeypatch):
+    calls = await configure_pipeline(pipeline, monkeypatch, fail_second=True)
     bundle = await pipeline.run(sources())
     assert len(calls) == 2 and all(c.startswith("drafts-") for c in calls)
     assert [op["uri"] for op in bundle.operations] == [pipeline.target + "/topic.md"]
     assert pipeline.failures and pipeline.warnings
-    assert (await pipeline.files.get("summary"))["prepared"] is False
+    shards = await pipeline.files.sandbox.list_files(
+        "__compile_staging__/pipeline", max_entries=None
+    )
+    assert shards and all("/sources/" in entry.path for entry in shards)
 
 
 async def test_markdown_routing_reaches_reduce_without_publishing_map_drafts(pipeline, monkeypatch):
-    calls = await configure_pipeline(pipeline, merge=True)
+    calls = await configure_pipeline(pipeline, monkeypatch, merge=True)
 
     async def route(self, node, documents):
         assert len(documents) == 2
@@ -229,64 +253,40 @@ async def test_markdown_routing_reaches_reduce_without_publishing_map_drafts(pip
 
 
 @pytest.mark.parametrize("ending", ["success", "budget", "truncated"])
-async def test_file_worker_uses_existing_tools_without_emit(pipeline, agent_loop, ending):
-    loop, key, _ = agent_loop
+async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
+    read = ToolCallRequest("assignment", "read_file", {"path": "assignment.json"}, 0)
+    uris = [pipeline.request.skill + "/template.md", pipeline.target + "/notes.md"]
+    pipeline.client.read_content = AsyncMock(side_effect=lambda uri, **_: f"Loaded {uri}")
+    remote = ToolCallRequest("remote", "openviking_multi_read", {"uris": uris}, 0)
+    denied = ToolCallRequest("denied", "openviking_multi_read", {"uris": pipeline.request.from_}, 0)
+    markdown = "# Topic\n\nFacts."
+    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": markdown}, 0)
     replies = [
-        LLMResponse(
-            content="",
-            tool_calls=[
-                ToolCallRequest(
-                    "write",
-                    "write_file",
-                    {"path": "topic.md", "content": "# Topic\n\nFacts."},
-                    0,
-                )
-            ],
-        )
+        LLMResponse("", tool_calls=[read, remote, denied]),
+        LLMResponse("", tool_calls=[write]),
     ]
-    if ending == "success":
-        replies.insert(
-            0,
-            LLMResponse(
-                content="",
-                tool_calls=[
-                    ToolCallRequest("assignment", "read_file", {"path": "assignment.json"}, 0)
-                ],
-            ),
-        )
     if ending != "budget":
-        replies.extend(
-            [
-                LLMResponse(
-                    content="Done", finish_reason="length" if ending == "truncated" else "stop"
-                )
-            ]
-            * (4 if ending == "truncated" else 1)
+        replies.append(
+            LLMResponse("Done", finish_reason="length" if ending == "truncated" else "stop")
         )
-    pipeline.model.provider.chat = AsyncMock(side_effect=replies)
-    pipeline.model.agent_runner = agent_runner(
-        loop,
-        key,
-        None,
-        pipeline.limits.model_copy(update={"subagent_iterations": 1 if ending == "budget" else 4}),
-    )
+    pipeline.loop.provider.chat = AsyncMock(side_effect=replies)
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": len(replies)})
+    refs = [f"{index:064x}" for index in range(138)]
+    inputs = [{"payload": {"source_ranges": refs}}]
+    worker = pipeline.generate("map-0", "Generate Markdown", {"inputs": inputs}, refs)
     if ending == "success":
-        source_refs = [f"{index:064x}" for index in range(138)]
-        inputs = [{"payload": {"source_ranges": source_refs}}]
-        result = await pipeline.generate(
-            "reduce-0", "Generate Markdown", {"inputs": inputs}, source_refs
-        )
-        messages = pipeline.model.provider.chat.await_args_list[1].kwargs["messages"]
-        assignment = json.loads(next(msg["content"] for msg in messages if msg["role"] == "tool"))
-        assert assignment["inputs"] == inputs
-        assert len(result) == 1 and result[0].path == "topic.md"
-        assert (
-            await pipeline.files.sandbox.read_file(result[0].workspace_path) == "# Topic\n\nFacts."
-        )
+        [document] = await worker
+        messages = pipeline.loop.provider.chat.await_args_list[1].kwargs["messages"]
+        results = {m["tool_call_id"]: m["content"] for m in messages if m["role"] == "tool"}
+        assert json.loads(results["assignment"])["inputs"] == inputs
+        assert all(f"Loaded {uri}" in results["remote"] for uri in uris)
+        assert "outside the compile request" in results["denied"]
+        assert document.path == "topic.md"
+        assert await pipeline.files.sandbox.read_file(document.workspace_path) == markdown
     else:
-        with pytest.raises(ValueError):
-            await pipeline.generate("map-0", "Generate Markdown", {"inputs": []}, [])
-    for call in pipeline.model.provider.chat.await_args_list:
+        with pytest.raises(ValueError, match="turn budget" if ending == "budget" else "length"):
+            await worker
+    for call in pipeline.loop.provider.chat.await_args_list:
         names = {t["function"]["name"] for t in call.kwargs["tools"]}
         assert {"read_file", "write_file", "edit_file"} <= names
         assert "emit" not in names
@@ -330,15 +330,26 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
         await pipeline.files.sandbox.write_file(
             doc.workspace_path, "# Retry policy\n\nRetry limit: 7."
         )
+    await pipeline.files.sandbox.write_file("drafts/foreign.md", "another batch")
     monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0, 0.0], [1.0, 0.0]]))
 
     async def chat(**kwargs):
         data = json.loads(kwargs["messages"][1]["content"])
         assert all("Retry limit: 7" in d["markdown"] for d in data["documents"])
-        assert all(
-            "scope" not in d and "routing_text" not in d and "path" not in d
-            for d in data["documents"]
-        )
+        assert [t["function"]["name"] for t in kwargs["tools"]] == ["read_file"]
+        if kwargs["messages"][-1]["role"] != "tool":
+            page = {"path": docs[0].workspace_path, "offset": 3, "limit": 1}
+            return LLMResponse(
+                "",
+                tool_calls=[
+                    ToolCallRequest("read", "read_file", page, 0),
+                    ToolCallRequest("foreign", "read_file", {"path": "drafts/foreign.md"}, 1),
+                ],
+            )
+        assert [m["content"] for m in kwargs["messages"] if m["role"] == "tool"] == [
+            "Retry limit: 7.",
+            "Error: File is outside this assignment",
+        ]
         return LLMResponse(
             content=json.dumps(
                 {
@@ -350,13 +361,10 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
             )
         )
 
-    pipeline.model.provider.chat = AsyncMock(side_effect=chat)
+    pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
     node = parse_plan(MERGE, pipeline.contract)[1]
     groups = await Shuffle(pipeline).run(node, docs)
     assert len(groups) == 1 and groups[0].documents == docs
-    reader = DocumentReader(pipeline, docs)
-    with pytest.raises(ValueError, match="outside"):
-        await reader.execute("foreign.md")
 
     async def malicious(stage, system, data, schema, validate, **kwargs):
         validate(
@@ -368,7 +376,7 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
             )
         )
 
-    pipeline.model.ask = malicious
+    pipeline.ask = malicious
     groups = await Shuffle(pipeline).run(node, docs)
     assert [group.documents for group in groups] == [[docs[0]], [docs[1]]]
     assert "Related documents must be supplied candidates" in pipeline.warnings[-1]
@@ -376,7 +384,7 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
 
 @pytest.mark.parametrize("fail_all", [False, True])
 async def test_failed_routes_keep_completed_drafts_through_finalization(
-    pipeline, monkeypatch, agent_loop, fail_all
+    pipeline, monkeypatch, fail_all
 ):
     from vikingbot.compile.ops import reduce as reduce_op
 
@@ -401,7 +409,7 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
         validate(response)
         return response
 
-    pipeline.model.ask = ask
+    pipeline.ask = ask
     nodes = parse_plan(MERGE, pipeline.contract)
     groups = await Shuffle(pipeline).run(nodes[1], docs)
     expected = [[doc] for doc in docs] if fail_all else [[docs[0]], docs[1:]]
@@ -411,7 +419,6 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
     assert "Return exactly one decision" in pipeline.warnings[-1]
     assert not pipeline.failures
 
-    loop, key, _ = agent_loop
     current_path = None
 
     async def chat(**kwargs):
@@ -437,52 +444,39 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
             return LLMResponse(content="Done", finish_reason="stop")
         return LLMResponse(content="", tool_calls=calls)
 
-    pipeline.model.provider.chat = AsyncMock(side_effect=chat)
-    pipeline.model.agent_runner = agent_runner(loop, key, None, pipeline.limits)
+    pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
     outputs = await reduce_op.run(pipeline, nodes[2], groups)
     bundle = await finalize.run(pipeline, outputs)
     assert all(
         f"# Fact {i}" in "\n".join(op["content"] for op in bundle.operations) for i in range(3)
     )
-    await pipeline.write_coverage([op["uri"] for op in bundle.operations])
-    assert (await pipeline.files.get("coverage"))["counts"] == {"prepared": 3}
+    pipeline.artifacts = outputs
+    assert pipeline.fully_published([s.metadata["uri"] for s in seeded], bundle.created)
 
 
-async def test_finalization_requires_unique_paths_and_prior_target_read(pipeline):
+async def test_finalization_checks_unique_paths_and_current_content(pipeline):
     doc = Document("topic.md", "draft.md")
-    await pipeline.files.sandbox.write_file(doc.workspace_path, "# Topic\n\nNew facts.")
+    draft = b"# Topic\n\nNew facts."
+    await pipeline.files.sandbox.write_file_bytes(doc.workspace_path, draft)
     with pytest.raises(ValueError, match="Multiple output writers"):
         await finalize.run(pipeline, [doc, doc])
-    pipeline.old.clear()
-    pipeline.client.stat = AsyncMock(return_value={"isDir": False})
-    pipeline.client.download_bytes.return_value = b"# Existing facts"
+    pipeline.client.download_bytes.side_effect = [NotFoundError("file"), b"Other facts", draft]
     assert (await finalize.run(pipeline, [doc])).operations[0]["mode"] == "create"
-    pipeline.old.clear()
-    await TargetReader(pipeline).execute(path="topic.md")
     assert (await finalize.run(pipeline, [doc])).operations[0]["mode"] == "replace"
-    pipeline.client.download_bytes.return_value = b"concurrent edit"
-    with pytest.raises(ValueError, match="changed after reading"):
-        await finalize.run(pipeline, [doc])
+    bundle = await finalize.run(pipeline, [doc])
+    assert bundle.unchanged == [pipeline.target + "/topic.md"] and not bundle.operations
 
 
-def compile_service_for_test(pipeline, task, monkeypatch):
+def compile_service_for_test(pipeline, task):
     async def update(task_id, mutate):
         mutate(task)
 
     service = BotCompileService.__new__(BotCompileService)
-    service.agent_loop = SimpleNamespace(
-        provider=pipeline.model.provider,
-        model="test-model",
-        temperature=0,
-        tools=SimpleNamespace(get=lambda _: None),
-    )
-    service._model_slots = asyncio.Semaphore(1)
     service.limits = pipeline.limits
     service.store = SimpleNamespace(
         get=AsyncMock(return_value=task), update=AsyncMock(side_effect=update)
     )
     service._set_state = AsyncMock()
-    monkeypatch.setattr("vikingbot.compile.service.Pipeline", lambda **kwargs: pipeline)
     return service
 
 
@@ -506,7 +500,7 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
             ],
         }
     await configure_pipeline(
-        pipeline, fail_second=case == "worker", invalid_sibling=case == "sibling"
+        pipeline, monkeypatch, fail_second=case == "worker", invalid_sibling=case == "sibling"
     )
     if case == "source":
         pipeline.client.read_raw.side_effect = [
@@ -516,17 +510,8 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
     task = SimpleNamespace(
         status="cancelling" if case == "cancelled" else "running", meta={}, result=None
     )
-    service = compile_service_for_test(pipeline, task, monkeypatch)
-    call = service._run_pipeline(
-        task_id="test",
-        request=pipeline.request,
-        client=pipeline.client,
-        sandbox=pipeline.files.sandbox,
-        skill_text=pipeline.skill,
-        source_files=source_files,
-        usage={},
-        agent_runner=pipeline.model.agent_runner,
-    )
+    service = compile_service_for_test(pipeline, task)
+    call = service._run_pipeline("test", pipeline, source_files)
     if case == "cancelled":
         with pytest.raises(asyncio.CancelledError):
             await call
@@ -568,35 +553,27 @@ def incremental_request(request, **changes):
 async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
     pipeline, monkeypatch, read_all
 ):
-    await configure_pipeline(pipeline)
-    original_worker = pipeline.model.agent_runner
+    await configure_pipeline(pipeline, monkeypatch)
+    original_worker = compile_pipeline.write_drafts
+
     source_files = [pipeline.request.from_[0] + "/" + name for name in ("one.md", "two.md")]
     expected = source_set_digest(source_files)
     pipeline.request = incremental_request(pipeline.request, recovery_sources=expected)
     pipeline.changes = pipeline.request.changes
     page = "# Topic\n\n[Source](viking://resources/source/one.md)\n"
-    pipeline.old.update({"topic.md": page, "independent.md": page})
-    pipeline.client.download_bytes.return_value = page.encode()
+    pipeline.client.download_bytes = AsyncMock(return_value=page.encode())
     pipeline.client.git_show_bytes = AsyncMock(return_value=b"source fact")
 
-    async def worker(system, data, model, *, stage, runtime):
+    async def worker(runtime, system, data, stage):
         assigned = data["inputs"][0]
         if read_all or assigned["payload"]["uri"] == source_files[0]:
             runtime.recovery_evidence.add(assigned["id"])
-        return await original_worker(system, data, model, stage=stage, runtime=runtime)
+        return await original_worker(runtime, system, data, stage)
 
     task = SimpleNamespace(status="running", meta={}, result=None)
-    service = compile_service_for_test(pipeline, task, monkeypatch)
-    await service._run_pipeline(
-        task_id="test",
-        request=pipeline.request,
-        client=pipeline.client,
-        sandbox=pipeline.files.sandbox,
-        skill_text=pipeline.skill,
-        source_files=source_files,
-        usage={},
-        agent_runner=worker,
-    )
+    service = compile_service_for_test(pipeline, task)
+    monkeypatch.setattr("vikingbot.compile.pipeline.write_drafts", worker)
+    await service._run_pipeline("test", pipeline, source_files)
     assert task.status == "completed"
     assert task.result.completion_status is None
     assert len(task.result.unchanged) == 2
@@ -609,7 +586,7 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
     [(None, None), ("topic.md", b"   \n"), ("topic.json", b"{}"), ("topic.md", b"\xff\x00")],
 )
 async def test_file_collection_rejects_missing_empty_nonmarkdown_and_invalid_utf8(
-    pipeline, path, content
+    pipeline, path, content, monkeypatch
 ):
     root = "__compile_staging__/drafts/invalid/output"
 
@@ -618,7 +595,7 @@ async def test_file_collection_rejects_missing_empty_nonmarkdown_and_invalid_utf
             await pipeline.files.sandbox.write_file_bytes(root + "/" + path, content)
         return root
 
-    pipeline.model.agent_runner = worker
+    monkeypatch.setattr("vikingbot.compile.pipeline.write_drafts", worker)
     with pytest.raises(ValueError):
         await pipeline.generate("map-0", "Write Markdown.", {}, [])
     assert pipeline.artifacts == []
@@ -751,7 +728,7 @@ async def test_simple_compile_reports_rejected_output_when_no_page_was_written(
 
 async def run_simple_compile(pipeline, agent_loop, request, calls, *replies):
     loop, session_key, _ = agent_loop
-    pipeline.model.provider.chat = AsyncMock(
+    pipeline.loop.provider.chat = AsyncMock(
         side_effect=[
             LLMResponse(content="", tool_calls=[ToolCallRequest(str(index), name, args, 0)])
             for index, (name, args) in enumerate(calls)
