@@ -50,8 +50,10 @@ export function sanitizeRuntimeEnv(environment, profile = '', actions = null, co
 //   (`rejectFor`, `rejectAll`); JsonRpcStdioPeer is one;
 // - implements `_onChildConnected` (handshake, open or resume the session) and
 //   `_submitTurn` (start a turn), and ends each turn with `_completeTurn`;
-// - sends its own cancel in `_sendCancelNotification`.
-// Input that arrives during a turn waits in `queue` for the next one.
+// - sends its own cancel in `_sendCancelNotification`;
+// - opts in to steering, if its CLI has a channel into a live turn, by
+//   overriding `_canSteer` and `_steerTurn`. Without them input that arrives
+//   during a turn waits in `queue` for the next one.
 export class RuntimeTurnBase {
   constructor(config, store, logger, options = {}) {
     const runtime = getRuntimeDefinition(options.runtimeId);
@@ -142,6 +144,10 @@ export class RuntimeTurnBase {
     this.modelCatalog = [];
     this.turnNotice = null;
     this.allowModelFallback = false;
+    // Journal watermark of the turn's opening batch, and the batches steered
+    // into it since, so that one that falls back can be taken out again.
+    this.turnThroughSeq = 0;
+    this.steered = [];
     // The runtime's own wire object; see the class comment.
     this.wire = null;
   }
@@ -396,6 +402,10 @@ export class RuntimeTurnBase {
   deliverBatch(items) {
     if (this.stopping || !Array.isArray(items) || items.length === 0) return false;
     const batch = items.map(deliveryItem);
+    if (this._steerable()) {
+      this._steer(batch);
+      return true;
+    }
     if (this.settingsUpdate || !this.connected || !this.child?.stdin?.writable || this._promptBusy()) {
       this.queue.push(batch);
       return true;
@@ -403,6 +413,101 @@ export class RuntimeTurnBase {
     this._writeBatch(batch);
     return true;
   }
+
+  // ---- steering: input into the live turn ------------------------------------
+
+  // Whether this runtime's channel can take input into the turn that is live
+  // right now. False here: a runtime whose CLI has such a channel overrides it
+  // with that channel's own conditions.
+  _canSteer() {
+    return false;
+  }
+
+  // A turn that is being cancelled takes no more input, and neither does one
+  // whose process is gone: both leave the batch to the queue.
+  _steerable() {
+    return this.turnActive
+      && this.connected
+      && Boolean(this.child?.stdin?.writable)
+      && this.cancelledOwner !== this.activeOwner
+      && this._canSteer();
+  }
+
+  _steer(items) {
+    let prepared;
+    try {
+      prepared = this._bodyFor(items);
+    } catch (error) {
+      this._failItems(items, error);
+      return;
+    }
+    try {
+      this._steerTurn(prepared, this.activeOwner, items);
+    } catch (error) {
+      this._steerFellBack(this.activeOwner, items, error);
+    }
+  }
+
+  // Write `prepared.body` into the live turn of `owner`, then report the
+  // outcome with _steerAccepted or _steerFellBack.
+  _steerTurn() {
+    throw new Error(`${this.runtimeLabel} runtime must implement _steerTurn`);
+  }
+
+  // The channel took the batch: it now belongs to the live turn, ends with it
+  // and is accepted into the journal with it. False when that turn is already
+  // over, in which case the batch has been queued instead.
+  _steerAccepted(owner, items, prepared) {
+    if (!this.turnActive || this.activeOwner !== owner) {
+      this._steerFellBack(owner, items, new Error('turn ended before the input was accepted'));
+      return false;
+    }
+    this.activeItems.push(...items);
+    this.steered.push({ items, throughSeq: prepared.deliveredThroughSeq });
+    this.deliveredThroughSeq = Math.max(this.deliveredThroughSeq, prepared.deliveredThroughSeq);
+    const input = items.map((item) => item.text).join('\n');
+    this._recordActivity('agent.steered', {
+      inboundSeq: prepared.seqs.at(-1) ?? null,
+      summary: input,
+      metadata: {
+        runtime: this.runtime,
+        input,
+        historyChars: Math.max(0, prepared.body.length - input.length),
+        inboundSeqs: prepared.seqs,
+      },
+    });
+    return true;
+  }
+
+  // The channel refused the batch, or the turn ended first. Nothing is lost:
+  // the batch leads the queue and starts the next turn. A batch the turn had
+  // already taken (`_steerAccepted`) is taken back out of it.
+  _steerFellBack(owner, items, error) {
+    this.logger.info(`${this.logPrefix}_steer_fell_back`, { error: safe(error) });
+    if (this.turnActive && this.activeOwner === owner) {
+      for (const item of items) {
+        const index = this.activeItems.indexOf(item);
+        if (index >= 0) this.activeItems.splice(index, 1);
+      }
+      // The journal watermark this turn will be accepted through no longer
+      // covers the batch that is going back to the queue.
+      this.steered = this.steered.filter((entry) => entry.items !== items);
+      this.deliveredThroughSeq = this.steered.reduce(
+        (through, entry) => Math.max(through, entry.throughSeq),
+        this.turnThroughSeq,
+      );
+    }
+    if (this.stopping) {
+      this._failItems(items, new Error(`${this.runtimeLabel} stopped before queued work started`));
+      return;
+    }
+    this.queue.unshift(items);
+    this._drain();
+  }
+
+  // Called whenever the active turn is left, however it ended: a runtime
+  // clears what it tracks per turn here.
+  _turnClosed() {}
 
   tryStartBatch(items) {
     if (this.stopping || this.settingsUpdate || !this.connected || this.turnInProgress || this._promptBusy()
@@ -478,6 +583,8 @@ export class RuntimeTurnBase {
     const hadPrefix = this.needsHistoryPrefix;
     this.needsHistoryPrefix = false;
     this.deliveredThroughSeq = Math.max(this.deliveredThroughSeq, prepared.deliveredThroughSeq);
+    this.turnThroughSeq = this.deliveredThroughSeq;
+    this.steered = [];
     const input = items.map((item) => item.text).join('\n');
     this._recordActivity('agent.turn_started', {
       inboundSeq: prepared.seqs.at(-1) ?? null,
@@ -499,6 +606,7 @@ export class RuntimeTurnBase {
   _restoreUnacceptedCatchup(hadPrefix) {
     if (hadPrefix) this.needsHistoryPrefix = true;
     this.deliveredThroughSeq = this.syncedThroughSeq;
+    this.turnThroughSeq = this.syncedThroughSeq;
   }
 
   async _applySettingsOn() {
@@ -561,6 +669,7 @@ export class RuntimeTurnBase {
     this.modelStartedAtMs = null;
     this.deliveredThroughSeq = this.syncedThroughSeq;
     this.toolStarts.clear();
+    this._turnClosed();
     this._recordActivity('agent.turn_completed', {
       inboundSeq: seqs.at(-1) ?? null,
       status: error ? 'failed' : 'completed',
@@ -690,6 +799,7 @@ export class RuntimeTurnBase {
     this.modelWorking = false;
     this.modelStartedAtMs = null;
     this.deliveredThroughSeq = this.syncedThroughSeq;
+    this._turnClosed();
     if (acceptanceUnknown && !this.stopping && this.startedOk && this.autoReconnect) {
       // The transcript state at death is unknowable; never resume it and replay
       // the journal into one fresh session instead.
@@ -873,6 +983,7 @@ export class RuntimeTurnBase {
     this.turnError = null;
     this.deliveredThroughSeq = this.syncedThroughSeq;
     if (this.sessionId) this._sendCancelNotification();
+    this._turnClosed();
     this._resolveIdleWaiters();
   }
 
@@ -970,6 +1081,7 @@ export class RuntimeTurnBase {
     this.turnActive = false;
     if (items.length > 0) this._failItems(items, new Error(`${this.runtimeLabel} stopped during an active turn`));
     if (midTurn) this._markSessionUnresumable();
+    this._turnClosed();
     this._resolveIdleWaiters();
     await this._terminateCurrent();
   }
