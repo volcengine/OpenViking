@@ -29,8 +29,8 @@ function hasToolInput(rawInput) {
 // Agent Client Protocol (nd-JSON JSON-RPC over stdio) on top of the runtime
 // base: initialize, session/new and session/load, session/prompt,
 // session/cancel, and session/update turned into activity records. A CLI's
-// own file (opencode.mjs, agy.mjs, copilot.mjs) adds its launch line, its
-// session parameters, its identity check and its model calls.
+// own file (opencode.mjs, agy.mjs) adds its launch line, its session
+// parameters, its identity check and its model calls.
 //
 // ACP has no method for input into a live turn, and what an agent does with a
 // second session/prompt while one is running is not in the specification:
@@ -51,7 +51,7 @@ export class AcpAgent extends RuntimeTurnBase {
       label: this.runtimeLabel,
       logPrefix: this.logPrefix,
       logger,
-      idPrefix: options.rpcPrefix ?? 'oc',
+      idPrefix: 'acp',
       maxFrameBytes: this.maxLineBytes,
       defaultTimeoutMs: this.controlTimeoutMs,
       onMessage: (message) => this._handleAgentMessage(message),
