@@ -77,9 +77,9 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
 - **Runtimes.** The inbox needs the Core tools (`message_check`). Ark has none,
   so a manifest with `scheduler: "inbox"` on Ark is rejected; switching to Ark
   at run time delivers everything waiting at once and routes new inputs the
-  legacy way. A runtime that cannot take input mid-turn (OpenCode,
-  `activeInput: queue-next-turn`) gets no notices; its waiting inputs start its
-  next turn.
+  legacy way. A runtime that cannot take input mid-turn
+  (`activeInput: queue-next-turn`; today only Ark, which is excluded anyway)
+  gets no notices; its waiting inputs start its next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
   (`[mail reply sent]`) and undecided-line reminders wait in the inbox like
