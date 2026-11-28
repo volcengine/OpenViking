@@ -9,6 +9,7 @@ import { PiAgent } from '../src/pi.mjs';
 import { ClaudeAgent } from '../src/claude.mjs';
 import { CopilotAgent } from '../src/copilot.mjs';
 import { DroidAgent } from '../src/droid.mjs';
+import { JsonRpcStdioPeer } from '../src/jsonrpc-stdio.mjs';
 import { PI_MCP_STATUS } from '../src/pi-runtime.mjs';
 
 function fixture(Runtime) {
@@ -23,6 +24,13 @@ function fixture(Runtime) {
     child: { stdin: { writable: true, write: (line) => writes.push(JSON.parse(line)) } },
   });
   return { agent, writes, logs, activities, feed: (message) => agent._handleLine(JSON.stringify(message)) };
+}
+
+// A runtime on RuntimeTurnBase reads its child through its own wire object.
+function wiredFixture(Runtime) {
+  const made = fixture(Runtime);
+  made.agent.wire = new JsonRpcStdioPeer({ onMessage: (message) => made.agent._handleAgentMessage(message) });
+  return { ...made, feed: (message) => made.agent.wire.read(`${JSON.stringify(message)}\n`, made.agent.child) };
 }
 
 for (const Runtime of [CodexAgent, TraexAgent]) {
@@ -97,10 +105,10 @@ test('Claude denies unexpected permission controls and returns errors for unsupp
 });
 
 test('Copilot declines session/request_permission unattended and leaves pending RPCs untouched', () => {
-  const { agent, writes, logs, activities, feed } = fixture(CopilotAgent);
+  const { agent, writes, logs, activities, feed } = wiredFixture(CopilotAgent);
   let resolved = false;
   agent.runtime = 'copilot';
-  agent.pendingRpc.set('cop-1', { resolve: () => { resolved = true; } });
+  agent.wire.pending.set('cop-1', { resolve: () => { resolved = true; } });
   feed({
     jsonrpc: '2.0',
     id: 1,
@@ -112,7 +120,7 @@ test('Copilot declines session/request_permission unattended and leaves pending 
     id: 1,
     result: { outcome: { outcome: 'selected', optionId: 'reject-1' } },
   });
-  assert.equal(agent.pendingRpc.has('cop-1'), true);
+  assert.equal(agent.wire.pending.has('cop-1'), true);
   feed({ jsonrpc: '2.0', id: 'cop-1', result: { ok: true } });
   assert.equal(resolved, true);
   assert.equal(logs.length, 1);
@@ -122,7 +130,7 @@ test('Copilot declines session/request_permission unattended and leaves pending 
 });
 
 test('Droid declines interactive server requests unattended and records no prompt secrets', () => {
-  const { agent, writes, logs, activities, feed } = fixture(DroidAgent);
+  const { agent, writes, logs, activities, feed } = wiredFixture(DroidAgent);
   agent.runtime = 'droid';
   agent.protocolVersion = '1.264.0';
   feed({

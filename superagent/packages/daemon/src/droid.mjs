@@ -14,6 +14,7 @@ import {
   normalizeDroidError,
   parseDroidModels,
 } from './droid-runtime.mjs';
+import { JsonRpcStdioPeer } from './jsonrpc-stdio.mjs';
 import { droidWorkspaceOpenVikingPieces, prepareDroidHome } from './ov-isolation.mjs';
 import { RuntimeTurnBase } from './runtime-base.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from './runtime-catalog.mjs';
@@ -56,10 +57,36 @@ export class DroidAgent extends RuntimeTurnBase {
       effortConfigKey: 'droidEffort',
       effortSettingKey: 'droid_effort',
       policyVersion: 'droid-jsonrpc-v1',
-      rpcPrefix: 'dr',
       ...options,
     });
     this.protocolVersion = DROID_PROTOCOL_VERSION;
+    // Every frame carries Factory's envelope; Droid's own protocol version is
+    // echoed back once it has been seen.
+    this.wire = new JsonRpcStdioPeer({
+      label: this.runtimeLabel,
+      logPrefix: this.logPrefix,
+      logger,
+      idPrefix: 'dr',
+      maxFrameBytes: this.maxLineBytes,
+      defaultTimeoutMs: this.controlTimeoutMs,
+      envelope: ({ jsonrpc, ...frame }, kind) => ({
+        jsonrpc,
+        type: kind,
+        factoryApiVersion: DROID_API_VERSION,
+        factoryProtocolVersion: this.protocolVersion,
+        ...frame,
+      }),
+      onFrame: (message) => {
+        if (typeof message.factoryProtocolVersion === 'string' && message.factoryProtocolVersion) {
+          this.protocolVersion = message.factoryProtocolVersion;
+        }
+      },
+      onMessage: (message) => this._handleAgentMessage(message),
+      onOverflow: (error, child) => {
+        this.turnError = error;
+        this._terminateProcessTree(child, 'SIGKILL');
+      },
+    });
     this.droidHomeDir = null;
     this.rawModels = [];
     this.replayCount = 0;
@@ -71,32 +98,6 @@ export class DroidAgent extends RuntimeTurnBase {
 
   _handshakeTimeoutMessage() {
     return `${this.runtimeLabel} stream-jsonrpc start timed out`;
-  }
-
-  _transportOptions() {
-    return {
-      buildRequestFrame: ({ id, method, params }) => ({
-        jsonrpc: '2.0',
-        type: 'request',
-        factoryApiVersion: DROID_API_VERSION,
-        factoryProtocolVersion: this.protocolVersion,
-        id,
-        method,
-        ...(params !== undefined ? { params } : {}),
-      }),
-      buildMessageFrame: (frame) => ({
-        jsonrpc: '2.0',
-        type: frame.type ?? (frame.id !== undefined ? 'response' : 'notification'),
-        factoryApiVersion: DROID_API_VERSION,
-        factoryProtocolVersion: this.protocolVersion,
-        ...frame,
-      }),
-      onEnvelope: (message) => {
-        if (typeof message.factoryProtocolVersion === 'string' && message.factoryProtocolVersion) {
-          this.protocolVersion = message.factoryProtocolVersion;
-        }
-      },
-    };
   }
 
   _resolveDroidHome() {
@@ -142,12 +143,16 @@ export class DroidAgent extends RuntimeTurnBase {
     }];
   }
 
-  async _requestOn(child, method, params, timeoutMs) {
+  async _requestOn(child, method, params, timeoutMs = this.controlTimeoutMs, id = undefined) {
     try {
-      return await super._requestOn(child, method, params, timeoutMs);
+      return await this.wire.request(child, method, params, timeoutMs, id);
     } catch (error) {
       throw normalizeDroidError(error);
     }
+  }
+
+  _request(method, params, timeoutMs) {
+    return this._requestOn(this.child, method, params, timeoutMs);
   }
 
   _captureSessionState(result) {
@@ -309,15 +314,13 @@ export class DroidAgent extends RuntimeTurnBase {
       if (method === 'session/request_permission') {
         const options = params?.options ?? [];
         const rejectOption = options.find((option) => String(option.kind ?? '').includes('reject'));
-        this._send({
-          id: message.id,
+        this.wire.respond(this.child, message.id, {
           result: rejectOption
             ? { outcome: { outcome: 'selected', optionId: rejectOption.optionId } }
             : { outcome: { outcome: 'cancelled' } },
         });
       } else {
-        this._send({
-          id: message.id,
+        this.wire.respond(this.child, message.id, {
           error: {
             code: UNATTENDED_INTERACTION_METHODS.has(method) ? -32000 : -32601,
             message: 'This unattended daemon does not support interactive requests.',

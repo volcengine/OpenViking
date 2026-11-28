@@ -617,7 +617,7 @@ describe('OpencodeAgent ACP backend', () => {
     children[1].feed({ jsonrpc: '2.0', id: requests(children[1])[0].id, result: { agentInfo: { name: 'OpenCode' } } });
     await waitFor(() => requests(children[1]).some((message) => message.method === 'session/load'));
     children[1].finish(1);
-    assert.equal([...agent.pendingRpc.values()].some((pending) => pending.child === children[1]), false,
+    assert.equal([...agent.wire.pending.values()].some((pending) => pending.child === children[1]), false,
       'its load is rejected with the process, not left to time out');
     await waitFor(() => children[2]);
     await driveStart(agent, children[2], { load: true });

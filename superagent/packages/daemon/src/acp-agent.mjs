@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { safeError as safe } from './logger.mjs';
 import { activityPayload } from './activity.mjs';
 import { agentToolEnv } from './actions/api.mjs';
+import { JsonRpcStdioPeer } from './jsonrpc-stdio.mjs';
 import { RuntimeTurnBase, sanitizeRuntimeEnv } from './runtime-base.mjs';
 
 export { sanitizeRuntimeEnv as sanitizeOpencodeEnv };
@@ -25,21 +26,41 @@ function hasToolInput(rawInput) {
   return rawInput != null && (typeof rawInput !== 'object' || Object.keys(rawInput).length > 0);
 }
 
-/**
- * Neutral Agent Client Protocol (ACP, nd-JSON over stdio) persistent adapter.
- * Subclasses (opencode, agy, copilot) specialize launch args/env, session params,
- * initialize identity checks, and model/effort wire calls.
- */
+// Agent Client Protocol (nd-JSON JSON-RPC over stdio) on top of the runtime
+// base: initialize, session/new and session/load, session/prompt,
+// session/cancel, and session/update turned into activity records. A CLI's
+// own file (opencode.mjs, agy.mjs, copilot.mjs) adds its launch line, its
+// session parameters, its identity check and its model calls.
 export class AcpAgent extends RuntimeTurnBase {
   constructor(config, store, logger, options = {}) {
-    super(config, store, logger, {
-      ...options,
-      rpcPrefix: options.rpcPrefix ?? 'oc',
+    super(config, store, logger, options);
+    this.wire = new JsonRpcStdioPeer({
+      label: this.runtimeLabel,
+      logPrefix: this.logPrefix,
+      logger,
+      idPrefix: options.rpcPrefix ?? 'oc',
+      maxFrameBytes: this.maxLineBytes,
+      defaultTimeoutMs: this.controlTimeoutMs,
+      onMessage: (message) => this._handleAgentMessage(message),
+      onOverflow: (error, child) => {
+        this.turnError = error;
+        this._terminateProcessTree(child, 'SIGKILL');
+      },
     });
     // The session/load in progress, tied to its process so that a dead
     // process's cleanup cannot end a newer load's replay.
     this.replay = null;
     this.replayedChunks = null;
+  }
+
+  // ---- wire ------------------------------------------------------------------
+
+  _requestOn(child, method, params, timeoutMs = this.controlTimeoutMs) {
+    return this.wire.request(child, method, params, timeoutMs);
+  }
+
+  _request(method, params, timeoutMs) {
+    return this._requestOn(this.child, method, params, timeoutMs);
   }
 
   _agentToolEnv() {
@@ -182,7 +203,7 @@ export class AcpAgent extends RuntimeTurnBase {
   }
 
   _sendCancelNotification() {
-    this._send({ method: 'session/cancel', params: { sessionId: this.sessionId } });
+    this.wire.notify(this.child, 'session/cancel', { sessionId: this.sessionId });
   }
 
   _handleAgentMessage(message) {
@@ -195,8 +216,7 @@ export class AcpAgent extends RuntimeTurnBase {
       });
       const options = params?.options ?? [];
       const rejectOption = options.find((option) => String(option.kind ?? '').includes('reject'));
-      this._send({
-        id: message.id,
+      this.wire.respond(this.child, message.id, {
         result: rejectOption
           ? { outcome: { outcome: 'selected', optionId: rejectOption.optionId } }
           : { outcome: { outcome: 'cancelled' } },
@@ -204,8 +224,7 @@ export class AcpAgent extends RuntimeTurnBase {
       return;
     }
     if (message.id !== undefined) {
-      this._send({
-        id: message.id,
+      this.wire.respond(this.child, message.id, {
         error: { code: -32601, message: 'This unattended daemon does not support this request.' },
       });
       return;

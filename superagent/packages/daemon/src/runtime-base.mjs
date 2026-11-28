@@ -25,14 +25,6 @@ export function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function appendBounded(current, chunk, label, maxBytes) {
-  const next = current + chunk;
-  if (Buffer.byteLength(next, 'utf8') > maxBytes) {
-    throw new Error(`${label} exceeded local limit`);
-  }
-  return next;
-}
-
 /**
  * Strip daemon-sensitive credentials and inject lark profile / action-service
  * environment variables for child runtime processes.
@@ -45,190 +37,21 @@ export function sanitizeRuntimeEnv(environment, profile = '', actions = null, co
   });
 }
 
-/**
- * Shared nd-JSON over stdio RPC transport with bounded stdout/stderr buffering,
- * per-child pending request tracking, timeouts, and envelope customization.
- */
-export class StdioJsonRpcTransport {
-  constructor({
-    runtimeLabel = 'runtime',
-    logPrefix = 'runtime',
-    logger,
-    pendingRpc = new Map(),
-    rpcPrefix = 'rpc',
-    maxLineBytes = DEFAULT_MAX_LINE_BYTES,
-    defaultTimeoutMs = CONTROL_TIMEOUT_MS,
-    buildRequestFrame = null,
-    buildMessageFrame = null,
-    onEnvelope = null,
-    onLine = null,
-    onMessage = null,
-    onStdoutLimit = null,
-  } = {}) {
-    this.runtimeLabel = runtimeLabel;
-    this.logPrefix = logPrefix;
-    this.logger = logger;
-    this.pendingRpc = pendingRpc;
-    this.rpcPrefix = rpcPrefix;
-    this.maxLineBytes = maxLineBytes;
-    this.defaultTimeoutMs = defaultTimeoutMs;
-    this.buildRequestFrame = buildRequestFrame ?? (({ id, method, params }) => ({
-      jsonrpc: '2.0',
-      id,
-      method,
-      ...(params !== undefined ? { params } : {}),
-    }));
-    this.buildMessageFrame = buildMessageFrame ?? ((frame) => ({ jsonrpc: '2.0', ...frame }));
-    this.onEnvelope = onEnvelope;
-    this.onLine = onLine;
-    this.onMessage = onMessage;
-    this.onStdoutLimit = onStdoutLimit;
-    this.rpcSeq = 0;
-    this.stdoutBuffer = '';
-    this.stderrBuffer = '';
-  }
-
-  resetBuffers() {
-    this.stdoutBuffer = '';
-    this.stderrBuffer = '';
-  }
-
-  nextRpcId() {
-    this.rpcSeq += 1;
-    return `${this.rpcPrefix}-${this.rpcSeq}`;
-  }
-
-  requestOn(child, method, params, timeoutMs = this.defaultTimeoutMs) {
-    const id = this.nextRpcId();
-    return new Promise((resolve, reject) => {
-      const timer = (Number.isFinite(timeoutMs) && timeoutMs > 0)
-        ? setTimeout(() => {
-          this.pendingRpc.delete(id);
-          reject(new Error(`${this.runtimeLabel} rpc timed out: ${method}`));
-        }, timeoutMs)
-        : null;
-      timer?.unref?.();
-      this.pendingRpc.set(id, { resolve, reject, timer, child });
-      try {
-        const frame = this.buildRequestFrame({ id, method, params });
-        child.stdin.write(`${JSON.stringify(frame)}\n`);
-      } catch (error) {
-        if (timer) clearTimeout(timer);
-        this.pendingRpc.delete(id);
-        reject(error);
-      }
-    });
-  }
-
-  request(child, method, params, timeoutMs = this.defaultTimeoutMs) {
-    if (!child?.stdin?.writable) {
-      return Promise.reject(new Error(`${this.runtimeLabel} is disconnected`));
-    }
-    return this.requestOn(child, method, params, timeoutMs);
-  }
-
-  send(child, frame) {
-    try {
-      const encoded = this.buildMessageFrame(frame);
-      child?.stdin.write(`${JSON.stringify(encoded)}\n`);
-    } catch {}
-  }
-
-  rejectFor(child, error) {
-    for (const [id, pending] of this.pendingRpc) {
-      if (pending.child !== child) continue;
-      this.pendingRpc.delete(id);
-      if (pending.timer) clearTimeout(pending.timer);
-      try { pending.reject(error); } catch {}
-    }
-  }
-
-  rejectAll(error) {
-    for (const pending of this.pendingRpc.values()) {
-      if (pending.timer) clearTimeout(pending.timer);
-      try { pending.reject(error); } catch {}
-    }
-    this.pendingRpc.clear();
-  }
-
-  onStdout(chunk, child) {
-    try {
-      this.stdoutBuffer = appendBounded(
-        this.stdoutBuffer,
-        chunk,
-        `${this.runtimeLabel} stdout line`,
-        this.maxLineBytes,
-      );
-    } catch (error) {
-      this.onStdoutLimit?.(error, child);
-      return;
-    }
-    let index;
-    while ((index = this.stdoutBuffer.indexOf('\n')) >= 0) {
-      const line = this.stdoutBuffer.slice(0, index);
-      this.stdoutBuffer = this.stdoutBuffer.slice(index + 1);
-      if (!line.trim()) continue;
-      try {
-        if (this.onLine) this.onLine(line);
-        else this.handleLine(line);
-      } catch (error) {
-        this.logger?.warn?.(`${this.logPrefix}_line_error`, { error: safe(error) });
-      }
-    }
-  }
-
-  onStderr(chunk) {
-    try {
-      this.stderrBuffer = appendBounded(
-        this.stderrBuffer,
-        chunk,
-        `${this.runtimeLabel} stderr line`,
-        this.maxLineBytes,
-      );
-    } catch {
-      this.stderrBuffer = this.stderrBuffer.slice(-4_000);
-    }
-    let index;
-    while ((index = this.stderrBuffer.indexOf('\n')) >= 0) {
-      const line = this.stderrBuffer.slice(0, index);
-      this.stderrBuffer = this.stderrBuffer.slice(index + 1);
-      if (line.trim()) this.logger?.debug?.(`${this.logPrefix}_stderr`, { detail: safe(line.slice(0, 500)) });
-    }
-  }
-
-  handleLine(line) {
-    let message;
-    try { message = JSON.parse(line); } catch { return; }
-    if (!message || typeof message !== 'object') return;
-    this.onEnvelope?.(message);
-
-    if (message.id !== undefined && message.method === undefined) {
-      const pending = this.pendingRpc.get(message.id);
-      if (!pending) return;
-      this.pendingRpc.delete(message.id);
-      if (pending.timer) clearTimeout(pending.timer);
-      if (message.error) {
-        const error = new Error(message.error.message || `${this.runtimeLabel} rpc error`);
-        error.code = message.error.code;
-        error.data = message.error.data;
-        pending.reject(error);
-      } else {
-        pending.resolve(message.result);
-      }
-      return;
-    }
-
-    if (typeof message.method === 'string') {
-      this.onMessage?.(message);
-    }
-  }
-}
-
-/**
- * Shared persistent child-process runtime base class: owns cognition/journal
- * tracking, OV context catch-up, turn queue/batching, session rotation,
- * reconnect backoff, activity telemetry, and clean adapter hooks.
- */
+// The daemon's side of a runtime that is one long-lived child process holding
+// one native session. It owns what the coordinator's contract (RuntimeAdapter)
+// requires to be the same for every such runtime: the process (spawn, start
+// window, exit, reconnect with backoff), session ownership and journal
+// acceptance, the input queue and turn bookkeeping, session rotation
+// (prepare / commit / cancel), model settings gating and activity records.
+//
+// It owns no wire protocol and no input policy. A runtime that extends it:
+// - sets `this.wire` in its constructor: the object that reads the child's
+//   stdout (`read`, `readStderr`, `reset`) and fails its own pending requests
+//   (`rejectFor`, `rejectAll`); JsonRpcStdioPeer is one;
+// - implements `_onChildConnected` (handshake, open or resume the session) and
+//   `_submitTurn` (start a turn), and ends each turn with `_completeTurn`;
+// - sends its own cancel in `_sendCancelNotification`.
+// Input that arrives during a turn waits in `queue` for the next one.
 export class RuntimeTurnBase {
   constructor(config, store, logger, options = {}) {
     const runtime = getRuntimeDefinition(options.runtimeId);
@@ -243,7 +66,6 @@ export class RuntimeTurnBase {
     this.effortConfigKey = options.effortConfigKey ?? `${runtime.id}Effort`;
     this.effortSettingKey = options.effortSettingKey ?? `${runtime.id}_effort`;
     this.policyVersion = options.policyVersion ?? `${runtime.id}-v1`;
-    this.rpcPrefix = options.rpcPrefix ?? runtime.id;
     this.maxLineBytes = options.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
 
     this.instanceId = randomUUID();
@@ -300,8 +122,6 @@ export class RuntimeTurnBase {
     this.activeItems = [];
     this.activeOwner = null;
     this.queue = [];
-    this.stdoutBuffer = '';
-    this.stderrBuffer = '';
     this.stopping = false;
     this.startedOk = false;
     this.reconnecting = false;
@@ -310,8 +130,6 @@ export class RuntimeTurnBase {
     this.idleWaiters = [];
     this.toolStarts = new Map();
     this.noteText = '';
-    this.pendingRpc = new Map();
-    this.rpcSeq = 0;
     this.runtimeDir = null;
     this.promptPath = null;
     this.configPath = null;
@@ -324,7 +142,8 @@ export class RuntimeTurnBase {
     this.modelCatalog = [];
     this.turnNotice = null;
     this.allowModelFallback = false;
-    this.transport = null;
+    // The runtime's own wire object; see the class comment.
+    this.wire = null;
   }
 
   get threadId() { return this.sessionId; }
@@ -396,78 +215,6 @@ export class RuntimeTurnBase {
     return new Promise((resolve) => this.idleWaiters.push(resolve));
   }
 
-  // ---- JSON-RPC transport facade (also safe on Object.create test fixtures) --
-
-  _transportOptions() {
-    return {};
-  }
-
-  _transport() {
-    if (!this.transport) {
-      if (!(this.pendingRpc instanceof Map)) this.pendingRpc = new Map();
-      this.transport = new StdioJsonRpcTransport({
-        runtimeLabel: this.runtimeLabel ?? this.runtime ?? 'runtime',
-        logPrefix: this.logPrefix ?? this.runtime ?? 'runtime',
-        logger: this.logger,
-        pendingRpc: this.pendingRpc,
-        rpcPrefix: this.rpcPrefix ?? this.runtime ?? 'rpc',
-        maxLineBytes: this.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES,
-        defaultTimeoutMs: this.controlTimeoutMs ?? CONTROL_TIMEOUT_MS,
-        onMessage: (message) => this._handleAgentMessage(message),
-        onLine: (line) => this._handleLine(line),
-        onStdoutLimit: (error, child) => {
-          this.turnError = error;
-          this._terminateProcessTree(child, 'SIGKILL');
-        },
-        ...this._transportOptions(),
-      });
-    }
-    return this.transport;
-  }
-
-  _nextRpcId() {
-    return this._transport().nextRpcId();
-  }
-
-  _requestOn(child, method, params, timeoutMs = this.controlTimeoutMs) {
-    return this._transport().requestOn(child, method, params, timeoutMs);
-  }
-
-  _rejectRpcsOf(child, error) {
-    this._transport().rejectFor(child, error);
-  }
-
-  _send(frame) {
-    this._transport().send(this.child, frame);
-  }
-
-  _request(method, params, timeoutMs) {
-    if (!this.child?.stdin?.writable) {
-      return Promise.reject(new Error(`${this.runtimeLabel} is disconnected`));
-    }
-    return this._requestOn(this.child, method, params, timeoutMs);
-  }
-
-  _onStdout(chunk, child) {
-    const transport = this._transport();
-    transport.onStdout(chunk, child);
-    this.stdoutBuffer = transport.stdoutBuffer;
-  }
-
-  _onStderr(chunk) {
-    const transport = this._transport();
-    transport.onStderr(chunk);
-    this.stderrBuffer = transport.stderrBuffer;
-  }
-
-  _handleLine(line) {
-    this._transport().handleLine(line);
-  }
-
-  _handleAgentMessage() {
-    // Subclasses implement protocol-specific incoming request & notification handling.
-  }
-
   // ---- lifecycle -------------------------------------------------------------
 
   async start() {
@@ -521,9 +268,7 @@ export class RuntimeTurnBase {
       }
 
       this.child = child;
-      this.stdoutBuffer = '';
-      this.stderrBuffer = '';
-      this._transport().resetBuffers();
+      this.wire.reset();
       let ready = false;
       let settled = false;
       let stabilityTimer = null;
@@ -537,7 +282,7 @@ export class RuntimeTurnBase {
           this.child = null;
           this.connected = false;
         }
-        this._rejectRpcsOf(child, new Error(`${this.runtimeLabel} connection lost`));
+        this.wire.rejectFor(child, new Error(`${this.runtimeLabel} connection lost`));
         this._terminateProcessTree(child, 'SIGKILL');
         this._cleanupRuntimeFiles();
         reject(error);
@@ -551,11 +296,11 @@ export class RuntimeTurnBase {
       child.stdout?.setEncoding('utf8');
       child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', (chunk) => {
-        if (this.child === child) this._onStdout(chunk, child);
+        if (this.child === child) this.wire.read(chunk, child);
       });
       child.stderr?.on('data', (chunk) => {
         if (!ready) startupError = (startupError + chunk).slice(-4_000);
-        if (this.child === child) this._onStderr(chunk);
+        if (this.child === child) this.wire.readStderr(chunk);
       });
       child.once('error', (error) => {
         if (!ready) failStart(error);
@@ -932,7 +677,7 @@ export class RuntimeTurnBase {
     if (this.child !== child) return;
     this.child = null;
     this.connected = false;
-    this._transport().rejectAll(new Error(`${this.runtimeLabel} connection lost`));
+    this.wire.rejectAll(new Error(`${this.runtimeLabel} connection lost`));
     if (!this.stopping) this._terminateProcessTree(child, 'SIGKILL');
     this._cleanupRuntimeFiles();
     const wasActive = this.turnActive;
@@ -998,7 +743,7 @@ export class RuntimeTurnBase {
     const child = this.child;
     this.child = null;
     this.connected = false;
-    this._transport().rejectAll(new Error(`${this.runtimeLabel} process replaced`));
+    this.wire.rejectAll(new Error(`${this.runtimeLabel} process replaced`));
     if (!child?.pid) {
       this._cleanupRuntimeFiles();
       return;
