@@ -162,10 +162,11 @@ function waitForWrite(child, predicate) {
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
+// Polls across event-loop turns, and across real time for the timers a test waits on.
 async function waitFor(predicate) {
   for (let attempt = 0; attempt < 2_000; attempt += 1) {
     if (predicate()) return;
-    await flush();
+    await (attempt < 200 ? flush() : new Promise((resolve) => setTimeout(resolve, 1)));
   }
   throw new Error('condition was not reached');
 }
