@@ -306,12 +306,14 @@ export const RUNTIME_CATALOG = Object.freeze({
     directAliases: ['copilot', 'github-copilot'],
     canonicalDefault: 'copilot',
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    // Copilot ACP exposes reasoning_effort via configOptions dynamically per
-    // active model and serializes session/prompt within one session.
+    // Copilot runs as its headless JSON-RPC server, not over ACP: an ACP
+    // session/prompt sent during a live turn cancels the running tool call,
+    // while the headless session.send has an `immediate` mode that joins the
+    // run. Reasoning efforts come per model from its model list.
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',

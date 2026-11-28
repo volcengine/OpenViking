@@ -202,27 +202,34 @@ function autoAnsweringCopilot(spawns, { defaultModel = 'claude-sonnet-4.6' } = {
       child.emit('exit', 0, signal);
     };
     child.requests = [];
-    const send = (frame) => setImmediate(() => child.stdout.emit('data', `${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`));
+    // Copilot's headless server: Content-Length framed JSON-RPC.
+    const send = (frame) => setImmediate(() => {
+      const body = JSON.stringify({ jsonrpc: '2.0', ...frame });
+      child.stdout.emit('data', `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+    });
     const answer = (id, result) => send({ id, result });
     const models = [defaultModel, 'gpt-5'];
-    child.stdin.write = (line) => {
-      const message = JSON.parse(line);
+    let current = defaultModel;
+    child.stdin.write = (frame) => {
+      const message = JSON.parse(frame.split('\r\n\r\n')[1]);
       if (message.method) child.requests.push(message);
-      if (message.method === 'initialize') {
-        answer(message.id, { protocolVersion: 1, agentInfo: { name: 'Copilot', version: '1.0.114' } });
-      } else if (message.method === 'session/new') {
+      if (message.method === 'ping') {
+        answer(message.id, { message: 'pong', protocolVersion: 4 });
+      } else if (message.method === 'auth.getStatus') {
+        answer(message.id, { isAuthenticated: true, authType: 'user', login: 'owner' });
+      } else if (message.method === 'session.create') {
+        // The real server takes any model id here and fails the turn later.
+        current = message.params.model ?? defaultModel;
+        answer(message.id, { sessionId: 'cop_switch', modelState: { modelId: current } });
+      } else if (message.method === 'session.model.list') {
         answer(message.id, {
-          sessionId: 'cop_switch',
-          configOptions: [
-            { id: 'model', category: 'model', currentValue: defaultModel, options: models.map((value) => ({ value, name: value })) },
-            { id: 'reasoning_effort', category: 'thought_level', currentValue: 'medium', options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] },
-          ],
+          list: models.map((id) => ({ id, name: id, supportedReasoningEfforts: ['low', 'medium', 'high'], defaultReasoningEffort: 'medium' })),
         });
-      } else if (message.method === 'session/set_model') {
-        if (models.includes(message.params.modelId)) answer(message.id, {});
-        else send({ id: message.id, error: { code: -32602, message: `Unknown model: ${message.params.modelId}` } });
-      } else if (message.method === 'session/set_config_option') {
-        answer(message.id, {});
+      } else if (message.method === 'session.model.switchTo') {
+        current = message.params.modelId;
+        answer(message.id, { status: 'applied', modelState: { modelId: current, reasoningEffort: message.params.reasoningEffort } });
+      } else if (message.method === 'session.options.update' || message.method === 'session.permissions.setApproveAll') {
+        answer(message.id, { success: true });
       }
       return true;
     };

@@ -119,7 +119,7 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('copilot').capabilities, {
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',
@@ -128,10 +128,7 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('droid').directAliases, ['droid', 'factory-droid']);
     assert.deepEqual(getRuntimeDefinition('droid').efforts, ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
     assert.equal(getRuntimeDefinition('droid').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('droid').capabilities, {
-      ...getRuntimeDefinition('copilot').capabilities,
-      activeInput: 'steer',
-    });
+    assert.deepEqual(getRuntimeDefinition('droid').capabilities, getRuntimeDefinition('copilot').capabilities);
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
       ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'],
       ['durable', 'core'],

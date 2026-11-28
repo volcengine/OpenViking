@@ -12,7 +12,7 @@ import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
 import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
 import { t } from './i18n.mjs';
-import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotAcp, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
+import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
 // Setup only checks the agent runtimes; installing and logging in to them is
 // the user's business. Pi ships with OpenViking SuperAgent and reuses the user's ~/.pi/agent.
@@ -52,7 +52,7 @@ export async function detectRuntimes({
   acpProbe = probeAcp,
   agyProbe = probeAgyAcp,
   dshProbe = probeDsh,
-  copilotProbe = probeCopilotAcp,
+  copilotProbe = probeCopilotHeadless,
   droidProbe = probeDroidJsonRpc,
 } = {}) {
   const runtimes = [];
@@ -428,7 +428,7 @@ async function detectCopilot({ env, execFileImpl, probe }) {
   }
   const handshake = await probe(bin, { env });
   if (!handshake.compatible) {
-    result.note = t(`ACP 握手失败：${handshake.reason}`, `ACP handshake failed: ${handshake.reason}`);
+    result.note = t(`headless 握手失败：${handshake.reason}`, `Headless handshake failed: ${handshake.reason}`);
     return result;
   }
   if (handshake.loggedIn === false) {
@@ -438,7 +438,7 @@ async function detectCopilot({ env, execFileImpl, probe }) {
   result.available = true;
   const versionLabel = version.stdout.trim().split(/\r?\n/)[0] || 'unknown';
   result.note = t(`protocol 兼容（${versionLabel}），已登录`,
-    `ACP compatible (${versionLabel}), logged in`);
+    `Headless protocol compatible (${versionLabel}), logged in`);
   return result;
 }
 

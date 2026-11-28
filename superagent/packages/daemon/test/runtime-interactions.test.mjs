@@ -27,10 +27,17 @@ function fixture(Runtime) {
 }
 
 // A runtime on RuntimeTurnBase reads its child through its own wire object.
-function wiredFixture(Runtime) {
+// `framing` and `handler` are what its constructor would have set.
+function wiredFixture(Runtime, { framing = 'ndjson', handler = '_handleAgentMessage' } = {}) {
   const made = fixture(Runtime);
-  made.agent.wire = new JsonRpcStdioPeer({ onMessage: (message) => made.agent._handleAgentMessage(message) });
-  return { ...made, feed: (message) => made.agent.wire.read(`${JSON.stringify(message)}\n`, made.agent.child) };
+  const frames = [];
+  made.agent.child.stdin.write = (frame) => frames.push(JSON.parse(framing === 'ndjson' ? frame : frame.split('\r\n\r\n')[1]));
+  made.agent.wire = new JsonRpcStdioPeer({ framing, onMessage: (message) => made.agent[handler](message) });
+  const encode = (message) => {
+    const body = JSON.stringify(message);
+    return framing === 'ndjson' ? `${body}\n` : `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
+  };
+  return { ...made, writes: frames, feed: (message) => made.agent.wire.read(encode(message), made.agent.child) };
 }
 
 for (const Runtime of [CodexAgent, TraexAgent]) {
@@ -104,29 +111,25 @@ test('Claude denies unexpected permission controls and returns errors for unsupp
   assert.deepEqual(activities.map(({ metadata }) => metadata.method), ['can_use_tool', 'future_interaction', 'permission_denied']);
 });
 
-test('Copilot declines session/request_permission unattended and leaves pending RPCs untouched', () => {
-  const { agent, writes, logs, activities, feed } = wiredFixture(CopilotAgent);
+test('Copilot declines the headless server\'s requests unattended and leaves pending RPCs untouched', () => {
+  const { agent, writes, logs, activities, feed } = wiredFixture(CopilotAgent, {
+    framing: 'content-length', handler: '_handleServerMessage',
+  });
   let resolved = false;
   agent.runtime = 'copilot';
   agent.wire.pending.set('cop-1', { resolve: () => { resolved = true; } });
-  feed({
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'session/request_permission',
-    params: { options: [{ optionId: 'reject-1', kind: 'reject_once' }] },
-  });
-  assert.deepEqual(writes[0], {
-    jsonrpc: '2.0',
-    id: 1,
-    result: { outcome: { outcome: 'selected', optionId: 'reject-1' } },
-  });
+  feed({ jsonrpc: '2.0', id: 1, method: 'permission.request', params: { toolName: 'bash', command: 'secret-prompt' } });
+  feed({ jsonrpc: '2.0', id: 2, method: 'userInput.request', params: { question: 'secret-prompt' } });
+  assert.deepEqual(writes.map(({ id, error }) => [id, error.code]), [[1, -32601], [2, -32601]]);
   assert.equal(agent.wire.pending.has('cop-1'), true);
   feed({ jsonrpc: '2.0', id: 'cop-1', result: { ok: true } });
   assert.equal(resolved, true);
-  assert.equal(logs.length, 1);
+  assert.equal(logs.length, 2);
   assert.deepEqual(activities.map(({ kind, metadata }) => [kind, metadata.method]), [
-    ['agent.interaction_declined', 'session/request_permission'],
+    ['agent.interaction_declined', 'permission.request'],
+    ['agent.interaction_declined', 'userInput.request'],
   ]);
+  assert.doesNotMatch(JSON.stringify([logs, activities]), /secret-prompt/);
 });
 
 test('Droid declines interactive server requests unattended and records no prompt secrets', () => {

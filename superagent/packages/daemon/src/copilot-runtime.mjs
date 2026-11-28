@@ -1,101 +1,98 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+// What the daemon adapter and setup's probe both need to know about GitHub
+// Copilot CLI's headless server, kept apart from the adapter so that the probe
+// does not load it.
+
 export const COPILOT_NOT_LOGGED_IN = 'COPILOT_NOT_LOGGED_IN';
 
+// `copilot --headless --stdio` is the JSON-RPC server the Copilot SDK drives:
+// LSP-style Content-Length framing on stdio. Its protocol number comes back
+// from `ping`. The calls this adapter makes exist in protocol 3 (the SDK's own
+// minimum) and were measured on protocol 4 (CLI 1.0.117).
+export const COPILOT_HEADLESS_ARGS = Object.freeze(['--headless', '--stdio', '--no-auto-update']);
+export const COPILOT_MIN_PROTOCOL = 3;
+
+function notLoggedIn() {
+  const error = new Error('copilot is not logged in: run copilot login first');
+  error.code = COPILOT_NOT_LOGGED_IN;
+  return error;
+}
+
 /**
- * Verify that an ACP `initialize` reply came from GitHub Copilot CLI.
- * @param {unknown} result - initialize response result.
- * @returns {string} empty string when compatible, or a diagnostic message.
+ * Check a `ping` reply from the headless server.
+ * @param {unknown} result - the ping result.
+ * @returns {string} empty string when this adapter can drive the server, or why not.
  */
-export function copilotHandshakeProblem(result) {
+export function copilotServerProblem(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) {
-    return 'Copilot rejected initialize';
+    return 'Copilot headless server did not answer ping';
   }
-  const name = String(result?.agentInfo?.name ?? '');
-  if (!/copilot/i.test(name)) {
-    return name ? `unrecognised ACP agent: ${name}` : 'ACP server did not identify itself as Copilot';
+  const version = result.protocolVersion;
+  if (!Number.isInteger(version)) {
+    return 'Copilot headless server reported no protocol version; update GitHub Copilot CLI';
+  }
+  if (version < COPILOT_MIN_PROTOCOL) {
+    return `Copilot headless protocol ${version} is older than ${COPILOT_MIN_PROTOCOL}; update GitHub Copilot CLI`;
   }
   return '';
 }
 
 /**
- * Parse Copilot ACP `configOptions` (or fallback `models` payload) into
- * SuperAgent's normalized model catalog and dynamic effort metadata.
- * Non-reasoning models omit `reasoning_effort` from `configOptions`, so
- * per-model effort capabilities are cached dynamically as models are seen.
+ * Check an `auth.getStatus` reply.
+ * @param {unknown} result - the auth.getStatus result.
+ * @returns {Error|null} a COPILOT_NOT_LOGGED_IN error, or null when signed in.
  */
-export function parseCopilotConfigOptions(result, capabilitiesCache = new Map()) {
-  const configOptions = Array.isArray(result?.configOptions) ? result.configOptions : [];
-  const modelOption = configOptions.find((option) => option?.id === 'model' || option?.category === 'model');
-  const effortOption = configOptions.find((option) => option?.id === 'reasoning_effort' || option?.category === 'thought_level');
-
-  const rawOptions = Array.isArray(modelOption?.options)
-    ? modelOption.options
-    : (Array.isArray(result?.models?.availableModels)
-      ? result.models.availableModels.map((entry) => ({ value: entry?.modelId, name: entry?.name }))
-      : []);
-
-  const currentModel = typeof modelOption?.currentValue === 'string'
-    ? modelOption.currentValue
-    : (typeof result?.models?.currentModelId === 'string' ? result.models.currentModelId : '');
-
-  const currentEfforts = Array.isArray(effortOption?.options)
-    ? effortOption.options.map((option) => String(option?.value ?? '')).filter(Boolean)
-    : [];
-  const currentEffort = typeof effortOption?.currentValue === 'string' ? effortOption.currentValue : '';
-
-  if (currentModel && configOptions.length > 0) {
-    capabilitiesCache.set(currentModel, effortOption
-      ? { effortsKnown: true, efforts: currentEfforts, defaultEffort: currentEffort }
-      : { effortsKnown: true, efforts: [], defaultEffort: '' });
-  }
-
-  const models = rawOptions
-    .filter((option) => option && typeof option.value === 'string' && option.value)
-    .map((option) => {
-      const cached = capabilitiesCache.get(option.value);
-      return {
-        id: option.value,
-        ...(typeof option.name === 'string' ? { displayName: option.name } : {}),
-        ...(option.value === currentModel ? { isDefault: true } : {}),
-        ...(cached
-          ? {
-            effortsKnown: cached.effortsKnown,
-            efforts: [...cached.efforts],
-            ...(cached.defaultEffort ? { defaultEffort: cached.defaultEffort } : {}),
-          }
-          : { effortsKnown: false, efforts: [] }),
-      };
-    });
-
-  return {
-    models,
-    currentModel,
-    hasEffortOption: Boolean(effortOption),
-    efforts: currentEfforts,
-    currentEffort,
-    configOptions,
-  };
+export function copilotLoginProblem(result) {
+  return result?.isAuthenticated === true ? null : notLoggedIn();
 }
 
 /**
- * Attach structured error codes to Copilot ACP failures so auth errors fail
- * loudly and unknown-model / effort errors classify cleanly.
+ * Map `session.model.list` / `models.list` entries into SuperAgent's model
+ * catalog. A model that takes a reasoning effort lists the levels in
+ * `supportedReasoningEfforts`; the field is absent on the others, and on
+ * models a provider configuration added, so absent means unknown.
+ */
+export function parseCopilotModels(rawModels, currentModel = '') {
+  if (!Array.isArray(rawModels)) return [];
+  const entries = [];
+  for (const item of rawModels) {
+    if (!item || typeof item !== 'object') continue;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    if (!id) continue;
+    if (item.policy?.state === 'disabled' && id !== currentModel) continue;
+    const known = Array.isArray(item.supportedReasoningEfforts);
+    const efforts = known ? item.supportedReasoningEfforts.map(String).filter(Boolean) : [];
+    const defaultEffort = typeof item.defaultReasoningEffort === 'string' ? item.defaultReasoningEffort : '';
+    entries.push({
+      id,
+      ...(typeof item.name === 'string' && item.name ? { displayName: item.name } : {}),
+      ...(id === currentModel ? { isDefault: true } : {}),
+      effortsKnown: known,
+      efforts,
+      ...(defaultEffort ? { defaultEffort } : {}),
+    });
+  }
+  return entries;
+}
+
+/**
+ * Give Copilot's failures the codes the coordinator classifies by: a JSON-RPC
+ * error, or the data of a `session.error` event (`errorType`, `message`).
  */
 export function normalizeCopilotError(error) {
   if (!error || typeof error !== 'object') return error;
   const message = String(error.message ?? '');
-  if (/authentication required|not logged in|please log in|sign in|unauthorized/i.test(message)) {
-    const mapped = new Error('copilot is not logged in: run copilot login first');
-    mapped.code = COPILOT_NOT_LOGGED_IN;
-    return mapped;
+  if (error.errorType === 'authentication'
+    || /authentication required|not authenticated|not (?:logged|signed) in|please log in|sign in|unauthorized/i.test(message)) {
+    return notLoggedIn();
   }
-  if (/does not support reasoning_effort|unsupported.*effort|invalid.*reasoning_effort/i.test(message)) {
+  if (/does not support reasoning|unsupported.*effort|invalid.*reasoning.?effort|reasoning.?effort.*(?:not supported|invalid)/i.test(message)) {
     error.code = 'UNSUPPORTED_REASONING_EFFORT';
     return error;
   }
-  if (/\b(?:unknown|invalid|unsupported|unavailable)\s+model\b|\bmodel\b[^\n]{0,120}\bnot\s+(?:found|available|supported)\b/i.test(message)) {
+  if (/\b(?:unknown|invalid|unsupported|unavailable)\s+model\b|\bmodel\b[^\n]{0,120}\bnot\s+(?:found|available|supported|registered)\b/i.test(message)) {
     error.code = 'MODEL_UNAVAILABLE';
   }
   return error;

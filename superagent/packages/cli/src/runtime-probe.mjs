@@ -10,7 +10,8 @@ import { sanitizeAgentChildEnv, terminateProcessTree } from '../../daemon/src/pr
 import { captureStartupStderr } from '../../daemon/src/runtime-diagnostics.mjs';
 import { safeError } from '../../daemon/src/logger.mjs';
 import { agyHandshakeProblem } from '../../daemon/src/agy-runtime.mjs';
-import { copilotHandshakeProblem } from '../../daemon/src/copilot-runtime.mjs';
+import { COPILOT_HEADLESS_ARGS, copilotServerProblem } from '../../daemon/src/copilot-runtime.mjs';
+import { JsonRpcStdioPeer } from '../../daemon/src/jsonrpc-stdio.mjs';
 import { DROID_API_VERSION, DROID_PROTOCOL_VERSION, droidHandshakeProblem } from '../../daemon/src/droid-runtime.mjs';
 import { prepareCopilotHome, prepareDroidHome } from '../../daemon/src/ov-isolation.mjs';
 import { writeControlPatch } from '../../daemon/src/dsh-control.mjs';
@@ -295,33 +296,14 @@ export function probeAgyAcp(bin, { env = process.env, spawnImpl = spawn, timeout
   });
 }
 
-// GitHub Copilot CLI ACP. Runs initialize + session/new in an isolated
-// COPILOT_HOME (no model turn) to verify both agent identity and login state.
-export async function probeCopilotAcp(bin, { env = process.env, spawnImpl = spawn, timeoutMs = 15000 } = {}) {
+// GitHub Copilot CLI headless server, the launch mode the daemon drives.
+// `ping` proves the server and its protocol number, `auth.getStatus` the login
+// state, both in an isolated COPILOT_HOME: no session, no model turn.
+export async function probeCopilotHeadless(bin, { env = process.env, spawnImpl = spawn, timeoutMs = 15000 } = {}) {
   const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-copilot-probe-'));
   try {
     prepareCopilotHome(isolated, env);
-    return await probeInitialize(bin, {
-      args: ['--acp', '--stdio', '--disable-builtin-mcps', '--no-auto-update'],
-      label: 'Copilot ACP',
-      request: ACP_INITIALIZE,
-      validate: copilotHandshakeProblem,
-      followUp: {
-        request: { jsonrpc: '2.0', method: 'session/new', params: { cwd: isolated, mcpServers: [] } },
-        onResponse: (message, finish) => {
-          if (message.error) {
-            const msg = String(message.error.message ?? '');
-            const authProblem = /authentication required|not logged in|please log in|sign in/i.test(msg);
-            if (authProblem) {
-              finish(true, '', { loggedIn: false, authNote: msg });
-            } else {
-              finish(false, msg || 'Copilot session/new failed');
-            }
-            return;
-          }
-          finish(true, '', { loggedIn: true });
-        },
-      },
+    return await probeCopilotServer(bin, {
       env: { ...env, COPILOT_HOME: isolated, COPILOT_DISABLE_LOGIN_SHELL_ENV: '1', COPILOT_AUTO_UPDATE: 'false', COPILOT_TELEMETRY_DISABLED: 'true' },
       spawnImpl,
       timeoutMs,
@@ -329,6 +311,57 @@ export async function probeCopilotAcp(bin, { env = process.env, spawnImpl = spaw
   } finally {
     fs.rmSync(isolated, { recursive: true, force: true });
   }
+}
+
+// The headless server frames its JSON-RPC with Content-Length headers, so it
+// does not go through probeInitialize's line reader.
+function probeCopilotServer(bin, { env, spawnImpl, timeoutMs }) {
+  const label = 'Copilot headless';
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnImpl(bin, [...COPILOT_HEADLESS_ARGS, '--disable-builtin-mcps'], {
+        env: sanitizeAgentChildEnv(env), shell: false,
+        detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      resolve({ compatible: false, reason: safeError(error).slice(0, 2000) });
+      return;
+    }
+    const stderr = captureStartupStderr(child.stderr);
+    let settled = false;
+    const peer = new JsonRpcStdioPeer({
+      label, framing: 'content-length', idPrefix: 'probe', maxFrameBytes: 262_144, defaultTimeoutMs: timeoutMs,
+      onOverflow: () => finish(false, `${label} reply exceeded 256 KiB`),
+    });
+    const timer = setTimeout(() => finish(false, `${label} handshake timed out`), timeoutMs);
+    function finish(compatible, reason = '', extra = {}) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const detail = stderr.text();
+      stderr.stop();
+      peer.rejectAll(new Error(`${label} probe finished`));
+      // This is our disposable probe process group, never an installed service.
+      terminateProcessTree(child, 'SIGKILL');
+      child.stdin?.end();
+      resolve({ compatible, reason: compatible ? '' : [safeError(reason), detail].filter(Boolean).join(': ').slice(0, 2400), ...extra });
+    }
+    child.once('error', (error) => finish(false, error.message));
+    child.once('close', (code, signal) => finish(false, `${label} exited before handshake (code ${code}, signal ${signal})`));
+    child.stdin?.on('error', (error) => finish(false, error.message));
+    child.stdout?.on('data', (chunk) => { if (!settled) peer.read(chunk, child); });
+    (async () => {
+      const problem = copilotServerProblem(await peer.request(child, 'ping', { message: 'superagent-setup' }));
+      if (problem) {
+        finish(false, problem);
+        return;
+      }
+      const auth = await peer.request(child, 'auth.getStatus', {});
+      if (auth?.isAuthenticated === true) finish(true, '', { loggedIn: true });
+      else finish(true, '', { loggedIn: false, authNote: String(auth?.statusMessage ?? '') });
+    })().catch((error) => finish(false, `${label} rejected the handshake: ${error.message}`));
+  });
 }
 
 // Factory Droid stream-jsonrpc handshake in an isolated FACTORY_HOME_OVERRIDE

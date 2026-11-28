@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotAcp, probeDroidJsonRpc } from '../src/runtime-probe.mjs';
+import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc } from '../src/runtime-probe.mjs';
 
 // Windows terminates a process instead of delivering SIGKILL, so the probe's
 // timeout is observed as an exit rather than a signal there.
@@ -168,31 +168,58 @@ test('ACP probe rejects an initialize error', async (t) => {
   await Promise.all(f.closed);
 });
 
-test('Copilot ACP probe validates agent identity and session/new auth state in isolated COPILOT_HOME', async (t) => {
-  const copilotScript = (sessionError) => `
-    const readline = require('node:readline');
-    readline.createInterface({ input: process.stdin }).on('line', (line) => {
-      const req = JSON.parse(line);
-      if (req.method === 'initialize') {
-        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { agentInfo: { name: 'Copilot', version: '1.0.114' } } }) + '\\n');
-      } else if (req.method === 'session/new') {
-        process.stdout.write(JSON.stringify(${sessionError
-    ? '{ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "Authentication required" } }'
-    : '{ jsonrpc: "2.0", id: req.id, result: { sessionId: "cop-1" } }'}) + '\\n');
+test('Copilot headless probe checks the protocol number and the login state in an isolated COPILOT_HOME', async (t) => {
+  // A Content-Length framed server: ping, then auth.getStatus.
+  const copilotScript = ({ protocolVersion = 4, authenticated = true } = {}) => `
+    const fs = require('node:fs');
+    fs.writeFileSync(process.env.HOME + '/launch', JSON.stringify({ args: process.argv.slice(2), home: process.env.COPILOT_HOME }));
+    const reply = (id, result) => {
+      const body = JSON.stringify({ jsonrpc: '2.0', id, result });
+      process.stdout.write('Content-Length: ' + Buffer.byteLength(body) + '\\r\\n\\r\\n' + body);
+    };
+    let buffer = Buffer.alloc(0);
+    process.stdin.on('data', (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      for (;;) {
+        const head = buffer.indexOf('\\r\\n\\r\\n');
+        if (head < 0) return;
+        const length = Number(/Content-Length: (\\d+)/.exec(buffer.subarray(0, head).toString())[1]);
+        if (buffer.length < head + 4 + length) return;
+        const request = JSON.parse(buffer.subarray(head + 4, head + 4 + length).toString());
+        buffer = buffer.subarray(head + 4 + length);
+        if (request.method === 'ping') reply(request.id, { message: 'pong', protocolVersion: ${protocolVersion} });
+        else if (request.method === 'auth.getStatus') reply(request.id, ${authenticated
+    ? '{ isAuthenticated: true, authType: "user", login: "owner" }'
+    : '{ isAuthenticated: false, statusMessage: "Not authenticated" }'});
+        else process.exit(3);
       }
     });
   `;
-  const loggedIn = fixture(t, copilotScript(false));
-  const ok = await probeCopilotAcp(loggedIn.bin, loggedIn.options);
-  assert.equal(ok.compatible, true);
-  assert.equal(ok.loggedIn, true);
+  const loggedIn = fixture(t, copilotScript());
+  const ok = await probeCopilotHeadless(loggedIn.bin, loggedIn.options);
+  assert.deepEqual(ok, { compatible: true, reason: '', loggedIn: true });
   await Promise.all(loggedIn.closed);
+  const launch = JSON.parse(fs.readFileSync(path.join(loggedIn.dir, 'launch'), 'utf8'));
+  assert.deepEqual(launch.args, ['--headless', '--stdio', '--no-auto-update', '--disable-builtin-mcps']);
+  assert.match(launch.home, /superagent-copilot-probe-/);
+  assert.equal(fs.existsSync(launch.home), false, 'the probe home is removed');
 
-  const loggedOut = fixture(t, copilotScript(true));
-  const unauth = await probeCopilotAcp(loggedOut.bin, loggedOut.options);
-  assert.equal(unauth.compatible, true);
-  assert.equal(unauth.loggedIn, false);
+  const loggedOut = fixture(t, copilotScript({ authenticated: false }));
+  const unauth = await probeCopilotHeadless(loggedOut.bin, loggedOut.options);
+  assert.deepEqual(unauth, { compatible: true, reason: '', loggedIn: false, authNote: 'Not authenticated' });
   await Promise.all(loggedOut.closed);
+
+  const old = fixture(t, copilotScript({ protocolVersion: 2 }));
+  const tooOld = await probeCopilotHeadless(old.bin, old.options);
+  assert.equal(tooOld.compatible, false);
+  assert.match(tooOld.reason, /headless protocol 2 is older than 3/);
+  await Promise.all(old.closed);
+
+  const silent = fixture(t, 'process.exit(0)');
+  const none = await probeCopilotHeadless(silent.bin, silent.options);
+  assert.equal(none.compatible, false);
+  assert.match(none.reason, /Copilot headless/);
+  await Promise.all(silent.closed);
 });
 
 test('Droid probe validates droid.initialize_session under FACTORY_HOME_OVERRIDE', async (t) => {
