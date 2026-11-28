@@ -325,12 +325,13 @@ export const RUNTIME_CATALOG = Object.freeze({
     directAliases: ['droid', 'factory-droid'],
     canonicalDefault: 'droid',
     efforts: ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    // Factory Droid runs over stream-jsonrpc with per-model reasoning efforts
-    // and queued turns.
+    // Factory Droid runs over stream-jsonrpc with per-model reasoning efforts.
+    // A droid.add_user_message placed `end_of_turn` during a running loop is
+    // read by that loop before its next model request.
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'selectable',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',

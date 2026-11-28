@@ -21,6 +21,9 @@ import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '
 
 const DROID_RUNTIME = getRuntimeDefinition('droid');
 const PROMPT_REFUSED_CODES = new Set([-32700, -32600, -32601, -32602, -32000, -32002]);
+// How long a turn Droid has reported complete may wait for Droid to pick up a
+// steered message that was still in its queue.
+const STEER_SETTLE_MS = 10_000;
 const UNATTENDED_INTERACTION_METHODS = new Set([
   'droid.request_permission',
   'droid.ask_user',
@@ -40,11 +43,21 @@ function extractAssistantText(message) {
     .join('');
 }
 
-/**
- * Persistent Factory Droid CLI adapter (`droid exec --input-format stream-jsonrpc
- * --output-format stream-jsonrpc`). Isolates `.factory/` via FACTORY_HOME_OVERRIDE
- * while keeping HOME intact for macOS Login Keychain decryption of auth.v2.*.
- */
+// Factory Droid CLI as one long-lived `droid exec --input-format stream-jsonrpc
+// --output-format stream-jsonrpc` process: Factory's own JSON-RPC, not ACP.
+// `.factory/` is redirected with FACTORY_HOME_OVERRIDE while HOME stays, so the
+// macOS login keychain can still decrypt auth.v2.*.
+//
+// Steering, measured on droid 1.23.0 against a scripted model: Droid keeps its
+// own queue of user messages, and `queuePlacement` says when a queued message
+// is read. `end_of_turn` is read by the running agent loop before its next
+// model request (after the tool call that is running), and after its last
+// answer if it arrives that late; `end_of_loop` waits until the loop is over.
+// So a message for a live turn is one more droid.add_user_message placed
+// `end_of_turn`: Droid answers `{}` when it has queued it, reports it with a
+// user `create_message` when the loop reads it, and still ends the whole turn
+// with one `agent_turn_completed`. An interrupt throws the queue away and says
+// so (`queued_messages_discarded`); those lines go back to the daemon's queue.
 export class DroidAgent extends RuntimeTurnBase {
   constructor(config, store, logger, options = {}) {
     super(config, store, logger, {
@@ -60,6 +73,7 @@ export class DroidAgent extends RuntimeTurnBase {
       ...options,
     });
     this.protocolVersion = DROID_PROTOCOL_VERSION;
+    this.steerSettleMs = options.steerSettleMs ?? STEER_SETTLE_MS;
     // Every frame carries Factory's envelope; Droid's own protocol version is
     // echoed back once it has been seen.
     this.wire = new JsonRpcStdioPeer({
@@ -90,6 +104,15 @@ export class DroidAgent extends RuntimeTurnBase {
     this.droidHomeDir = null;
     this.rawModels = [];
     this.replayCount = 0;
+    // The live turn as Droid sees it: the message ids it was given, the
+    // steered messages Droid has queued but not read yet (by request id),
+    // whether an agent loop is running, and the first failure it reported.
+    this.turnMessageIds = new Set();
+    this.steers = new Map();
+    this.loopOpen = false;
+    this.turnFailure = null;
+    this.lastError = '';
+    this.settleTimer = null;
   }
 
   _agentToolEnv() {
@@ -279,8 +302,12 @@ export class DroidAgent extends RuntimeTurnBase {
   }
 
   _submitTurn(prepared, owner, { hadPrefix }) {
+    const messageId = randomUUID();
+    this._turnClosed();
+    this.turnMessageIds.add(messageId);
+    this.loopOpen = true;
     this._request('droid.add_user_message', {
-      messageId: randomUUID(),
+      messageId,
       text: prepared.body,
       queuePlacement: 'end_of_turn',
     }, this.controlTimeoutMs).then(
@@ -296,6 +323,95 @@ export class DroidAgent extends RuntimeTurnBase {
         this._completeTurn(error);
       },
     );
+  }
+
+  // ---- steering ----------------------------------------------------------------
+
+  _canSteer() {
+    return true;
+  }
+
+  // One more droid.add_user_message for the loop that is running. The batch
+  // joins the turn when Droid answers that it has queued it.
+  _steerTurn(prepared, owner, items) {
+    const messageId = randomUUID();
+    const requestId = this.wire.nextId();
+    const steer = { requestId, messageId, owner, items, prepared, taken: false, settled: false };
+    this.steers.set(requestId, steer);
+    this.turnMessageIds.add(messageId);
+    this._requestOn(this.child, 'droid.add_user_message', {
+      messageId,
+      text: prepared.body,
+      queuePlacement: 'end_of_turn',
+    }, this.controlTimeoutMs, requestId).then(
+      () => this._steerTaken(steer),
+      (error) => this._steerDropped(steer, error),
+    );
+  }
+
+  // Droid has the message: queued (its answer) or already read by the loop.
+  _steerTaken(steer) {
+    if (steer.taken || steer.settled) return;
+    steer.taken = true;
+    if (!this._steerAccepted(steer.owner, steer.items, steer.prepared)) steer.settled = true;
+  }
+
+  // The loop read the message: from here on it ends with that loop.
+  _steerRead(steer) {
+    this._steerTaken(steer);
+    if (steer.settled) return;
+    steer.settled = true;
+    this.steers.delete(steer.requestId);
+    this.loopOpen = true;
+    this._clearSettleTimer();
+  }
+
+  // Droid will not run the message: it refused it, or threw its queue away
+  // on an interrupt. The batch goes back to the daemon's queue.
+  _steerDropped(steer, error) {
+    if (steer.settled) return;
+    steer.settled = true;
+    this.steers.delete(steer.requestId);
+    this._steerFellBack(steer.owner, steer.items, error);
+    this._settleTurn();
+  }
+
+  // A turn is over when no agent loop is running and nothing steered into it
+  // is still in Droid's queue: a message that arrived after the loop's last
+  // read is run by Droid as a loop of its own, which this turn waits for.
+  _settleTurn() {
+    if (!this.turnActive || this.loopOpen) return;
+    if (this.steers.size === 0) {
+      this._completeTurn(this.turnFailure);
+      return;
+    }
+    if (this.settleTimer) return;
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null;
+      if (!this.turnActive || this.loopOpen) return;
+      // Droid neither read nor discarded them: they are not coming back.
+      this.logger.warn(`${this.logPrefix}_steer_never_read`, { messages: this.steers.size });
+      for (const steer of [...this.steers.values()]) {
+        this._steerDropped(steer, new Error('droid did not run the queued message'));
+      }
+    }, this.steerSettleMs);
+    this.settleTimer.unref?.();
+  }
+
+  _clearSettleTimer() {
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = null;
+  }
+
+  // An answer that is still outstanding finds its turn gone and puts its
+  // batch back in the queue (_steerAccepted).
+  _turnClosed() {
+    this._clearSettleTimer();
+    this.steers.clear();
+    this.turnMessageIds.clear();
+    this.loopOpen = false;
+    this.turnFailure = null;
+    this.lastError = '';
   }
 
   _sendCancelNotification() {
@@ -368,6 +484,26 @@ export class DroidAgent extends RuntimeTurnBase {
       }
       return;
     }
+    if (kind === 'create_message' && notification.message?.role === 'user') {
+      const steer = this.steers.get(notification.requestId)
+        ?? [...this.steers.values()].find((entry) => entry.messageId === notification.message.id);
+      if (steer) this._steerRead(steer);
+      return;
+    }
+    if (kind === 'queued_messages_discarded') {
+      const requestIds = Array.isArray(notification.drainedRequestIds)
+        ? notification.drainedRequestIds
+        : [notification.requestId];
+      for (const requestId of requestIds) {
+        const steer = this.steers.get(requestId);
+        if (steer) this._steerDropped(steer, new Error('droid discarded the queued message'));
+      }
+      return;
+    }
+    if (kind === 'error') {
+      if (typeof notification.message === 'string') this.lastError = notification.message;
+      return;
+    }
     if (kind === 'create_message' && notification.message?.role === 'assistant') {
       if (this.turnActive) this.turnAcknowledged = true;
       if (!this.noteText) {
@@ -429,15 +565,34 @@ export class DroidAgent extends RuntimeTurnBase {
     }
     if (kind === 'agent_turn_completed') {
       if (!this.turnActive) return;
-      const cancelled = this.cancelledOwner === this.activeOwner;
-      const rawError = notification.error ?? (notification.reason === 'error' ? notification.message : null);
-      const failed = cancelled
-        ? new Error(`${this.runtimeLabel} turn ended: cancelled`)
-        : (rawError
-          ? normalizeDroidError(new Error(typeof rawError === 'string' ? rawError : (rawError.message || JSON.stringify(rawError))))
-          : null);
-      this._completeTurn(failed);
+      // The completion of a turn that was abandoned names a message that is
+      // not this turn's.
+      if (typeof notification.turnId === 'string' && notification.turnId
+        && !this.turnMessageIds.has(notification.turnId)) return;
+      this.loopOpen = false;
+      this.turnFailure ??= this._completionError(notification);
+      this.lastError = '';
+      this._settleTurn();
     }
+  }
+
+  // `reason` is `completed` for a turn that ran; every other value (cancelled,
+  // error, model_authentication_failed, model_rate_limited, ...) is a turn
+  // that did not, with the cause in the `error` notification before it.
+  _completionError(notification) {
+    if (this.cancelledOwner === this.activeOwner) return new Error(`${this.runtimeLabel} turn ended: cancelled`);
+    const reason = typeof notification.reason === 'string' ? notification.reason : '';
+    const explicit = notification.error?.message ?? notification.error;
+    if (!reason || reason === 'completed') {
+      return explicit ? normalizeDroidError(new Error(String(explicit))) : null;
+    }
+    if (reason === 'model_authentication_failed') {
+      return normalizeDroidError(new Error('droid model authentication failed: not logged in'));
+    }
+    const detail = String(explicit ?? notification.message ?? this.lastError ?? '');
+    return normalizeDroidError(new Error(
+      reason === 'error' && detail ? detail : `${this.runtimeLabel} turn ended: ${reason}${detail ? `: ${detail}` : ''}`,
+    ));
   }
 
   _recordToolCalled(toolId, started) {
