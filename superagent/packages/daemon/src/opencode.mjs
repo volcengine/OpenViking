@@ -18,7 +18,7 @@ const OPENCODE_RUNTIME = getRuntimeDefinition('opencode');
 // conversation policy is an instruction file pinned via a daemon-owned
 // OPENCODE_CONFIG.
 //
-// Steering, measured on OpenCode 1.19.6 against a scripted model: a
+// Steering, measured on OpenCode 1.15.7 and 1.19.6 against a scripted model: a
 // session/prompt sent while a turn is running adds its user message to the
 // session at once, the running tool call is left alone, and the loop's next
 // model request carries the message. Both session/prompt calls answer
