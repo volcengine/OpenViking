@@ -27,6 +27,8 @@ class RenderedBundle:
     unchanged: list[str] = field(default_factory=list)
     wiki_uris: list[str] = field(default_factory=list)
     link_count: int = 0
+    # Receipt-only skips do not verify the current target bytes for a recovery proof.
+    used_publication_receipt: bool = False
 
 
 def _format_yaml_frontmatter_error(exc: yaml.YAMLError) -> str:

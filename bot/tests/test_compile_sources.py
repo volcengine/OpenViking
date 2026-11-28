@@ -229,6 +229,7 @@ async def test_compile_image_reaches_chat_completion_wire(
             "Inspect the image.",
             image_assignment(image),
             ImageAnswer,
+            worker="image-reader",
             reader=EvidenceReader(pipeline.files, image_assignment(image)),
         )
         if status == 200:
@@ -239,6 +240,17 @@ async def test_compile_image_reaches_chat_completion_wire(
             if status == 413:
                 assert error.value.kind is ModelErrorKind.INPUT_TOO_LARGE
 
+    history = SessionManager(tmp_path).get_or_create(pipeline.loop.conversation_key)
+    assert [
+        (m["stage"], m["worker"], m["role"], m["content"])
+        for m in history.messages
+        if m.get("kind") == "system_prompt"
+    ] == [
+        ("compile", "image-reader", m["role"], m["content"])
+        for request in requests
+        for m in request["messages"]
+        if m["role"] == "system"
+    ]
     sent = requests[-1]["messages"]
     serialized = json.dumps(sent)
     assert URI in serialized and serialized.count(base64.b64encode(png).decode()) == 1

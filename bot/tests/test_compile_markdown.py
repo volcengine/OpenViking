@@ -155,12 +155,9 @@ async def configure_pipeline(
 
     async def chat(**kwargs):
         system = kwargs["messages"][0]["content"]
-        if system.startswith("Write a concise handoff"):
-            return LLMResponse("Retry the unfinished work.")
         assert all(t["function"]["name"] != "emit" for t in kwargs["tools"])
-        if system.startswith("Choose"):
-            return LLMResponse(content=proposal.model_dump_json())
-        return LLMResponse(content='{"action":"continue"}')
+        assert system.startswith("Choose")
+        return LLMResponse(content=proposal.model_dump_json())
 
     pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
     calls = []
@@ -223,6 +220,25 @@ async def test_plan_corrects_invalid_replies_in_the_same_loop(pipeline, correcte
         ):
             await decision
     assert len(calls) == 2 and pipeline.usage["prompt_tokens"] == 14
+
+
+async def test_complex_followup_without_plan_starts_with_planner(pipeline, monkeypatch):
+    await configure_pipeline(pipeline, monkeypatch)
+    previous = "cmp_previous"
+    content = pipeline.request.model_dump_json(by_alias=True, exclude_none=True)
+    await pipeline.loop.sessions.append_messages(
+        pipeline.loop.conversation_key,
+        [
+            {"role": "user", "content": content, "task_id": t}
+            for t in (previous, pipeline.session_key.chat_id)
+        ],
+        skip_heartbeat=True,
+    )
+    pipeline.request.conversation_id = previous
+    await pipeline.run(sources(1))
+    first = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"]
+    assert first[0]["content"].startswith("Choose")
+    assert "previous_task_handoff" not in json.loads(first[1]["content"])
 
 
 async def test_map_only_collects_only_completed_output_directories(pipeline, monkeypatch):
@@ -913,6 +929,7 @@ def test_simple_handoff_uses_previous_request_even_without_final_reply():
         message("D", "user", "later"),
         message("A", "assistant", "late A reply"),
         turns[-1],
+        {**message("B", "system", "old prompt"), "kind": "system_prompt"},
     ]
     assert simple._handoff_input(history, "C") == {
         "previous_request": "previous",
@@ -941,7 +958,10 @@ def conversation_service(pipeline, tmp_path, monkeypatch):
     return BotCompileService(agent_loop=loop), request
 
 
-async def test_simple_conversation_across_tasks(pipeline, conversation_service, tmp_path):
+@pytest.mark.parametrize("incremental", [False, True])
+async def test_simple_conversation_across_tasks(
+    pipeline, conversation_service, tmp_path, incremental
+):
     """A follow-up summarizes the caller's previous task before compiling."""
     service, request = conversation_service
     loop = pipeline.loop
@@ -969,19 +989,21 @@ async def test_simple_conversation_across_tasks(pipeline, conversation_service, 
             recorded = SessionManager(loop.sessions.bot_data_path).get_or_create(
                 task.conversation_key
             )
-            user, turn = recorded.messages
+            user, _, turn, _ = recorded.messages
             assert json.loads(user["content"])["instruction"] == request.instruction
             assert turn["content"] == "Writing the page."
             (call,) = turn["tool_calls"]
             assert call["tool_call_id"] == "write" and call["execute_success"]
             assert call["result"] == f"updated: {request.to}/page.md"
         if len(requests) == 4:
-            saved = SessionManager(tmp_path).get_or_create(task.conversation_key).messages[-1]
+            saved = SessionManager(tmp_path).get_or_create(task.conversation_key).messages[-2]
             assert saved["kind"] == "handoff" and saved["task_id"] == second.task_id
             assert {"role": saved["role"], "content": saved["content"]} == messages[1]
         return next(replies)
 
     loop.provider.chat = chat
+    if incremental:
+        request.args = {"changes": incremental_request(pipeline.request).changes}
     first = await service.create_task(request, principal_scope="alice")
     task = await service.store.get(first.task_id)
     initial = SessionManager(loop.sessions.bot_data_path).get_or_create(task.conversation_key)
@@ -993,6 +1015,8 @@ async def test_simple_conversation_across_tasks(pipeline, conversation_service, 
     followup = request.model_copy(
         update={"instruction": "Revise the first reply.", "args": {"session-id": first.task_id}}
     )
+    if incremental:
+        followup.args["changes"] = incremental_request(pipeline.request).changes
     with pytest.raises(CompileFailure, match="conversation not found"):
         await service.create_task(followup, principal_scope="bob")
     missing = followup.model_copy(update={"args": {"session-id": "cmp_" + "x" * 300}})
@@ -1012,14 +1036,27 @@ async def test_simple_conversation_across_tasks(pipeline, conversation_service, 
     assert reply["content"] == "First reply."
     messages = requests[3]
     assert [m["role"] for m in messages] == ["system", "assistant", "user"]
+    assert simple._SOURCE_WORKFLOW in requests[0][0]["content"]
+    assert simple._RESUME_WORKFLOW in messages[0]["content"]
+    assignment = json.loads(messages[2]["content"])
+    assert assignment["mode"] == ("incremental" if incremental else "full")
+    if incremental:
+        for field in ("full_dirs", "diff_dirs"):
+            assert assignment[field] == followup.args["changes"][field]
     assert messages[1]["content"] == "Continue from page.md."
-    assert json.loads(messages[2]["content"])["instruction"] == followup.instruction
+    assert assignment["instruction"] == followup.instruction
     assert (await service.store.get(second.task_id)).meta["token_usage"]["input_tokens"] == 7
     history = SessionManager(loop.sessions.bot_data_path).get_or_create(task.conversation_key)
-    assert [m["task_id"] for m in history.messages] == [first.task_id] * 4 + [second.task_id] * 5
-    assert [history.messages[i]["content"] for i in (2, 7)] == ["First reply.", "Second reply."]
-    assert [history.messages[i]["kind"] for i in (3, 8)] == ["compile_result"] * 2
-    assert receipt == history.messages[3]
+    prompts = [m for m in history.messages if m.get("kind") == "system_prompt"]
+    assert [(m["role"], m["content"]) for m in prompts] == [
+        (m["role"], m["content"]) for call in requests for m in call if m["role"] == "system"
+    ]
+    assert [m["task_id"] for m in prompts] == [first.task_id] * 2 + [second.task_id] * 3
+    work = [m for m in history.messages if m.get("kind") != "system_prompt"]
+    assert [m["task_id"] for m in work] == [first.task_id] * 4 + [second.task_id] * 5
+    assert [work[i]["content"] for i in (2, 7)] == ["First reply.", "Second reply."]
+    assert [work[i]["kind"] for i in (3, 8)] == ["compile_result"] * 2
+    assert receipt == work[3]
     assert json.loads(receipt["content"])["result"]["updated"] == [request.to + "/page.md"]
 
     loop.provider.chat = AsyncMock(
@@ -1037,7 +1074,7 @@ async def test_simple_conversation_across_tasks(pipeline, conversation_service, 
     assert failed.status == "failed"
     fresh = SessionManager(loop.sessions.bot_data_path)
     assert fresh.has_persisted(failed.conversation_key)
-    user, turn, receipt = fresh.get_or_create(failed.conversation_key).messages
+    user, _, turn, _, receipt = fresh.get_or_create(failed.conversation_key).messages
     assert json.loads(receipt["content"])["status"] == "failed"
     assert user["role"] == "user" and turn["content"] == "Checking inputs."
     assert turn["tool_calls"][0]["tool_call_id"] == "ls"
@@ -1176,30 +1213,109 @@ async def test_finalize_skips_invalid_okf_frontmatter_and_publishes_valid_pages(
     assert "selection-rules.md" in pipeline.warnings[0]
 
 
-async def test_complex_followup_uses_published_result_and_worker_errors(
+async def test_complex_resume_across_map_and_reduce_failures(
     pipeline, conversation_service, monkeypatch
 ):
+    """Each retry uses the retained inputs and only starts workers whose output is missing."""
     service, request = conversation_service
     service.config.compile.mode = "complex"
-    await configure_pipeline(pipeline, monkeypatch, fail_second=True)
+    proposal = PlanProposal(contract=contract(True), plan=MERGE)
+    calls = []
+    prompts = []
+    fail = None
+    paths = {}
+    targets = {}
+
+    async def chat(messages, **kwargs):
+        system = messages[0]["content"]
+        prompts.append(system)
+        if system.startswith("Choose"):
+            calls.append("plan")
+            return LLMResponse(proposal.model_dump_json())
+        if system.startswith("Group Markdown"):
+            calls.append("route")
+            items = json.loads(messages[1]["content"])["assignments"]
+            return LLMResponse(
+                json.dumps({"decisions": [{"document": i["document"]} for i in items]})
+            )
+        pytest.fail(f"Unexpected model call: {system[:80]}")
+
+    async def worker(runtime, system, data, *, stage, worker, attempt_id):
+        if stage == "map":
+            name = data["inputs"][0]["payload"]["uri"].rsplit("/", 1)[1]
+        else:
+            name = data["documents"][0]["path"]
+        calls.append((stage, name))
+        root = f"__compile_staging__/drafts/{attempt_id}/output"
+        await runtime.files.sandbox.write_file(f"{root}/{name}", f"# {name}")
+        paths[stage, name] = runtime.files.sandbox.local_file_path(f"{root}/{name}")
+        if (stage, name) == fail:
+            raise ValueError("interrupted after a partial write")
+        return root, name
+
     root = request.from_[0]
-    pipeline.client.list_resources.side_effect = lambda uri, **_: (
+    client = pipeline.client
+    client.list_resources.side_effect = lambda uri, **_: (
         [{"uri": f"{root}/a.md"}, {"uri": f"{root}/b.md"}] if uri == root else []
     )
-    first = await service.create_task(request, principal_scope="alice")
-    await asyncio.gather(*service._tasks)
-    chat = pipeline.loop.provider.chat
-    chat.reset_mock()
+
+    async def download(uri):
+        if uri not in targets:
+            raise NotFoundError(uri)
+        return targets[uri]
+
+    async def publish(*, operations, **kwargs):
+        targets.update({op["uri"]: op["content"].encode() for op in operations})
+        return {"created": [op["uri"] for op in operations]}
+
+    client.download_bytes.side_effect = download
+    client.batch_write.side_effect = publish
+    monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
+    monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0], [1.0]]))
+    pipeline.loop.provider.chat = chat
+
+    async def run(failed_job=None):
+        nonlocal fail
+        fail = failed_job
+        calls.clear()
+        prompts.clear()
+        client.read_raw.reset_mock()
+        admission = await service.create_task(request, principal_scope="alice")
+        await asyncio.gather(*service._tasks)
+        task = await service.store.get(admission.task_id)
+        assert task.status == "completed", task.error
+        history = SessionManager(pipeline.loop.sessions.bot_data_path).get_or_create(
+            task.conversation_key
+        )
+        assert [
+            m["content"]
+            for m in history.messages
+            if m["task_id"] == task.task_id and m.get("kind") == "system_prompt"
+        ] == prompts
+        if request.args:
+            assert all(c.args[0].endswith("/SKILL.md") for c in client.read_raw.await_args_list)
+            assert "plan" not in calls and ("map", "a.md") not in calls
+        return task
+
+    first = await run(("map", "b.md"))
+    assert "plan" in calls and first.result.completion_status == "partial"
     request.args = {"session-id": first.task_id}
-    second = await service.create_task(request, principal_scope="alice")
-    await asyncio.gather(*service._tasks)
-    assert (await service.store.get(second.task_id)).status == "completed"
-    handoff, plan = [
-        json.loads(call.kwargs["messages"][1]["content"]) for call in chat.await_args_list[:2]
-    ]
-    assert handoff["compile_result"]["result"]["created"] == [request.to + "/topic.md"]
-    assert handoff["worker_errors"][0]["error"] == "Worker stopped after a partial write"
-    assert {"stage": "map", "worker": "drafts-0", "content": "Draft findings."} in handoff[
-        "recent_messages"
-    ]
-    assert plan["previous_task_handoff"] == "Retry the unfinished work."
+    assert (await run(("reduce", "b.md"))).result.completion_status == "partial"
+    assert ("map", "b.md") in calls and "route" in calls
+    assert (await run()).result.page_count == 2
+    assert calls == [("reduce", "b.md")]
+    service.agent_loop.sessions = SessionManager(pipeline.loop.sessions.bot_data_path)
+    assert set((await run()).result.unchanged) == set(targets)
+    assert calls == []
+    paths["map", "b.md"].unlink()
+    targets[request.to + "/a.md"] = b"manual edit"
+    assert (await run()).result.completion_status is None
+    assert ("map", "b.md") in calls and "route" in calls and ("reduce", "a.md") not in calls
+    assert targets[request.to + "/a.md"] == b"manual edit"
+    del targets[request.to + "/b.md"]
+    client.download_bytes.reset_mock()
+    client.batch_write.reset_mock()
+    assert (await run()).result.completion_status is None
+    client.download_bytes.assert_not_awaited()
+    client.batch_write.assert_not_awaited()
+    await service.close()

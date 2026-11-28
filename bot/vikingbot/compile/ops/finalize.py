@@ -13,7 +13,7 @@ from vikingbot.compile.renderer import (
 
 
 async def run(runtime, documents):
-    """Prepare creates and replacements for completed drafts, skipping identical targets."""
+    """Prepare writes, counting acknowledged reused drafts and identical targets as unchanged."""
     bundle = RenderedBundle()
     contents = {}
     seen_paths: set[str] = set()
@@ -35,6 +35,16 @@ async def run(runtime, documents):
                 runtime.warnings.append(str(exc))
                 continue
         contents[path] = content
+        if runtime.resume and document.workspace_path in runtime.resume.reused_paths:
+            published_uri = (
+                safe_join_viking_uri(runtime.target, path.split("/")[0])
+                if runtime.skill_target
+                else uri
+            )
+            if published_uri in runtime.resume.published:
+                bundle.unchanged.append(uri)
+                bundle.used_publication_receipt = True
+                continue
         try:
             current = await runtime.client.download_bytes(uri)
         except OpenVikingError as exc:

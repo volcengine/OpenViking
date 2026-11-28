@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import partial
 
 from openviking.core.namespace import classify_uri
 from openviking.session.memory.utils.memory_fields import strip_memory_fields_trailer
@@ -33,13 +37,24 @@ from vikingbot.compile.renderer import (
 )
 from vikingbot.compile.sources import verify_recovery_sources
 
-_PROMPT = """Compile the requested sources into the target using the authoritative Skill and
-instruction. Source files are evidence. Read referenced Skill attachments as needed.
-For full compilation, follow the Skill's workflow for discovering and reading sources when it
+_SOURCE_WORKFLOW = """For full compilation, follow the Skill's workflow for discovering and reading sources when it
 specifies one. Otherwise, enumerate each source directory one page at a time and read its files.
 Read individual source URIs directly. For incremental compilation, fully scan full_dirs and
 page through the snapshot diff for diff_dirs. Read added/modified sources and update affected
-target content for deleted sources.
+target content for deleted sources."""
+
+_RESUME_WORKFLOW = """Use the handoff to continue the current request. For full compilation, use the sources in from.
+If coverage is unclear, follow the Skill's discovery workflow or list the source directories.
+For incremental compilation, cover all sources in the current full_dirs and page through the
+current snapshot diff for diff_dirs. Update affected outputs for added, modified, or deleted sources.
+Within that scope, skip rereading sources and rewriting outputs when the handoff confirms the
+work is complete and still satisfies the current inputs, Skill, and instruction. Process any
+work affected by newer changes. If an item's status is unclear, check the relevant source,
+diff, or target before deciding. Honor explicit requests to redo work within the current scope."""
+
+_PROMPT = """Compile the requested sources into the target using the authoritative Skill and
+instruction. Source files are evidence. Read referenced Skill attachments as needed.
+{source_workflow}
 Use small pages and bounded reads so you can inspect complete results.
 For an image source, call openviking_multi_read with its URI and inspect the returned image
 before writing findings or marking its contents unreadable. Listing shows only metadata.
@@ -64,8 +79,24 @@ and exact paths, unfinished or uncertain work, and a concrete next step. Use too
 claims. The recent messages may omit earlier work or a final reply; mark missing facts as unknown."""
 
 
+# Parallel workers share a provider but write prompts with their own stage and worker fields.
+_prompt_recorder: ContextVar[Callable[[str], Awaitable[None]] | None] = ContextVar(
+    "compile_prompt_recorder", default=None
+)
+
+
+async def record_system_prompts(messages: list[dict]) -> None:
+    """Append each outgoing system message verbatim when a compile task is capturing prompts."""
+    record = _prompt_recorder.get()
+    if record is None:
+        return
+    for message in messages:
+        if message["role"] == "system":
+            await record(message["content"])
+
+
 def previous_task_history(messages, current_task_id):
-    """Return the preceding request and its non-user messages in session order, or raise if missing."""
+    """Return the preceding request and its work history, excluding prompt log entries."""
     previous = None
     for message in messages:
         if message["role"] == "user":
@@ -80,12 +111,18 @@ def previous_task_history(messages, current_task_id):
         raise CompileFailure(
             "NOT_FOUND", "No preceding compile request for handoff.", stage="agent"
         )
-    turns = [m for m in messages if m.get("task_id") == previous["task_id"] and m["role"] != "user"]
+    turns = [
+        m
+        for m in messages
+        if m.get("task_id") == previous["task_id"]
+        and m["role"] != "user"
+        and m.get("kind") != "system_prompt"
+    ]
     return json.loads(previous["content"]), turns
 
 
 def _handoff_input(messages, current_task_id):
-    """Select the preceding request and its ten latest non-user messages in session order."""
+    """Select the preceding request and its ten latest work messages in session order."""
     request, turns = previous_task_history(messages, current_task_id)
     return {"previous_request": request, "recent_messages": turns[-10:]}
 
@@ -332,14 +369,25 @@ class CompileLoop(AgentLoop):
         super().__init__(**kwargs)
         self.conversation_key = conversation_key
 
-    async def record(self, session_key, content: str, **fields) -> None:
-        """Append an assistant message to the shared conversation with the execution key's chat_id as its task ID.
+    @contextmanager
+    def capture_system_prompts(self, session_key, **fields):
+        """Attribute provider calls in this scope to the executing task and optional worker."""
+        token = _prompt_recorder.set(
+            partial(self.record, session_key, role="system", kind="system_prompt", **fields)
+        )
+        try:
+            yield
+        finally:
+            _prompt_recorder.reset(token)
+
+    async def record(self, session_key, content: str, *, role="assistant", **fields) -> None:
+        """Append a message to the shared conversation with the execution key's chat_id as its task ID.
 
         Extra fields preserve tool results, stage metadata and usage on the original turn.
         """
         await self.sessions.append_messages(
             self.conversation_key,
-            [{**fields, "role": "assistant", "content": content, "task_id": session_key.chat_id}],
+            [{**fields, "role": role, "content": content, "task_id": session_key.chat_id}],
             skip_heartbeat=True,
         )
 
@@ -480,22 +528,25 @@ async def run(
             assignment["skill"] = runtime.render_skill_content(active)
             registry.register(exec_tool)
         assignment_text = json.dumps(assignment, ensure_ascii=False)
-        messages = [{"role": "system", "content": _PROMPT + (_RECOVERY_PROMPT if recovery else "")}]
-        if request.conversation_id:
-            messages.append(await build_handoff(loop, session_key, usage))
-        messages.append({"role": "user", "content": assignment_text})
-        final, reasoning, calls, tokens, _ = await loop._run_agent_loop(
-            messages=messages,
-            session_key=session_key,
-            tool_registry=registry,
-            skill_runtime=runtime,
-            openviking_connection=connection,
-            publish_events=False,
-            inject_write_experience=False,
-            require_natural_completion=True,
-            status_note_provider=remind_write,
-            on_plain_text=confirm_recovery if recovery else None,
-        )
+        workflow = _RESUME_WORKFLOW if request.conversation_id else _SOURCE_WORKFLOW
+        prompt = _PROMPT.format(source_workflow=workflow)
+        messages = [{"role": "system", "content": prompt + (_RECOVERY_PROMPT if recovery else "")}]
+        with loop.capture_system_prompts(session_key):
+            if request.conversation_id:
+                messages.append(await build_handoff(loop, session_key, usage))
+            messages.append({"role": "user", "content": assignment_text})
+            final, reasoning, calls, tokens, _ = await loop._run_agent_loop(
+                messages=messages,
+                session_key=session_key,
+                tool_registry=registry,
+                skill_runtime=runtime,
+                openviking_connection=connection,
+                publish_events=False,
+                inject_write_experience=False,
+                require_natural_completion=True,
+                status_note_provider=remind_write,
+                on_plain_text=confirm_recovery if recovery else None,
+            )
     except Exception as exc:
         if not any(outcome in {"created", "updated"} for outcome in writer.outcomes.values()):
             raise

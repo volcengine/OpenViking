@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import heapq
+import json
 import math
 import re
 from array import array
@@ -15,7 +16,7 @@ import httpx
 from openviking.core.namespace import relative_uri_path
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.tools.filesystem import ReadFileTool
-from vikingbot.compile.hashing import digest
+from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.pipeline_io import bounded_jobs
 from vikingbot.compile.results import Group, RouteResponse
 
@@ -155,6 +156,8 @@ class Shuffle:
     """Select draft groups by Markdown content; recalled history remains within the target."""
 
     def __init__(self, runtime):
+        self.reused = False
+        self.inputs_hash = None
         self.r = runtime
         self.search_cache, self.descriptions = {}, {}
 
@@ -300,6 +303,29 @@ class Shuffle:
             else [[] for _ in documents]
         )
         by_id = {doc.workspace_path: doc for doc in documents}
+        self.inputs_hash = digest(
+            [
+                rule.model_dump(),
+                node.against_target,
+                sorted(
+                    (doc.workspace_path, content_hash(body), hits)
+                    for doc, body, hits in zip(documents, bodies, histories, strict=True)
+                ),
+            ]
+        )
+        row = r.resume.groups.get(node.name) if r.resume else None
+        if row:
+            saved = json.loads(row["content"])
+            members = [path for group in saved for path in group["drafts"]]
+            matches = row.get("inputs_hash") == self.inputs_hash
+            if "inputs_hash" not in row and not node.against_target:
+                matches = True
+            if matches and sorted(members) == sorted(by_id):
+                self.reused = True
+                return [
+                    Group(g["group"], [by_id[p] for p in g["drafts"]], g["historical_files"])
+                    for g in saved
+                ]
         if rule.mode == "all":
             return [Group("all", documents, sorted({h["uri"] for hits in histories for h in hits}))]
         stop = Event()

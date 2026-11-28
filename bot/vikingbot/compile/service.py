@@ -149,7 +149,7 @@ class CompileCapabilities:
 
 
 class _CompileProvider(LLMProvider):
-    """Share model-call capacity across Compile tasks."""
+    """Record outgoing compile prompts and share model-call capacity across tasks."""
 
     def __init__(self, provider: LLMProvider, slots: asyncio.Semaphore):
         super().__init__()
@@ -159,11 +159,13 @@ class _CompileProvider(LLMProvider):
     async def chat(self, *args: Any, **kwargs: Any) -> LLMResponse:
         """Forward a request under the shared capacity limit."""
         async with self._slots:
+            await simple.record_system_prompts(args[0] if args else kwargs["messages"])
             return await self._provider.chat(*args, **kwargs)
 
     async def chat_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[LLMStreamEvent]:
         """Hold capacity until the stream closes."""
         async with self._slots:
+            await simple.record_system_prompts(args[0] if args else kwargs["messages"])
             async with aclosing(self._provider.chat_stream(*args, **kwargs)) as stream:
                 async for event in stream:
                     yield event
@@ -832,13 +834,6 @@ class BotCompileService:
                     "Publishing a Skill package requires bot.compile.mode=complex.",
                     stage="agent",
                 )
-            source_files = None
-            execution = (request.changes or {}).get("execution") or {}
-            full_execution = execution.get("mode", "full") == "full"
-            if not simple_mode and full_execution and not (request.changes or {}).get("head"):
-                source_files = await self._list_source_files(
-                    client, request.from_, allow_empty=True
-                )
             skill_text = await client.read_raw(f"{request.skill}/SKILL.md")
             if not skill_text.strip():
                 raise ValueError("Compile Skill is empty")
@@ -914,7 +909,7 @@ class BotCompileService:
                 skill=skill_text,
                 usage=agent_usage,
             )
-            preserve_workspace = await self._run_pipeline(task_id, pipeline, source_files)
+            preserve_workspace = await self._run_pipeline(task_id, pipeline)
         except BaseException as exc:
             # Source and merge evidence must survive failed or cancelled pipeline execution.
             preserve_workspace = preserve_workspace or target_type in {"resource", "skill"}
@@ -943,7 +938,7 @@ class BotCompileService:
                 preserve_workspace=preserve_workspace,
             )
 
-    async def _run_pipeline(self, task_id, pipeline, source_files) -> bool:
+    async def _run_pipeline(self, task_id, pipeline, source_files=None) -> bool:
         """Run the shared collection pipeline and publish through the target namespace API.
 
         The API/task identity, admission, cancellation and target locks are owned by
@@ -967,11 +962,13 @@ class BotCompileService:
             }
 
         await self._set_state(task_id, status="running", stage="pipeline")
-        ordered = (
-            source_files
-            if source_files is not None
-            else await self._list_pipeline_source_files(client, request)
-        )
+
+        async def source_inventory():
+            """List live inputs once when preparing sources or verifying a legacy snapshot."""
+            nonlocal source_files
+            if source_files is None:
+                source_files = await self._list_pipeline_source_files(client, request)
+            return source_files
 
         source_limits = self.limits.model_copy(
             update={"source_batch_chars": min(self.limits.source_batch_chars, 10_000)}
@@ -981,6 +978,7 @@ class BotCompileService:
 
         async def source_batches():
             """Retain at most one read batch of source bodies while seeding task shards."""
+            ordered = await source_inventory()
             for start in range(0, len(ordered), 8):
                 uris = ordered[start : start + 8]
                 contents = await asyncio.gather(
@@ -1001,7 +999,7 @@ class BotCompileService:
                     yield batch
 
         try:
-            rendered = await pipeline.run(source_batches())
+            rendered = await pipeline.run(source_batches(), source_inventory=source_inventory)
             # Cancellation must stop recovery before any write, including a queued cancel.
             current = await self.store.get(task_id)
             if current.status in TERMINAL_STATUSES or current.status == "cancelling":
@@ -1035,8 +1033,13 @@ class BotCompileService:
                     *rendered.unchanged,
                 ]
             )
+            expected = (
+                source_files
+                if source_files is not None
+                else {s["uri"] for s in pipeline.evidence.values()}
+            )
             partial = bool(pipeline.failures or conflicts) or not pipeline.fully_published(
-                ordered, published
+                expected, published
             )
             recovery_proof = None
             if (
@@ -1044,6 +1047,7 @@ class BotCompileService:
                 and not partial
                 and not pipeline.warnings
                 and not rendered.operations
+                and not rendered.used_publication_receipt
                 and pipeline.evidence.keys() <= pipeline.recovery_evidence
             ):
                 recovery_proof = await verify_recovery_sources(
@@ -1300,7 +1304,11 @@ class BotCompileService:
         """Select unique full-scan and added/modified inputs; listing errors propagate."""
         changes = request.changes
         if not (has_directory_plan(changes) and changes.get("head")):
-            return await self._list_source_files(client, request.from_)
+            execution = (changes or {}).get("execution") or {}
+            allow_empty = execution.get("mode", "full") == "full" and not (changes or {}).get(
+                "head"
+            )
+            return await self._list_source_files(client, request.from_, allow_empty=allow_empty)
         files = set(await self._list_source_files(client, changes["full_dirs"], allow_empty=True))
         roots = changes["diff_dirs"]
         if roots:
