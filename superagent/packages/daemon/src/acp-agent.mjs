@@ -31,9 +31,22 @@ function hasToolInput(rawInput) {
 // session/cancel, and session/update turned into activity records. A CLI's
 // own file (opencode.mjs, agy.mjs, copilot.mjs) adds its launch line, its
 // session parameters, its identity check and its model calls.
+//
+// ACP has no method for input into a live turn, and what an agent does with a
+// second session/prompt while one is running is not in the specification:
+// OpenCode and Antigravity fold it into the running turn, Copilot's ACP
+// server cancels the running tool call and starts over with both messages.
+// So the default is `midTurnPrompt: 'queue'` (never send one), and a CLI
+// declares 'steer' only once that behaviour has been measured on its binary.
+// Every session/prompt answers when the turn it belongs to is over, so with
+// steering a turn ends when the last of its prompts has answered. If an agent
+// does not fold the prompt in but runs it afterwards, or refuses it, the
+// same accounting still ends the turn correctly: the first case is one longer
+// turn, the second puts the batch back at the head of the queue.
 export class AcpAgent extends RuntimeTurnBase {
   constructor(config, store, logger, options = {}) {
     super(config, store, logger, options);
+    this.midTurnPrompt = options.midTurnPrompt === 'steer' ? 'steer' : 'queue';
     this.wire = new JsonRpcStdioPeer({
       label: this.runtimeLabel,
       logPrefix: this.logPrefix,
@@ -51,12 +64,26 @@ export class AcpAgent extends RuntimeTurnBase {
     // process's cleanup cannot end a newer load's replay.
     this.replay = null;
     this.replayedChunks = null;
+    // session/prompt calls not answered yet: those of the live turn, and all
+    // of them (an abandoned turn's prompt answers after the turn is gone).
+    this.turnPrompts = 0;
+    this.unsettledPrompts = 0;
+    this.turnFailure = null;
   }
 
   // ---- wire ------------------------------------------------------------------
 
-  _requestOn(child, method, params, timeoutMs = this.controlTimeoutMs) {
-    return this.wire.request(child, method, params, timeoutMs);
+  // An error a CLI words its own way (not signed in) gets its code here.
+  _normalizeError(error) {
+    return error;
+  }
+
+  async _requestOn(child, method, params, timeoutMs = this.controlTimeoutMs) {
+    try {
+      return await this.wire.request(child, method, params, timeoutMs);
+    } catch (error) {
+      throw this._normalizeError(error);
+    }
   }
 
   _request(method, params, timeoutMs) {
@@ -170,28 +197,73 @@ export class AcpAgent extends RuntimeTurnBase {
   }
 
   _submitTurn(prepared, owner, { hadPrefix }) {
+    this.turnPrompts = 0;
+    this.turnFailure = null;
+    this._prompt(owner, prepared.body, { hadPrefix });
+  }
+
+  _canSteer() {
+    return this.midTurnPrompt === 'steer' && this.turnPrompts > 0 && !this.settingsUpdate;
+  }
+
+  // A second session/prompt on the live turn. ACP acknowledges a prompt only
+  // by answering it when the turn ends, so writing it is what puts the batch
+  // into the turn; a refusal that comes back takes it out again.
+  _steerTurn(prepared, owner, items) {
+    if (!this._steerAccepted(owner, items, prepared)) return;
+    this._prompt(owner, prepared.body, { steer: items });
+  }
+
+  _prompt(owner, body, { hadPrefix = false, steer = null } = {}) {
+    this.turnPrompts += 1;
+    this.unsettledPrompts += 1;
     // session/prompt resolves when the turn ends; a non-finite timeout avoids
     // 32-bit setTimeout overflow.
     this._request('session/prompt', {
       sessionId: this.sessionId,
-      prompt: [{ type: 'text', text: prepared.body }],
+      prompt: [{ type: 'text', text: body }],
     }, Infinity).then(
-      (result) => {
-        if (this.activeOwner !== owner) return;
-        const stopReason = this.cancelledOwner === owner ? 'cancelled' : result?.stopReason;
-        const failed = stopReason && stopReason !== 'end_turn'
-          ? new Error(`${this.runtimeLabel} turn ended: ${stopReason}`)
-          : this._turnEndError();
-        this._completeTurn(failed);
-      },
-      (error) => {
-        if (this.activeOwner !== owner) return;
-        if (!this.turnAcknowledged && this._promptRefused(error)) {
-          this._restoreUnacceptedCatchup(hadPrefix);
-        }
-        this._completeTurn(error);
-      },
+      (result) => this._promptSettled(owner, { result, hadPrefix, steer }),
+      (error) => this._promptSettled(owner, { error, hadPrefix, steer }),
     );
+  }
+
+  _promptSettled(owner, { result, error, hadPrefix, steer }) {
+    this.unsettledPrompts -= 1;
+    if (this.activeOwner !== owner) {
+      // The prompt of a turn that is already gone (abandoned, or its process
+      // replaced): whatever waited for it to answer can go now.
+      this._drain();
+      this._notifyAvailable();
+      return;
+    }
+    this.turnPrompts -= 1;
+    if (error && steer && this._promptRefused(error)) {
+      // Answered without being run: the batch is not in the transcript.
+      this._steerFellBack(owner, steer, error);
+    } else if (error) {
+      if (!steer && !this.turnAcknowledged && this._promptRefused(error)) {
+        this._restoreUnacceptedCatchup(hadPrefix);
+      }
+      this.turnFailure ??= error;
+    } else {
+      const stopReason = this.cancelledOwner === owner ? 'cancelled' : result?.stopReason;
+      // An agent may end an earlier prompt as `cancelled` when a later one
+      // takes the turn over (Copilot's ACP server does): with a prompt still
+      // open and no cancel sent, that is a hand-over and not a failure.
+      const handedOver = stopReason === 'cancelled' && this.turnPrompts > 0 && this.cancelledOwner !== owner;
+      if (stopReason && stopReason !== 'end_turn' && !handedOver) {
+        this.turnFailure ??= new Error(`${this.runtimeLabel} turn ended: ${stopReason}`);
+      }
+    }
+    // A prompt that is still open owns the rest of the turn.
+    if (this.turnPrompts > 0) return;
+    this._completeTurn(this.turnFailure ?? this._turnEndError());
+  }
+
+  _turnClosed() {
+    this.turnPrompts = 0;
+    this.turnFailure = null;
   }
 
   _turnEndError() {

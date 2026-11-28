@@ -103,7 +103,7 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('opencode').capabilities, {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',

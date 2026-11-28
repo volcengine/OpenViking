@@ -626,11 +626,42 @@ describe('AgyAgent ACP backend', () => {
     assert.equal(new Set(keys).size, 4);
   });
 
-  it('queues mid-turn messages and never has two prompts live', async () => {
-    const { agent, children, store } = newAgent();
+  it('steers a mid-turn message: agy answers the earlier prompt at once and the turn lives until the new one ends', async () => {
+    const succeeded = [];
+    const { agent, children, store } = newAgent(makeStore(), { onTurnSucceeded: (info) => succeeded.push(info) });
     const child = await startSession(agent, children);
     assert.equal(agent.runtime, 'agy');
+    assert.equal(agent.capabilities.activeInput, 'steer');
     assert.equal(store.getGlobalSession().runtime, 'agy');
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second', 8);
+    await waitFor(() => prompts(child).length === 2);
+    assert.deepEqual(prompts(child)[1].params.prompt, [{ type: 'text', text: 'second' }]);
+    assert.equal(agent.tryStartBatch([{ text: 'third', seq: 9 }]), false);
+    assert.equal(agent.state.queued, 0);
+    // What agy 1.5.19 does on the wire: the first prompt yields with end_turn
+    // as soon as the second arrives, long before the turn is over.
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[0].id, result: { stopReason: 'end_turn' } });
+    await flush();
+    assert.equal(agent.turnActive, true, 'the second prompt owns the rest of the turn');
+    assert.deepEqual(succeeded, []);
+    child.feed({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'agy-ses-1', update: {
+      sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'both handled' },
+    } } });
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[1].id, result: { stopReason: 'end_turn' } });
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8]]);
+    const kinds = store.activities.map((activity) => activity.kind)
+      .filter((kind) => ['agent.turn_started', 'agent.steered', 'agent.turn_completed'].includes(kind));
+    assert.deepEqual(kinds, ['agent.turn_started', 'agent.steered', 'agent.turn_completed']);
+    assert.equal(prompts(child).length, 2);
+    await agent.stop();
+  });
+
+  it('queues mid-turn messages and never has two prompts live when declared queue-only', async () => {
+    const { agent, children, store } = newAgent(makeStore(), { midTurnPrompt: 'queue' });
+    const child = await startSession(agent, children);
     agent.deliver('first', 7);
     await waitFor(() => prompts(child).length === 1);
     agent.deliver('second', 8);
@@ -643,6 +674,7 @@ describe('AgyAgent ACP backend', () => {
     assert.deepEqual(prompts(child)[1].params.prompt, [{ type: 'text', text: 'second' }]);
     child.feed({ jsonrpc: '2.0', id: prompts(child)[1].id, result: { stopReason: 'end_turn' } });
     await waitFor(() => !agent.turnActive);
+    assert.equal(store.activities.some((activity) => activity.kind === 'agent.steered'), false);
     await agent.stop();
   });
 
@@ -742,7 +774,7 @@ describe('AgyAgent ACP backend', () => {
     const { agent } = newAgent();
     assert.throws(() => agent.setEffort('high'), /agy does not support daemon-side effort control/);
     assert.equal(agent.capabilities.effortControl, 'unsupported');
-    assert.equal(agent.capabilities.activeInput, 'queue-next-turn');
+    assert.equal(agent.capabilities.activeInput, 'steer');
     assert.equal(agent.policyVersion, 'agy-acp-v1');
   });
 });

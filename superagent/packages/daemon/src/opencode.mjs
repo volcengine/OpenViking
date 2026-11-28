@@ -14,10 +14,16 @@ const OPENCODE_RUNTIME = getRuntimeDefinition('opencode');
 
 // Persistent Agent Client Protocol (ACP, nd-JSON over stdio) adapter for
 // `opencode acp`. One ACP session (one native transcript) serves every inbound
-// line. OpenCode serializes prompts against one session: a prompt sent during a
-// live turn runs only after it, so this adapter is queue-next-turn. The Core's
-// agent tools load as a per-instance stdio MCP server; the conversation policy
-// is an instruction file pinned via a daemon-owned OPENCODE_CONFIG.
+// line. The Core's agent tools load as a per-instance stdio MCP server; the
+// conversation policy is an instruction file pinned via a daemon-owned
+// OPENCODE_CONFIG.
+//
+// Steering, measured on OpenCode 1.19.6 against a scripted model: a
+// session/prompt sent while a turn is running adds its user message to the
+// session at once, the running tool call is left alone, and the loop's next
+// model request carries the message. Both session/prompt calls answer
+// end_turn when that run is over. A prompt that arrives after the loop has
+// exited starts a run of its own, which the same accounting covers.
 export class OpencodeAgent extends AcpAgent {
   constructor(config, store, logger, options = {}) {
     super(config, store, logger, {
@@ -28,6 +34,7 @@ export class OpencodeAgent extends AcpAgent {
       modelConfigKey: 'opencodeModel',
       modelSettingKey: 'opencode_model',
       policyVersion: 'opencode-acp-v1',
+      midTurnPrompt: 'steer',
       ...options,
     });
   }

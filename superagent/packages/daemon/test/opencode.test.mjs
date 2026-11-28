@@ -283,8 +283,146 @@ describe('OpencodeAgent ACP backend', () => {
     await assert.rejects(started, /unrecognised ACP agent/);
   });
 
-  it('starts one prompt when idle and queues mid-turn messages for the next prompt', async () => {
-    const { agent, children, store } = newAgent();
+  it('steers a mid-turn message as a second prompt on the live turn, which ends when both have answered', async () => {
+    const succeeded = [];
+    const store = withHistory(makeStore(), { journalSeq: 0, inboundSeq: 0 });
+    store.cognitionJournalSeqForInbound = (seq) => seq * 10;
+    const { agent, children } = newAgent(store, { onTurnSucceeded: (info) => succeeded.push(info) });
+    const child = await startSession(agent, children);
+    assert.equal(agent.capabilities.activeInput, 'steer');
+
+    agent.deliver('first task', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second task', 8);
+    await waitFor(() => prompts(child).length === 2);
+    assert.equal(agent.state.queued, 0, 'the live turn took it');
+    assert.deepEqual(prompts(child)[1].params, {
+      sessionId: 'ses_start1',
+      prompt: [{ type: 'text', text: 'second task' }],
+    });
+    const steered = store.activities.filter((activity) => activity.kind === 'agent.steered');
+    assert.equal(steered.length, 1);
+    assert.equal(steered[0].summary, 'second task');
+    assert.equal(steered[0].inboundSeq, 8);
+    assert.deepEqual(steered[0].metadata, {
+      runtime: 'opencode', input: 'second task', historyChars: 0, inboundSeqs: [8],
+    });
+    assert.equal(agent.tryStartBatch([{ text: 'racer', seq: 9 }]), false, 'a claim never steers');
+
+    // OpenCode answers both prompts when the run is over. The first answer
+    // alone does not end the turn.
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[0].id, result: { stopReason: 'end_turn' } });
+    await flush();
+    assert.equal(agent.turnActive, true);
+    assert.equal(store.getGlobalSession().syncedThroughSeq, 0, 'nothing accepted before the turn ends');
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[1].id, result: { stopReason: 'end_turn' } });
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8]]);
+    assert.equal(store.getGlobalSession().syncedThroughSeq, 80, 'the steered line is accepted with its turn');
+    const completed = store.activities.filter((activity) => activity.kind === 'agent.turn_completed');
+    assert.deepEqual(completed.map((activity) => [activity.status, activity.metadata.inboundSeqs]), [['completed', [7, 8]]]);
+    assert.equal(prompts(child).length, 2, 'nothing was replayed');
+    await agent.stop();
+  });
+
+  it('puts a steered message back at the head of the queue when OpenCode refuses its prompt', async () => {
+    const succeeded = [];
+    const { agent, children, store } = newAgent(makeStore(), { onTurnSucceeded: (info) => succeeded.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('first task', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second task', 8);
+    await waitFor(() => prompts(child).length === 2);
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[1].id, error: { code: -32602, message: 'Invalid params' } });
+    await waitFor(() => agent.state.queued === 1);
+    assert.equal(agent.turnActive, true, 'the turn it was meant for goes on');
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[0].id, result: { stopReason: 'end_turn' } });
+    await waitFor(() => prompts(child).length === 3);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7]]);
+    assert.deepEqual(prompts(child)[2].params.prompt, [{ type: 'text', text: 'second task' }]);
+    const started = store.activities.filter((activity) => activity.kind === 'agent.turn_started');
+    assert.deepEqual(started.map((activity) => activity.metadata.inboundSeqs), [[7], [8]]);
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[2].id, result: { stopReason: 'end_turn' } });
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7], [8]]);
+    await agent.stop();
+  });
+
+  it('keeps the turn open for a steer that crosses the end of the turn, and starts a new turn once it is over', async () => {
+    const succeeded = [];
+    const { agent, children, store } = newAgent(makeStore(), { onTurnSucceeded: (info) => succeeded.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('first task', 7);
+    await waitFor(() => prompts(child).length === 1);
+    // OpenCode's answer is on the pipe but not read yet when the next line
+    // arrives: it goes out as a steer, and OpenCode runs it on its own.
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[0].id, result: { stopReason: 'end_turn' } });
+    agent.deliver('crossed the end', 8);
+    await waitFor(() => prompts(child).length === 2);
+    await flush();
+    assert.equal(agent.turnActive, true, 'its prompt has not answered');
+    assert.deepEqual(succeeded, []);
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[1].id, result: { stopReason: 'end_turn' } });
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8]]);
+
+    agent.deliver('after the turn', 9);
+    await waitFor(() => prompts(child).length === 3);
+    assert.equal(store.activities.filter((activity) => activity.kind === 'agent.steered').length, 1);
+    assert.equal(store.activities.filter((activity) => activity.kind === 'agent.turn_started').length, 2);
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[2].id, result: { stopReason: 'end_turn' } });
+    await waitFor(() => !agent.turnActive);
+    await agent.stop();
+  });
+
+  it('reads an earlier prompt that a later one cancelled as a hand-over, not as a failed turn', async () => {
+    const succeeded = [];
+    const failed = [];
+    const { agent, children } = newAgent(makeStore(), {
+      onTurnSucceeded: (info) => succeeded.push(info), onTurnFailed: (info) => failed.push(info),
+    });
+    const child = await startSession(agent, children);
+    agent.deliver('first task', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second task', 8);
+    await waitFor(() => prompts(child).length === 2);
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[0].id, result: { stopReason: 'cancelled' } });
+    await flush();
+    assert.equal(agent.turnActive, true);
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[1].id, result: { stopReason: 'end_turn' } });
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8]]);
+    assert.deepEqual(failed, []);
+
+    // The last prompt of a turn ending as cancelled is still a turn that did not finish.
+    agent.deliver('third task', 9);
+    await waitFor(() => prompts(child).length === 3);
+    child.feed({ jsonrpc: '2.0', id: prompts(child)[2].id, result: { stopReason: 'cancelled' } });
+    await waitFor(() => failed.length === 1);
+    assert.match(failed[0].error, /turn ended: cancelled/);
+    await agent.stop();
+  });
+
+  it('fails the opening and the steered lines together when the process dies mid-turn', async (t) => {
+    const failed = [];
+    const { agent, children } = newAgent(makeStore(), {
+      onTurnFailed: (info) => failed.push(info), reconnectBaseMs: 5,
+    });
+    t.after(() => agent.stop());
+    const child = await startSession(agent, children);
+    agent.deliver('first task', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('steered', 8);
+    await waitFor(() => prompts(child).length === 2);
+    child.finish(1);
+    await waitFor(() => failed.length === 1);
+    assert.deepEqual(failed[0].inboundSeqs, [7, 8]);
+    assert.equal(agent.turnActive, false);
+    assert.equal(agent.sessionId, null, 'the transcript at death is unknown: never resumed');
+  });
+
+  it('keeps mid-turn messages for the next prompt when an ACP agent is declared queue-only', async () => {
+    const { agent, children, store } = newAgent(makeStore(), { midTurnPrompt: 'queue' });
     const child = await startSession(agent, children);
     assert.equal(agent.runtime, 'opencode');
     assert.equal(store.getGlobalSession().runtime, 'opencode');
@@ -328,12 +466,14 @@ describe('OpencodeAgent ACP backend', () => {
     assert.equal(adapter.cancelTurn(), false, 'nothing to cancel while idle');
     agent.deliver('loop forever', 7);
     await waitFor(() => agent.turnActive);
-    agent.deliver('waiting meanwhile', 8);
-    await waitFor(() => agent.queue.length === 1);
 
     assert.equal(adapter.cancelTurn(), true);
     assert.deepEqual(requests(child).at(-1), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'ses_start1' } });
     assert.equal(agent.turnActive, true, 'live until OpenCode ends the prompt');
+    // A turn that is being cancelled takes no steer: the line waits for the next one.
+    agent.deliver('waiting meanwhile', 8);
+    await waitFor(() => agent.queue.length === 1);
+    assert.equal(prompts(child).length, 1);
     adapter.setTurnNotice('[daemon notice] stopped');
     const [prompt] = requests(child).filter((message) => message.method === 'session/prompt');
     child.feed({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'cancelled' } });

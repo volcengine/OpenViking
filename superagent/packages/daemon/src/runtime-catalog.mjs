@@ -267,12 +267,12 @@ export const RUNTIME_CATALOG = Object.freeze({
     directAliases: ['opencode'],
     canonicalDefault: 'opencode',
     // OpenCode 1 ACP exposes no daemon-side reasoning-effort API; reasoning is
-    // selected per model variant. Its session/prompt serializes turns, so
-    // messages arriving mid-turn run on the next one.
+    // selected per model variant. A session/prompt sent during a live turn
+    // joins it: the running loop reads it at its next model request.
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',
@@ -287,11 +287,12 @@ export const RUNTIME_CATALOG = Object.freeze({
     canonicalDefault: 'agy',
     // Antigravity encodes the effort in the model id suffix (see `agy models`),
     // so there is no separate effort control. A session/prompt sent during a
-    // live turn ends that turn early, so input arriving mid-turn must wait.
+    // live turn joins it: agy answers the earlier prompt and carries the turn
+    // on under the new one.
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',

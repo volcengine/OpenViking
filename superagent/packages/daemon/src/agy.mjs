@@ -18,13 +18,22 @@ function notLoggedIn() {
   return error;
 }
 
-// Antigravity CLI (`agy acp`) speaks the same ACP shape OpencodeAgent drives.
-// Where it differs from OpenCode, measured on agy 1.5.3:
+// Antigravity CLI (`agy acp`) over ACP. What is its own, measured on agy
+// 1.5.3 and, for steering, on 1.5.19 against a scripted model:
 // - Launch and policy travel in ACP: the daemon's MCP server and the appended
 //   system prompt go in session/new and again in session/load.
-// - A session/prompt sent during a live turn ends the first turn early, so
-//   this adapter never sends a second one while any prompt is unsettled, even
-//   after interruptTurn has abandoned the turn.
+// - Steering: a session/prompt sent during a live turn joins that turn. agy
+//   answers the earlier session/prompt at once with end_turn and hands the
+//   turn to the new one; a tool call that is running is left to finish, and
+//   the next model request carries its result and the new message. The turn
+//   is over when the last prompt has answered (AcpAgent's accounting).
+//   Antigravity's `Queued Messages` setting (`queuedMessages` in the CLI's
+//   settings.json, `userSettings.queuedMessageDeliveryStrategy` in
+//   config/config.json) belongs to its own message box and does not reach
+//   `agy acp`: set to queue in either file, the second prompt is still
+//   steered. So the config home needs no entry for it.
+// - No session/prompt is sent while one from an abandoned turn is still
+//   unanswered: it would join the turn that is being cancelled.
 // - session/load answers success for an unknown id, so a resumed session that
 //   replays nothing is a lost transcript once anything was acknowledged. With
 //   nothing acknowledged yet, it just keeps the journal catch-up (base class).
@@ -40,9 +49,9 @@ export class AgyAgent extends AcpAgent {
       modelConfigKey: 'agyModel',
       modelSettingKey: 'agy_model',
       policyVersion: 'agy-acp-v1',
+      midTurnPrompt: options.midTurnPrompt ?? 'steer',
     });
     this.geminiDir = null;
-    this.openPrompts = 0;
   }
 
   // The config home goes in runtimeDir, so it is rebuilt on every launch;
@@ -86,32 +95,12 @@ export class AgyAgent extends AcpAgent {
     return error?.code === NOT_LOGGED_IN;
   }
 
-  async _requestOn(child, method, params, timeoutMs) {
-    try {
-      return await super._requestOn(child, method, params, timeoutMs);
-    } catch (error) {
-      throw /authentication required/i.test(error?.message ?? '') ? notLoggedIn() : error;
-    }
-  }
-
-  _request(method, params, timeoutMs) {
-    const pending = super._request(method, params, timeoutMs);
-    if (method !== 'session/prompt') return pending;
-    this.openPrompts += 1;
-    // Runs before the base class's handler. An abandoned turn ends here, with
-    // no _completeTurn to drain what arrived while it was still settling.
-    const settled = () => {
-      this.openPrompts -= 1;
-      if (this.turnActive) return;
-      this._drain();
-      this._notifyAvailable();
-    };
-    pending.then(settled, settled);
-    return pending;
+  _normalizeError(error) {
+    return /authentication required/i.test(error?.message ?? '') ? notLoggedIn() : error;
   }
 
   _promptBusy() {
-    return this.turnActive || this.openPrompts > 0;
+    return this.turnActive || this.unsettledPrompts > 0;
   }
 
   // A failed agent loop reaches ACP only as this closing line of text and a
