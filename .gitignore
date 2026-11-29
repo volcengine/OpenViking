@@ -256,6 +256,8 @@ examples/opencode-plugin/lib/shared/
 examples/dsh-memory-plugin/shared/
 examples/magpie-memory-plugin/shared/
 examples/pi-coding-agent-extension/shared/
+/.local/
+/benchmark/ark4-0/
 
 # MATLAB ingest fixture: data/ 与原生二进制（*.pdb）属于入库用例，需放在文件末尾覆盖上面的忽略规则。
 !tests/matlab_repos/matlab-ingest-fixture/data/

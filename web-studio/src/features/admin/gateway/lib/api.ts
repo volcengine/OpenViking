@@ -59,7 +59,14 @@ export const LOG_KINDS = [
 ] as const
 export type LogKind = (typeof LOG_KINDS)[number]
 
-export type CaptureStatus = 'active' | 'disabled' | 'retrying' | 'paused'
+/** `retrying`, `paused` and `lost` appear only on records from earlier versions. */
+export type CaptureStatus =
+  | 'active'
+  | 'disabled'
+  | 'failed'
+  | 'retrying'
+  | 'paused'
+  | 'lost'
 
 type UpstreamSettings = {
   name: string
@@ -111,6 +118,7 @@ export type ProfileSettings = {
   name: string
   recall: boolean
   profile: boolean
+  soul: boolean
   profile_max_tokens: number
   capture: boolean
   context_types: ContextType[]
@@ -142,6 +150,11 @@ export type ProfileSettings = {
   tool_result_bytes: number
   tool_total_seconds: number | null
   tool_total_tokens: number | null
+  /** Registered secrets reach the model only as references, and what cannot be sealed
+   * fails; clients cannot override it. */
+  seal_secrets: boolean
+  /** With `seal_secrets`, new tokens in tool results and attached blocks are enrolled too. */
+  enroll_tool_secrets: boolean
   /** Clients may override the other settings with `X-OpenViking-Context`. */
   client_overrides: boolean
 }
@@ -263,8 +276,8 @@ export type Overview = {
   recall_requests: number
   /** Average recall time in ms over `recall_requests`. */
   recall_ms: number
-  /** Conversations whose latest saving status is retrying or paused. */
-  capture_issues: { retrying: number; paused: number }
+  /** Conversations whose latest finished turn was not saved. */
+  capture_issues: { failed: number }
   sample_limit: number
   /** Days the request log keeps records. */
   log_retention_days: number
@@ -290,8 +303,10 @@ export type LogRecord = {
   recall_reason?: string
   capture_status?: CaptureStatus
   capture_reason?: string
-  /** Epoch seconds or null. */
-  capture_retry_at?: number | null
+  /** Messages this request wrote to OpenViking. */
+  capture_messages?: number
+  /** OpenViking session the messages were written to. */
+  openviking_session?: string
   tool_skip_reason?: string
   tool_stop_reason?: string
   hidden_rounds?: number
