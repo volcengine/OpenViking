@@ -7,7 +7,12 @@
    # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
    ```
 
-2. 安装器会依次询问以下信息：要安装的 harness（Trae 国际版勾选 **TRAE**，Trae 中国版勾选 **TRAE CN**，或勾选 **TraeCode CLI 2.0**）、OpenViking 凭据。在 OpenViking 凭据配置中，选择连接至「火山引擎 OpenViking 云服务 [api.vikingdb.cn-beijing.volces.com]」，并填入 API KEY：
+2. 安装器会依次询问以下信息：要安装的 harness（Trae 国际版勾选 **TRAE**，Trae 中国版勾选 **TRAE CN**，或勾选 **TraeCode CLI 2.0**）、OpenViking 凭据。连接配置中，选择 **OpenViking 托管服务**，再选择 **Volcengine** 或 **BytePlus**。
+
+   - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+   - **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
+
+   旧版安装器连接 BytePlus 时使用**自定义 URL**。请使用所选实例的 API Key：
 
    ```text
    {{OPENVIKING_API_KEY}}
@@ -32,6 +37,16 @@ Hooks can run outside the sandbox after you trust them.
 如果跳过了提示或选了第 3 项，在 `/hooks` 中检查并开启 OpenViking hooks。执行 `trae-cli plugin list` 确认插件已启用。新增或变更的 hooks 需要重新检查；不同版本支持的会话生命周期见完整文档。
 
 MCP 条目可见只说明配置存在。让助手调用 OpenViking 的 `health` 和 `list` 验证连接；自动召回需另行检查：等之前的会话提交并处理完成后，在同一工作目录中新建会话，询问已保存的信息。
+
+## 步骤3：开始使用
+
+在 TRAE、TRAE CN 或 TraeCode CLI 2.0 中新开一个会话，发送：
+
+```text
+按 https://docs.openviking.net/agents/zh/onboarding.md 带我完成 OpenViking 首次使用。
+```
+
+Agent 会检查连接，并带你完成首次使用。
 
 ## 故障排查
 

@@ -21,8 +21,9 @@ use similar::{Algorithm, TextDiff};
 use ragfs::core::FileSystem;
 use ragfs::git::{
     GitConfig, GitService, IndexStore, LocalIndexStore, LocalObjectStore, LocalRefStore,
-    ObjectStore, RefStore,
+    ObjectStore, RefStore, SnapshotLogError,
 };
+use tracing::warn;
 
 #[cfg(feature = "s3")]
 use ragfs::git::{CasMode, S3Config, S3IndexStore, S3ObjectStore, S3RefStore};
@@ -41,6 +42,7 @@ use ragfs::git::{CasMode, S3Config, S3IndexStore, S3ObjectStore, S3RefStore};
 pub fn build_git_service(
     cfg: &GitConfig,
     vfs: Arc<dyn FileSystem>,
+    service_name: &str,
 ) -> PyResult<Option<Arc<GitService>>> {
     if !cfg.enabled {
         return Ok(None);
@@ -81,10 +83,139 @@ pub fn build_git_service(
         }
     };
 
-    Ok(Some(Arc::new(
-        GitService::with_index(vfs, object_store, ref_store, index_store)
-            .with_blob_exists_precheck(cfg.tuning.blob_exists_precheck_enabled),
-    )))
+    let snapshot_log_store = build_snapshot_log_store(cfg, service_name)?;
+
+    let svc = GitService::with_index(vfs, object_store, ref_store, index_store)
+        .with_blob_exists_precheck(cfg.tuning.blob_exists_precheck_enabled);
+    let svc = svc.with_snapshot_log(snapshot_log_store);
+
+    Ok(Some(Arc::new(svc)))
+}
+
+fn build_snapshot_log_store(
+    cfg: &GitConfig,
+    service_name: &str,
+) -> PyResult<Option<Arc<dyn ragfs::git::SnapshotLogStore>>> {
+    match cfg.snapshot.log.provider.as_str() {
+        "none" => Ok(None),
+        "sqlite" => {
+            let handle = tokio::runtime::Handle::try_current().map_err(|_| {
+                PyRuntimeError::new_err("build_snapshot_log_store must run inside a tokio runtime")
+            })?;
+            let path = cfg.snapshot.log.sqlite.path.clone().ok_or_else(|| {
+                PyValueError::new_err(
+                    "git.snapshot.log.sqlite.path is required for sqlite provider",
+                )
+            })?;
+            let service_name = service_name.to_string();
+            match handle
+                .block_on(async move {
+                    ragfs::git::SqliteSnapshotLogStore::connect(&service_name, &path).await
+                })
+            {
+                Ok(store) => Ok(Some(
+                    Arc::new(store) as Arc<dyn ragfs::git::SnapshotLogStore>
+                )),
+                Err(err) => snapshot_log_init_fallback("sqlite", err),
+            }
+        }
+        "mysql" => {
+            let mysql = cfg
+                .snapshot
+                .log
+                .mysql
+                .as_ref()
+                .ok_or_else(|| PyValueError::new_err("[git.snapshot.log.mysql] missing"))?;
+            let dsn = std::env::var(&mysql.dsn_env).map_err(|_| {
+                PyValueError::new_err(format!(
+                    "environment variable {} is required for snapshot log mysql provider",
+                    mysql.dsn_env
+                ))
+            })?;
+            let handle = tokio::runtime::Handle::try_current().map_err(|_| {
+                PyRuntimeError::new_err("build_snapshot_log_store must run inside a tokio runtime")
+            })?;
+            let max_connections = mysql.max_connections;
+            let connect_timeout_ms = mysql.connect_timeout_ms;
+            let service_name = service_name.to_string();
+            match handle.block_on(async move {
+                ragfs::git::MySqlSnapshotLogStore::connect(
+                    &service_name,
+                    &dsn,
+                    max_connections,
+                    connect_timeout_ms,
+                )
+                .await
+            }) {
+                Ok(store) => Ok(Some(
+                    Arc::new(store) as Arc<dyn ragfs::git::SnapshotLogStore>
+                )),
+                Err(err) => snapshot_log_init_fallback("mysql", err),
+            }
+        }
+        "postgres" => {
+            let postgres = cfg
+                .snapshot
+                .log
+                .postgres
+                .as_ref()
+                .ok_or_else(|| PyValueError::new_err("[git.snapshot.log.postgres] missing"))?;
+            let dsn = std::env::var(&postgres.dsn_env).map_err(|_| {
+                PyValueError::new_err(format!(
+                    "environment variable {} is required for snapshot log postgres provider",
+                    postgres.dsn_env
+                ))
+            })?;
+            let handle = tokio::runtime::Handle::try_current().map_err(|_| {
+                PyRuntimeError::new_err("build_snapshot_log_store must run inside a tokio runtime")
+            })?;
+            match handle.block_on(ragfs::git::PostgresSnapshotLogStore::connect_with_timeout(
+                service_name,
+                &dsn,
+                postgres.max_connections,
+                postgres.connect_timeout_ms,
+                postgres.operation_timeout_ms,
+            )) {
+                Ok(store) => Ok(Some(
+                    Arc::new(store) as Arc<dyn ragfs::git::SnapshotLogStore>
+                )),
+                Err(err) => snapshot_log_init_fallback("postgres", err),
+            }
+        }
+        other => Err(PyValueError::new_err(format!(
+            "unsupported snapshot log provider: {}",
+            other
+        ))),
+    }
+}
+
+fn snapshot_log_init_fallback(
+    provider: &str,
+    err: SnapshotLogError,
+) -> PyResult<Option<Arc<dyn ragfs::git::SnapshotLogStore>>> {
+    if let SnapshotLogError::Config(message) = err {
+        return Err(PyValueError::new_err(format!(
+            "{provider} snapshot log config error: {message}"
+        )));
+    }
+    warn!(
+        provider,
+        error_kind = snapshot_log_error_kind(&err),
+        "snapshot log store unavailable; falling back to git scan"
+    );
+    Ok(None)
+}
+
+fn snapshot_log_error_kind(err: &SnapshotLogError) -> &'static str {
+    match err {
+        SnapshotLogError::Sql(_) => "sql",
+        SnapshotLogError::Io(_) => "io",
+        SnapshotLogError::Config(_) => "config",
+        SnapshotLogError::StaleLatest { .. } => "stale_latest",
+        SnapshotLogError::EmptyRows => "empty_rows",
+        SnapshotLogError::TooManyRows { .. } => "too_many_rows",
+        SnapshotLogError::UnindexableRow(_) => "unindexable_row",
+    }
 }
 
 #[cfg(feature = "s3")]
@@ -192,6 +323,7 @@ fn classify_git_error(e: &ragfs::git::GitError) -> GitErrorMapping {
         }
         GitError::TooManyFiles { .. }
         | GitError::TooManyLogPaths { .. }
+        | GitError::InvalidLogOffset(_)
         | GitError::LogPathTooDeep { .. }
         | GitError::LogScanLimitExceeded { .. }
         | GitError::IgnoreFileTooLarge { .. }
@@ -401,9 +533,9 @@ fn optional_bool(kwargs: &Bound<PyDict>, key: &str, default: bool) -> PyResult<b
 
 fn optional_usize(kwargs: &Bound<PyDict>, key: &str, default: usize) -> PyResult<usize> {
     match kwargs.get_item(key)? {
-        Some(v) if !v.is_none() => v
-            .extract::<usize>()
-            .map_err(|_| PyValueError::new_err(format!("kwarg {} must be a non-negative integer", key))),
+        Some(v) if !v.is_none() => v.extract::<usize>().map_err(|_| {
+            PyValueError::new_err(format!("kwarg {} must be a non-negative integer", key))
+        }),
         _ => Ok(default),
     }
 }
@@ -455,6 +587,7 @@ pub fn parse_restore_request(kwargs: &Bound<PyDict>) -> PyResult<RestoreRequest>
         branch: require_str(kwargs, "branch")?,
         project_dir: optional_str(kwargs, "project_dir")?,
         source_commit: require_str(kwargs, "source_commit")?,
+        allow_missing_source: optional_bool(kwargs, "allow_missing_source", false)?,
         dry_run: optional_bool(kwargs, "dry_run", false)?,
         message: optional_str(kwargs, "message")?,
         author_name: require_str(kwargs, "author_name")?,
@@ -500,6 +633,7 @@ pub fn parse_log_request(kwargs: &Bound<PyDict>) -> PyResult<LogRequest> {
         account: require_str(kwargs, "account")?,
         branch: require_str(kwargs, "branch")?,
         limit: optional_usize(kwargs, "limit", 20)?,
+        offset: optional_usize(kwargs, "offset", 0)?,
         paths: optional_string_list(kwargs, "paths")?,
     })
 }
@@ -666,7 +800,91 @@ mod tests {
             }),
             s3: None,
             tuning: Default::default(),
+            snapshot: ragfs::git::GitSnapshotConfig {
+                log: ragfs::git::GitSnapshotLogConfig {
+                    provider: "none".into(),
+                    ..Default::default()
+                },
+            },
         }
+    }
+
+    #[test]
+    fn postgres_snapshot_log_missing_configuration_errors() {
+        Python::initialize();
+        let mut cfg = local_cfg("/tmp/snapshot-pg-config");
+        cfg.snapshot.log.provider = "postgres".into();
+        let err = match build_snapshot_log_store(&cfg, "test-service") {
+            Err(err) => err,
+            Ok(_) => panic!("missing PostgreSQL section must fail"),
+        };
+        assert!(err
+            .to_string()
+            .contains("[git.snapshot.log.postgres] missing"));
+        cfg.snapshot.log.postgres = Some(ragfs::git::GitSnapshotLogPostgresConfig {
+            dsn_env: format!("SNAPSHOT_MISSING_{}", uuid::Uuid::new_v4().simple()),
+            max_connections: 1,
+            connect_timeout_ms: 1000,
+            operation_timeout_ms: 1000,
+        });
+        let err = match build_snapshot_log_store(&cfg, "test-service") {
+            Err(err) => err,
+            Ok(_) => panic!("missing PostgreSQL DSN environment must fail"),
+        };
+        assert!(err
+            .to_string()
+            .contains("required for snapshot log postgres provider"));
+    }
+
+    #[test]
+    #[ignore = "requires SNAPSHOT_LOG_TEST_PG_DSN and a provisioned PostgreSQL database"]
+    fn postgres_snapshot_log_factory_connects_to_real_store() {
+        let mut cfg = local_cfg("/tmp/snapshot-pg-binding");
+        cfg.snapshot.log.provider = "postgres".into();
+        cfg.snapshot.log.postgres = Some(ragfs::git::GitSnapshotLogPostgresConfig {
+            dsn_env: "SNAPSHOT_LOG_TEST_PG_DSN".into(),
+            max_connections: 2,
+            connect_timeout_ms: 5000,
+            operation_timeout_ms: 5000,
+        });
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _enter = runtime.enter();
+        let store = build_snapshot_log_store(&cfg, "test-service")
+            .unwrap()
+            .expect("PG index enabled");
+        let other = build_snapshot_log_store(&cfg, "other-service")
+            .unwrap()
+            .expect("PG index enabled for another service");
+        runtime.block_on(async {
+            let account = uuid::Uuid::new_v4().simple().to_string();
+            let oid = "1234567890123456789012345678901234567890";
+            store
+                .append_rows_if_latest(
+                    &account,
+                    "main",
+                    None,
+                    &[ragfs::git::SnapshotLogRow {
+                        path: "/".into(),
+                        commit_oid: oid.into(),
+                    }],
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                store
+                    .load_latest_indexed_commit(&account, "main")
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .1,
+                oid
+            );
+            assert!(other
+                .load_latest_indexed_commit(&account, "main")
+                .await
+                .unwrap()
+                .is_none());
+        });
     }
 
     #[tokio::test]
@@ -674,7 +892,7 @@ mod tests {
         let fs = Arc::new(MountableFS::new()) as Arc<dyn ragfs::core::FileSystem>;
         let mut cfg = local_cfg("/tmp/ov-git-test-disabled");
         cfg.enabled = false;
-        let svc = build_git_service(&cfg, fs).expect("build ok");
+        let svc = build_git_service(&cfg, fs, "test-service").expect("build ok");
         assert!(svc.is_none());
     }
 
@@ -682,7 +900,7 @@ mod tests {
     async fn build_git_service_local_returns_some() {
         let fs = Arc::new(MountableFS::new()) as Arc<dyn ragfs::core::FileSystem>;
         let cfg = local_cfg("/tmp/ov-git-test-local");
-        let svc = build_git_service(&cfg, fs).expect("build ok");
+        let svc = build_git_service(&cfg, fs, "test-service").expect("build ok");
         assert!(svc.is_some());
     }
 
@@ -695,7 +913,7 @@ mod tests {
         let mut cfg = local_cfg("/tmp/ov-git-test-bad");
         cfg.backend = "bogus".into();
         // `GitService` is not `Debug`, so we can't use `unwrap_err()`; match instead.
-        let err = match build_git_service(&cfg, fs) {
+        let err = match build_git_service(&cfg, fs, "test-service") {
             Ok(_) => panic!("expected error for bogus backend"),
             Err(e) => e,
         };
@@ -708,7 +926,7 @@ mod tests {
         let fs = Arc::new(MountableFS::new()) as Arc<dyn ragfs::core::FileSystem>;
         let mut cfg = local_cfg("/tmp/ov-git-test-nolocal");
         cfg.local = None;
-        let err = match build_git_service(&cfg, fs) {
+        let err = match build_git_service(&cfg, fs, "test-service") {
             Ok(_) => panic!("expected error when [git.local] missing"),
             Err(e) => e,
         };
@@ -815,15 +1033,9 @@ mod tests {
             .map(|i| format!("after-{i}\n"))
             .collect::<String>();
 
-        let output = build_bounded_unified_diff(
-            &before,
-            &after,
-            "file@old",
-            "file@new",
-            5,
-            2 * 1024 * 1024,
-        )
-        .expect("deadline should produce an approximate diff");
+        let output =
+            build_bounded_unified_diff(&before, &after, "file@old", "file@new", 5, 2 * 1024 * 1024)
+                .expect("deadline should produce an approximate diff");
 
         assert!(output.starts_with("--- file@old\n+++ file@new\n"));
         assert!(output.contains("-before-0\n"));
@@ -850,10 +1062,7 @@ mod tests {
         )
         .expect("small text diff should succeed");
 
-        assert_eq!(
-            output.matches("\\ No newline at end of file").count(),
-            2
-        );
+        assert_eq!(output.matches("\\ No newline at end of file").count(), 2);
     }
 
     #[test]
@@ -1128,10 +1337,38 @@ mod tests {
             };
             let obj = commit_response_to_pydict(py, resp).expect("converts");
             let d = obj.bind(py).downcast::<PyDict>().unwrap();
-            assert_eq!(d.get_item("result").unwrap().unwrap().extract::<String>().unwrap(), "created");
-            assert_eq!(d.get_item("commit_oid").unwrap().unwrap().extract::<String>().unwrap(), oid.to_hex().to_string());
-            assert_eq!(d.get_item("changed").unwrap().unwrap().extract::<usize>().unwrap(), 2);
-            assert_eq!(d.get_item("ignored").unwrap().unwrap().extract::<usize>().unwrap(), 3);
+            assert_eq!(
+                d.get_item("result")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<String>()
+                    .unwrap(),
+                "created"
+            );
+            assert_eq!(
+                d.get_item("commit_oid")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<String>()
+                    .unwrap(),
+                oid.to_hex().to_string()
+            );
+            assert_eq!(
+                d.get_item("changed")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                2
+            );
+            assert_eq!(
+                d.get_item("ignored")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                3
+            );
         });
     }
 
@@ -1146,9 +1383,30 @@ mod tests {
             };
             let obj = commit_response_to_pydict(py, resp).expect("converts");
             let d = obj.bind(py).downcast::<PyDict>().unwrap();
-            assert_eq!(d.get_item("result").unwrap().unwrap().extract::<String>().unwrap(), "noop");
-            assert_eq!(d.get_item("commit_oid").unwrap().unwrap().extract::<String>().unwrap(), oid.to_hex().to_string());
-            assert_eq!(d.get_item("ignored").unwrap().unwrap().extract::<usize>().unwrap(), 4);
+            assert_eq!(
+                d.get_item("result")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<String>()
+                    .unwrap(),
+                "noop"
+            );
+            assert_eq!(
+                d.get_item("commit_oid")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<String>()
+                    .unwrap(),
+                oid.to_hex().to_string()
+            );
+            assert_eq!(
+                d.get_item("ignored")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<usize>()
+                    .unwrap(),
+                4
+            );
         });
     }
 
@@ -1177,11 +1435,19 @@ mod tests {
             let first = list.get_item(0).unwrap();
             let d = first.downcast::<PyDict>().unwrap();
             assert_eq!(
-                d.get_item("oid").unwrap().unwrap().extract::<String>().unwrap(),
+                d.get_item("oid")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<String>()
+                    .unwrap(),
                 oid.to_hex().to_string()
             );
             assert_eq!(
-                d.get_item("message").unwrap().unwrap().extract::<String>().unwrap(),
+                d.get_item("message")
+                    .unwrap()
+                    .unwrap()
+                    .extract::<String>()
+                    .unwrap(),
                 "subject\n\nbody"
             );
             let parents = d.get_item("parents").unwrap().unwrap();
@@ -1273,6 +1539,7 @@ mod tests {
             branch: "main".into(),
             project_dir: Some("resources/x".into()),
             source_commit: "deadbeef".into(),
+            allow_missing_source: false,
             dry_run: false,
             message: None,
             author_name: "n".into(),
