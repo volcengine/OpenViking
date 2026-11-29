@@ -1,3 +1,4 @@
+import type { Locale } from '../../shared/locale.js';
 import type { ReactNode, RefObject } from 'react';
 import type { SenderInstance } from '@ark-design/ui/sender';
 import type { VikingBotLabels } from './model.js';
@@ -6,21 +7,25 @@ import { ComposerFileButton } from './composer-attachments.js';
 import { ReferenceButton } from './composer-references.js';
 
 export function ComposerFooter({
+  locale,
   references,
   senderRef,
   labels,
   disabled,
   filesDisabled,
+  attachmentLimit,
   accept,
   onFiles,
   actions,
   submit,
 }: {
   senderRef: RefObject<SenderInstance | null>;
+  locale: Locale;
   labels: Required<VikingBotLabels>;
   references?: VikingBotReferences;
   disabled?: boolean;
   filesDisabled?: boolean;
+  attachmentLimit?: number;
   accept?: string;
   onFiles?: (files: readonly File[]) => void;
   actions?: ReactNode;
@@ -32,6 +37,11 @@ export function ComposerFooter({
         {onFiles ? (
           <ComposerFileButton
             label={labels.attach}
+            tip={
+              attachmentLimit === undefined
+                ? undefined
+                : labels.attachmentLimit(attachmentLimit)
+            }
             accept={accept}
             disabled={filesDisabled}
             onFiles={onFiles}
@@ -39,6 +49,7 @@ export function ComposerFooter({
         ) : null}
         {references ? (
           <ReferenceButton
+            locale={locale}
             config={references}
             labels={labels}
             senderRef={senderRef}
