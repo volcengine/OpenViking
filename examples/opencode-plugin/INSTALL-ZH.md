@@ -52,11 +52,35 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## 安装方式三：源码安装
 
-用于开发调试或 PR 测试。OpenCode 推荐插件目录：
+用于开发调试或 PR 测试。请按 OpenCode 版本选择一种方式。
+
+`sync.mjs` 会生成插件和 MCP 代理所需的 `lib/shared/`。这个目录不在 git 里；每次 `git pull` 后请重新运行安装命令再重启 OpenCode。
+
+### OpenCode 2.x：在 `plugins` 中指定本地目录
+
+在仓库根目录执行以下 Bash 命令。Windows 用户可用 Git Bash，或将相同文件复制到 `opencode.json` 旁的 `local-mcp/openviking-plugin/`。
 
 ```bash
-~/.config/opencode/plugins
+node examples/memory-plugin-shared/sync.mjs
+dest="$HOME/.config/opencode/local-mcp/openviking-plugin"
+mkdir -p "$dest"
+cp examples/opencode-plugin/{index.mjs,package.json} "$dest/"
+cp -r examples/opencode-plugin/{lib,servers,skills,scripts} "$dest/"
 ```
+
+在 `~/.config/opencode/opencode.json` 中合并以下配置，保留其他插件和设置。路径相对于配置文件所在目录：
+
+```json
+{
+  "plugins": ["./local-mcp/openviking-plugin"]
+}
+```
+
+如果从旧的源码安装迁移，请将原有的 `plugins/openviking.js` 和 `plugins/openviking/` 移出扫描目录后再重启 OpenCode。旧布局中，wrapper 是实际加载入口，但 OpenCode 2.x 也会发现旁边的目录，因此扩展面板会多显示一条。显式配置本地目录时不需要 wrapper，也不要同时配置 OpenViking 的 npm 包。
+
+重启后，在「扩展 → 插件」确认只有一条 OpenViking，并检查 `openviking_*` 工具是否可用。server 和 tui 角色分别初始化产生的注册日志属于正常行为。
+
+### OpenCode 1.x：使用 wrapper
 
 在仓库根目录执行：
 
@@ -68,8 +92,6 @@ cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.c
 cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 ```
-
-`sync.mjs` 会生成 `lib/shared/`，插件和 MCP 代理都从这里 import 共享模块。这个目录不在 git 里，所以复制前要先运行；之后每次 `git pull` 也要重新运行再复制。
 
 安装后结构应类似：
 
@@ -89,10 +111,7 @@ cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 export { OpenVikingPlugin, default } from "./openviking/index.mjs"
 ```
 
-这个 wrapper 只用于上面这种源码安装目录结构。npm 包安装会通过 `package.json` 直接加载 `index.mjs`。
-源码安装请使用 `.js` wrapper；OpenCode 的本地插件扫描器会发现 JavaScript/TypeScript 插件文件。
-
-如果你使用 npm 包方式安装，也可以将 `examples/opencode-plugin` 作为一个普通 OpenCode 插件包使用。
+此布局需要 `.js` wrapper；npm 包安装和 OpenCode 2.x 的显式路径安装通过 `package.json` 加载 `index.mjs`。
 
 ## 配置
 
@@ -182,7 +201,7 @@ OpenCode 的 `mcp.openviking` 配置。
 - `openviking_remember`、`openviking_write`、`openviking_edit`、`openviking_add_resource`、`openviking_add_skill`
 - `openviking_list_watches`、`openviking_cancel_watch`、`openviking_forget`、`openviking_health`
 
-如果行为异常，先运行诊断。它检查插件安装、客户端配置和服务端连接，并为发现的每个问题给出修复方法；npm 包在 `scripts/` 下带有同一个脚本，会话中也可以用 `ov-memory-doctor` skill 运行它：
+如果行为异常，可以运行诊断以检查客户端配置和服务端连接。下面是 wrapper 布局的路径；npm 包和 OpenCode 2.x 本地目录安装请改用各自安装目录下的 `scripts/ov-memory-doctor.mjs`。诊断目前只识别 wrapper 和 npm 包注册；显式路径安装是否加载请以扩展面板为准。
 
 ```bash
 node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs
@@ -273,7 +292,7 @@ openviking_add_resource(path="file:///home/alice/project/notes.md", description=
 
 | 问题 | 排查方向 |
 |------|----------|
-| 插件没有加载 | package 安装检查 `~/.config/opencode/opencode.json` 是否包含 `@openviking/opencode-plugin`；源码安装检查 `~/.config/opencode/plugins/openviking.js` 是否存在 |
+| 插件没有加载 | npm 安装检查配置是否包含 `@openviking/opencode-plugin`；OpenCode 2.x 源码安装检查 `plugins` 指向包含 `package.json` 的本地目录；wrapper 安装检查 `plugins/openviking.js` 是否存在 |
 | 加载时报找不到 `lib/shared/*.mjs` | 源码复制前没有运行 `sync.mjs`。在仓库根目录运行 `node examples/memory-plugin-shared/sync.mjs` 后重新复制 `lib/` |
 | MCP tools 连到了错误的 server | 检查 `~/.openviking/ovcli.conf`，或用 `OPENVIKING_*` 环境变量 / `OPENVIKING_CLI_CONFIG_FILE` 指向正确配置 |
 | OpenViking 返回 401 / 403 | 检查 `OPENVIKING_API_KEY`；trusted-mode 部署还要检查 `OPENVIKING_ACCOUNT` 和 `OPENVIKING_USER` |

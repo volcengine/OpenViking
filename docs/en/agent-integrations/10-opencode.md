@@ -53,35 +53,7 @@ On OpenCode 2, the plugin sets its MCP server to `codemode: false`, so tools rem
 
 ### Source install
 
-If package installation is not available in your environment:
-
-```bash
-git clone https://github.com/volcengine/OpenViking.git
-cd OpenViking
-node examples/memory-plugin-shared/sync.mjs
-mkdir -p ~/.config/opencode/plugins/openviking
-cp examples/opencode-plugin/wrappers/openviking.js ~/.config/opencode/plugins/openviking.js
-cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/plugins/openviking/
-cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
-cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
-```
-
-`sync.mjs` generates `lib/shared/`, the shared modules the plugin and its MCP proxy import. That directory is not in git, so run it before copying, and again after every `git pull`.
-
-This source install creates the layout OpenCode can discover:
-
-```text
-~/.config/opencode/plugins/
-├── openviking.js
-└── openviking/
-    ├── index.mjs
-    ├── package.json
-    ├── lib/
-    └── servers/
-```
-
-The top-level `openviking.js` is only a wrapper that forwards OpenCode's first-level plugin entry to the installed package directory.
-Use the `.js` wrapper for source installs; OpenCode's local plugin scanner discovers JavaScript/TypeScript plugin files.
+Clone the [OpenViking repository](https://github.com/volcengine/OpenViking) and follow the [source install instructions](https://github.com/volcengine/OpenViking/blob/main/examples/opencode-plugin/INSTALL.md#installation-method-3-source-install) for your version. OpenCode 2 uses a configured local directory outside the scanned plugin folders; OpenCode 1 uses the `.js` wrapper.
 
 ## Configure
 
@@ -156,11 +128,11 @@ Ask OpenCode to search or browse OpenViking memory. Runtime state and errors are
 
 ## Troubleshooting
 
-Run the doctor first: `node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs` checks the plugin install, the client configuration, and the server connection, and lists a fix for every problem it finds (`--json`, `--offline`, `--timeout <ms>`, `--no-color`). The npm package ships the same script under `scripts/`, and the `ov-memory-doctor` skill runs it from inside a session.
+Run `scripts/ov-memory-doctor.mjs` from the plugin's installation directory to check the client configuration and server connection (`--json`, `--offline`, `--timeout <ms>`, `--no-color`). For OpenCode 2 source installs, verify loading in **Extensions → Plugins**; the doctor's install check currently recognizes only wrapper and npm registrations.
 
 | Issue | What to check |
 |-------|---------------|
-| Plugin does not load | Confirm the `plugin` array in `~/.config/opencode/opencode.json` references `@openviking/opencode-plugin`, or that `~/.config/opencode/plugins/openviking.js` exists for source installs |
+| Plugin does not load | Check the configured `@openviking/opencode-plugin` npm entry, the `plugins` local directory for OpenCode 2 source installs, or `plugins/openviking.js` for wrapper installs |
 | Load fails with a missing `lib/shared/*.mjs` module | The source copy was made without running `sync.mjs` first. Run `node examples/memory-plugin-shared/sync.mjs` from the repository root and copy `lib/` again |
 | MCP tools call the wrong server | Check `~/.openviking/ovcli.conf`, or set `OPENVIKING_*` env vars; `OPENVIKING_CLI_CONFIG_FILE` points the plugin at a different ovcli.conf |
 | 401 / 403 from OpenViking | Verify `OPENVIKING_API_KEY`; for trusted-mode deployments, also verify `OPENVIKING_ACCOUNT` and `OPENVIKING_USER` |
