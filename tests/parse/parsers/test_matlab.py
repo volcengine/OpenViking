@@ -1682,14 +1682,16 @@ async def test_mlapp_writes_source_tree_and_screenshot(tmp_path):
         "sf_lamp_ui.mlapp.png",
     ]
     document = json.loads((root / "sf_lamp_ui.mlapp.json").read_text(encoding="utf-8"))
-    assert document["schema"] == "ov.matlab.mlapp/2"
+    assert document["schema"] == "ov.matlab.mlapp/3"
     assert document["component_status"] == "parsed"
     assert document["component_count"] == 9
     figure = document["components"][0]
     assert figure["type"] == "uifigure"
     assert figure["name"] == "UIFigure"
+    assert figure["class"] == "matlab.ui.Figure"
     mode = next(node for node in figure["children"] if node["name"] == "ModeButtonGroup")
     assert mode["type"] == "uibuttongroup"
+    assert mode["class"] == "matlab.ui.container.ButtonGroup"
     assert {node["name"] for node in mode["children"]} == {"SolidButton", "BlinkingButton"}
     lamp = next(node for node in figure["children"] if node["name"] == "Lamp")
     assert lamp["type"] == "uilamp" and lamp["properties"]["Position"] == [215, 123, 58, 58]
@@ -1727,9 +1729,74 @@ async def test_mlapp_keeps_only_the_classdef_source(tmp_path):
     assert files == ["panel.mlapp.json", "panel.mlapp.m"]
     assert "classdef panel" in (root / "panel.mlapp.m").read_text(encoding="utf-8")
     document = json.loads((root / "panel.mlapp.json").read_text(encoding="utf-8"))
-    assert document["schema"] == "ov.matlab.mlapp/2"
+    assert document["schema"] == "ov.matlab.mlapp/3"
     assert document["components"] == []
     assert result.meta["original_preserved"] is False
+
+
+@pytest.mark.asyncio
+async def test_mlapp_reads_parents_from_the_mcos_object_graph(tmp_path):
+    """Containers nest by their serialized children, not by position overlap."""
+    source = (
+        SAMPLE
+        / "model"
+        / "StateflowExamples"
+        / "ModelFitnessTrackerStandaloneExample"
+        / "sf_fitness_sfx_app.mlapp"
+    )
+    result = await MatlabParser().parse(
+        source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
+    )
+    root = Path(result.artifact_ref.root) / "sf_fitness_sfx_app.mlapp"
+    document = json.loads((root / "sf_fitness_sfx_app.mlapp.json").read_text(encoding="utf-8"))
+    figure = document["components"][0]
+    assert figure["name"] == "UIFigure"
+    panel = next(node for node in figure["children"] if node["name"] == "HumanSimulator")
+    assert panel["type"] == "uipanel"
+    names = {node["name"] for node in panel["children"]}
+    # The slider and the button group sit inside the panel; geometry used to
+    # put them on the figure because the panel position was read as outer.
+    assert {"Slider", "ButtonGroup"} <= names
+    group = next(node for node in panel["children"] if node["name"] == "ButtonGroup")
+    assert {
+        "ToggleButton1",
+        "ToggleButton2",
+        "ToggleButton3",
+        "ToggleButton4",
+    } <= {node["name"] for node in group["children"]}
+    assert "Slider" not in {node["name"] for node in figure["children"]}
+
+
+def test_mlapp_menus_and_tabs_nest_by_the_object_graph(tmp_path):
+    """Menus, context menus and tabs keep the hierarchy the app saved."""
+    pytest.importorskip("scipy.io")
+    path = SAMPLE / "src" / "bertool.mlapp"
+    document, _files = parse_mlapp(path)
+    figure = document["components"][0]
+    children = {node["name"]: node for node in figure["children"]}
+    context = children["ContextMenu"]
+    assert context["type"] == "uicontextmenu"
+    assert {node["name"] for node in context["children"]} == {
+        "DeleteContextMenu",
+        "ExportMenu",
+    }
+    tab_group = children["TabGroup"]
+    assert tab_group["type"] == "uitabgroup"
+    tabs = {node["name"]: node for node in tab_group["children"]}
+    assert {"TheoreticalTab", "MonteCarloTab"} <= set(tabs)
+    # A tab is a child of its tab group, and its controls are children of the tab.
+    theoretical = tabs["TheoreticalTab"]
+    assert "DifferentialencodingCheckBox" in {
+        node["name"] for node in theoretical["children"]
+    }
+    assert "DifferentialencodingCheckBox" not in {
+        node["name"] for node in tab_group["children"]
+    }
+    # Nested menus keep their own children.
+    help_menu = children["HelpMenu"]
+    assert "AboutCommunicationsToolboxMenu" in {
+        node["name"] for node in help_menu["children"]
+    }
 
 
 @pytest.mark.asyncio

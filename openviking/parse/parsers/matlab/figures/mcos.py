@@ -1062,3 +1062,236 @@ def read_figure(payload: Payload) -> dict[str, Any]:
         "layout": {"rows": rows, "columns": columns},
         "axes": axes,
     }
+
+
+# --- object store: classes, objects, properties and the dynamic-property chain ----
+#
+# The store's ten-word directory ends the name table and splits five regions
+# (documented, from the MATLAB format and cross-checked against the C reader in
+# matio): classes, saveobj property sets, the object table, normal property
+# sets, and the dynamic-property chains. A property set is a run of
+# ``[name index, type, value]`` triples; ``type 1`` values index the FileWrapper
+# cells, ``type 0`` the name table and ``type 2`` are scalars. The object table
+# gives each object its class, its property set and the dependency chain it
+# belongs to, which is what links a component to its design-time record.
+
+
+@dataclass
+class McosProperty:
+    """One property of a serialized object: name, storage type and raw value."""
+
+    name: str
+    kind: int
+    value: int
+
+
+@dataclass
+class McosObject:
+    """One object of the object table."""
+
+    id: int
+    class_name: str
+    dependency: int
+    normal_id: int
+    properties: dict[str, McosProperty] = field(default_factory=dict)
+
+
+@dataclass
+class McosStore:
+    """The decoded object graph of one ``FileWrapper__`` store."""
+
+    version: int
+    strings: list[str]
+    classes: list[str]
+    objects: dict[int, McosObject]
+    dynamic: list[list[int]]
+
+
+def _word(blob: bytes, pos: int) -> int:
+    return struct.unpack_from("<I", blob, pos)[0]
+
+
+def _region(blob: bytes, start: int, end: int) -> tuple[int, int]:
+    """Clamp one region to the store, ignoring an absent or broken end offset."""
+    if start >= len(blob):
+        return len(blob), len(blob)
+    if end <= start or end > len(blob):
+        end = len(blob)
+    return start, end
+
+
+def _property_sets(blob: bytes, start: int, end: int, strings: list[str]):
+    """Property sets of one region: ``[nprops, *(name, type, value)]``, 8-byte padded."""
+    sets: list[list[McosProperty]] = []
+    position = start + 8
+    while position + 4 <= end:
+        count = _word(blob, position)
+        position += 4
+        if count > (end - position) // 12:
+            break
+        properties: list[McosProperty] = []
+        for _ in range(count):
+            if position + 12 > end:
+                break
+            name_index, kind, value = struct.unpack_from("<III", blob, position)
+            position += 12
+            name = strings[name_index - 1] if 0 < name_index <= len(strings) else ""
+            properties.append(McosProperty(name=name, kind=kind, value=value))
+        sets.append(properties)
+        if position % 8:
+            position += 8 - position % 8
+    return sets
+
+
+def read_store(payload: Payload) -> McosStore | None:
+    """Decode the classes, objects, properties and dynamic chains of a store.
+
+    Returns None when the store is absent or too short to hold the directory;
+    every region is clamped to the blob, so a file with an unfamiliar tail still
+    yields the objects decoded before it.
+    """
+    blob = payload.store
+    if len(blob) < 40:
+        return None
+    version, name_count = struct.unpack_from("<II", blob, 0)
+    offsets = list(struct.unpack_from("<8I", blob, 8))
+    strings: list[str] = []
+    position = 40
+    for _ in range(min(name_count, len(blob) - position)):
+        end = blob.find(b"\x00", position)
+        if end < 0:
+            break
+        strings.append(blob[position:end].decode("latin-1"))
+        position = end + 1
+
+    # Region 1: (namespace, name) per class, after an all-zero block.
+    classes: list[str] = []
+    start, end = _region(blob, offsets[0], offsets[1])
+    position = start + 16
+    while position + 16 <= end:
+        namespace, name = struct.unpack_from("<II", blob, position)
+        parts = [
+            strings[index - 1] for index in (namespace, name) if 0 < index <= len(strings)
+        ]
+        classes.append(".".join(part for part in parts if part))
+        position += 16
+
+    # Region 3: objects, six words each, after an all-zero block.
+    objects: dict[int, McosObject] = {}
+    start, end = _region(blob, offsets[2], offsets[3])
+    position = start + 24
+    object_id = 1
+    while position + 24 <= end:
+        class_id, _, _, _, normal_id, dependency = struct.unpack_from("<6I", blob, position)
+        class_name = classes[class_id - 1] if 0 < class_id <= len(classes) else ""
+        objects[object_id] = McosObject(
+            id=object_id,
+            class_name=class_name,
+            dependency=dependency,
+            normal_id=normal_id,
+        )
+        position += 24
+        object_id += 1
+
+    # Region 4: the normal property sets (region 2, saveobj, is not needed here).
+    start, end = _region(blob, offsets[3], offsets[4])
+    normal = _property_sets(blob, start, end, strings)
+    for item in objects.values():
+        if 0 < item.normal_id <= len(normal):
+            item.properties = {prop.name: prop for prop in normal[item.normal_id - 1]}
+
+    # Region 5: dynamic property chains, ``[count, *object ids]``, 8-byte padded.
+    dynamic: list[list[int]] = []
+    start, end = _region(blob, offsets[4], offsets[5])
+    position = start + 8
+    while position + 4 <= end:
+        count = _word(blob, position)
+        position += 4
+        if count > (end - position) // 4:
+            break
+        ids = list(struct.unpack_from("<%dI" % count, blob, position)) if count else []
+        position += 4 * count
+        dynamic.append(ids)
+        if position % 8:
+            position += 8 - position % 8
+
+    return McosStore(
+        version=version, strings=strings, classes=classes, objects=objects, dynamic=dynamic
+    )
+
+
+def object_refs(entry: Entry) -> list[int]:
+    """Object ids of a reference array: ``[marker, ndims, dims…, ids…]``.
+
+    A scalar reference carries one extra trailing word (its class id), which the
+    dimension product excludes.
+    """
+    words = entry.metadata if entry.kind == "metadata" else ()
+    if len(words) < 4:
+        return []
+    dimensions = words[1]
+    if dimensions < 1 or dimensions > 4:
+        return []
+    count = 1
+    for size in words[2 : 2 + dimensions]:
+        count *= size
+    ids = words[2 + dimensions : 2 + dimensions + count]
+    return [int(value) for value in ids]
+
+
+def value_entry(payload: Payload, prop: McosProperty) -> Entry | None:
+    """The FileWrapper cell a ``type 1`` property points at.
+
+    A heap reference counts the cells after the store and the reserved slot, so
+    the cell sits two positions past the raw value.
+    """
+    if prop.kind != 1:
+        return None
+    index = prop.value + 2
+    if 0 <= index < len(payload.entries):
+        return payload.entries[index]
+    return None
+
+
+def object_children(payload: Payload, store: McosStore, object_id: int) -> list[int]:
+    """Child object ids of one component, in the order the app stored them."""
+    obj = store.objects.get(object_id)
+    if obj is None:
+        return []
+    children: list[int] = []
+    for prop in obj.properties.values():
+        if not prop.name.endswith("SerializableChildren"):
+            continue
+        entry = value_entry(payload, prop)
+        if entry is not None:
+            children.extend(object_refs(entry))
+    return children
+
+
+def design_records(payload: Payload, store: McosStore) -> dict[int, list[Any]]:
+    """Design-time record structs of each component object, keyed by object id.
+
+    App Designer keeps a component's design record (its ``CodeName``,
+    ``GroupId`` and generated ``ComponentCode``) as a ``DesignTimeProperties``
+    dynamic property. The object table's dependency id selects the dynamic
+    property chain, and that chain names the record object; so every component
+    maps to its own record without guessing from geometry. A record can appear
+    more than once for an object (the figure chain carries a helper record), so
+    callers pick the one whose generated constructor matches the object's class.
+    """
+    records: dict[int, list[Any]] = {}
+    for obj in store.objects.values():
+        chain = store.dynamic[obj.dependency - 1] if 0 < obj.dependency <= len(store.dynamic) else []
+        found: list[Any] = []
+        for record_id in chain:
+            record = store.objects.get(record_id)
+            if record is None:
+                continue
+            prop = record.properties.get("DynamicValue_")
+            entry = value_entry(payload, prop) if prop is not None else None
+            if entry is None or entry.kind != "struct" or "CodeName" not in entry.fields:
+                continue
+            found.append(entry.values)
+        if found:
+            records[obj.id] = found
+    return records

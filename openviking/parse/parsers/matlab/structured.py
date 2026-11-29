@@ -1040,6 +1040,42 @@ _MLAPP_CONTAINER_TYPES = frozenset(
 )
 
 
+# App Designer constructor for each MATLAB component class, so a serialized
+# object can be named even when its design record is missing.
+_MLAPP_TYPE_BY_CLASS = {
+    "matlab.ui.Figure": "uifigure",
+    "matlab.ui.container.ContextMenu": "uicontextmenu",
+    "matlab.ui.container.Menu": "uimenu",
+    "matlab.ui.container.Panel": "uipanel",
+    "matlab.ui.container.ButtonGroup": "uibuttongroup",
+    "matlab.ui.container.TabGroup": "uitabgroup",
+    "matlab.ui.container.Tab": "uitab",
+    "matlab.ui.container.GridLayout": "uigridlayout",
+    "matlab.ui.container.internal.UIContainer": "uicontainer",
+    "matlab.ui.control.Label": "uilabel",
+    "matlab.ui.control.Button": "uibutton",
+    "matlab.ui.control.Switch": "uiswitch",
+    "matlab.ui.control.Slider": "uislider",
+    "matlab.ui.control.RadioButton": "uiradiobutton",
+    "matlab.ui.control.ToggleButton": "uitogglebutton",
+    "matlab.ui.control.CheckBox": "uicheckbox",
+    "matlab.ui.control.EditField": "uieditfield",
+    "matlab.ui.control.NumericEditField": "uieditfield",
+    "matlab.ui.control.TextArea": "uitextarea",
+    "matlab.ui.control.DropDown": "uidropdown",
+    "matlab.ui.control.ListBox": "uilistbox",
+    "matlab.ui.control.Table": "uitable",
+    "matlab.ui.control.Lamp": "uilamp",
+    "matlab.ui.control.Knob": "uiknob",
+    "matlab.ui.control.DiscreteKnob": "uiknob",
+    "matlab.ui.control.Spinner": "uispinner",
+    "matlab.ui.control.Image": "uiimage",
+    "matlab.ui.control.HTML": "uihtml",
+    "matlab.ui.control.ColorPicker": "uicolorpicker",
+    "matlab.ui.control.DatePicker": "uidatepicker",
+}
+
+
 def _strings_in(value: Any) -> list[str]:
     """Every string inside a nested cell/struct value, in order."""
     import numpy as np
@@ -1162,7 +1198,8 @@ def _mlapp_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     App Designer writes each component's ``Position`` relative to the inside of
     its container, so a child is placed under the smallest container whose width
     and height can hold it; components without a position (menus) go under the
-    figure. This reconstructs the design tree from the serialized records.
+    figure. Only used when the ``appModel.mat`` has no MCOS object graph; the
+    object graph's own ``SerializableChildren`` properties are exact.
     """
     figure = next((node for node in nodes if node["type"] == "uifigure"), None)
     for node in nodes:
@@ -1194,34 +1231,148 @@ def _mlapp_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return roots
 
 
+def _mlapp_type(record: Any) -> str:
+    """The App Designer constructor a design record was generated for."""
+    lines = _strings_in(record["ComponentCode"])
+    match = re.search(r"=\s*([A-Za-z_][\w.]*)\s*\(", lines[0]) if lines else None
+    return match.group(1) if match else ""
+
+
+def _mlapp_class_type(class_name: str) -> str:
+    """App Designer constructor for a MATLAB component class, when known."""
+    return _MLAPP_TYPE_BY_CLASS.get(class_name, "")
+
+
+def _mlapp_record_node(record: Any, class_name: str) -> dict[str, Any]:
+    """One component node from its design record."""
+    name = (_strings_in(record["CodeName"]) or [""])[0]
+    group = (_strings_in(record["GroupId"]) or [None])[0]
+    lines = _strings_in(record["ComponentCode"])
+    node = _mlapp_component(name, group, lines)
+    node["class"] = class_name
+    for field in record.dtype.names or ():
+        if field in {"CodeName", "GroupId", "ComponentCode"}:
+            continue
+        text = (_strings_in(record[field]) or [None])[0]
+        if text:
+            node[field[0].lower() + field[1:]] = text
+    return node
+
+
+def _mlapp_object_node(class_name: str) -> dict[str, Any]:
+    """A component with no design record: name it after its MATLAB class."""
+    short = class_name.rsplit(".", 1)[-1]
+    return {
+        "name": short,
+        "type": _mlapp_class_type(class_name),
+        "class": class_name,
+        "group_id": None,
+        "position": None,
+        "properties": {},
+        "source": "",
+        "children": [],
+    }
+
+
+def _mlapp_choose_record(records: list[Any], class_name: str) -> Any | None:
+    """The record whose constructor matches the object's class, else the first."""
+    expected = _mlapp_class_type(class_name)
+    if expected:
+        for record in records:
+            if _mlapp_type(record) == expected:
+                return record
+    return records[0] if records else None
+
+
+def _flat_int_words(value: Any) -> list[int]:
+    """Flatten a nested array/opaque wrapper (``_ObjectMetadata``) to uint words."""
+    import numpy as np
+
+    if isinstance(value, (list, tuple)):
+        words: list[int] = []
+        for item in value:
+            words.extend(_flat_int_words(item))
+        return words
+    if getattr(value, "dtype", None) is not None:
+        if value.dtype == object:
+            words = []
+            for item in value.ravel():
+                words.extend(_flat_int_words(item))
+            return words
+        return [int(item) for item in np.asarray(value).ravel().tolist()]
+    return []
+
+def _mlapp_figure_object(values: dict[str, Any], store: Any) -> int | None:
+    """Object id of the app's figure, from ``components.UIFigure`` metadata."""
+    from openviking.parse.parsers.matlab.figures import mcos
+
+    components = values.get("components")
+    if isinstance(components, object) and getattr(components, "dtype", None) is not None:
+        if "UIFigure" in (components.dtype.names or ()):
+            figure = components["UIFigure"].ravel()
+            if figure.size:
+                metadata = figure[0]
+                if getattr(metadata, "dtype", None) is not None and metadata.dtype.names:
+                    metadata = metadata["_ObjectMetadata"]
+                words = _flat_int_words(metadata)
+                refs = mcos.object_refs(
+                    mcos.Entry(index=-1, kind="metadata", metadata=tuple(words))
+                )
+                if refs and refs[0] in store.objects:
+                    return refs[0]
+    for obj in store.objects.values():
+        if obj.class_name == "matlab.ui.Figure":
+            return obj.id
+    return None
+
+
+def _mlapp_mcos_tree(values: dict[str, Any], payload: Any, store: Any):
+    """Component tree from the MCOS object graph, or None when unavailable."""
+    from openviking.parse.parsers.matlab.figures import mcos
+
+    figure = _mlapp_figure_object(values, store)
+    if figure is None:
+        return None
+    records = mcos.design_records(payload, store)
+    seen: set[int] = set()
+
+    def walk(object_id: int) -> dict[str, Any] | None:
+        obj = store.objects.get(object_id)
+        if obj is None or object_id in seen:
+            return None
+        seen.add(object_id)
+        record = _mlapp_choose_record(records.get(object_id, []), obj.class_name)
+        node = (
+            _mlapp_record_node(record, obj.class_name)
+            if record is not None
+            else _mlapp_object_node(obj.class_name)
+        )
+        for child in mcos.object_children(payload, store, object_id):
+            child_node = walk(child)
+            if child_node is not None:
+                node["children"].append(child_node)
+        return node
+
+    root = walk(figure)
+    if root is None:
+        return None
+    return [root]
+
+
+def _mlapp_count(nodes: list[dict[str, Any]]) -> int:
+    return sum(1 + _mlapp_count(node["children"]) for node in nodes)
+
+
 def _mlapp_design(
     values: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, str]:
     """Component tree, design groups, count and status from an appModel.mat."""
-    from openviking.parse.parsers.matlab.figures.mcos import read_workspace
+    from openviking.parse.parsers.matlab.figures import mcos
 
     workspace = values.get("__function_workspace__")
     if workspace is None:
         return [], [], 0, "no __function_workspace__ in appdesigner/appModel.mat"
-    payload = read_workspace(workspace)
-    nodes: list[dict[str, Any]] = []
-    for entry in payload.entries:
-        if entry.kind != "struct" or not _MLAPP_COMPONENT_FIELDS <= set(entry.fields):
-            continue
-        record = entry.values
-        name = (_strings_in(record["CodeName"]) or [""])[0]
-        group = (_strings_in(record["GroupId"]) or [None])[0]
-        lines = _strings_in(record["ComponentCode"])
-        if not name or not lines:
-            continue
-        node = _mlapp_component(name, group, lines)
-        for field in record.dtype.names or ():
-            if field in {"CodeName", "GroupId", "ComponentCode"}:
-                continue
-            text = (_strings_in(record[field]) or [None])[0]
-            if text:
-                node[field[0].lower() + field[1:]] = text
-        nodes.append(node)
+    payload = mcos.read_workspace(workspace)
     components = values.get("components")
     groups: list[dict[str, Any]] = []
     if isinstance(components, object) and getattr(components, "dtype", None) is not None:
@@ -1234,15 +1385,34 @@ def _mlapp_design(
                     groups.append(
                         {"id": ids[0], "parent_id": parents[0] if parents else None}
                     )
-    status = "parsed" if nodes else "no design-time component records"
+
+    store = mcos.read_store(payload)
+    if store is not None:
+        tree = _mlapp_mcos_tree(values, payload, store)
+        if tree:
+            return tree, groups, _mlapp_count(tree), "parsed"
+
+    # Fallback: no object graph in this appModel.mat, so nest the design
+    # records by the container each position fits.
+    nodes: list[dict[str, Any]] = []
+    for entry in payload.entries:
+        if entry.kind != "struct" or not _MLAPP_COMPONENT_FIELDS <= set(entry.fields):
+            continue
+        record = entry.values
+        if not (_strings_in(record["CodeName"]) and _strings_in(record["ComponentCode"])):
+            continue
+        nodes.append(_mlapp_record_node(record, ""))
+    status = "parsed (design records only)" if nodes else "no design-time component records"
     return _mlapp_tree(nodes), groups, len(nodes), status
 
 
 def parse_mlapp(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     """App Designer app -> component tree, classdef source and saved screenshot.
 
-    The tree comes from the design records in ``appdesigner/appModel.mat`` (read
-    through its MCOS workspace, not the generic MAT export), the source from
+    The tree comes from the MCOS object graph in ``appdesigner/appModel.mat``
+    (read through its workspace, not the generic MAT export): each component's
+    children are its ``SerializableChildren`` property, and its design record is
+    the dynamic property its dependency chain points at. The source comes from
     ``matlab/document.xml`` and the screenshot from
     ``metadata/appScreenshot.png``. Each is returned as its own artifact; the
     container's other packaging metadata is not kept.
@@ -1250,7 +1420,7 @@ def parse_mlapp(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     path = Path(path)
     files: dict[str, bytes] = {}
     document: dict[str, Any] = {
-        "schema": "ov.matlab.mlapp/2",
+        "schema": "ov.matlab.mlapp/3",
         "app": path.stem,
         "sources": {
             "code": "matlab/document.xml",
@@ -1259,8 +1429,8 @@ def parse_mlapp(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
         },
         "boundary": (
             "Design-time component tree and properties from appdesigner/appModel.mat; "
-            "parents are taken from the smallest container each position fits; "
-            "the GUI is not rebuilt or rendered."
+            "parents come from the SerializableChildren property of the serialized "
+            "object graph; the GUI is not rebuilt or rendered."
         ),
     }
     if not zipfile.is_zipfile(path):
