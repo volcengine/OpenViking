@@ -53,6 +53,7 @@ from openviking.parse.parsers.matlab.structured import (
     requirement_rows,
     sldd_entry_documents,
 )
+from openviking.parse.parsers.matlab.system_pages import system_json_pages
 
 _NATIVE_BINARY_SUFFIXES = {
     ".mexa64",
@@ -403,11 +404,8 @@ class MatlabParser(BaseParser):
                         }
                     )
                 root_dir = _output_folder(path)
-                for name, document in documents.items():
-                    await writer.write_text(
-                        f"{root_dir}/{name}",
-                        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
-                    )
+                for name, content in system_json_pages(documents):
+                    await writer.write_text(f"{root_dir}/{name}", content)
                 systems = list(_flatten(model))
                 meta = {
                     "matlab_format": suffix.removeprefix("."),
@@ -436,11 +434,8 @@ class MatlabParser(BaseParser):
                     source_suffix="mdl",
                 )
                 root_dir = _output_folder(path)
-                for name, document in documents.items():
-                    await writer.write_text(
-                        f"{root_dir}/{name}",
-                        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
-                    )
+                for name, content in system_json_pages(documents):
+                    await writer.write_text(f"{root_dir}/{name}", content)
                 systems = list(_flatten(model))
                 meta = {
                     "matlab_format": "mdl",
