@@ -11,14 +11,33 @@ const connectors = { isOwner: (event) => event.senderId === 'ou_owner' };
 
 // Only what a public view is allowed to read: the task states, never settings.
 const tasksWith = (live) => ({ overview: () => ({ recent: 0, live }) });
+// The same, per chat: overview({ chatId }) is what the group view scopes by.
+const tasksByChat = (byChat) => ({
+  overview: ({ chatId = null } = {}) => ({ recent: 0, live: chatId ? (byChat[chatId] ?? []) : Object.values(byChat).flat() }),
+});
 
 describe('/workers in a group', () => {
   it('counts what the workers are doing, without runtimes, models or slots', async () => {
     const tasks = tasksWith([{ status: 'running' }, { status: 'running' }, { status: 'queued' }, { status: 'waiting' }]);
     const outcome = await executeWorkersCommand({ name: 'workers', arg: '' }, { event: GROUP, connectors, settings: null, tasks, publicView: true });
     assert.equal(outcome.ok, true);
-    assert.equal(outcome.text, '后台 worker：2 个在忙，1 个排队，1 个等回复\n进行中的任务：4 个');
+    assert.equal(outcome.text, '本群的后台 worker：2 个在忙，1 个排队，1 个等回复\n本群的进行中任务：4 个');
     assert.doesNotMatch(outcome.text, /Runtime|模型|槽位|pi|codex/);
+  });
+
+  it('counts only this group\'s tasks, like /tasks', async () => {
+    // The owner's direct chat has two tasks at work; the group has one queued.
+    const tasks = tasksByChat({ oc_group: [{ status: 'queued' }], ou_owner: [{ status: 'running' }, { status: 'waiting' }] });
+    const outcome = await executeWorkersCommand({ name: 'workers', arg: '' }, { event: GROUP, connectors, settings: null, tasks, publicView: true });
+    assert.equal(outcome.text, '本群的后台 worker：0 个在忙，1 个排队\n本群的进行中任务：1 个');
+    assert.doesNotMatch(outcome.text, /3 个|2 个在忙/);
+  });
+
+  it('says the group has nothing at work rather than counting another chat', async () => {
+    const tasks = tasksByChat({ ou_owner: [{ status: 'running' }] });
+    const outcome = await executeWorkersCommand({ name: 'workers', arg: '' }, { event: GROUP, connectors, settings: null, tasks, publicView: true });
+    assert.equal(outcome.text, '这个群现在没有进行中的后台任务。');
+    assert.doesNotMatch(outcome.text, /在忙/);
   });
 
   it('does not change a setting from a group', async () => {
@@ -50,7 +69,7 @@ describe('a group /workers from the command layer', () => {
       publicView: true,
       workers: (parsed) => executeWorkersCommand(parsed, { event: GROUP, connectors, settings: null, tasks, publicView: true }),
     });
-    assert.equal(outcome.text, '后台 worker：1 个在忙\n进行中的任务：1 个');
+    assert.equal(outcome.text, '本群的后台 worker：1 个在忙\n本群的进行中任务：1 个');
     assert.equal(outcome.card, undefined);
   });
 });

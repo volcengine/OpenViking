@@ -122,7 +122,7 @@ export function helpText(snapshot, { publicView = false } = {}) {
       '/help — 显示群里可用的命令',
       '/status — 查看我是否在工作',
       '/tasks — 查看这个群里的后台任务',
-      '/workers — 查看后台 worker 的占用情况',
+      '/workers — 查看这个群的后台任务占用了多少 worker',
       '',
       '在群里 @ 我 再发命令；其他命令、任务详情和停止任务只能在私聊里用。',
     ].join('\n');

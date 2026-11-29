@@ -3,8 +3,9 @@
 
 // /workers: the runtime, model and effort the workers scheduler's tasks run
 // on, apart from the router's (worker-settings.mjs). Answered by the Core
-// without the model, like the other slash commands; owner and direct chat
-// only, like /tasks.
+// without the model, like the other slash commands; owner and direct chat for
+// the settings, like /tasks. A group gets a count of what the workers are
+// doing on the tasks asked there.
 //
 //   /workers                              what workers run on, tasks at work per runtime
 //   /workers runtime <name | router>      the runtime new and reopened tasks take
@@ -232,15 +233,19 @@ function fallbackCommand(settings, arg) {
   return { ok: true, text: `worker 的备用 Runtime 已设为 ${named.runtime}。` };
 }
 
-// What a group sees: how many workers are busy, queued or waiting, never the
-// runtimes, models, fallbacks or slot configuration behind them.
-function publicWorkersOverview(tasks) {
-  const { live } = tasks.overview({ recent: 0 });
+// What a group sees: how many workers are busy, queued or waiting on the
+// tasks asked in that group, never the runtimes, models, fallbacks or slot
+// configuration behind them. The count is scoped to origin_chat like the
+// group's /tasks: a group learns nothing about another chat's tasks, so the
+// same numbers do not change when the owner's direct chat starts or ends one.
+function publicWorkersOverview(tasks, chatId) {
+  const { live } = tasks.overview({ recent: 0, chatId });
+  if (live.length === 0) return '这个群现在没有进行中的后台任务。';
   const count = (status) => live.filter((task) => task.status === status).length;
   const parts = [`${count('running')} 个在忙`];
   if (count('queued')) parts.push(`${count('queued')} 个排队`);
   if (count('waiting')) parts.push(`${count('waiting')} 个等回复`);
-  return [`后台 worker：${parts.join('，')}`, `进行中的任务：${live.length} 个`].join('\n');
+  return [`本群的后台 worker：${parts.join('，')}`, `本群的进行中任务：${live.length} 个`].join('\n');
 }
 
 export async function executeWorkersCommand(command, { event, connectors, settings, tasks, router = null, now = Date.now(), publicView = false }) {
@@ -248,7 +253,7 @@ export async function executeWorkersCommand(command, { event, connectors, settin
     if (event?.chatType !== 'group') return { ok: false, text: GROUP_ONLY };
     if (String(command.arg ?? '').trim()) return { ok: false, text: GROUP_ONLY };
     if (!tasks) return { ok: true, text: '这个实例没有启用后台 worker。' };
-    return { ok: true, text: publicWorkersOverview(tasks) };
+    return { ok: true, text: publicWorkersOverview(tasks, event.chatId) };
   }
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors?.isOwner?.(event)) {
     return { ok: false, text: '仅限已绑定的 owner 在与机器人的私聊中使用 /workers。' };
