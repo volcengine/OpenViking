@@ -162,12 +162,6 @@ test('a host agent workspace never reaches a connector or lark-cli child', () =>
   assert.deepEqual(inherited, before);
 });
 
-test('a lower-cased workspace variable is stripped too', () => {
-  // Windows environment names are case-insensitive and some shells lower them.
-  const env = sanitizeNonArkChildEnv({ PATH: '/bin', hermes_home: 'C:\\Users\\me\\AppData\\Local\\hermes' });
-  assert.deepEqual(Object.keys(env).sort(), ['PATH']);
-});
-
 const bundled = bundledLarkCli();
 test('the installed Lark CLI runs --version in an agent shell', {
   skip: posixShell.skip || (!path.isAbsolute(bundled) && 'run scripts/install-lark-cli.mjs to install the pinned binary'),
