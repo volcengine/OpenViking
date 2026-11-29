@@ -172,7 +172,10 @@ async def generate_directory_semantics(
         summary = (preset_abstract or "") if seeded else ""
     generate_summary = not manual and preset_abstract is None and bool(entries)
 
+    summary_error: Exception | None = None
+
     async def summarize(material: list[str]) -> str:
+        nonlocal summary_error
         try:
             prompt = render_prompt(
                 "semantic.abstract_generation",
@@ -186,6 +189,8 @@ async def generate_directory_semantics(
             )
             return (await complete(prompt)).strip()
         except Exception as exc:
+            if summary_error is None:
+                summary_error = exc
             logger.info(
                 "Directory summary generation failed target=%s error_type=%s degraded=true",
                 safe_uri_for_log(dir_uri),
@@ -227,6 +232,16 @@ async def generate_directory_semantics(
                     for item, line in zip(items, material, strict=True)
                 ]
             summary = await summarize(material)
+        if not summary and summary_error is not None:
+            # A directory whose summary could not be generated at all must not
+            # persist a placeholder that is indistinguishable from a successful
+            # generation (#3151). Surface the first model failure instead so the
+            # message-level error classification and the account circuit breaker
+            # observe it. Directories that keep a usable partial summary still
+            # complete; only the fully failed case fails here.
+            raise summary_error
+        # A successful but empty completion is model output, not a transport
+        # failure; retrying would not help, so it keeps the placeholder.
         summary = summary or "[Directory overview is not generated]"
 
     abstract = summary
