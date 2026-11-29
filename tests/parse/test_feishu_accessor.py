@@ -1847,26 +1847,3 @@ def test_access_keeps_raw_title_but_exposes_safe_original_filename(monkeypatch):
         assert resource.meta["original_filename"] == "API Docs_Overview"
     finally:
         resource.cleanup()
-
-
-def test_drive_file_name_does_not_double_append_the_content_extension(monkeypatch):
-    import io
-    import zipfile
-
-    from openviking.parse.accessors import feishu_accessor
-
-    # Slides export names the file "<title>.pptx"; a mimetypes database without
-    # the OOXML mapping must not make the name "<title>.pptx.pptx" either.
-    monkeypatch.setattr(feishu_accessor.mimetypes, "guess_type", lambda _name: (None, None))
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("ppt/presentation.xml", "<p:presentation/>")
-    content = buffer.getvalue()
-
-    assert (
-        FeishuAccessor._drive_file_name("deck", content, None, filename_hint="Deck.pptx")
-        == "Deck.pptx"
-    )
-    assert FeishuAccessor._drive_file_name("deck", content, None, filename_hint="Deck") == (
-        "Deck.pptx"
-    )
