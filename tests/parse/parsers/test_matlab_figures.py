@@ -390,7 +390,7 @@ def test_histogram_heatmap_pie_and_quiver(tmp_path):
     assert quiver["series"][0]["values"]["u"] == [1.0, 0.0]
 
 
-def test_large_series_is_written_as_npy(tmp_path):
+def test_large_series_is_inlined_in_the_json(tmp_path):
     count = 2000
     figure = _figure(
         [
@@ -410,15 +410,11 @@ def test_large_series_is_written_as_npy(tmp_path):
     payload, files = parse_figure(_write(tmp_path, "long.fig", figure))
     series = payload["charts"][0]["series"][0]
     assert series["points"] == count
-    assert len(files) == 2
-    data_ref = series["values"]["y"]
-    assert data_ref["shape"] == [count]
-    assert data_ref["points"] == count
-    written = [name for name in files if name.endswith("_y.npy")]
-    assert written and written[0] == f"long.fig/{data_ref['data']}"
-    loaded = np.load(__import__("io").BytesIO(files[written[0]]))
-    assert loaded.shape == (count,)
-    assert loaded[-1] == pytest.approx(2.0)
+    # The JSON page is the only artifact: a long series is inlined, not split out.
+    assert files == {}
+    assert series["shapes"]["y"] == [count]
+    assert len(series["values"]["y"]) == count
+    assert series["values"]["y"][-1] == pytest.approx(2.0)
 
 
 # --- real fixtures and the text view -------------------------------------------------

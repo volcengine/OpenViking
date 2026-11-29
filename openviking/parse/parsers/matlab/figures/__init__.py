@@ -3,8 +3,8 @@
 """FIG (MATLAB figure) reading: chart type, series data, labels and axes.
 
 The public entry point is :func:`parse_figure`, which returns the
-``ov.matlab.figure/2`` payload and the auxiliary ``.npy`` files for series too
-large to inline.
+``ov.matlab.figure/2`` payload; every series value is inlined, so a figure has
+one JSON artifact and no auxiliary data files.
 """
 
 from __future__ import annotations

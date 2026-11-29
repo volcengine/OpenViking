@@ -1447,8 +1447,8 @@ def test_fig_chart_type_and_values_are_kept(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_figure_series_beyond_the_inline_limit_is_saved_as_npy(tmp_path):
-    """A long series keeps every value in an .npy file next to the JSON page."""
+async def test_figure_series_beyond_the_inline_limit_stays_in_the_json(tmp_path):
+    """A long series is inlined, so the figure keeps exactly one JSON page."""
     np = pytest.importorskip("numpy")
     savemat = pytest.importorskip("scipy.io").savemat
     node = np.dtype([("type", "O"), ("handle", "O"), ("properties", "O"), ("children", "O")])
@@ -1475,12 +1475,10 @@ async def test_figure_series_beyond_the_inline_limit_is_saved_as_npy(tmp_path):
     assert figure_json["summary"]["chart_types"] == {"line": 1}
     series = figure_json["charts"][0]["series"][0]
     assert series["points"] == 2000
-    data_ref = series["values"]["y"]
-    assert (root / data_ref["data"]).is_file()
-    assert np.load(root / data_ref["data"]).shape == (2000,)
-    # The JSON page is the only page; values live in the .npy files it names.
-    assert not (root / "long.fig.md").exists()
-    # The values live in the artifact, so the original bytes are not kept.
+    assert series["shapes"]["y"] == [2000]
+    assert len(series["values"]["y"]) == 2000
+    # The JSON page is the only artifact: no markdown, no data files, no source.
+    assert sorted(item.name for item in root.iterdir()) == ["long.fig.json"]
     assert not (root / "long.fig").exists()
     assert result.meta["original_preserved"] is False
 

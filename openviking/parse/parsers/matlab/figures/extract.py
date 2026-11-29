@@ -5,13 +5,12 @@
 The output keeps what the figure says about itself — which chart it is, the
 values it plots, the titles, axis labels, legend entries and free text — and
 drops the rendering-only property noise that made the old object dump
-unusable. Values too large to inline are written next to the JSON as .npy
-files and referenced, so no plotted number is lost.
+unusable. Every plotted value is written into the JSON page itself, so the file
+keeps one artifact and no plotted number is lost.
 """
 
 from __future__ import annotations
 
-import io
 import math
 import re
 from dataclasses import dataclass
@@ -38,8 +37,9 @@ from openviking.parse.parsers.matlab.figures.nodes import (
 
 FIGURE_SCHEMA = "ov.matlab.figure/2"
 
-# Values per series kept inside the JSON page; larger series go to .npy files.
-INLINE_LIMIT = 500
+# The JSON page is the figure's only artifact: every series value is written
+# into it, including grids and long vectors (a .fig corpus stays under a megabyte).
+
 
 _BOUNDARY = (
     "Both save formats are read for chart type, plotted values, subplot grid, "
@@ -718,9 +718,8 @@ def _subplot_cell(axes: FigureNode, layout: dict[str, Any], ordinal: int) -> dic
 
 
 def _encode(series: Sequence[Series]) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
-    files: dict[str, bytes] = {}
     encoded: list[dict[str, Any]] = []
-    for index, item in enumerate(series, 1):
+    for item in series:
         entry: dict[str, Any] = {"name": item.name, "points": item.points}
         values: dict[str, Any] = {}
         shapes: dict[str, Any] = {}
@@ -735,14 +734,7 @@ def _encode(series: Sequence[Series]) -> tuple[list[dict[str, Any]], dict[str, b
             value_range = _range(value)
             if value_range:
                 ranges[field_name] = value_range
-            if count <= INLINE_LIMIT:
-                values[field_name] = value
-                continue
-            data_path, data_bytes = _npy(
-                f"series/{index:04d}_{_slug(item.name)}_{field_name}.npy", value
-            )
-            files[data_path] = data_bytes
-            values[field_name] = {"data": data_path, "shape": shapes[field_name], "points": count}
+            values[field_name] = value
         if values:
             entry["values"] = values
         if shapes:
@@ -750,7 +742,7 @@ def _encode(series: Sequence[Series]) -> tuple[list[dict[str, Any]], dict[str, b
         if ranges:
             entry["ranges"] = ranges
         encoded.append(entry)
-    return encoded, files
+    return encoded, {}
 
 
 def _shape(value: Any) -> list[int]:
@@ -762,48 +754,19 @@ def _shape(value: Any) -> list[int]:
     return []
 
 
-def _slug(name: str) -> str:
-    cleaned = "".join(char if char.isalnum() or char in "-_" else "-" for char in name)
-    cleaned = "-".join(part for part in cleaned.split("-") if part)
-    return (cleaned or "series")[:32]
-
-
-def _npy(path: str, value: Any) -> tuple[str, bytes]:
-    import numpy as np
-
-    filled = _nan_fill(value)
-    try:
-        array = np.array(filled, dtype=float)
-    except ValueError:
-        # Ragged lists: keep the numbers as JSON instead.
-        import json
-
-        return path.replace(".npy", ".json"), json.dumps(value).encode("utf-8")
-    buffer = io.BytesIO()
-    np.save(buffer, array, allow_pickle=False)
-    return path, buffer.getvalue()
-
-
-def _nan_fill(value: Any) -> Any:
-    if isinstance(value, list):
-        return [_nan_fill(item) for item in value]
-    if value is None:
-        return float("nan")
-    return value
-
-
 # --- assembly ---------------------------------------------------------------------
 
 
 def parse_figure(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """Parse one FIG file into ``ov.matlab.figure/2`` plus auxiliary data files."""
+    """Parse one FIG file into its ``ov.matlab.figure/2`` JSON document."""
     source = Path(path)
     try:
         figures, report = load_figure_objects(source)
     except NotImplementedError as exc:
         # Only reached without h5py: MAT v7.3 figures need it.
         return _status_payload(source, STATUS_V73, str(exc)), {}
-    # The series files live in a folder named after the source, suffix included.
+    # Values are inlined in the document, so no auxiliary files are produced;
+    # the folder name is still the source name for callers that prefix paths.
     folder = source.name
     charts: list[dict[str, Any]] = []
     files: dict[str, bytes] = {}
