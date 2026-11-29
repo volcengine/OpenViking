@@ -1814,7 +1814,11 @@ class FeishuAccessor(DataAccessor):
         if suffix and (is_text_file(raw_name) or mimetypes.guess_type("file" + suffix)[0]):
             return _safe_path_segment(raw_name, fallback=file_token)
         ext = cls._guess_drive_file_ext(content, content_type)
-        if suffix and ext == ".bin":
+        # The hint may already carry the extension the content proves (e.g. the
+        # Slides export names its file "<title>.pptx"); appending it again would
+        # leave "<title>.pptx.pptx". Environments whose mimetypes database has no
+        # OOXML mapping reach this branch even for a correct hint.
+        if suffix and (suffix == ext or ext == ".bin"):
             return _safe_path_segment(raw_name, fallback=file_token)
         return _safe_path_segment(f"{raw_name}{ext}", fallback=f"{file_token}{ext}")
 

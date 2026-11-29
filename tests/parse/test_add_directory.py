@@ -651,6 +651,8 @@ class TestPDFConversion:
 
             mock_pdf = AsyncMock(spec=_PDF)
             mock_pdf.parse = AsyncMock(return_value=fake_result)
+            # A PDF parser is not a keeps-folder (MATLAB-style) parser; say so
+            mock_pdf.keeps_output_folder = False
             mock_assign.side_effect = lambda cf, _registry: (
                 mock_pdf if cf.path.suffix == ".pdf" else None
             )
@@ -701,6 +703,8 @@ class TestPDFConversion:
 
             mock_pdf = AsyncMock(spec=_PDF)
             mock_pdf.parse = AsyncMock(return_value=fake_result)
+            # A PDF parser is not a keeps-folder (MATLAB-style) parser; say so
+            mock_pdf.keeps_output_folder = False
             mock_assign.side_effect = lambda cf, _registry: (
                 mock_pdf if cf.path.suffix == ".pdf" else None
             )
