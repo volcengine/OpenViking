@@ -282,14 +282,32 @@ def _endpoint_kind(value: str) -> str:
     return match.group(1) if match else "port"
 
 
+def _document_name(stem: str, source_suffix: str, *, nested: bool = False) -> str:
+    """A page keeps its own name, stamped with the source suffix.
+
+    Without a suffix the historical layout is kept, where a system with children
+    uses ``main.json`` inside its folder.
+    """
+    if nested and not source_suffix:
+        return "main.json"
+    if source_suffix:
+        return f"{stem}.{source_suffix}.json"
+    return f"{stem}.json"
+
+
 def system_json_documents(
-    model: System, language: str = "zh", library: KeydesLibrary | None = None
+    model: System,
+    language: str = "zh",
+    library: KeydesLibrary | None = None,
+    *,
+    source_name: str = "",
+    source_suffix: str = "",
 ) -> dict[str, dict]:
     """Return one JSON object per system, keyed by its resource path.
 
-    The model root and systems with children use ``main.json``. A leaf system is
-    one sibling JSON file, for example ``xCU/xCU_Output.json``. The document is
-    the primary representation: each block carries the key its description was
+    The model root and systems with children use ``main.json`` when no source
+    suffix is given. A leaf system is one sibling JSON file, for example
+    ``xCU/xCU_Output.json``. The document is the primary representation: each block carries the key its description was
     rendered from, that description in the requested language, and its ports (by
     name when the file states one, otherwise by port index); each line carries
     one source endpoint and every destination it fans out to. The block type and
@@ -300,12 +318,17 @@ def system_json_documents(
 
     def visit(system: System, directory: str, is_root: bool = False) -> None:
         if is_root:
-            path = "main.json"
+            path = f"{source_name}.json" if source_name else _document_name("main", source_suffix)
         elif system.children:
-            path = f"{directory}/main.json"
+            path = (
+                f"{directory}/"
+                f"{_document_name(posixpath.basename(directory), source_suffix, nested=True)}"
+            )
         else:
-            path = f"{directory}.json"
-        documents[path] = _system_json(system, is_root, path, language, keydes)
+            path = _document_name(directory, source_suffix)
+        documents[path] = _system_json(
+            system, is_root, path, language, keydes, source_suffix=source_suffix
+        )
         for child in system.children:
             child_dir = (
                 f"{directory}/{_child_directory(child)}" if directory else _child_directory(child)
@@ -363,6 +386,8 @@ def _system_json(
     path: str,
     language: str,
     library: KeydesLibrary,
+    *,
+    source_suffix: str = "",
 ) -> dict:
     block_names = {block.sid: block.name for block in system.blocks}
     port_names = _port_names(system)
@@ -472,8 +497,9 @@ def _system_json(
             continue
         child_dir = _child_directory(child)
         base = posixpath.dirname(path)
+        child_name = _document_name(child_dir, source_suffix, nested=True)
         child_abs = posixpath.join(
-            base, f"{child_dir}/main.json" if child.children else f"{child_dir}.json"
+            base, f"{child_dir}/{child_name}" if child.children else child_name
         )
         child_path = posixpath.relpath(child_abs, base or ".")
         children.append(

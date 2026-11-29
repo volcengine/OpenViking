@@ -38,7 +38,7 @@ from openviking.parse.parsers.matlab.figures.nodes import (
 
 FIGURE_SCHEMA = "ov.matlab.figure/2"
 
-# Values per series kept inside figure.json; larger series go to .npy files.
+# Values per series kept inside the JSON page; larger series go to .npy files.
 INLINE_LIMIT = 500
 
 _BOUNDARY = (
@@ -803,7 +803,8 @@ def parse_figure(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     except NotImplementedError as exc:
         # Only reached without h5py: MAT v7.3 figures need it.
         return _status_payload(source, STATUS_V73, str(exc)), {}
-    folder = source.stem
+    # The series files live in a folder named after the source, suffix included.
+    folder = source.name
     charts: list[dict[str, Any]] = []
     files: dict[str, bytes] = {}
     figure_entries: list[dict[str, Any]] = []

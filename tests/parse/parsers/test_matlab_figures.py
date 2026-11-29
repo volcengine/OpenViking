@@ -415,7 +415,7 @@ def test_large_series_is_written_as_npy(tmp_path):
     assert data_ref["shape"] == [count]
     assert data_ref["points"] == count
     written = [name for name in files if name.endswith("_y.npy")]
-    assert written and written[0] == f"long/{data_ref['data']}"
+    assert written and written[0] == f"long.fig/{data_ref['data']}"
     loaded = np.load(__import__("io").BytesIO(files[written[0]]))
     assert loaded.shape == (count,)
     assert loaded[-1] == pytest.approx(2.0)
@@ -576,17 +576,17 @@ def test_r2025b_container_reads_a_sample_of_the_corpus():
 
 @pytest.mark.asyncio
 async def test_r2025b_figure_keeps_its_bytes_until_properties_are_named(tmp_path):
-    """A partial MCOS read still ships figure.json/figure.md and the source bytes."""
+    """A partial MCOS read still ships its JSON/markdown pages and source bytes."""
     source = GALLERY_FIXTURES / "fig/01_line_basic.fig"
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "01_line_basic"
-    figure = json.loads((root / "figure.json").read_text(encoding="utf-8"))
+    root = Path(result.artifact_ref.root) / "01_line_basic.fig"
+    figure = json.loads((root / "01_line_basic.fig.json").read_text(encoding="utf-8"))
     assert figure["status"] == "parsed_mcos"
     assert figure["mcos"]["classes"]
-    assert (root / "figure.md").is_file()
-    assert "MCOS" in (root / "figure.md").read_text(encoding="utf-8")
+    assert (root / "01_line_basic.fig.md").is_file()
+    assert "MCOS" in (root / "01_line_basic.fig.md").read_text(encoding="utf-8")
     assert (root / "01_line_basic.fig").is_file()
     assert result.meta["original_preserved"] is True
 

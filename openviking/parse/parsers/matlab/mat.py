@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Any, Iterator
 
+from openviking.parse.parsers.matlab.naming import main_page, stamped
+
 
 def _preview(value: Any, limit: int = 12) -> str:
     try:
@@ -121,7 +123,7 @@ def _matlab_class(value: Any) -> str:
 def _npy_name(index: int, path: str) -> str:
     stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", path).strip("._")[:80] or "array"
     digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:8]
-    # Arrays sit next to entries.jsonl: the workspace of one .mat file is one
+    # Arrays sit next to the index page: the workspace of one .mat file is one
     # folder, and a data/ level would only add a hop for no grouping benefit.
     return f"{index:04d}_{stem}_{digest}.npy"
 
@@ -240,7 +242,14 @@ def parse_mat_documents(path: str | Path) -> tuple[dict[str, str | bytes], list[
             row["format"] = "npy"
             row["dtype"] = _npy_dtype(dense)
         entries.append(row)
-    documents["entries.jsonl"] = (
+    # Both the arrays and their index carry the source suffix: a .npy read out of
+    # a folder says whether it came from a MAT file (``0001_x_deadbeef.mat.npy``)
+    # or a dictionary, and the index page is named after the MAT file itself.
+    for entry in entries:
+        if entry.get("format") == "npy" and isinstance(entry.get("data"), str):
+            entry["data"] = stamped(path, entry["data"])
+    documents = {stamped(path, name): document for name, document in documents.items()}
+    documents[main_page(path, "jsonl")] = (
         "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries) + "\n"
     )
     return documents, warnings
@@ -262,4 +271,4 @@ def _scalar_json(value: Any) -> Any:
 
 def parse_mat(path: str | Path) -> tuple[str, list[str]]:
     documents, warnings = parse_mat_documents(path)
-    return documents["entries.jsonl"], warnings
+    return documents[main_page(path, "jsonl")], warnings

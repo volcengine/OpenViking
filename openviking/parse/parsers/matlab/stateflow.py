@@ -757,9 +757,10 @@ def chart_system_path(chart: Chart) -> str:
     return "/".join(_slug(part) for part in chart.name.split("/") if part)
 
 
-def chart_file_name(chart: Chart) -> str:
+def chart_file_name(chart: Chart, source_suffix: str = "") -> str:
     """Return the file name a chart is written under, derived from its name."""
-    return f"stateflow/{_slug(chart.name)}.json"
+    suffix = f".{source_suffix}" if source_suffix else ""
+    return f"stateflow/{_slug(chart.name)}{suffix}.json"
 
 
 def _slug(value: str) -> str:

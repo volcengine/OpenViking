@@ -23,6 +23,7 @@ from typing import Any
 from defusedxml import ElementTree as ET
 
 from openviking.parse.parsers.matlab._zip import read_xml_member
+from openviking.parse.parsers.matlab.naming import stamped
 from openviking.parse.parsers.matlab.requirements import parse_requirements_container
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -320,6 +321,15 @@ def parse_mlx_notebook(path: str | Path) -> tuple[dict[str, Any], dict[str, byte
     except KeyError as exc:
         raise ValueError(f"MLX archive has no matlab/document.xml: {path.name}") from exc
     blocks = _mlx_attach_outputs(blocks, code_ranges, outputs, spans)
+    if files:
+        # Saved figures sit under ``outputs/`` and are referenced from the block
+        # that produced them; stamping the source suffix keeps both in step.
+        mapping = {name: stamped(path, name) for name in files}
+        for block in blocks:
+            content = block.get("content")
+            if isinstance(content, str) and content in mapping:
+                block["content"] = mapping[content]
+        files = {mapping[name]: data for name, data in files.items()}
     counts = {"code": 0, "markdown": 0, "output": 0}
     for block in blocks:
         counts[block["type"]] = counts.get(block["type"], 0) + 1
@@ -1180,7 +1190,7 @@ def _number_tokens(text: str) -> list[str] | None:
 def _array_payload(raw: Any, dimensions: Any, dtype: str = "") -> list[str] | None:
     """Numeric tokens when one value is an array that belongs in its own .npy.
 
-    Only a 1x1 value stays inline in ``entries.jsonl``; every other array is
+    Only a 1x1 value stays inline in the JSONL index; every other array is
     externalized, whatever its size, so the JSONL line never carries numbers.
     """
     if isinstance(raw, list):
@@ -1231,12 +1241,14 @@ def _token_float(token: str) -> float:
 class _SlddArrayWriter:
     """Collects the .npy files referenced by the entry rows of one dictionary."""
 
-    def __init__(self) -> None:
+    def __init__(self, source_suffix: str = "") -> None:
         self.files: dict[str, bytes] = {}
         self.pointers: dict[str, dict[str, Any]] = {}
+        self.source_suffix = source_suffix
 
     def add(self, stem: str, tokens: list[str], dimensions: list[int]) -> str:
-        name = f"{_array_stem(stem)}.npy"
+        suffix = f".{self.source_suffix}" if self.source_suffix else ""
+        name = f"{_array_stem(stem)}{suffix}.npy"
         base = name[: -len(".npy")]
         counter = 1
         while name in self.files:
@@ -1411,9 +1423,14 @@ def _container_items(value: Any) -> list[dict[str, Any]]:
 
 def sldd_entry_documents(
     tree: dict[str, Any],
+    source_suffix: str = "",
 ) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
-    """One row per dictionary entry, plus the .npy files its arrays need."""
-    collector = _SlddArrayWriter()
+    """One row per dictionary entry, plus the .npy files its arrays need.
+
+    ``source_suffix`` stamps the array files (``value.sldd.npy``) so their origin
+    stays visible next to the dictionary's own page.
+    """
+    collector = _SlddArrayWriter(source_suffix)
     rows: list[dict[str, Any]] = []
     for index, entry in enumerate(tree.get("entries", []), 1):
         stem = f"{index:04d}_{_array_stem(entry.get('name', ''))}"

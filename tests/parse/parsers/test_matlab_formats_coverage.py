@@ -53,7 +53,7 @@ def test_legacy_mdl_becomes_system_json(tmp_path):
         MatlabParser().parse(path, parse_output_store=LocalParseOutputStore(tmp_path / "art"))
     )
     root = Path(result.artifact_ref.root)
-    document = json.loads((root / "legacy" / "main.json").read_text(encoding="utf-8"))
+    document = json.loads((root / "legacy.mdl" / "legacy.mdl.json").read_text(encoding="utf-8"))
     assert document["schema"] == "ov.matlab.simulink/1"
     assert [block["name"] for block in document["blocks"]] == ["u", "g", "y"]
     assert len(document["edges"]) == 2
@@ -74,9 +74,9 @@ async def test_jar_keeps_the_file_and_its_manifest_and_native_binary_keeps_origi
     root = Path(result.artifact_ref.root)
     # Nothing inside a jar is readable, so the file itself is the resource and
     # the manifest only describes it for L0/L1.
-    jar_root = root / "library"
+    jar_root = root / "library.jar"
     assert (jar_root / jar.name).read_bytes() == jar.read_bytes()
-    manifest = json.loads((jar_root / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((jar_root / "library.jar.json").read_text(encoding="utf-8"))
     assert manifest["classes"] == ["org/example/Engine.class"]
     assert manifest["java_manifest"]["Manifest-Version"] == "1.0"
     assert result.meta["original_preserved"] is True

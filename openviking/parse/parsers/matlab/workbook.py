@@ -474,7 +474,7 @@ def workbook_text(payload: Dict[str, Any]) -> str:
     if summary.get("truncated"):
         lines.append(
             f"单元格过多，只保留了前 {MAX_SHEET_ROWS} 行、{MAX_SHEET_COLUMNS} 列、"
-            f"合计 {MAX_WORKBOOK_CELLS} 个单元格；完整边界见 workbook.json 的 truncated 字段。"
+            f"合计 {MAX_WORKBOOK_CELLS} 个单元格；完整边界见同目录 JSON 页的 truncated 字段。"
         )
     for sheet in sheets:
         lines.extend(["", f"## {sheet['name']}"])
@@ -496,7 +496,7 @@ def workbook_text(payload: Dict[str, Any]) -> str:
         if hidden_rows or hidden_columns:
             lines.append(
                 f"（页面只列前 {min(len(rows), TABLE_PAGE_ROWS)} 行、{width} 列；"
-                f"另有 {hidden_rows} 行、{hidden_columns} 列未展开，完整数据在 workbook.json）"
+                f"另有 {hidden_rows} 行、{hidden_columns} 列未展开，完整数据在同目录 JSON 页）"
             )
         if sheet.get("formulas"):
             sample = list(sheet["formulas"].items())[:5]

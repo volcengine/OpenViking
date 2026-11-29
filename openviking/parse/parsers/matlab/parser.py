@@ -28,6 +28,7 @@ from openviking.parse.parsers.matlab.formats import (
 from openviking.parse.parsers.matlab.mat import parse_mat_documents
 from openviking.parse.parsers.matlab.mdl import parse_mdl
 from openviking.parse.parsers.matlab.measurement import parse_measurement
+from openviking.parse.parsers.matlab.naming import main_page, output_root, stamped
 from openviking.parse.parsers.matlab.packages import (
     fmu_metadata,
     jar_metadata,
@@ -125,33 +126,6 @@ _ORIGINAL_ONLY_SUFFIXES = {
 }
 
 
-_FOLDER_SUFFIXES = {
-    ".slx",
-    ".mdl",
-    ".sldd",
-    ".mlx",
-    ".mat",
-    ".fig",
-    ".mdf",
-    ".mf4",
-    ".blf",
-    ".mlproj",
-    ".mltbx",
-    ".sltx",
-    ".slreqx",
-    ".slmx",
-    ".mldatx",
-    ".sfx",
-    ".fmu",
-    ".ctf",
-    ".jar",
-    ".slxp",
-    ".sscp",
-    ".mdlp",
-    ".xlsx",
-}
-
-
 def _member_rel(name: str) -> str:
     """Member path below ``fsroot/``, refusing anything that would escape it."""
     rel = name[len(_MEMBER_ROOT) :].replace("\\", "/").strip("/")
@@ -179,20 +153,13 @@ def _already_in_project(import_root: Optional[str], rel: str, data: bytes) -> bo
 
 
 def _output_folder(path: Path) -> str:
-    """Use the file stem, unless a sibling has the same stem but another suffix."""
-    try:
-        siblings = {
-            item.suffix.lower()
-            for item in path.parent.iterdir()
-            if item.is_file()
-            and item.stem == path.stem
-            and item.suffix.lower() in _FOLDER_SUFFIXES
-        }
-    except OSError:
-        siblings = set()
-    if len(siblings) > 1:
-        return f"{path.stem}_{path.suffix.lower().lstrip('.')}"
-    return path.stem
+    """The output folder is the source file name: the suffix says where it came from.
+
+    ``model.slx`` unpacks to ``model.slx/``, so ``model.slx`` beside
+    ``model.sldd`` no longer need a disambiguating name, and a reader of the
+    imported tree can tell a parsed folder from a lost one.
+    """
+    return output_root(path)
 
 
 def _zip_member_bytes(path: Path, name: str) -> bytes:
@@ -228,7 +195,7 @@ class MatlabParser(BaseParser):
 
     # One source file maps to one output folder named after it; flattening that
     # folder would make every single-system model in a directory write the same
-    # <dir>/main.json and lose the rest.
+    # <dir>/ pages and lose the rest.
     keeps_output_folder = True
 
     async def _expand_members(
@@ -280,7 +247,6 @@ class MatlabParser(BaseParser):
             return {"complete": False, "expanded": 0, "record": record}
 
         expanded: list[dict] = []
-        used_stems: set[tuple[str, str]] = set()
         temp_root = Path(tempfile.mkdtemp(prefix="matlab-members-"))
         token = _MEMBER_EXPANSION_DEPTH.set(_MEMBER_EXPANSION_DEPTH.get() + 1)
         try:
@@ -293,7 +259,7 @@ class MatlabParser(BaseParser):
                         )
                         continue
                     parent, _, name = rel.rpartition("/")
-                    stem, extension = posixpath.splitext(name)
+                    extension = posixpath.splitext(name)[1]
                     data = archive.read(member["name"])
                     if extension.lower() in _MEMBER_SKIP_SUFFIXES:
                         # No searchable text in a binary or a nested package: the
@@ -307,13 +273,10 @@ class MatlabParser(BaseParser):
                             {"member": member["name"], "reason": "工程里已有同名同内容文件"}
                         )
                         continue
-                    # Two members with one stem (model.slx beside model.sldd) would
-                    # both write a folder named after the stem; the second keeps its
-                    # suffix so neither overwrites the other.
+                    # A member is written under its own name, extension included,
+                    # so model.slx and model.sldd inside one package get separate
+                    # folders instead of colliding on a shared stem.
                     local_name = name
-                    if extension.lower() in _FOLDER_SUFFIXES and (parent, stem) in used_stems:
-                        local_name = f"{stem}_{extension.lstrip('.')}{extension}"
-                    used_stems.add((parent, stem))
                     local = (
                         temp_root.joinpath(*parent.split("/")) / local_name
                         if parent
@@ -338,11 +301,7 @@ class MatlabParser(BaseParser):
                         record["failed"].append({"member": member["name"], "error": str(error)})
                         warnings.append(f"模板成员未展开 {rel}: {error}")
                     else:
-                        output = (
-                            f"{target}/{posixpath.splitext(local_name)[0]}"
-                            if extension.lower() in _FOLDER_SUFFIXES
-                            else f"{target}/{local_name}"
-                        )
+                        output = f"{target}/{local_name}"
                         expanded.append(
                             {
                                 "member": member["name"],
@@ -393,27 +352,36 @@ class MatlabParser(BaseParser):
         warnings: list[str] = []
         try:
             if suffix == ".slx" or (suffix == ".mdl" and zipfile.is_zipfile(path)):
+                source_suffix = suffix.lstrip(".")
                 model = await asyncio.to_thread(parse_slx, path)
-                documents = await asyncio.to_thread(system_json_documents, model, language)
+                documents = await asyncio.to_thread(
+                    system_json_documents,
+                    model,
+                    language,
+                    source_name=path.name,
+                    source_suffix=source_suffix,
+                )
                 charts = await asyncio.to_thread(parse_stateflow, path)
                 chart_files: set[str] = set()
                 for chart in charts:
                     system_path = chart_system_path(chart)
-                    nested_page = f"{system_path}/main.json"
-                    leaf_page = f"{system_path}.json"
+                    nested_page = (
+                        f"{system_path}/{posixpath.basename(system_path)}.{source_suffix}.json"
+                    )
+                    leaf_page = f"{system_path}.{source_suffix}.json"
                     if nested_page in documents:
                         subsystem_index = nested_page
                     elif leaf_page in documents:
                         subsystem_index = leaf_page
                     else:
-                        subsystem_index = "main.json"
-                    chart_name = chart_file_name(chart)
+                        subsystem_index = next(iter(documents))
+                    chart_name = chart_file_name(chart, source_suffix)
                     if chart_name in chart_files:
-                        stem, _, suffix = chart_name.rpartition(".")
+                        chart_stem, _, chart_extension = chart_name.rpartition(".")
                         index = 2
-                        while f"{stem}-{index}.{suffix}" in chart_files:
+                        while f"{chart_stem}-{index}.{chart_extension}" in chart_files:
                             index += 1
-                        chart_name = f"{stem}-{index}.{suffix}"
+                        chart_name = f"{chart_stem}-{index}.{chart_extension}"
                     chart_files.add(chart_name)
                     documents[chart_name] = await asyncio.to_thread(chart_json, chart)
                     documents[subsystem_index].setdefault("stateflow", []).append(
@@ -445,7 +413,13 @@ class MatlabParser(BaseParser):
                 title = path.stem
             elif suffix == ".mdl":
                 model = await asyncio.to_thread(parse_mdl, path)
-                documents = await asyncio.to_thread(system_json_documents, model, language)
+                documents = await asyncio.to_thread(
+                    system_json_documents,
+                    model,
+                    language,
+                    source_name=path.name,
+                    source_suffix="mdl",
+                )
                 root_dir = _output_folder(path)
                 for name, document in documents.items():
                     await writer.write_text(
@@ -514,12 +488,12 @@ class MatlabParser(BaseParser):
                 payload = await asyncio.to_thread(parse_workbook, path)
                 parsed = payload.get("parse_status") == "parsed"
                 await writer.write_text(
-                    f"{folder}/workbook.json",
+                    f"{folder}/{main_page(path, 'json')}",
                     json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                 )
                 # The table page is what the ingest searches; the JSON keeps every
                 # cell, formula and merged range for anything that needs the values.
-                await writer.write_text(f"{folder}/workbook.md", workbook_text(payload))
+                await writer.write_text(f"{folder}/{main_page(path, 'md')}", workbook_text(payload))
                 if not parsed:
                     # An unreadable workbook (encrypted, renamed .xls, damaged ZIP)
                     # leaves the bytes as the only copy of the file.
@@ -599,47 +573,48 @@ class MatlabParser(BaseParser):
                     target = name if name.startswith(f"{folder}/") else f"{folder}/{name}"
                     await writer.write_bytes(target, data)
                 if suffix == ".sldd":
-                    rows, data_files = await asyncio.to_thread(sldd_entry_documents, payload)
+                    rows, data_files = await asyncio.to_thread(
+                        sldd_entry_documents, payload, suffix.removeprefix(".")
+                    )
                     for name, content in data_files.items():
                         await writer.write_bytes(f"{folder}/{name}", content)
                     await writer.write_text(
-                        f"{folder}/entries.jsonl",
+                        f"{folder}/{main_page(path, 'jsonl')}",
                         "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n",
                     )
                 elif suffix == ".mlx":
                     await writer.write_text(
-                        f"{folder}/notebook.json",
+                        f"{folder}/{main_page(path, 'json')}",
                         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                     )
                 elif suffix == ".fig":
-                    # figure.json carries the chart types, series and labels;
-                    # figure.md is the readable page the ingest searches.
+                    # The JSON carries the chart types, series and labels; the
+                    # markdown page is what the ingest searches.
                     await writer.write_text(
-                        f"{folder}/figure.json",
+                        f"{folder}/{main_page(path, 'json')}",
                         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                     )
-                    await writer.write_text(f"{folder}/figure.md", figure_text(payload))
-                elif suffix == ".mldatx":
-                    # A Simulink Test container becomes tests.json; a Simulation
-                    # Data Inspector session holds runs and signals instead, so
-                    # it gets its own page name rather than a misleading one.
-                    document = "session.json" if payload.get("kind") == "sdi" else "tests.json"
                     await writer.write_text(
-                        f"{folder}/{document}",
+                        f"{folder}/{main_page(path, 'md')}", figure_text(payload)
+                    )
+                elif suffix == ".mldatx":
+                    # A Simulink Test container and a Simulation Data Inspector
+                    # session both keep their whole payload in the main page,
+                    # which is named after the file (``tests.mldatx.json``).
+                    await writer.write_text(
+                        f"{folder}/{main_page(path, 'json')}",
                         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                     )
                 elif suffix in {".slreqx", ".slmx"}:
                     requirements, links = await asyncio.to_thread(requirement_rows, payload)
                     if suffix == ".slreqx":
                         await writer.write_text(
-                            f"{folder}/requirements.jsonl",
-                            "\n".join(
-                                json.dumps(row, ensure_ascii=False) for row in requirements
-                            )
+                            f"{folder}/{main_page(path, 'jsonl')}",
+                            "\n".join(json.dumps(row, ensure_ascii=False) for row in requirements)
                             + "\n",
                         )
                     await writer.write_text(
-                        f"{folder}/links.jsonl",
+                        f"{folder}/{stamped(path, 'links.jsonl')}",
                         "\n".join(json.dumps(row, ensure_ascii=False) for row in links) + "\n",
                     )
                 meta = {
@@ -655,7 +630,7 @@ class MatlabParser(BaseParser):
                 # chart is kept; the ZIP itself would only duplicate it.
                 charts = await asyncio.to_thread(parse_stateflow, path)
                 await writer.write_text(
-                    f"{folder}/stateflow.json",
+                    f"{folder}/{main_page(path, 'json')}",
                     json.dumps(
                         {
                             "schema": STATE_FLOW_SCHEMA,
@@ -689,7 +664,7 @@ class MatlabParser(BaseParser):
                     protected_metadata, path, f"native-{suffix.removeprefix('.')}"
                 )
                 await writer.write_text(
-                    f"{folder}/metadata.json",
+                    f"{folder}/{main_page(path, 'json')}",
                     json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
                 )
                 meta = {
@@ -710,12 +685,12 @@ class MatlabParser(BaseParser):
                     parse_measurement, path
                 )
                 for name, document in documents.items():
-                    await writer.write_text(f"{folder}/{name}", document)
+                    await writer.write_text(f"{folder}/{stamped(path, name)}", document)
                 warnings.extend(measurement_warnings)
                 channel_payload = json.loads(documents["channels.json"])
                 metadata["parse_status"] = channel_payload.get("parse_status", "metadata-only")
                 await writer.write_text(
-                    f"{folder}/metadata.json",
+                    f"{folder}/{main_page(path, 'json')}",
                     json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
                 )
                 meta = {
@@ -740,7 +715,7 @@ class MatlabParser(BaseParser):
                     "由 L0/L1 描述其用途。"
                 )
                 await writer.write_text(
-                    f"{folder}/manifest.json",
+                    f"{folder}/{main_page(path, 'json')}",
                     json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                 )
                 meta = {
@@ -820,11 +795,11 @@ class MatlabParser(BaseParser):
                         }
                     )
                     await writer.write_text(
-                        f"{folder}/template.json",
+                        f"{folder}/{stamped(path, 'template.json')}",
                         json.dumps(template, ensure_ascii=False, indent=2) + "\n",
                     )
                 await writer.write_text(
-                    f"{folder}/manifest.json",
+                    f"{folder}/{main_page(path, 'json')}",
                     json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                 )
                 meta = {
@@ -844,7 +819,7 @@ class MatlabParser(BaseParser):
                     protected_metadata, path, suffix.removeprefix(".")
                 )
                 await writer.write_text(
-                    f"{folder}/metadata.json",
+                    f"{folder}/{main_page(path, 'json')}",
                     json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
                 )
                 meta = {

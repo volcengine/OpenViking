@@ -19,6 +19,7 @@ from openviking.parse.parsers.matlab._zip import read_xml_member
 from openviking.parse.parsers.matlab.figures import parse_figure
 from openviking.parse.parsers.matlab.keydes import KeydesLibrary
 from openviking.parse.parsers.matlab.mat import parse_mat, parse_mat_documents
+from openviking.parse.parsers.matlab.naming import main_page
 from openviking.parse.parsers.matlab.parser import MatlabParser
 from openviking.parse.parsers.matlab.slx import Block, parse_slx, system_json_documents
 from openviking.parse.parsers.matlab.stateflow import (
@@ -108,6 +109,8 @@ def test_slx_nested_systems_ports_parameters_and_branches():
         documents["IPS_Supervisory_Control/Generator_Control.ON.GenControl/main.json"]["type"]
         == "simulink-subsystem"
     )
+
+
 def test_system_json_carries_a_description_per_block_instead_of_parameters():
     documents = system_json_documents(parse_slx(CONTROLLER), language="zh-CN")
     power_path = next(
@@ -124,6 +127,7 @@ def test_system_json_carries_a_description_per_block_instead_of_parameters():
     assert all("{" not in text for text in descriptions)
     assert power["coverage"]["described_blocks"] <= power["coverage"]["blocks"]
     assert len(payload) < 20_000
+
 
 def test_block_descriptions_are_chinese_by_default():
     documents = system_json_documents(parse_slx(CONTROLLER))
@@ -198,6 +202,7 @@ def test_keydes_leaves_blocks_without_a_template_undescribed():
         None,
         None,
     )
+
 
 def test_slx_deduplicates_colliding_directory_names():
     model = parse_slx(CONTROLLER)
@@ -321,9 +326,10 @@ def test_stateflow_charts_name_every_component_and_keep_actions():
     assert driving in operating["states"]
     assert find_state(supervisory, "EV")["entry"] == "OpMode = 1;\nEngPwrCmd = 0;\nMotMode = 1;"
     assert find_state(supervisory, "EV") in driving["states"]
-    assert find_state(supervisory, "Low_Power_Charge_Sustain") in find_state(
-        supervisory, "HEV"
-    )["states"]
+    assert (
+        find_state(supervisory, "Low_Power_Charge_Sustain")
+        in find_state(supervisory, "HEV")["states"]
+    )
     assert len(list(all_transitions(supervisory))) == 35
     # Names repeat below different parents, so those references carry the path.
     references = [
@@ -1073,6 +1079,8 @@ def test_sldd_entries_dimensions_types_and_references():
         "last_modified_by",
     ):
         assert column in altitude
+
+
 def test_slx_block_ports_edges_and_children_have_no_generated_ids():
     model = parse_slx(
         SAMPLE / "model" / "asbCubeSatMBSE" / "CubeSatMBSEModel" / "asbCubeSatArchModel.slx"
@@ -1094,7 +1102,10 @@ def test_slx_block_ports_edges_and_children_have_no_generated_ids():
     assert edge["signal"] is None
     assert len(edge["to"]) >= 2
     assert all(target[1] for target in edge["to"])
-    assert len([item for item in document["edges"] if item["from"] == ["Space Environment", "Env"]]) == 1
+    assert (
+        len([item for item in document["edges"] if item["from"] == ["Space Environment", "Env"]])
+        == 1
+    )
 
     for child in document["children"]:
         assert "block_id" not in child
@@ -1126,13 +1137,13 @@ async def test_sldd_arrays_go_to_npy_and_original_is_dropped(tmp_path):
     result = await MatlabParser().parse(
         dictionary, parse_output_store=LocalParseOutputStore(tmp_path)
     )
-    root = Path(result.artifact_ref.root) / "CiEngineCore"
+    root = Path(result.artifact_ref.root) / "CiEngineCore.sldd"
     assert not list(root.glob("*.sldd"))
     assert result.meta["original_preserved"] is False
     rows = {
         row["name"]: row
         for row in map(
-            json.loads, (root / "entries.jsonl").read_text(encoding="utf-8").splitlines()
+            json.loads, (root / "CiEngineCore.sldd.jsonl").read_text(encoding="utf-8").splitlines()
         )
     }
 
@@ -1142,7 +1153,7 @@ async def test_sldd_arrays_go_to_npy_and_original_is_dropped(tmp_path):
     assert mep["complexity"] == "real"
     assert "value" not in mep
     assert mep["format"] == "npy"
-    assert mep["data"] == "0008_PlntEngCIGIMepMap.npy"
+    assert mep["data"] == "0008_PlntEngCIGIMepMap.sldd.npy"
     matrix = np.load(root / mep["data"])
     assert matrix.shape == (15, 16)
     assert matrix[0, 0] == pytest.approx(0.0)
@@ -1151,7 +1162,7 @@ async def test_sldd_arrays_go_to_npy_and_original_is_dropped(tmp_path):
 
     turb = rows["PlntEngCITurbEff"]
     assert turb["dimensions"] == [60, 80, 6]
-    assert turb["data"] == "0003_PlntEngCITurbEff.npy"
+    assert turb["data"] == "0003_PlntEngCITurbEff.sldd.npy"
     # .npy carries the shape itself: no flattening, no index columns, no manifest.
     cube = np.load(root / turb["data"])
     assert cube.shape == (60, 80, 6)
@@ -1172,10 +1183,10 @@ async def test_sldd_one_dimensional_values_stay_inline(tmp_path):
     result = await MatlabParser().parse(
         dictionary, parse_output_store=LocalParseOutputStore(tmp_path)
     )
-    root = Path(result.artifact_ref.root) / "CiEngineCore"
+    root = Path(result.artifact_ref.root) / "CiEngineCore.sldd"
     rows = [
         json.loads(line)
-        for line in (root / "entries.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (root / "CiEngineCore.sldd.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     inline = [row for row in rows if "value" in row]
     external = [row for row in rows if "data" in row]
@@ -1226,7 +1237,7 @@ def test_mat_v73_hdf5_full_array_export(tmp_path):
     assert trajectory["format"] == "npy"
     assert trajectory["dtype"] == "float64"
     documents, warnings = parse_mat_documents(path)
-    assert "entries.jsonl" in documents
+    assert main_page(path, "jsonl") in documents
     assert not any(name.endswith("variables.json") for name in documents)
     matrix = load_npy(documents, trajectory["data"])
     assert matrix.shape == (2, 2)
@@ -1243,7 +1254,7 @@ def test_mat_three_dimensional_array_round_trips_through_npy(tmp_path):
     cube = np.arange(1, 25, dtype=float).reshape(4, 3, 2)
     savemat(path, {"cube": cube})
     documents, warnings = parse_mat_documents(path)
-    entries = [json.loads(line) for line in documents["entries.jsonl"].splitlines()]
+    entries = [json.loads(line) for line in documents[main_page(path, "jsonl")].splitlines()]
     row = next(item for item in entries if item.get("name") == "cube")
     assert row["dims"] == [4, 3, 2]
     assert row["format"] == "npy"
@@ -1262,7 +1273,7 @@ async def test_mat_with_unexpandable_references_keeps_its_bytes(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "signals"
+    root = Path(result.artifact_ref.root) / "signals.mat"
     assert (root / "signals.mat").read_bytes() == source.read_bytes()
     assert result.meta["original_preserved"] is True
     assert any("HDF5 引用数组" in warning for warning in result.warnings)
@@ -1283,7 +1294,7 @@ async def test_mat_that_cannot_be_read_keeps_its_bytes(tmp_path, monkeypatch):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "recorded"
+    root = Path(result.artifact_ref.root) / "recorded.mat"
     assert (root / "recorded.mat").read_bytes() == source.read_bytes()
     assert result.meta["original_preserved"] is True
     assert result.meta["parse_status"] == "original-only"
@@ -1296,11 +1307,17 @@ async def test_parsed_containers_are_not_stored_as_originals(tmp_path):
     """A file whose content is fully parsed is kept only as that parsed content."""
     store = LocalParseOutputStore(tmp_path / "artifacts")
     parser = MatlabParser()
-    notebook = SAMPLE / "model" / "asbCubeSatMBSE" / "MissionAnalysis" / "mappingToolboxAnalysis.mlx"
+    notebook = (
+        SAMPLE / "model" / "asbCubeSatMBSE" / "MissionAnalysis" / "mappingToolboxAnalysis.mlx"
+    )
     for source, folder, document in (
-        (SAMPLE / "model" / "TargetStateChart.sfx", "TargetStateChart", "stateflow.json"),
-        (SAMPLE / "data" / "flames.mat", "flames", "entries.jsonl"),
-        (notebook, "mappingToolboxAnalysis", "notebook.json"),
+        (
+            SAMPLE / "model" / "TargetStateChart.sfx",
+            "TargetStateChart.sfx",
+            "TargetStateChart.sfx.json",
+        ),
+        (SAMPLE / "data" / "flames.mat", "flames.mat", "flames.mat.jsonl"),
+        (notebook, "mappingToolboxAnalysis.mlx", "mappingToolboxAnalysis.mlx.json"),
     ):
         result = await parser.parse(source, parse_output_store=store)
         root = Path(result.artifact_ref.root) / folder
@@ -1319,7 +1336,7 @@ def test_mat_wide_higher_dimension_array_stays_one_file(tmp_path):
     wide = np.arange(2 * 65 * 65, dtype=float).reshape(2, 65, 65)
     savemat(path, {"wide": wide})
     documents, warnings = parse_mat_documents(path)
-    entries = [json.loads(line) for line in documents["entries.jsonl"].splitlines()]
+    entries = [json.loads(line) for line in documents[main_page(path, "jsonl")].splitlines()]
     row = next(item for item in entries if item.get("name") == "wide")
     # A CSV grid would need 4225 columns here; .npy keeps the shape as it is.
     assert row["dims"] == [2, 65, 65]
@@ -1334,7 +1351,7 @@ def test_mat_scalars_stay_in_the_jsonl_and_arrays_go_to_npy(tmp_path):
     path = tmp_path / "mixed.mat"
     savemat(path, {"gain": np.array([[2.5]]), "vector": np.array([[1.0, 2.0, 3.0]])})
     documents, _ = parse_mat_documents(path)
-    entries = [json.loads(line) for line in documents["entries.jsonl"].splitlines()]
+    entries = [json.loads(line) for line in documents[main_page(path, "jsonl")].splitlines()]
     gain = next(item for item in entries if item.get("name") == "gain")
     vector = next(item for item in entries if item.get("name") == "vector")
     assert gain["value"] == 2.5 and "data" not in gain
@@ -1349,7 +1366,7 @@ def test_mat_sparse_array_is_exported_in_full(tmp_path):
     path = tmp_path / "sparse.mat"
     savemat(path, {"matrix": sparse.csc_matrix([[0.0, 1.5], [2.5, 0.0]])})
     documents, warnings = parse_mat_documents(path)
-    entries = [json.loads(line) for line in documents["entries.jsonl"].splitlines()]
+    entries = [json.loads(line) for line in documents[main_page(path, "jsonl")].splitlines()]
     row = next(item for item in entries if item.get("name") == "matrix")
     assert row["sparse"] is True
     assert load_npy(documents, row["data"]).tolist() == [[0.0, 1.5], [2.5, 0.0]]
@@ -1357,7 +1374,9 @@ def test_mat_sparse_array_is_exported_in_full(tmp_path):
 
 
 def test_mlx_blocks_are_code_markdown_and_output():
-    live_script = SAMPLE / "model" / "asbCubeSatMBSE" / "MissionAnalysis" / "mappingToolboxAnalysis.mlx"
+    live_script = (
+        SAMPLE / "model" / "asbCubeSatMBSE" / "MissionAnalysis" / "mappingToolboxAnalysis.mlx"
+    )
     notebook, files = parse_mlx_notebook(live_script)
     kinds = {block["type"] for block in notebook["blocks"]}
     assert kinds == {"code", "markdown", "output"}
@@ -1393,6 +1412,8 @@ def test_mlx_blocks_are_code_markdown_and_output():
             assert block["content"] in files
     assert any(block.get("media") == "image" for block in notebook["blocks"])
     assert files and all(name.startswith("outputs/") for name in files)
+
+
 def test_fig_chart_type_and_values_are_kept(tmp_path):
     np = pytest.importorskip("numpy")
     scipy_io = pytest.importorskip("scipy.io")
@@ -1426,7 +1447,7 @@ def test_fig_chart_type_and_values_are_kept(tmp_path):
 
 @pytest.mark.asyncio
 async def test_figure_series_beyond_the_inline_limit_is_saved_as_npy(tmp_path):
-    """A long series keeps every value in an .npy file next to figure.json."""
+    """A long series keeps every value in an .npy file next to the JSON page."""
     np = pytest.importorskip("numpy")
     savemat = pytest.importorskip("scipy.io").savemat
     node = np.dtype([("type", "O"), ("handle", "O"), ("properties", "O"), ("children", "O")])
@@ -1448,16 +1469,16 @@ async def test_figure_series_beyond_the_inline_limit_is_saved_as_npy(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "long"
-    figure_json = json.loads((root / "figure.json").read_text(encoding="utf-8"))
+    root = Path(result.artifact_ref.root) / "long.fig"
+    figure_json = json.loads((root / "long.fig.json").read_text(encoding="utf-8"))
     assert figure_json["summary"]["chart_types"] == {"line": 1}
     series = figure_json["charts"][0]["series"][0]
     assert series["points"] == 2000
     data_ref = series["values"]["y"]
     assert (root / data_ref["data"]).is_file()
     assert np.load(root / data_ref["data"]).shape == (2000,)
-    assert (root / "figure.md").is_file()
-    assert "线图" in (root / "figure.md").read_text(encoding="utf-8")
+    assert (root / "long.fig.md").is_file()
+    assert "线图" in (root / "long.fig.md").read_text(encoding="utf-8")
     # The values live in the artifact, so the original bytes are not kept.
     assert not (root / "long.fig").exists()
     assert result.meta["original_preserved"] is False
@@ -1564,11 +1585,11 @@ async def test_sdi_session_is_written_as_its_own_page(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "WindTurbineSDI"
-    payload = json.loads((root / "session.json").read_text(encoding="utf-8"))
+    root = Path(result.artifact_ref.root) / "WindTurbineSDI.mldatx"
+    payload = json.loads((root / "WindTurbineSDI.mldatx.json").read_text(encoding="utf-8"))
     assert payload["kind"] == "sdi"
     assert payload["runs"][0]["model"] == "WEC_StateMachine"
-    assert not (root / "tests.json").exists()
+    assert [path.name for path in root.glob("*.json")] == ["WindTurbineSDI.mldatx.json"]
     assert (root / "WindTurbineSDI.mldatx").is_file()
     assert result.meta["original_preserved"] is True
 
@@ -1597,8 +1618,8 @@ async def test_test_file_with_non_xml_members_keeps_its_bytes(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "tests"
-    payload = json.loads((root / "tests.json").read_text(encoding="utf-8"))
+    root = Path(result.artifact_ref.root) / "tests.mldatx"
+    payload = json.loads((root / "tests.mldatx.json").read_text(encoding="utf-8"))
     assert payload["unparsed_members"] == ["battery/inputs.mat"]
     assert (root / "tests.mldatx").is_file()
     assert result.meta["original_preserved"] is True
@@ -1707,8 +1728,8 @@ async def test_parser_keeps_protected_original_and_requirement_json(tmp_path):
     protected.write_bytes(b"protected-model")
     result = await MatlabParser().parse(protected, parse_output_store=store)
     root = Path(result.artifact_ref.root)
-    assert (root / "secret" / "secret.slxp").read_bytes() == b"protected-model"
-    metadata = json.loads((root / "secret" / "metadata.json").read_text(encoding="utf-8"))
+    assert (root / "secret.slxp" / "secret.slxp").read_bytes() == b"protected-model"
+    metadata = json.loads((root / "secret.slxp" / "secret.slxp.json").read_text(encoding="utf-8"))
     assert metadata["original_preserved"] is True
 
     requirements = tmp_path / "requirements.slreqx"
@@ -1720,10 +1741,10 @@ async def test_parser_keeps_protected_original_and_requirement_json(tmp_path):
         )
     result = await MatlabParser().parse(requirements, parse_output_store=store)
     root = Path(result.artifact_ref.root)
-    assert not (root / "requirements" / "requirements.slreqx").exists()
+    assert not (root / "requirements.slreqx" / "requirements.slreqx").exists()
     rows = [
         json.loads(line)
-        for line in (root / "requirements" / "requirements.jsonl")
+        for line in (root / "requirements.slreqx" / "requirements.slreqx.jsonl")
         .read_text(encoding="utf-8")
         .splitlines()
     ]
@@ -1743,7 +1764,7 @@ def test_mat_shapes_struct_fields_and_m_source():
     documents, warnings = parse_mat_documents(flames)
     image = load_npy(documents, variable["data"])
     assert image.shape == (100, 100)
-    assert "entries.jsonl" in documents
+    assert main_page(flames, "jsonl") in documents
     # One flat workspace per .mat: arrays carry no directory of their own.
     assert variable["data"].count("/") == 0
     assert all("/" not in name for name in documents if name.endswith(".npy"))
@@ -1763,6 +1784,7 @@ def test_mat_shapes_struct_fields_and_m_source():
     # SciPy names the recoverable array of an opaque object differently across
     # versions (``._ObjectMetadata`` vs ``.arr``); either way it is exported.
     assert "opaque_object" in agent or "DLBatteryTestData[1]._ObjectMetadata" in agent
+
 
 @pytest.mark.asyncio
 async def test_builtin_parser_writes_real_nested_artifact(tmp_path):
@@ -1784,20 +1806,26 @@ async def test_builtin_parser_writes_real_nested_artifact(tmp_path):
     assert result.meta["stateflow_note_count"] == 0
     assert result.meta["stateflow_transition_count"] == 40
     assert len(docs) == 32
-    model_root = root / "HevIpsPowertrainController"
-    assert (model_root / "main.json").is_file()
-    assert (model_root / "IPS_Supervisory_Control" / "main.json").is_file()
-    assert (model_root / "Accel_Pedal_to_Traction_Wheel_Torque_Request.json").is_file()
-    timer = model_root / "stateflow" / "IPS_Supervisory_Control_Operating_Modes.EngOnCalc_Check_Power_Timer.json"
+    model_root = root / "HevIpsPowertrainController.slx"
+    assert (model_root / "HevIpsPowertrainController.slx.json").is_file()
+    assert (model_root / "IPS_Supervisory_Control" / "IPS_Supervisory_Control.slx.json").is_file()
+    assert (model_root / "Accel_Pedal_to_Traction_Wheel_Torque_Request.slx.json").is_file()
+    timer = (
+        model_root
+        / "stateflow"
+        / "IPS_Supervisory_Control_Operating_Modes.EngOnCalc_Check_Power_Timer.slx.json"
+    )
     assert "after(0.1, sec)" in timer.read_text(encoding="utf-8")
     chart_link = json.loads(
-        (model_root / "IPS_Supervisory_Control" / "main.json").read_text(encoding="utf-8")
+        (model_root / "IPS_Supervisory_Control" / "IPS_Supervisory_Control.slx.json").read_text(
+            encoding="utf-8"
+        )
     )["stateflow"][0]
     assert chart_link == {
         "chart": "IPS Supervisory Control",
-        "path": "stateflow/IPS_Supervisory_Control.json",
+        "path": "stateflow/IPS_Supervisory_Control.slx.json",
     }
-    assert (model_root / "stateflow" / "IPS_Supervisory_Control.json").is_file()
+    assert (model_root / "stateflow" / "IPS_Supervisory_Control.slx.json").is_file()
     # Every child path in a system JSON resolves inside the artifact.
     for document in docs:
         payload = json.loads(document.read_text(encoding="utf-8"))
@@ -1805,8 +1833,36 @@ async def test_builtin_parser_writes_real_nested_artifact(tmp_path):
             assert (document.parent / child["path"]).resolve().is_file(), (document, child["path"])
     assert (root / ".artifact_manifest.json").is_file()
     assert result.parser_name == "MatlabParser"
-    assert not (model_root / "HevIpsPowertrainController.slx").exists()
+    assert model_root.is_dir()
     assert not list(model_root.rglob("*.md"))
+
+
+@pytest.mark.asyncio
+async def test_unpacked_artifacts_keep_the_source_suffix(tmp_path):
+    """A parsed file keeps its own name and suffix, so its origin stays visible."""
+    store = LocalParseOutputStore(tmp_path / "artifacts")
+    parser = MatlabParser()
+
+    result = await parser.parse(CONTROLLER, parse_output_store=store)
+    model_root = Path(result.artifact_ref.root) / "HevIpsPowertrainController.slx"
+    # The model page is the file name, and every derived page says what it came from.
+    assert (model_root / "HevIpsPowertrainController.slx.json").is_file()
+    pages = [path.name for path in model_root.rglob("*.json")]
+    assert pages and all(name.endswith(".slx.json") for name in pages)
+    assert not list(model_root.rglob("main.json"))
+
+    result = await parser.parse(
+        SAMPLE / "model" / "TargetStateChart.sfx", parse_output_store=store
+    )
+    sfx_root = Path(result.artifact_ref.root) / "TargetStateChart.sfx"
+    assert sorted(path.name for path in sfx_root.iterdir()) == ["TargetStateChart.sfx.json"]
+
+    result = await parser.parse(SAMPLE / "data" / "flames.mat", parse_output_store=store)
+    mat_root = Path(result.artifact_ref.root) / "flames.mat"
+    assert (mat_root / "flames.mat.jsonl").is_file()
+    assert all(path.name.endswith(".mat.npy") for path in mat_root.glob("*.npy"))
+
+
 @pytest.mark.asyncio
 async def test_whole_joint_project_upload_including_p_code(tmp_path):
     store = LocalParseOutputStore(tmp_path)
@@ -1832,18 +1888,18 @@ async def test_whole_joint_project_upload_including_p_code(tmp_path):
     ]
     assert len(system_pages) > 500
     base = root / "matlab-ingest-fixture"
-    assert (base / "data" / "flames" / "entries.jsonl").is_file()
-    assert not list((base / "data" / "flames").glob("*.mat"))
-    # Arrays of one MAT file are siblings of entries.jsonl, not a data/ level.
-    assert not (base / "data" / "flames" / "data").exists()
-    assert list((base / "data" / "flames").glob("*.npy"))
+    assert (base / "data" / "flames.mat" / "flames.mat.jsonl").is_file()
+    assert not list((base / "data" / "flames.mat").glob("*.mat"))
+    # Arrays of one MAT file are siblings of its index page, not a data/ level.
+    assert not (base / "data" / "flames.mat" / "data").exists()
+    assert list((base / "data" / "flames.mat").glob("*.mat.npy"))
     assert (
         base
         / "model"
         / "asbCubeSatMBSE"
         / "MissionAnalysis"
-        / "mappingToolboxAnalysis"
-        / "notebook.json"
+        / "mappingToolboxAnalysis.mlx"
+        / "mappingToolboxAnalysis.mlx.json"
     ).is_file()
     assert list(
         (
@@ -1851,7 +1907,7 @@ async def test_whole_joint_project_upload_including_p_code(tmp_path):
             / "model"
             / "asbCubeSatMBSE"
             / "MissionAnalysis"
-            / "mappingToolboxAnalysis"
+            / "mappingToolboxAnalysis.mlx"
             / "outputs"
         ).glob("*.png")
     )
@@ -1861,9 +1917,9 @@ async def test_whole_joint_project_upload_including_p_code(tmp_path):
         / "asbCubeSatMBSE"
         / "CubeSatMBSEModel"
         / "ModelData"
-        / "asbCubeSatArchInterfaceData"
+        / "asbCubeSatArchInterfaceData.sldd"
     )
-    assert (dictionary / "entries.jsonl").is_file()
+    assert (dictionary / "asbCubeSatArchInterfaceData.sldd.jsonl").is_file()
     assert not list(dictionary.glob("*.sldd"))
     assert not (dictionary / "data").exists()
     assert (base / "src" / "detectChangeOrbitalElements.m").is_file()
@@ -1884,7 +1940,9 @@ async def test_whole_joint_project_upload_including_p_code(tmp_path):
     assert not (base / "packages" / "IngestFixtureSupport").exists()
     assert (base / "packages" / "IngestFixtureApp.mlappinstall").is_file()
     assert not (base / "packages" / "IngestFixtureApp").exists()
-    assert (base / "packages" / "asbCubeSatMBSEProject" / "manifest.json").is_file()
+    assert (
+        base / "packages" / "asbCubeSatMBSEProject.sltx" / "asbCubeSatMBSEProject.sltx.json"
+    ).is_file()
 
     # P-code is imported as the original file, with no sidecar.
     pcode = base / "src" / "autoblkscheckparams.p"
@@ -1898,7 +1956,7 @@ async def test_whole_joint_project_upload_including_p_code(tmp_path):
 
 @pytest.mark.asyncio
 async def test_directory_import_keeps_one_folder_per_slx_model(tmp_path):
-    """Single-system models in one folder must not overwrite each other's main.json."""
+    """Each model folder carries its own name, so sibling models cannot collide."""
     plant = SAMPLE / "model" / "VirtualVehicle" / "PassVeh" / "Plant"
     names = ["SteeringSystem", "NoSuspension", "IMUSensor"]
     source = tmp_path / "plant"
@@ -1915,12 +1973,13 @@ async def test_directory_import_keeps_one_folder_per_slx_model(tmp_path):
     root = Path(result.artifact_ref.root)
     systems = {
         json.loads(path.read_text(encoding="utf-8"))["system"]: path
-        for path in root.rglob("main.json")
+        for path in root.rglob("*.slx.json")
+        if path.parent.name == path.stem
     }
 
     assert set(names) <= set(systems)
     for name in names:
-        assert systems[name].parent.name == name
+        assert systems[name].parent.name == f"{name}.slx"
 
 
 @pytest.mark.parametrize("value", [True, "true", "TRUE", 1, "yes"])
@@ -1969,7 +2028,7 @@ async def test_directory_without_the_argument_imports_nothing_as_matlab(tmp_path
     )
     root = Path(result.artifact_ref.root)
 
-    assert not list(root.rglob("main.json"))
+    assert not list(root.rglob("*.slx.json"))
     assert not (root / "plant" / "matlab-classification.json").exists()
     assert "matlab_classification" not in result.meta
     processed = {item["path"]: item["parser"] for item in result.meta["processed_files"]}
@@ -2033,6 +2092,8 @@ def test_subsystem_types_controls_variant_choices_and_physical_ports(tmp_path):
     assert by_name["Electrical +"]["ports"]["conn"] == ["Electrical +"]
     assert model_blocks["Torque"].block_type == "PMIOPort"
     assert by_name["Torque"]["ports"]["conn"] == ["Torque"]
+
+
 @pytest.mark.asyncio
 async def test_legacy_mdl_requirements_and_binary_metadata(tmp_path):
     mdl = SAMPLE / "src" / "slctrlobsolete.mdl"
@@ -2040,24 +2101,18 @@ async def test_legacy_mdl_requirements_and_binary_metadata(tmp_path):
         mdl, parse_output_store=LocalParseOutputStore(tmp_path / "mdl")
     )
     root = Path(result.artifact_ref.root)
-    assert (root / "slctrlobsolete" / "main.json").is_file()
+    assert (root / "slctrlobsolete.mdl" / "slctrlobsolete.mdl.json").is_file()
 
-    req = (
-        SAMPLE
-        / "model"
-        / "asbCubeSatMBSE"
-        / "CubeSatRequirements"
-        / "ACSRequirements.slreqx"
-    )
+    req = SAMPLE / "model" / "asbCubeSatMBSE" / "CubeSatRequirements" / "ACSRequirements.slreqx"
     result = await MatlabParser().parse(
         req, parse_output_store=LocalParseOutputStore(tmp_path / "req")
     )
     root = Path(result.artifact_ref.root)
-    requirements = (root / "ACSRequirements" / "requirements.jsonl").read_text(
+    requirements = (root / "ACSRequirements.slreqx" / "ACSRequirements.slreqx.jsonl").read_text(
         encoding="utf-8"
     )
     assert "CubeSat" in requirements
-    assert (root / "ACSRequirements" / "links.jsonl").is_file()
+    assert (root / "ACSRequirements.slreqx" / "links.slreqx.jsonl").is_file()
 
     mex = SAMPLE / "src" / "componentinfo.mexw64"
     store = LocalParseOutputStore(tmp_path / "mex")
@@ -2121,10 +2176,13 @@ async def test_xlsx_cells_are_read_instead_of_the_workbook_bytes(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "SiEngineData"
+    root = Path(result.artifact_ref.root) / "SiEngineData.xlsx"
 
-    assert sorted(path.name for path in root.iterdir()) == ["workbook.json", "workbook.md"]
-    payload = json.loads((root / "workbook.json").read_text(encoding="utf-8"))
+    assert sorted(path.name for path in root.iterdir()) == [
+        "SiEngineData.xlsx.json",
+        "SiEngineData.xlsx.md",
+    ]
+    payload = json.loads((root / "SiEngineData.xlsx.json").read_text(encoding="utf-8"))
     assert payload["schema"] == "ov.matlab.workbook/1"
     assert payload["parse_status"] == "parsed"
     assert payload["summary"]["sheet_names"] == ["Firing Data", "Nonfiring Data"]
@@ -2140,7 +2198,7 @@ async def test_xlsx_cells_are_read_instead_of_the_workbook_bytes(tmp_path):
     assert result.meta["sheet_count"] == 2
     assert result.meta["cell_count"] > 2000
     assert result.meta["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
-    page = (root / "workbook.md").read_text(encoding="utf-8")
+    page = (root / "SiEngineData.xlsx.md").read_text(encoding="utf-8")
     assert "## Firing Data" in page
     assert "Torque" in page
 
@@ -2185,9 +2243,9 @@ async def test_unreadable_workbook_keeps_its_bytes(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "legacy"
+    root = Path(result.artifact_ref.root) / "legacy.xlsx"
     assert (root / "legacy.xlsx").read_bytes() == source.read_bytes()
-    payload = json.loads((root / "workbook.json").read_text(encoding="utf-8"))
+    payload = json.loads((root / "legacy.xlsx.json").read_text(encoding="utf-8"))
     assert payload["parse_status"] == "unreadable"
     assert result.meta["original_preserved"] is True
     assert any("单元格读取失败" in warning for warning in result.warnings)
@@ -2221,7 +2279,9 @@ async def test_project_spreadsheet_is_routed_to_the_project_parser(tmp_path):
     )
     root = Path(result.artifact_ref.root) / "plant"
     workbook = json.loads(
-        (root / "MappedMotorDataset" / "workbook.json").read_text(encoding="utf-8")
+        (root / "MappedMotorDataset.xlsx" / "MappedMotorDataset.xlsx.json").read_text(
+            encoding="utf-8"
+        )
     )
     assert workbook["sheets"][0]["name"] == "MBC Data"
     assert workbook["sheets"][0]["header"][:3] == ["Name:", "MtrSpd", "MtrTrq"]
@@ -2236,8 +2296,8 @@ async def test_template_members_are_expanded_into_the_tree(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "asbCubeSatMBSEProject"
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    root = Path(result.artifact_ref.root) / "asbCubeSatMBSEProject.sltx"
+    manifest = json.loads((root / "asbCubeSatMBSEProject.sltx.json").read_text(encoding="utf-8"))
 
     assert manifest["expansion"]["member_count"] == 46
     assert manifest["expansion"]["expanded"] == 46
@@ -2253,16 +2313,21 @@ async def test_template_members_are_expanded_into_the_tree(tmp_path):
             / "CubeSatMBSEModel"
             / "CubeSatPlant"
             / "VehicleDynamics"
-            / "asbCubeSatVehiclePlant"
-            / "main.json"
+            / "asbCubeSatVehiclePlant.slx"
+            / "asbCubeSatVehiclePlant.slx.json"
         ).read_text(encoding="utf-8")
     )
     assert model["schema"] == "ov.matlab.simulink/1"
     assert model["blocks"], "model blocks are read out of the archive member"
     assert (members / "ProjectTasks" / "projectStartup.m").is_file()
-    dictionary = members / "CubeSatMBSEModel" / "ModelData" / "asbCubeSatArchInterfaceData"
-    assert (dictionary / "entries.jsonl").is_file()
-    assert (members / "CubeSatRequirements" / "SystemRequirements" / "requirements.jsonl").is_file()
+    dictionary = members / "CubeSatMBSEModel" / "ModelData" / "asbCubeSatArchInterfaceData.sldd"
+    assert (dictionary / "asbCubeSatArchInterfaceData.sldd.jsonl").is_file()
+    assert (
+        members
+        / "CubeSatRequirements"
+        / "SystemRequirements.slreqx"
+        / "SystemRequirements.slreqx.jsonl"
+    ).is_file()
 
 
 @pytest.mark.asyncio
@@ -2270,18 +2335,18 @@ async def test_binary_containers_are_the_resource_themselves(tmp_path):
     """A jar or ctf expands into nothing readable: the file is the resource."""
     store = LocalParseOutputStore(tmp_path / "artifacts")
     cases = [
-        ("packages/addons.jar", "addons", "jar"),
-        ("packages/mps_check.ctf", "mps_check", "ctf"),
+        ("packages/addons.jar", "addons.jar", "jar"),
+        ("packages/mps_check.ctf", "mps_check.ctf", "ctf"),
     ]
     for rel_path, folder, kind in cases:
         source = SAMPLE / rel_path
         result = await MatlabParser().parse(source, parse_output_store=store)
         root = Path(result.artifact_ref.root) / folder
         assert sorted(path.name for path in root.iterdir()) == sorted(
-            [source.name, "manifest.json"]
+            [source.name, f"{source.name}.json"]
         ), rel_path
         assert (root / source.name).read_bytes() == source.read_bytes(), rel_path
-        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads((root / f"{source.name}.json").read_text(encoding="utf-8"))
         assert manifest["type"] == kind
         assert manifest["members"], rel_path
         assert "原件作为资源保留" in manifest["boundary"]
@@ -2295,9 +2360,9 @@ async def test_toolbox_members_are_expanded_but_binaries_are_not(tmp_path):
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "IngestFixtureToolbox"
+    root = Path(result.artifact_ref.root) / "IngestFixtureToolbox.mltbx"
 
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((root / "IngestFixtureToolbox.mltbx.json").read_text(encoding="utf-8"))
     expansion = manifest["expansion"]
     assert expansion["member_count"] == 6
     # The two scripts and the FMU (a model with a readable interface) expand; the
@@ -2340,8 +2405,8 @@ async def test_project_archive_members_already_in_the_tree_are_not_duplicated(tm
         matlab=True,
         parse_output_store=LocalParseOutputStore(tmp_path / "artifacts"),
     )
-    root = Path(result.artifact_ref.root) / "proj" / "packages" / "ExportedProject"
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    root = Path(result.artifact_ref.root) / "proj" / "packages" / "ExportedProject.mlproj"
+    manifest = json.loads((root / "ExportedProject.mlproj.json").read_text(encoding="utf-8"))
     expansion = manifest["expansion"]
     assert expansion["expanded"] == 2  # the .prj and the member the tree lacks
     reasons = {item["member"]: item["reason"] for item in expansion["skipped"]}
@@ -2363,8 +2428,8 @@ async def test_archive_members_are_kept_when_the_tree_is_not_there(tmp_path):
     result = await MatlabParser().parse(
         archive, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
-    root = Path(result.artifact_ref.root) / "Alone"
+    root = Path(result.artifact_ref.root) / "Alone.mlproj"
     assert (root / "members" / "src" / "keep.m").is_file()
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((root / "Alone.mlproj.json").read_text(encoding="utf-8"))
     assert manifest["expansion"]["expanded"] == 1
     assert [item["member"] for item in manifest["expansion"]["skipped"]] == ["fsroot/bin/engine.dll"]
