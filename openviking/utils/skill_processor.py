@@ -78,7 +78,6 @@ class SkillProcessingPreparation:
     base_path: Optional[Path]
     cleanup_path: Optional[Path]
     privacy: SkillPrivacyPreparation | None
-    is_update: bool = False
 
 
 def validate_skill_name(name: Any) -> str:
@@ -255,7 +254,6 @@ class SkillProcessor:
                 before_hash = (previous_history or {}).get("current_revision")
                 if before_hash is None and skill_exists:
                     before_hash = await skill_package_hash(viking_fs, ctx, skill_dir_uri)
-            new_package = not preparation.is_update and not skill_exists
             # Privacy changes finish under the package lease even if installation is cancelled.
             if apply_privacy:
                 skill_dict = await run_to_completion(
@@ -267,7 +265,7 @@ class SkillProcessor:
                     )
                 )
             item_root = None
-            if new_package:
+            if not skill_exists:
                 from openviking.storage.catalog import declare_item
                 from openviking_cli.exceptions import UnimplementedError
 

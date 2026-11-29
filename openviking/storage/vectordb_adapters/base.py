@@ -669,6 +669,7 @@ class CollectionAdapter(ABC):
         ids: Optional[list[str]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
         partition_by: str | None = None,
+        preserve_item_root_id: str | None = None,
     ) -> int:
         """Submit IDs for deletion in batches, without waiting for index visibility."""
         coll = self.get_collection()
@@ -683,6 +684,7 @@ class CollectionAdapter(ABC):
         if filter is None:
             return 0
 
+        output_fields = ["id", "item_uuids"] if preserve_item_root_id is not None else ["id"]
         # Enumerate before deleting so our own deletes cannot shift offset pages.
         # Spool only IDs to disk to keep memory bounded for large accounts.
         with TemporaryFile(mode="w+t", encoding="utf-8") as pending_ids:
@@ -692,22 +694,40 @@ class CollectionAdapter(ABC):
                     filter=filter,
                     limit=batch_size,
                     offset=offset,
-                    output_fields=["id"],
+                    output_fields=output_fields,
                     order_by="updated_at",
                     order_desc=False,
                 )
                 if not matched:
                     break
-                pending_ids.write(json.dumps([record["id"] for record in matched]) + "\n")
                 offset += len(matched)
+                delete_ids = []
+                for record in matched:
+                    record_id = record["id"]
+                    if (
+                        preserve_item_root_id is not None
+                        and record_id == preserve_item_root_id
+                        and record.get("item_uuids")
+                    ):
+                        # Index results can inherit the UUID. The collection returns
+                        # the declaration stored on this specific record.
+                        existing = self.get([record_id], partition_by=partition_by)
+                        if any(row.get("item_uuids") for row in existing):
+                            continue
+                    delete_ids.append(record_id)
+                if delete_ids:
+                    pending_ids.write(json.dumps(delete_ids) + "\n")
 
             pending_ids.seek(0)
+            deleted_count = 0
             for batch in pending_ids:
+                batch_ids = json.loads(batch)
                 coll.delete_data(
-                    json.loads(batch),
+                    batch_ids,
                     **({"partition_by": partition_by} if partition_by is not None else {}),
                 )
-            return offset
+                deleted_count += len(batch_ids)
+            return deleted_count
 
     @staticmethod
     def _coerce_int(value: Any) -> Optional[int]:

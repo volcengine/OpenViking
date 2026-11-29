@@ -1,11 +1,17 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+from unittest.mock import Mock
+
 import pytest
 
+from openviking.storage.expr import Eq
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
+)
+from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
+    VikingDBPrivateCollectionAdapter,
 )
 
 
@@ -84,3 +90,36 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
     (item,) = result["groups"]
     assert item["entity_uri"] == "/resources/A"
     assert item["entity_attrs"] == ["asset_id=V1"]
+
+
+@pytest.mark.parametrize(
+    ("effective_ids", "stored_ids"),
+    [(None, None), (["ancestor"], None), (["skill"], ["skill"])],
+)
+def test_skill_cleanup_only_keeps_its_own_item_declaration(effective_ids, stored_ids):
+    adapter = VikingDBPrivateCollectionAdapter(
+        host="https://unused.invalid",
+        headers=None,
+        project_name="p",
+        collection_name="c",
+        index_name="default",
+    )
+    collection = Mock()
+    adapter.get_collection = Mock(return_value=collection)
+    adapter.query = Mock(
+        side_effect=[[{"id": "abstract", "item_uuids": effective_ids}, {"id": "overview"}], []]
+    )
+    adapter.get = Mock(return_value=[{"id": "abstract", "item_uuids": stored_ids}])
+
+    deleted = adapter.delete(
+        filter=Eq("uri", "/skills/a"), partition_by="account", preserve_item_root_id="abstract"
+    )
+
+    expected_ids = ["overview"] if stored_ids else ["abstract", "overview"]
+    assert adapter.query.call_args_list[0].kwargs["output_fields"] == ["id", "item_uuids"]
+    collection.delete_data.assert_called_once_with(expected_ids, partition_by="account")
+    assert deleted == len(expected_ids)
+    if effective_ids:
+        adapter.get.assert_called_once_with(["abstract"], partition_by="account")
+    else:
+        adapter.get.assert_not_called()

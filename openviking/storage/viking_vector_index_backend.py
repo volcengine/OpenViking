@@ -951,12 +951,15 @@ class _SingleAccountBackend:
             raise
 
     @_backend_operation
-    async def delete_by_filter(self, filter: FilterExpr) -> int:
+    async def delete_by_filter(
+        self, filter: FilterExpr, *, preserve_item_root_id: str | None = None
+    ) -> int:
         """Root-only: 直接通过 filter 删除"""
         try:
-            return await self._async_adapter.call(
-                "delete", filter=filter, **self._partition_kwargs()
-            )
+            options = self._partition_kwargs()
+            if preserve_item_root_id is not None:
+                options["preserve_item_root_id"] = preserve_item_root_id
+            return await self._async_adapter.call("delete", filter=filter, **options)
         except Exception as e:
             logger.debug("Error deleting by filter: %s", type(e).__name__)
             raise
@@ -2930,7 +2933,7 @@ class VikingVectorIndexBackend:
         uris: List[str],
         *,
         recursive: bool = False,
-        preserve_abstract: str | None = None,
+        preserve_item_root: str | None = None,
     ) -> int:
         """Return the number of records submitted for URI-scoped deletion."""
         deleted_count = 0
@@ -2947,9 +2950,10 @@ class VikingVectorIndexBackend:
                 Or([Eq("uri", uri), In("uri", [f"{uri}/"])]),
             ]
             backend = await self._get_backend_for_context(ctx)
-            if uri == preserve_abstract and backend._mode in {"vikingdb", "volcengine"}:
-                conds.append(RawDSL({"op": "must_not", "field": "level", "conds": [0]}))
-            deleted_count += await backend.delete_by_filter(And(conds))
+            options = {}
+            if uri == preserve_item_root and backend._mode in {"vikingdb", "volcengine"}:
+                options["preserve_item_root_id"] = vector_record_id(ctx.account_id, uri, level=0)
+            deleted_count += await backend.delete_by_filter(And(conds), **options)
         return deleted_count
 
     def _uri_transfer_filter(self, ctx: RequestContext, uri: str, *, recursive: bool) -> FilterExpr:
