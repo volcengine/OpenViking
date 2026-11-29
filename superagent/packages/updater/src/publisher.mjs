@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink 
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { directoryLinkType } from '../../daemon/src/platform/index.mjs';
 import {
   assertSha256, assertVersion, download, downloadBase, fetchText, hostPlatform, releaseUrls,
 } from './artifacts.mjs';
@@ -18,13 +19,17 @@ import {
 
 const execFile = promisify(execFileCallback);
 export const RELEASE_METADATA = 'release.json';
+// A Windows preview package describes itself in windows-preview.json; both files
+// name the version, platform and commit the updater reports.
+export const WINDOWS_RELEASE_METADATA = 'windows-preview.json';
+const RELEASE_METADATA_FILES = [RELEASE_METADATA, WINDOWS_RELEASE_METADATA];
 
 function isInside(parent, child) {
   const relative = path.relative(parent, child);
   return relative !== '' && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
 }
 
-async function currentRelease(baseDir) {
+export async function currentRelease(baseDir) {
   // `baseDir` may be reached through a symlink (for example /home ->
   // /srv/home); compare canonical paths.
   const releasesRoot = await realpath(path.join(baseDir, 'releases')).catch((error) => {
@@ -42,18 +47,28 @@ async function currentRelease(baseDir) {
 
 export async function readReleaseMetadata(release) {
   if (!release) return null;
-  try {
-    return JSON.parse(await readFile(path.join(release, RELEASE_METADATA), 'utf8'));
-  } catch (error) {
-    if (error?.code === 'ENOENT' || error instanceof SyntaxError) return null;
-    throw error;
+  for (const name of RELEASE_METADATA_FILES) {
+    try {
+      return JSON.parse(await readFile(path.join(release, name), 'utf8'));
+    } catch (error) {
+      if (error?.code === 'ENOENT' || error instanceof SyntaxError) continue;
+      throw error;
+    }
   }
+  return null;
 }
+
+// The platform adapter names the link type: a junction on Windows, which is
+// what the PowerShell installer writes and what needs no privilege to create.
+const JUNCTION = directoryLinkType === 'junction';
 
 async function atomicSymlink(target, linkPath) {
   const temporary = `${linkPath}.pending-${process.pid}-${Date.now()}`;
-  await symlink(target, temporary);
+  await symlink(target, temporary, directoryLinkType);
   try {
+    // Windows cannot rename a directory link over an existing one, so the old
+    // link goes first - the same two steps the PowerShell installer takes.
+    if (JUNCTION) await rm(linkPath, { force: true });
     await rename(temporary, linkPath);
   } catch (error) {
     await rm(temporary, { force: true });

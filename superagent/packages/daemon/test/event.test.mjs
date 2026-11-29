@@ -255,6 +255,143 @@ describe('normalizeEvent', () => {
     });
     assert.equal(event.content, '打个 reaction 就行');
   });
+
+  // A card's text exists in up to 16 languages in one JSON, and the client
+  // shows one. One locale is read, English first, then Chinese.
+  it('reads the default text of a card translated per field, not every language', () => {
+    const event = cardEvent({
+      header: { title: { tag: 'plain_text', content: '会议室签到提醒',
+        i18n_content: { zh_cn: '会议室签到提醒', en_us: 'Check-in reminder' } } },
+      elements: [{
+        tag: 'markdown', content: '**会议室**\n北京-F1',
+        i18n_content: { zh_cn: '**会议室**\n北京-F1', en_us: '**Room**\nBeijing-F1' },
+      }],
+    });
+    assert.equal(event.content, '会议室签到提醒\n**会议室**\n北京-F1');
+  });
+
+  it('reads the English text of a field translated without a default', () => {
+    const event = cardEvent({ elements: [{ tag: 'plain_text',
+      i18n_content: { zh_cn: '签到时间到', en_us: "It's time to check in" } }] });
+    assert.equal(event.content, "It's time to check in");
+  });
+
+  it('reads one language of a card configured in every language', () => {
+    const event = cardEvent({
+      header: { title: { tag: 'plain_text', i18n: { zh_cn: '中文模板', en_us: 'English template' } } },
+      i18n_elements: {
+        zh_cn: [{ tag: 'markdown', content: '中文模板正文' }],
+        ja_jp: [{ tag: 'markdown', content: '日本語テンプレート' }],
+        en_us: [{ tag: 'markdown', content: 'English template body' }],
+      },
+    });
+    assert.equal(event.content, 'English template\nEnglish template body');
+  });
+
+  it('falls back to Chinese, then to the card order, when there is no English', () => {
+    const chinese = cardEvent({ i18n_elements: {
+      ja_jp: [{ tag: 'markdown', content: '日本語テンプレート' }],
+      zh_cn: [{ tag: 'markdown', content: '中文模板' }],
+    } });
+    assert.equal(chinese.content, '中文模板');
+    const japanese = cardEvent({ i18n_elements: {
+      ja_jp: [{ tag: 'markdown', content: '日本語テンプレート' }],
+      ko_kr: [{ tag: 'markdown', content: '한국어 템플릿' }],
+    } });
+    assert.equal(japanese.content, '日本語テンプレート');
+  });
+
+  it('skips an empty language and a translated image key', () => {
+    const event = cardEvent({
+      i18n_elements: { en_us: [], zh_cn: [{ tag: 'markdown', content: '中文模板' }] },
+      elements: [{ tag: 'img', i18n_img_key: { en_us: 'img_v3_02ce_0980b834' } }],
+    });
+    assert.equal(event.content, '中文模板');
+  });
+
+  it('keeps the title of a JSON 1.0 card whose header is configured per language', () => {
+    const event = cardEvent({
+      i18n_header: {
+        zh_cn: { title: { tag: 'plain_text', content: '部署失败' } },
+        en_us: { title: { tag: 'plain_text', content: 'Deployment failed' } },
+      },
+      i18n_elements: {
+        zh_cn: [{ tag: 'markdown', content: '请重试部署' }],
+        en_us: [{ tag: 'markdown', content: 'Please retry the deployment' }],
+      },
+    });
+    assert.equal(event.content, 'Deployment failed\nPlease retry the deployment');
+  });
+
+  it('lets a translated title replace the default one instead of reading both', () => {
+    const event = cardEvent({
+      header: { title: { tag: 'plain_text', content: '部署失败',
+        i18n: { zh_cn: '部署失败', en_us: 'Deployment failed' } } },
+      elements: [{ tag: 'markdown', content: '请重试部署' }],
+    });
+    assert.equal(event.content, 'Deployment failed\n请重试部署');
+    const chinese = cardEvent({
+      header: { title: { tag: 'plain_text', content: '部署失败', i18n: { zh_cn: '部署失败' } } },
+      elements: [{ tag: 'markdown', content: '请重试部署' }],
+    });
+    assert.equal(chinese.content, '部署失败\n请重试部署');
+  });
+
+  it('reads a header configured in one language', () => {
+    const event = cardEvent({
+      i18n_header: { zh_cn: { title: { tag: 'plain_text', content: '部署失败' } } },
+      elements: [{ tag: 'markdown', content: '请重试部署' }],
+    });
+    assert.equal(event.content, '部署失败\n请重试部署');
+  });
+
+  it('reads the next language when the one before it holds no text', () => {
+    const event = cardEvent({
+      i18n_elements: {
+        en_us: [{ tag: 'hr' }],
+        zh_cn: [{ tag: 'markdown', content: '请重试部署' }],
+      },
+    });
+    assert.equal(event.content, '请重试部署');
+  });
+
+  it('reads the field a language map replaced when that map reads nothing', () => {
+    const event = cardEvent({
+      i18n_elements: { en_us: [], zh_cn: [] },
+      elements: [{ tag: 'markdown', content: '请重试部署' }],
+    });
+    assert.equal(event.content, '请重试部署');
+  });
+
+  it('reads one language of a post too, instead of both copies', () => {
+    const event = normalizeEvent({
+      type: 'im.message.receive_v1',
+      message_id: 'om-post-i18n',
+      chat_id: 'oc-post',
+      chat_type: 'group',
+      message_type: 'post',
+      content: JSON.stringify({
+        zh_cn: { title: '结论', content: [[{ tag: 'text', text: '已经完成' }]] },
+        en_us: { title: 'Result', content: [[{ tag: 'text', text: 'Done' }]] },
+      }),
+      sender_id: 'ou-post',
+      timestamp: String(Date.now()),
+    });
+    assert.equal(event.content, 'Result\nDone');
+  });
+
+  function cardEvent(body) {
+    return normalizeEvent({
+      type: 'im.message.receive_v1',
+      message_id: 'om-card-i18n',
+      chat_id: 'oc-card',
+      chat_type: 'group',
+      message_type: 'interactive',
+      content: JSON.stringify(body),
+      sender_id: 'ou-user',
+      timestamp: String(Date.now()),
+    });
+  }
 });
 
 describe('deterministicFilter', () => {
@@ -320,5 +457,99 @@ describe('deterministicFilter', () => {
     };
     assert.equal(deterministicFilter(event, config({
     })), null);
+  });
+});
+
+describe('a composite interactive content string', () => {
+  // The event delivers some cards not as clean JSON but as media references
+  // and a client-upgrade note around the card JSON; left verbatim, every
+  // language copy in that JSON reaches the journal and the OV session sync.
+  const aimeCard = [
+    '[image image_key=img_v3_02ad_e19fca1f]',
+    '请升级至最新版本客户端，以查看内容',
+    JSON.stringify({
+      body: { direction: 'vertical', padding: '12px 12px 12px 12px', elements: [{
+        tag: 'markdown',
+        content: '朋友们好！我是 **Oncall 助手**，期待为大家效力！',
+        i18n_content: {
+          en_us: 'Hello friends! I am the Oncall assistant!',
+          zh_cn: '朋友们好！我是 **Oncall 助手**，期待为大家效力！',
+          pt_br: 'Olá amigos! Eu sou o assistente!',
+          ja_jp: 'こんにちは！私はアシスタントです！',
+        },
+        element_id: '_2',
+      }] },
+      config: { enable_forward_interaction: false, streaming_mode: false },
+      schema: '2.0',
+    }),
+  ].join('\n');
+
+  const cardEvent = (content, messageId) => normalizeEvent({
+    schema: '2.0',
+    header: { event_id: `evt-${messageId}`, event_type: 'im.message.receive_v1', tenant_key: 'tenant-1' },
+    event: {
+      sender: { sender_id: { open_id: 'ou-user' }, sender_type: 'user' },
+      message: {
+        message_id: messageId,
+        chat_id: 'oc-chat',
+        chat_type: 'group',
+        message_type: 'interactive',
+        content,
+        create_time: '1790000000',
+      },
+    },
+  });
+
+  it('reads the default content once and drops every other language', () => {
+    const event = cardEvent(aimeCard, 'om-composite');
+    assert.match(event.content, /朋友们好！我是 \*\*Oncall 助手\*\*/);
+    assert.doesNotMatch(event.content, /Hello friends|Olá amigos|こんにちは/);
+  });
+
+  it('keeps the media reference and drops layout metadata', () => {
+    const event = cardEvent(aimeCard, 'om-composite');
+    assert.match(event.content, /\[image image_key=img_v3_02ad_e19fca1f\]/);
+    assert.doesNotMatch(event.content, /请升级至最新版本客户端/);
+    assert.doesNotMatch(event.content, /i18n_content|vertical|12px|2\.0/);
+  });
+
+  it('keeps a composite without any embedded object as it was', () => {
+    const event = cardEvent('[card] 请升级至最新版本客户端，以查看内容', 'om-composite-nojson');
+    assert.equal(event.content, '[card] 请升级至最新版本客户端，以查看内容');
+  });
+
+  it('reads a title-prefixed composite through the same rule', () => {
+    const content = ['Oncall Notice', '请升级至最新版本客户端，以查看内容', JSON.stringify({
+      i18n_elements: { zh_cn: [{ tag: 'div', text: { content: '中文正文' } }], en_us: [{ tag: 'div', text: { content: 'EN body' } }] },
+    })].join('\n');
+    const event = cardEvent(content, 'om-composite-title');
+    assert.match(event.content, /中文正文|EN body/);
+    assert.doesNotMatch(event.content, /Oncall Notice|请升级至最新版本客户端|i18n_elements/);
+  });
+
+  it('reads the translations of an empty default instead of dropping the card', () => {
+    const content = JSON.stringify({
+      elements: [{ tag: 'markdown', content: '', i18n_content: { zh_cn: '只有翻译的正文' } }],
+    });
+    const event = cardEvent(content, 'om-empty-default');
+    assert.equal(event.content, '只有翻译的正文');
+  });
+
+  it('skips button and template metadata', () => {
+    const content = JSON.stringify({
+      template: 'blue',
+      elements: [
+        { tag: 'div', text: { content: '提交表单后无响应' } },
+        { tag: 'button', text: { content: '提交' }, type: 'primary', size: 'medium', width: 'default' },
+      ],
+    });
+    const event = cardEvent(content, 'om-button-card');
+    assert.equal(event.content, '提交表单后无响应\n提交');
+  });
+
+  it('falls back to the card placeholder when the embedded object has no text', () => {
+    const content = `请升级\n${JSON.stringify({ config: { streaming_mode: false }, schema: '2.0' })}`;
+    const event = cardEvent(content, 'om-composite-notext');
+    assert.equal(event.content, '[card]');
   });
 });
