@@ -146,6 +146,17 @@ describe('commandCandidate', () => {
     assert.equal(commandCandidate(group('@_user_1 /new', [me]), { mention: 'me' }), '/new');
     assert.equal(commandCandidate(group('@_user_1 /model gpt-5.5', [me]), { mention: 'me' }), '/model gpt-5.5');
   });
+
+  it('opens a group command on Lark only, whose mentions are placeholders', () => {
+    const me = { key: '@_user_1', name: 'Alpha', id: 'ou_bot12345678' };
+    // Slack and OneBot keep the display name in the text ("@Alpha /help"), so a
+    // group line there would never parse; it stays ordinary input for now.
+    assert.equal(commandCandidate(chatEvent({ source: 'slack', chatType: 'group', content: '@Alpha /help', mentions: [me] }), { mention: 'me' }), null);
+    assert.equal(commandCandidate(chatEvent({ source: 'onebot', chatType: 'group', content: '@Alpha /help', mentions: [me] }), { mention: 'me' }), null);
+    // A direct chat keeps its commands on every Connector.
+    assert.equal(commandCandidate(chatEvent({ source: 'slack', chatType: 'p2p', content: '/help', mentions: [] })), '/help');
+    assert.equal(commandCandidate(chatEvent({ source: 'onebot', chatType: 'p2p', content: '/tasks', mentions: [] })), '/tasks');
+  });
 });
 
 describe('commandCandidate on a card', () => {

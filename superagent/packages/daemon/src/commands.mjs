@@ -63,6 +63,13 @@ export function matchPrefix(token, candidates) {
 // id. A group line that does not start with '/' stays a message (and can still
 // be an approval reply). Returns the parse candidate text, or null when the
 // message is not eligible (it then flows to codex as a normal message).
+//
+// Group commands are opened on Lark only for now: its inbound line carries a
+// mention as the placeholder withoutMentions takes out, while Slack and OneBot
+// keep the display name in the text ("@OpenViking /help"), so the command would
+// never be found there. Teaching those inbound paths their own mention form is
+// a separate change; until it lands, a group command on another Connector stays
+// ordinary input instead of half-working.
 export function commandCandidate(event, { mention = null } = {}) {
   // A choice on a card the Core answered a command with runs the command it
   // names, in the direct chat the card is in: the task picked in /tasks opens
@@ -81,6 +88,7 @@ export function commandCandidate(event, { mention = null } = {}) {
   const text = String(event.content ?? '').trim();
   if (event.chatType === 'p2p') return text;
   if (event.chatType !== 'group' || mention !== 'me' || event.senderType !== 'user') return null;
+  if (event.source !== 'lark') return null;
   const commandText = withoutMentions(text, event.mentions);
   return commandText.startsWith('/') ? commandText : null;
 }

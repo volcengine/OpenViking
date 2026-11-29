@@ -147,6 +147,44 @@ it('retains non-chat inputs during closed admission and drains them with chat in
   assert.equal(harness.groupBurst.pendingConversations, 0);
 });
 
+it('answers a group query without ending a burst still open in another chat', async (t) => {
+  const store = new Store(':memory:', logger);
+  const delivered = [];
+  const commands = [];
+  const harness = new Harness({
+    config, store, logger, recordActivity() {},
+    runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+      submit: (items) => { delivered.push(...items); return { accepted: true }; } },
+    onSlashCommand: (command) => { commands.push(command.name); },
+    roster: { warm: () => {} },
+    liveness: { beforeInbound: () => null },
+    mentionTarget: (event) => (event.mentions ?? []).some((mention) => mention.id === 'ou_bot12345678') ? 'me' : null,
+  });
+  t.after(() => { harness.stop(); store.close(); });
+  // Another group's line, still inside its 400 ms window.
+  harness.handleConnectorEvent(chatEvent({ chatId: 'oc_other', messageId: 'om_other0001', chatType: 'group', content: '先看这个' }).envelope);
+  await harness.ingressBarrier;
+  assert.equal(harness.groupBurst.pendingConversations, 1);
+
+  const command = (text, messageId) => chatEvent({ chatId: 'oc_group', chatType: 'group', senderId: 'ou_alice', messageId,
+    content: text, mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot12345678' }] });
+  harness.handleConnectorEvent(command('@_user_1 /tasks', 'om_cmd00001').envelope);
+  await harness.ingressBarrier;
+  assert.deepEqual(commands, ['tasks']);
+  // The query answered from local state: nothing entered the runtime and the
+  // other chat's batch is still waiting to be sent as one.
+  assert.equal(delivered.length, 0);
+  assert.equal(harness.groupBurst.pendingConversations, 1);
+
+  // A control command still goes after it: it changes the session, so a batch
+  // must not land behind it.
+  harness.handleConnectorEvent(command('@_user_1 /new', 'om_cmd00002').envelope);
+  await harness.ingressBarrier;
+  assert.deepEqual(commands, ['tasks', 'new']);
+  assert.equal(delivered.length, 1);
+  assert.equal(harness.groupBurst.pendingConversations, 0);
+});
+
 it('does not run slash commands, liveness or name lookup for chats without a reply route', async (t) => {
   const { harness, delivered } = setup(t);
   const event = chatEvent({ source: 'weixin', content: '/new', replyRoute: null });
