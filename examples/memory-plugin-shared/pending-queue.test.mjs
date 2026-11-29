@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readdir, utimes } from "node:fs/promises";
+import fsPromises, { readdir, utimes } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -7,6 +8,8 @@ import {
   claimForReplay,
   deferCommitBehindPendingWrites,
   enqueue,
+  hasPendingWrites,
+  incrementRetry,
   listPending,
   replayPending,
 } from "./lib/pending-queue.mjs";
@@ -78,6 +81,47 @@ test("claimForReplay atomically claims a file only once", async () => {
   });
 });
 
+test("pending-write checks see a claimed message renamed for retry while being read", async () => {
+  await withPendingDir(async (dir) => {
+    const sessionId = "retry-rename";
+    await enqueue("addMessage", sessionId, { role: "user", content: "retry me" });
+    const [{ filename, entry }] = await listPending();
+    const claimed = await claimForReplay(filename);
+    const originalReadFile = fsPromises.readFile;
+    let reached;
+    let release;
+    let intercepted = false;
+    const readStarted = new Promise((resolve) => { reached = resolve; });
+    const heldRead = new Promise((resolve) => { release = resolve; });
+    fsPromises.readFile = async function (path, ...args) {
+      if (!intercepted && path === join(dir, claimed)) {
+        intercepted = true;
+        reached();
+        await heldRead;
+      }
+      return originalReadFile.call(this, path, ...args);
+    };
+    syncBuiltinESMExports();
+    const checking = hasPendingWrites(sessionId);
+    try {
+      await Promise.race([
+        readStarted,
+        checking.then(() => { throw new Error("pending-write check completed without reading the claimed message"); }),
+      ]);
+      assert.equal(await incrementRetry(claimed, entry), true);
+      release();
+
+      assert.equal(await checking, true);
+      assert.equal((await listPending())[0].entry.retries, 1);
+    } finally {
+      release();
+      await checking.catch(() => {});
+      fsPromises.readFile = originalReadFile;
+      syncBuiltinESMExports();
+    }
+  });
+});
+
 for (const type of ["addMessage", "commitSession"]) {
   test(`replayPending keeps an old ${type} backlog claimed during its HTTP request`, { timeout: 20_000 }, async () => {
     await withPendingDir(async (dir) => {
@@ -139,6 +183,121 @@ async function queueWrites(sessionId, count, createdAt) {
 async function queueOrder() {
   return (await listPending()).map(({ entry }) => [entry.type, entry.sessionId]);
 }
+
+async function withMessageReplayHeld(onHeld, onReleased) {
+  let arrived;
+  let release;
+  const messageArrived = new Promise((resolve) => { arrived = resolve; });
+  const held = new Promise((resolve) => { release = resolve; });
+  await withMockOpenViking(async (req, res) => {
+    for await (const chunk of req) {}
+    if (req.url.endsWith("/messages")) {
+      arrived();
+      await held;
+    }
+    writeJson(res, { status: "ok", result: {} });
+  }, async (baseUrl, requests) => {
+    const fetchJSON = createOvHttp({ baseUrl }, { defaultTimeoutMs: 10_000 });
+    const first = replayPending(fetchJSON, () => {});
+    try {
+      await Promise.race([
+        messageArrived,
+        first.then(() => { throw new Error("replay completed without sending the queued message"); }),
+      ]);
+      await onHeld(fetchJSON, requests);
+    } finally {
+      release();
+      await first;
+    }
+    await onReleased(fetchJSON, requests);
+  });
+}
+
+for (const sameSession of [true, false]) {
+  test(sameSession
+    ? "a direct commit waits for its session's in-flight message and keeps its future queue position"
+    : "a direct commit is not blocked by another session's in-flight message", { timeout: 20_000 }, async () => {
+    await withPendingDir(async () => {
+      const writeSession = "in-flight-session";
+      const commitSession = sameSession ? writeSession : "idle-session";
+      const messagePath = `/api/v1/sessions/${writeSession}/messages`;
+      const commitPath = `/api/v1/sessions/${commitSession}/commit`;
+      const createdAt = Date.now() + 60_000;
+      await enqueue("addMessage", writeSession, { role: "user", content: "in flight" }, { createdAt });
+
+      await withMessageReplayHeld(async (fetchJSON, requests) => {
+        const deferred = await deferCommitBehindPendingWrites(fetchJSON, commitSession);
+        if (deferred === null) {
+          await fetchJSON(commitPath, { method: "POST", body: "{}" });
+        }
+
+        assert.deepEqual(requests.map(({ path }) => path), sameSession ? [messagePath] : [messagePath, commitPath]);
+        if (sameSession) {
+          assert.equal(deferred?.ok, true);
+          const pending = await listPending();
+          assert.deepEqual(pending.map(({ entry }) => [entry.type, entry.sessionId]), [["commitSession", commitSession]]);
+          assert.ok(pending[0].entry.createdAt > createdAt);
+        } else {
+          assert.equal(deferred, null);
+          assert.deepEqual(await listPending(), []);
+        }
+      }, async (fetchJSON, requests) => {
+        await replayPending(fetchJSON, () => {});
+        assert.deepEqual(requests.map(({ path }) => path), [messagePath, commitPath]);
+        assert.deepEqual(await listPending(), []);
+      });
+    });
+  });
+}
+
+test("a second drainer defers a queued commit while its session's message is in flight", { timeout: 20_000 }, async () => {
+  await withPendingDir(async () => {
+    const sessionId = "concurrent-replay";
+    const createdAt = Date.now() + 60_000;
+    await enqueue("addMessage", sessionId, { role: "user", content: "in flight" }, { createdAt });
+    await enqueue("commitSession", sessionId, {}, { createdAt: createdAt + 1 });
+
+    await withMessageReplayHeld(async (fetchJSON, requests) => {
+      const second = await replayPending(fetchJSON, () => {});
+      assert.equal(second.replayed, 0);
+      assert.deepEqual(requests.map(({ path }) => path), [`/api/v1/sessions/${sessionId}/messages`]);
+      assert.deepEqual(await queueOrder(), [["commitSession", sessionId]]);
+    }, async (fetchJSON, requests) => {
+      assert.deepEqual(requests.map(({ path }) => path), [
+        `/api/v1/sessions/${sessionId}/messages`,
+        `/api/v1/sessions/${sessionId}/commit`,
+      ]);
+      assert.deepEqual(await listPending(), []);
+    });
+  });
+});
+
+test("a deferred commit leaves the replay limit available for its queued writes", async () => {
+  await withPendingDir(async () => {
+    process.env.OPENVIKING_PENDING_REPLAY_LIMIT = "1";
+    const sessionId = "commit-before-write";
+    await enqueue("commitSession", sessionId, {}, { createdAt: Date.now() - 1000 });
+    await queueWrites(sessionId, 1, Date.now());
+    const calls = [];
+    const fetchJSON = async (path) => {
+      calls.push(path);
+      return { ok: true };
+    };
+
+    const first = await replayPending(fetchJSON, () => {});
+    assert.equal(first.replayed, 1);
+    assert.deepEqual(calls, [`/api/v1/sessions/${sessionId}/messages`]);
+    assert.deepEqual(await queueOrder(), [["commitSession", sessionId]]);
+
+    const second = await replayPending(fetchJSON, () => {});
+    assert.equal(second.replayed, 1);
+    assert.deepEqual(calls, [
+      `/api/v1/sessions/${sessionId}/messages`,
+      `/api/v1/sessions/${sessionId}/commit`,
+    ]);
+    assert.deepEqual(await listPending(), []);
+  });
+});
 
 test("a commit goes out directly when its session has no queued writes", async () => {
   await withPendingDir(async () => {

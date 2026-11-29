@@ -235,6 +235,10 @@ export async function enqueue(type, sessionId, payload, options = {}) {
  * Returns array of { filename, entry } sorted by createdAt ascending.
  */
 export async function listPending() {
+  return listQueueEntries(false);
+}
+
+async function listQueueEntries(includeProcessing) {
   const dir = getPendingDir();
   let files;
   try {
@@ -246,11 +250,18 @@ export async function listPending() {
 
   const entries = [];
   for (const f of files) {
-    if (!f.endsWith(".json")) continue;
+    if (!f.endsWith(".json") && !(includeProcessing && f.endsWith(".processing"))) continue;
     try {
       const entry = await readEntry(dir, f);
       entries.push({ filename: f, entry });
-    } catch {
+    } catch (error) {
+      // Claim, release and retry can rename an outstanding write after readdir.
+      // Retry also changes its counter, but the dedup key stays the same.
+      if (includeProcessing && error?.code === "ENOENT") {
+        const key = /^([a-f0-9]{64})_\d+\.(?:json|processing)$/.exec(f)?.[1];
+        const existing = key && await findExistingByDedupKey(dir, key);
+        if (existing) entries.push(existing);
+      }
       // Corrupted file - skip.
     }
   }
@@ -414,6 +425,11 @@ export async function replayPending(fetchJSON, log, options = {}) {
       skipped++;
       continue;
     }
+    if (entry.type === "commitSession" && await hasPendingWrites(entry.sessionId)) {
+      await releaseClaim(claimedFilename);
+      deferred++;
+      continue;
+    }
     processed++;
 
     let res;
@@ -492,7 +508,7 @@ export async function replayPending(fetchJSON, log, options = {}) {
 
 /** Whether the queue still holds messages for this session. */
 export async function hasPendingWrites(sessionId) {
-  return (await listPending()).some(
+  return (await listQueueEntries(true)).some(
     ({ entry }) => entry.type === "addMessage" && entry.sessionId === sessionId,
   );
 }
@@ -505,10 +521,10 @@ export async function hasPendingWrites(sessionId) {
  */
 export async function enqueueCommitAfterWrites(sessionId, payload = {}) {
   let lastWrite = 0;
-  for (const { filename, entry } of await listPending()) {
+  for (const { filename, entry } of await listQueueEntries(true)) {
     if (entry.sessionId !== sessionId) continue;
     if (entry.type === "addMessage") lastWrite = Math.max(lastWrite, entry.createdAt || 0);
-    else if (entry.type === "commitSession") await dequeue(filename);
+    else if (entry.type === "commitSession" && filename.endsWith(".json")) await dequeue(filename);
   }
   return enqueue("commitSession", sessionId, payload, {
     createdAt: Math.max(Date.now(), lastWrite + 1),
