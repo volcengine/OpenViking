@@ -173,6 +173,34 @@ def _source_identity(path: Path) -> dict:
     return {"source_bytes": len(data), "source_sha256": hashlib.sha256(data).hexdigest()}
 
 
+def _owning_system_document(
+    documents: dict[str, dict], system_path: str, source_suffix: str, root_page: str
+) -> str:
+    """Return the page of the system that owns *system_path*, nearest ancestor, or root.
+
+    A system writes its page as ``<dir>/<name>.<suffix>.json`` when it has child
+    systems and as one sibling file ``<path>.<suffix>.json`` when it is a leaf, so
+    both shapes are tried while walking up towards the model root.
+    """
+    parts = [part for part in system_path.split("/") if part]
+    while parts:
+        path = "/".join(parts)
+        for candidate in (
+            f"{path}/{parts[-1]}.{source_suffix}.json",
+            f"{path}.{source_suffix}.json",
+        ):
+            if candidate in documents:
+                return candidate
+        parts.pop()
+    return root_page if root_page in documents else next(iter(documents))
+
+
+def _relative_page(document: str, page: str) -> str:
+    """Express *page* relative to the directory that holds *document*."""
+    directory = posixpath.dirname(document)
+    return posixpath.relpath(page, directory) if directory else page
+
+
 class MatlabParser(BaseParser):
     """Parse MATLAB project files into the plan's JSON, JSONL and original-file set."""
 
@@ -356,16 +384,9 @@ class MatlabParser(BaseParser):
                 chart_files: set[str] = set()
                 for chart in charts:
                     system_path = chart_system_path(chart)
-                    nested_page = (
-                        f"{system_path}/{posixpath.basename(system_path)}.{source_suffix}.json"
+                    subsystem_index = _owning_system_document(
+                        documents, system_path, source_suffix, f"{path.name}.json"
                     )
-                    leaf_page = f"{system_path}.{source_suffix}.json"
-                    if nested_page in documents:
-                        subsystem_index = nested_page
-                    elif leaf_page in documents:
-                        subsystem_index = leaf_page
-                    else:
-                        subsystem_index = next(iter(documents))
                     chart_name = chart_file_name(chart, source_suffix)
                     if chart_name in chart_files:
                         chart_stem, _, chart_extension = chart_name.rpartition(".")
@@ -376,7 +397,10 @@ class MatlabParser(BaseParser):
                     chart_files.add(chart_name)
                     documents[chart_name] = await asyncio.to_thread(chart_json, chart)
                     documents[subsystem_index].setdefault("stateflow", []).append(
-                        {"chart": chart.name, "path": chart_name}
+                        {
+                            "chart": chart.name,
+                            "path": _relative_page(subsystem_index, chart_name),
+                        }
                     )
                 root_dir = _output_folder(path)
                 for name, document in documents.items():

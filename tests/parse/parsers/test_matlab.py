@@ -1945,8 +1945,10 @@ async def test_builtin_parser_writes_real_nested_artifact(tmp_path):
     assert (model_root / "Accel_Pedal_to_Traction_Wheel_Torque_Request.slx.json").is_file()
     timer = (
         model_root
-        / "stateflow"
-        / "IPS_Supervisory_Control_Operating_Modes.EngOnCalc_Check_Power_Timer.slx.json"
+        / "IPS_Supervisory_Control"
+        / "Operating_Modes.EngOnCalc"
+        / "Check_Power"
+        / "Timer.stateflow.slx.json"
     )
     assert "after(0.1, sec)" in timer.read_text(encoding="utf-8")
     chart_link = json.loads(
@@ -1956,14 +1958,18 @@ async def test_builtin_parser_writes_real_nested_artifact(tmp_path):
     )["stateflow"][0]
     assert chart_link == {
         "chart": "IPS Supervisory Control",
-        "path": "stateflow/IPS_Supervisory_Control.slx.json",
+        "path": "../IPS_Supervisory_Control.stateflow.slx.json",
     }
-    assert (model_root / "stateflow" / "IPS_Supervisory_Control.slx.json").is_file()
-    # Every child path in a system JSON resolves inside the artifact.
+    assert (model_root / "IPS_Supervisory_Control.stateflow.slx.json").is_file()
+    # Charts nest where their block lives instead of collecting in one folder.
+    assert not (model_root / "stateflow").exists()
+    # Every child and chart path in a system JSON resolves inside the artifact.
     for document in docs:
         payload = json.loads(document.read_text(encoding="utf-8"))
         for child in payload.get("children", []):
             assert (document.parent / child["path"]).resolve().is_file(), (document, child["path"])
+        for chart in payload.get("stateflow", []):
+            assert (document.parent / chart["path"]).resolve().is_file(), (document, chart["path"])
     assert (root / ".artifact_manifest.json").is_file()
     assert result.parser_name == "MatlabParser"
     assert model_root.is_dir()

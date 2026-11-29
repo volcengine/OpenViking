@@ -758,9 +758,20 @@ def chart_system_path(chart: Chart) -> str:
 
 
 def chart_file_name(chart: Chart, source_suffix: str = "") -> str:
-    """Return the file name a chart is written under, derived from its name."""
+    """Return the resource path a chart is written under.
+
+    A chart is a block inside the model, so its page sits next to the page of
+    that block, inside the subsystem that owns it: a chart at
+    ``PEM/DPS/DPS_Core/DP_Scheduler/Chart1`` is written to
+    ``PEM/DPS/DPS_Core/DP_Scheduler/Chart1.stateflow.slx.json``. Nesting keeps
+    the chart reachable by walking the model tree, and the ``stateflow`` marker
+    keeps it apart from the block's own system page.
+    """
     suffix = f".{source_suffix}" if source_suffix else ""
-    return f"stateflow/{_slug(chart.name)}{suffix}.json"
+    path = chart_system_path(chart)
+    directory, _, block = path.rpartition("/")
+    name = f"{block}.stateflow{suffix}.json"
+    return f"{directory}/{name}" if directory else name
 
 
 def _slug(value: str) -> str:
