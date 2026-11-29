@@ -1,3 +1,4 @@
+use crate::cli::ItemSearchArgs;
 use crate::CliContext;
 use crate::cli::PrivacyCommands;
 use crate::cli::{SkillAddArgs, UploadCliOptions};
@@ -1638,17 +1639,15 @@ pub async fn handle_find(
     before: Option<String>,
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
-    filter: Option<Value>,
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
-    search_as_item: bool,
-    aggregation: Option<String>,
+    item: ItemSearchArgs,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    let has_item_filter = search_as_item
-        && (filter.is_some()
+    let has_item_filter = item.search_as_item
+        && (item.filter.is_some()
             || context_type
                 .as_ref()
                 .is_some_and(|values| !values.is_empty())
@@ -1658,13 +1657,6 @@ pub async fn handle_find(
             "Search query or --image must not be empty.".to_string(),
         ));
     }
-    validate_cli_item_search(
-        search_as_item,
-        aggregation.as_deref(),
-        "list",
-        read_content,
-        events_time_decay_protection.as_deref(),
-    )?;
     let mut params = vec![format!("--uri={}", uri), format!("-n {}", node_limit)];
     if let Some(ref img) = image {
         params.push(format!("--image {}", img));
@@ -1685,7 +1677,7 @@ pub async fn handle_find(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
-    if let Some(ref value) = filter {
+    if let Some(ref value) = item.filter {
         params.push(format!("--filter {}", value));
     }
     if let Some(ref t) = tags {
@@ -1697,10 +1689,10 @@ pub async fn handle_find(
     if let Some(ref protection) = events_time_decay_protection {
         params.push(format!("--events-time-decay-protection {}", protection));
     }
-    if search_as_item {
+    if item.search_as_item {
         params.push("--search-as-item".to_string());
     }
-    if let Some(ref value) = aggregation {
+    if let Some(ref value) = item.aggregation {
         params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
@@ -1718,12 +1710,10 @@ pub async fn handle_find(
         None,
         level,
         context_type,
-        filter,
         tags,
         read_content,
         events_time_decay_protection,
-        search_as_item,
-        aggregation,
+        item,
         ctx.output_format,
         ctx.compact,
     )
@@ -1743,18 +1733,16 @@ pub async fn handle_search(
     before: Option<String>,
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
-    filter: Option<Value>,
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
-    search_as_item: bool,
-    aggregation: Option<String>,
+    item: ItemSearchArgs,
     args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    let has_item_filter = search_as_item
-        && (filter.is_some()
+    let has_item_filter = item.search_as_item
+        && (item.filter.is_some()
             || context_type
                 .as_ref()
                 .is_some_and(|values| !values.is_empty())
@@ -1771,13 +1759,11 @@ pub async fn handle_search(
     }
     let args = commands::compile::parse_args(args.as_deref())?;
     validate_search_mode_options(&mode, &uri, read_content)?;
-    validate_cli_item_search(
-        search_as_item,
-        aggregation.as_deref(),
-        &mode,
-        read_content,
-        events_time_decay_protection.as_deref(),
-    )?;
+    if item.search_as_item && mode != "list" {
+        return Err(Error::Client(
+            "--search-as-item requires --mode list.".to_string(),
+        ));
+    }
     let mut params = vec![format!("--uri={}", uri), format!("-n {}", node_limit)];
     if search_type != "semantic" {
         params.push(format!("--search-type {}", search_type));
@@ -1807,7 +1793,7 @@ pub async fn handle_search(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
-    if let Some(ref value) = filter {
+    if let Some(ref value) = item.filter {
         params.push(format!("--filter {}", value));
     }
     if let Some(ref t) = tags {
@@ -1825,10 +1811,10 @@ pub async fn handle_search(
             serde_json::Value::Object(args.clone())
         ));
     }
-    if search_as_item {
+    if item.search_as_item {
         params.push("--search-as-item".to_string());
     }
-    if let Some(ref value) = aggregation {
+    if let Some(ref value) = item.aggregation {
         params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
@@ -1849,12 +1835,10 @@ pub async fn handle_search(
         None,
         level,
         context_type,
-        filter,
         tags,
         read_content,
         events_time_decay_protection,
-        search_as_item,
-        aggregation,
+        item,
         args,
         ctx.output_format,
         ctx.compact,
@@ -1876,39 +1860,6 @@ fn validate_search_mode_options(mode: &str, uri: &str, read_content: bool) -> Re
                     .to_string(),
             ));
         }
-    }
-    Ok(())
-}
-
-fn validate_cli_item_search(
-    search_as_item: bool,
-    aggregation: Option<&str>,
-    mode: &str,
-    read_content: bool,
-    events_time_decay_protection: Option<&str>,
-) -> Result<()> {
-    if aggregation.is_some() && !search_as_item {
-        return Err(Error::Client(
-            "--aggregation requires --search-as-item.".to_string(),
-        ));
-    }
-    if !search_as_item {
-        return Ok(());
-    }
-    if mode != "list" {
-        return Err(Error::Client(
-            "--search-as-item requires --mode list.".to_string(),
-        ));
-    }
-    if read_content {
-        return Err(Error::Client(
-            "--read-content is not supported with --search-as-item.".to_string(),
-        ));
-    }
-    if events_time_decay_protection.is_some() {
-        return Err(Error::Client(
-            "--events-time-decay-protection is not supported with --search-as-item.".to_string(),
-        ));
     }
     Ok(())
 }

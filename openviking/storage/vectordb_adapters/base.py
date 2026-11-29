@@ -503,18 +503,9 @@ class CollectionAdapter(ABC):
             request["uris"] = [self._encode_uri_field_value(uri) for uri in request["uris"]]
         result = collection.catalog_execute(request)
 
-        def decode(row):
-            row = self._normalize_record_for_read(row)
-            if "sources" in row:
-                row["sources"] = {
-                    field: self._decode_uri_field_value(uri)
-                    for field, uri in row["sources"].items()
-                }
-            return row
-
         if "data" in result:
-            result["data"] = [decode(row) for row in result["data"]]
-        return decode(result)
+            result["data"] = [self._normalize_record_for_read(row) for row in result["data"]]
+        return self._normalize_record_for_read(result)
 
     def search_item_groups(
         self,
@@ -522,24 +513,14 @@ class CollectionAdapter(ABC):
         query_vector: Optional[list[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
-        max_groups: int = 10,
-        aggregation: str = "max",
-        score_threshold: Optional[float] = None,
-        filter_only: bool = False,
-        keywords_query: Optional[str] = None,
-        keywords_args: Optional[Dict[str, Any]] = None,
+        **options: Any,
     ) -> Dict[str, Any]:
         result = self.get_collection().search_item_groups(
             self._index_name,
             dense_vector=query_vector,
             sparse_vector=sparse_query_vector,
             filters=self._compile_filter(filter),
-            max_groups=max_groups,
-            aggregation=aggregation,
-            score_threshold=score_threshold,
-            filter_only=filter_only,
-            keywords_query=keywords_query,
-            keywords_args=keywords_args,
+            **options,
         )
         for group in result.get("groups", []):
             if isinstance(group.get("entity_uri"), str):

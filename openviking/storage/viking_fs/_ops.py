@@ -33,6 +33,11 @@ from openviking.storage.abstract_overview import (
     rewrite_abstract_overview_for_transfer,
 )
 from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.catalog import (
+    delete_catalog_subtree,
+    move_catalog_subtree,
+    restore_catalog_move,
+)
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
@@ -307,8 +312,6 @@ class _OpsMixin:
 
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
-            from openviking.storage.catalog import delete_catalog_subtree
-
             estimated_count = await _delete_vectors()
             await delete_catalog_subtree(self, target_uri, ctx)
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
@@ -387,8 +390,6 @@ class _OpsMixin:
                 raise
             # Add estimated_deleted_count to the result
             emit_file_change(target_uri, ctx, "deleted", is_dir=is_dir)
-            from openviking.storage.catalog import delete_catalog_subtree
-
             await delete_catalog_subtree(self, target_uri, ctx)
             if isinstance(result, dict):
                 result["estimated_deleted_count"] = estimated_count
@@ -765,8 +766,6 @@ class _OpsMixin:
             fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
         )
         if is_dir:
-            from openviking.storage.catalog import delete_catalog_subtree
-
             await delete_catalog_subtree(
                 self, self._path_to_uri(path, ctx=ctx), self._ctx_or_default(ctx)
             )
@@ -925,10 +924,6 @@ class _OpsMixin:
             # Update or remove source VectorDB records before deleting the source.
             catalog_undo = None
             try:
-                from openviking.storage.catalog import (
-                    move_catalog_subtree,
-                )
-
                 catalog_undo = await move_catalog_subtree(
                     self, old_uri, new_uri, self._ctx_or_default(ctx)
                 )
@@ -947,8 +942,6 @@ class _OpsMixin:
             except Exception:
                 if catalog_undo is not None:
                     try:
-                        from openviking.storage.catalog import restore_catalog_move
-
                         await restore_catalog_move(self, catalog_undo, self._ctx_or_default(ctx))
                     except Exception as _log_error:
                         logger.warning(

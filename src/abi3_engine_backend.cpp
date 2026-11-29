@@ -2055,9 +2055,11 @@ PyObject* py_catalog_engine_aggregate_filter(PyObject*, PyObject* args) {
   PyObject* index_capsule = nullptr;
   PyObject* store_capsule = nullptr;
   PyObject* row_capsule = nullptr;
+  PyObject* labels_obj = nullptr;
+  PyObject* scores_obj = nullptr;
   const char* request = nullptr;
-  if (!PyArg_ParseTuple(args, "OOOOs", &catalog_capsule, &index_capsule,
-                        &store_capsule, &row_capsule, &request)) return nullptr;
+  if (!PyArg_ParseTuple(args, "OOOOs|OO", &catalog_capsule, &index_capsule,
+                        &store_capsule, &row_capsule, &request, &labels_obj, &scores_obj)) return nullptr;
   auto* catalog = capsule_to_ptr<vdb::CatalogEngine>(catalog_capsule, kCatalogCapsuleName);
   if (!catalog) return nullptr;
   auto* index = capsule_to_ptr<vdb::IndexEngine>(index_capsule, kIndexCapsuleName);
@@ -2066,49 +2068,20 @@ PyObject* py_catalog_engine_aggregate_filter(PyObject*, PyObject* args) {
   if (!store) return nullptr;
   auto* row = capsule_to_ptr<BytesRowHandle>(row_capsule, kBytesRowCapsuleName);
   if (!row) return nullptr;
+  std::vector<uint64_t> labels;
+  std::vector<float> scores;
   try {
-    // args retains all four capsules while the GIL is released.
+    if (labels_obj && (!scores_obj || !py_to_uint64_vector(labels_obj, &labels) ||
+                       !py_to_float_vector(scores_obj, &scores))) {
+      if (!PyErr_Occurred()) raise_value_error("Item candidate labels require scores");
+      return nullptr;
+    }
     const std::string owned_request(request);
     const auto result = call_without_gil([&]() {
-      return catalog->aggregate_filter(*index, *store, *row->bytes_row, owned_request);
+      return catalog->aggregate_filter(*index, *store, *row->bytes_row, owned_request,
+                                       labels_obj ? &labels : nullptr, &scores);
     });
     return PyUnicode_FromStringAndSize(result.data(), result.size());
-  } catch (const std::invalid_argument& exc) {
-    raise_value_error(exc.what());
-    return nullptr;
-  } catch (const std::exception& exc) {
-    raise_runtime_error(exc.what());
-    return nullptr;
-  }
-}
-
-PyObject* py_catalog_engine_search_items(PyObject*, PyObject* args) {
-  PyObject* catalog_capsule = nullptr;
-  PyObject* index_capsule = nullptr;
-  PyObject* store_capsule = nullptr;
-  PyObject* row_capsule = nullptr;
-  PyObject* query_obj = nullptr;
-  const char* request = nullptr;
-  if (!PyArg_ParseTuple(args, "OOOOOs", &catalog_capsule, &index_capsule,
-                        &store_capsule, &row_capsule, &query_obj, &request)) return nullptr;
-  auto* catalog = capsule_to_ptr<vdb::CatalogEngine>(catalog_capsule, kCatalogCapsuleName);
-  if (!catalog) return nullptr;
-  auto* index = capsule_to_ptr<vdb::IndexEngine>(index_capsule, kIndexCapsuleName);
-  if (!index) return nullptr;
-  auto* store = capsule_to_ptr<vdb::KVStore>(store_capsule, kStoreCapsuleName);
-  if (!store) return nullptr;
-  auto* row = capsule_to_ptr<BytesRowHandle>(row_capsule, kBytesRowCapsuleName);
-  if (!row) return nullptr;
-  vdb::SearchRequest query;
-  if (!parse_search_request(query_obj, &query)) return nullptr;
-  try {
-    const std::string owned_request(request);
-    const auto result = call_without_gil([&]() {
-      return catalog->search_items(*index, *store, *row->bytes_row,
-                                   std::move(query), owned_request);
-    });
-    if (!result) Py_RETURN_NONE;
-    return PyUnicode_FromStringAndSize(result->data(), result->size());
   } catch (const std::invalid_argument& exc) {
     raise_value_error(exc.what());
     return nullptr;
@@ -2124,9 +2097,7 @@ PyMethodDef kModuleMethods[] = {
     {"_catalog_engine_execute", py_catalog_engine_execute, METH_VARARGS,
      "Execute a scoped Catalog operation."},
     {"_catalog_engine_aggregate_filter", py_catalog_engine_aggregate_filter, METH_VARARGS,
-     "Aggregate all scalar-filtered Item members without Python materialization."},
-    {"_catalog_engine_search_items", py_catalog_engine_search_items, METH_VARARGS,
-     "Recall, project and group semantic Item candidates in the native engine."},
+     "Project and group Item members from a filter or recalled labels."},
     {"_new_schema", py_new_schema, METH_VARARGS, "Create a schema handle."},
     {"_schema_get_total_byte_length", py_schema_get_total_byte_length,
      METH_VARARGS, "Read total schema byte length."},

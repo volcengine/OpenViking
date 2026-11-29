@@ -1031,12 +1031,7 @@ class _SingleAccountBackend:
         query_vector: Optional[List[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
-        max_groups: int = 10,
-        aggregation: str = "max",
-        score_threshold: Optional[float] = None,
-        filter_only: bool = False,
-        keywords_query: Optional[str] = None,
-        keywords_args: Optional[Dict[str, Any]] = None,
+        **options: Any,
     ) -> Dict[str, Any]:
         self._validate_vector_dimension(query_vector)
         return await self._async_adapter.call(
@@ -1044,12 +1039,7 @@ class _SingleAccountBackend:
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
             filter=self._with_account_filter(filter),
-            max_groups=max_groups,
-            aggregation=aggregation,
-            score_threshold=score_threshold,
-            filter_only=filter_only,
-            keywords_query=keywords_query,
-            keywords_args=keywords_args,
+            **options,
         )
 
     @_backend_operation

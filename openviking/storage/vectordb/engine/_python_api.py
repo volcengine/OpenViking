@@ -601,7 +601,12 @@ def build_abi3_exports(backend: Any) -> dict[str, Any]:
             )
 
         def aggregate_filter(
-            self, index: IndexEngine, store: Any, row: BytesRow, request: dict[str, Any]
+            self,
+            index: IndexEngine,
+            store: Any,
+            row: BytesRow,
+            request: dict[str, Any],
+            matches: tuple[list[int], list[float]] | None = None,
         ) -> dict[str, Any]:
             aggregate = getattr(backend, "_catalog_engine_aggregate_filter", None)
             if aggregate is None:
@@ -613,29 +618,9 @@ def build_abi3_exports(backend: Any) -> dict[str, Any]:
                     store._handle,
                     row._handle,
                     json.dumps(request, ensure_ascii=False, allow_nan=False),
+                    *(matches or ()),
                 )
             )
-
-        def search_items(
-            self,
-            index: IndexEngine,
-            store: Any,
-            row: BytesRow,
-            query: SearchRequest,
-            request: dict[str, Any],
-        ) -> dict[str, Any] | None:
-            search = getattr(backend, "_catalog_engine_search_items", None)
-            if search is None:
-                raise NotImplementedError("Rebuild the local C++ engine for native Item search")
-            result = search(
-                self._handle,
-                index._handle,
-                store._handle,
-                row._handle,
-                query,
-                json.dumps(request, ensure_ascii=False, allow_nan=False),
-            )
-            return json.loads(result) if result is not None else None
 
     class _StoreBase:
         def __init__(self, handle: Any):

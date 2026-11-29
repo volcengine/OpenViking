@@ -757,6 +757,8 @@ async def find(
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
+    if search_as_item is None and min_score is None:
+        min_score = 0.35
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -780,7 +782,7 @@ async def find(
             "ctx": ctx,
             "target_uri": target_uri,
             "limit": limit,
-            "score_threshold": 0.35 if min_score is None else min_score,
+            "score_threshold": min_score,
             "level": level,
         }
         if tags or filter is not None:
@@ -792,9 +794,7 @@ async def find(
             ctx=ctx,
             target_uri=target_uri,
             limit=limit,
-            score_threshold=min_score
-            if search_as_item is not None
-            else (0.35 if min_score is None else min_score),
+            score_threshold=min_score,
             filter=context_filter,
             level=level,
             events_time_decay_protection=events_time_decay_protection,
@@ -905,11 +905,8 @@ async def search(
     context does not expose tag metadata.
     ``target_uri`` is only supported in list mode. ``read_content`` only expands
     stored content; use ``read`` explicitly to execute a Live Context node.
-    Pass ``search_as_item={}`` in list mode to return declared Item roots;
-    ``{"aggregation": "sum"}`` selects sum instead of the default max.
-    Item mode ignores session_id without loading it, skips planning and reranking,
-    and rejects read_content, event-time decay, and context mode. Root content is
-    read separately with read.
+    In list mode, ``search_as_item={}`` returns Item roots with max scores.
+    Item mode supports sum aggregation and skips session context and content reads.
     """
     try:
         validate_event_time_decay_request(events_time_decay_protection)
@@ -925,6 +922,8 @@ async def search(
     ctx = _get_ctx()
     if search_type == "keywords" and not query.strip():
         raise InvalidArgumentError("query must not be empty when search_type='keywords'")
+    if search_as_item is None and min_score is None:
+        min_score = 0.35
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -1039,9 +1038,7 @@ async def search(
         target_uri=target_uri,
         session=session,
         limit=limit,
-        score_threshold=min_score
-        if search_as_item is not None
-        else (0.35 if min_score is None else min_score),
+        score_threshold=min_score,
         filter=context_filter,
         context_types=[ContextType(value) for value in resolve_context_types(context_type)],
         level=level,

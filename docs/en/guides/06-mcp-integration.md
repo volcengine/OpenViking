@@ -179,17 +179,7 @@ user spaces, not a shortcut to yours. See
 
 > `processing_mode=vectors_only` skips the VLM semantic-understanding stage. It does not generate or refresh `.abstract.md` / `.overview.md`; it only vectorizes current non-hidden resource files, preserving any older semantic artifacts that already exist.
 
-### Item Search
-
-Both `find` and `search` accept `search_as_item: {}` and return declared objects only. Writes and experience extraction do not declare Items automatically. New Skill packages auto-declare on supporting backends; legacy ordinary packages are not backfilled.
-
-For example, pass an empty `query` for a filter-only lookup by Item attributes:
-
-```json
-{"name":"find","arguments":{"query":"","filter":{"op":"must","field":"item_attrs","conds":["kind=runbook"]},"search_as_item":{}}}
-```
-
-Both tools support semantic queries. Aggregation defaults to `max`; use `{"aggregation":"sum"}` for sum. Classified text results include root URIs, aggregate scores, and Item metadata; `limit` bounds total Items. Item mode ignores `session_id`, skips session/summary/content reads, and rejects `read_content`, event-time decay, and context mode. See the [full contract](../api/06-retrieval.md#item-search-preview).
+Opt in with `search_as_item: {}` on `find` or `search`. See [Item Search](../api/06-retrieval.md#item-search-preview).
 
 ### Using saved credentials from a skill
 

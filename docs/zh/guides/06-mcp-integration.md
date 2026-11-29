@@ -173,17 +173,7 @@ claude mcp add --transport http openviking \
 
 > `processing_mode=vectors_only` 会跳过 VLM 语义理解阶段，不生成或刷新 `.abstract.md` / `.overview.md`；它只向量化当前非隐藏资源文件，并保留已存在的旧语义产物。
 
-### Item Search
-
-`find` 和 `search` 都支持 `search_as_item: {}`，仅返回已声明的对象；`write`／经验提取不会自动声明 Item。新建 Skill 包在支持的后端上自动声明，历史普通包不自动补声明。
-
-例如，按 Item 属性做纯过滤检索，`query` 传空字符串：
-
-```json
-{"name":"find","arguments":{"query":"","filter":{"op":"must","field":"item_attrs","conds":["kind=runbook"]},"search_as_item":{}}}
-```
-
-两者均支持语义查询；默认取 `max`，需要求和时传 `{"aggregation":"sum"}`。结果沿用分类文本，包含根 URI、聚合分和 Item 元数据；`limit` 限制总 Item 数。Item 模式忽略 `session_id`，不加载会话、摘要或正文，且拒绝 `read_content`、事件时间衰减和 context 模式。完整约束见 [Item Search 协议](../api/06-retrieval.md#item-search-preview)。
+`find` 或 `search` 传入 `search_as_item: {}` 即可开启。见 [Item Search](../api/06-retrieval.md#item-search-preview)。
 
 ### 使用 skill 中引用的凭据
 

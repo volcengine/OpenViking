@@ -774,12 +774,10 @@ pub(super) async fn dispatch(
             before,
             level,
             context_type,
-            filter,
             tags,
             read_content,
             events_time_decay_protection,
-            search_as_item,
-            aggregation,
+            item,
         } => {
             handlers::handle_find(
                 query,
@@ -791,12 +789,10 @@ pub(super) async fn dispatch(
                 before,
                 level,
                 context_type,
-                filter,
                 tags,
                 read_content,
                 events_time_decay_protection,
-                search_as_item,
-                aggregation,
+                item,
                 ctx,
             )
             .await
@@ -814,12 +810,10 @@ pub(super) async fn dispatch(
             before,
             level,
             context_type,
-            filter,
             tags,
             read_content,
             events_time_decay_protection,
-            search_as_item,
-            aggregation,
+            item,
             args,
         } => {
             handlers::handle_search(
@@ -835,12 +829,10 @@ pub(super) async fn dispatch(
                 before,
                 level,
                 context_type,
-                filter,
                 tags,
                 read_content,
                 events_time_decay_protection,
-                search_as_item,
-                aggregation,
+                item,
                 args,
                 ctx,
             )

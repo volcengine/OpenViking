@@ -29,21 +29,8 @@ class ICollection(ABC):
         """
         raise NotImplementedError("Catalog is not supported by this collection")
 
-    def search_item_groups(
-        self,
-        index_name: str,
-        *,
-        dense_vector: Optional[List[float]] = None,
-        sparse_vector: Optional[Dict[str, float]] = None,
-        filters: Optional[Dict[str, Any]] = None,
-        max_groups: int = 10,
-        aggregation: str = "max",
-        score_threshold: Optional[float] = None,
-        filter_only: bool = False,
-        keywords_query: Optional[str] = None,
-        keywords_args: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        raise NotImplementedError("Item grouping is not supported by this collection")
+    def search_item_groups(self, index_name: str, **options: Any) -> Dict[str, Any]:
+        raise NotImplementedError("This collection does not support Item search")
 
     @abstractmethod
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):

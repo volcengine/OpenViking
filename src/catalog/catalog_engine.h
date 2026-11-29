@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0
 #pragma once
 
+#include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
+#include <vector>
 
 namespace vectordb {
 
 class IndexEngine;
 class KVStore;
 class BytesRow;
-struct SearchRequest;
 
 // Collection-owned explicit declarations; effective values are resolved in C++.
 class CatalogEngine {
@@ -21,13 +21,9 @@ class CatalogEngine {
   std::string execute(const std::string& request_json);
   // Caller holds a collection Store/index snapshot for the duration of this scan.
   std::string aggregate_filter(IndexEngine& index, KVStore& candidates,
-                                const BytesRow& row,
-                                const std::string& request_json);
-  // Returns no result if the account's Catalog revision changed during recall.
-  std::optional<std::string> search_items(IndexEngine& index, KVStore& candidates,
-                                          const BytesRow& row, SearchRequest query,
-                                          const std::string& request_json);
-
+                               const BytesRow& row, const std::string& request_json,
+                               const std::vector<uint64_t>* labels = nullptr,
+                               const std::vector<float>* scores = nullptr);
  private:
   class Impl;
   std::unique_ptr<Impl> impl_;

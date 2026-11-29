@@ -3,12 +3,14 @@
 #include "catalog/catalog_engine.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <set>
+#include <string_view>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -27,12 +29,9 @@ class CatalogEngine::Impl {
   explicit Impl(const std::string& path);
   std::string execute(const std::string& request_json);
   std::string aggregate_filter(IndexEngine& index, KVStore& candidates,
-                               const BytesRow& row,
-                               const std::string& request_json);
-  std::optional<std::string> search_items(IndexEngine& index, KVStore& candidates,
-                                          const BytesRow& row, SearchRequest query,
-                                          const std::string& request_json);
-
+                               const BytesRow& row, const std::string& request_json,
+                               const std::vector<uint64_t>* labels,
+                               const std::vector<float>* scores);
  private:
   struct Candidate {
     std::string label;
@@ -90,15 +89,10 @@ std::string CatalogEngine::execute(const std::string& request_json) {
 }
 
 std::string CatalogEngine::aggregate_filter(IndexEngine& index, KVStore& candidates,
-                                            const BytesRow& row,
-                                            const std::string& request_json) {
-  return impl_->aggregate_filter(index, candidates, row, request_json);
-}
-
-std::optional<std::string> CatalogEngine::search_items(
-    IndexEngine& index, KVStore& candidates, const BytesRow& row,
-    SearchRequest query, const std::string& request_json) {
-  return impl_->search_items(index, candidates, row, std::move(query), request_json);
+                                            const BytesRow& row, const std::string& request_json,
+                                            const std::vector<uint64_t>* labels,
+                                            const std::vector<float>* scores) {
+  return impl_->aggregate_filter(index, candidates, row, request_json, labels, scores);
 }
 
 namespace {
@@ -183,13 +177,28 @@ bool in_tree(const std::string& uri, const std::string& root) {
           uri[root.size()] == '/');
 }
 
+JsonValue json_text(std::string_view value, JsonAllocator& allocator) {
+  return JsonValue(value.data(), static_cast<rapidjson::SizeType>(value.size()), allocator);
+}
+
+template <class Strings>
+JsonValue json_strings(const Strings& values, JsonAllocator& allocator) {
+  JsonValue array(rapidjson::kArrayType);
+  for (const auto& value : values) array.PushBack(json_text(value, allocator), allocator);
+  return array;
+}
+
 void put_string(JsonValue& obj, const char* name, const std::string& value,
                 JsonAllocator& allocator) {
-  JsonValue k(name, allocator);
-  JsonValue v(value.c_str(), static_cast<rapidjson::SizeType>(value.size()),
-              allocator);
   if (obj.HasMember(name)) obj.RemoveMember(name);
-  obj.AddMember(k, v, allocator);
+  obj.AddMember(JsonValue(name, allocator), json_text(value, allocator), allocator);
+}
+
+JsonValue logical(const char* op, JsonValue clauses, JsonAllocator& allocator) {
+  JsonValue result(rapidjson::kObjectType);
+  result.AddMember("op", JsonValue(op, allocator), allocator);
+  result.AddMember("conds", clauses, allocator);
+  return result;
 }
 
 std::vector<std::string> read_item_attrs(const JsonValue& attrs) {
@@ -254,11 +263,7 @@ JsonValue path_filter(const char* op, JsonValue paths,
 
 JsonValue path_filter(const char* op, const std::string& uri,
                       JsonAllocator& allocator) {
-  JsonValue paths(rapidjson::kArrayType);
-  paths.PushBack(JsonValue(uri.data(),
-                           static_cast<rapidjson::SizeType>(uri.size()), allocator),
-                 allocator);
-  return path_filter(op, std::move(paths), allocator);
+  return path_filter(op, json_strings(std::array{uri}, allocator), allocator);
 }
 
 }  // namespace
@@ -440,19 +445,13 @@ JsonValue CatalogEngine::Impl::compile_filter(const std::string& scope,
     if (branch_conds.Size() == 1) {
       branches.PushBack(branch_conds[0], allocator);
     } else {
-      JsonValue branch(rapidjson::kObjectType);
-      branch.AddMember("op", "and", allocator);
-      branch.AddMember("conds", branch_conds, allocator);
-      branches.PushBack(branch, allocator);
+      branches.PushBack(logical("and", std::move(branch_conds), allocator), allocator);
     }
   }
   if (branches.Empty()) return impossible_filter(allocator);
   if (branches.Size() == 1) return JsonValue(branches[0], allocator);
 
-  out.SetObject();
-  out.AddMember("op", "or", allocator);
-  out.AddMember("conds", branches, allocator);
-  return out;
+  return logical("or", std::move(branches), allocator);
 }
 
 JsonValue CatalogEngine::Impl::compile_item_filter(
@@ -467,13 +466,8 @@ JsonValue CatalogEngine::Impl::compile_item_filter(
     // An ancestor's path already covers this subtree in either inheritance mode.
     if (!resolve_item(scope, parent(uri))) {
       // Direct collection writes can keep the URI scheme in the path index.
-      const auto qualified_uri = "viking:/" + uri;
-      for (const auto* path : {&uri, &qualified_uri}) {
-        roots.PushBack(JsonValue(path->data(),
-                                 static_cast<rapidjson::SizeType>(path->size()),
-                                 allocator),
-                       allocator);
-      }
+      roots.PushBack(json_text(uri, allocator), allocator);
+      roots.PushBack(json_text("viking:/" + uri, allocator), allocator);
     }
   }
   auto membership = roots.Empty() ? impossible_filter(allocator)
@@ -486,9 +480,7 @@ JsonValue CatalogEngine::Impl::compile_item_filter(
   if (!predicate.ObjectEmpty()) {
     JsonValue clauses(rapidjson::kArrayType);
     clauses.PushBack(predicate, allocator).PushBack(membership, allocator);
-    membership.SetObject();
-    membership.AddMember("op", "and", allocator);
-    membership.AddMember("conds", clauses, allocator);
+    membership = logical("and", std::move(clauses), allocator);
   }
   predicate = std::move(membership);
   return compiled;
@@ -589,38 +581,23 @@ void CatalogEngine::Impl::group_candidates(
     output.AddMember("entity_score", group.score, allocator);
     const auto& item = declarations_.at(uuid_roots_.at(key(scope, group.uuid)));
     put_string(output, "entity_uri", item.root_uri, allocator);
-    JsonValue attrs(rapidjson::kArrayType);
-    for (const auto& attr : item.item_attrs) {
-      attrs.PushBack(JsonValue(attr.c_str(), allocator), allocator);
-    }
-    output.AddMember("entity_attrs", attrs, allocator);
+    output.AddMember("entity_attrs", json_strings(item.item_attrs, allocator), allocator);
     const auto count = group.count;
     const bool truncated = count > group.members.size();
     output.AddMember("candidate_members_count", count, allocator);
     output.AddMember("candidate_members_truncated", truncated, allocator);
     JsonValue labels(rapidjson::kArrayType);
     JsonValue uris(rapidjson::kArrayType);
-    for (size_t i = 0; i < group.members.size() && i < static_cast<size_t>(max_members); ++i) {
-      const auto& member = group.members[i];
-      labels.PushBack(JsonValue(member.label.c_str(),
-                                static_cast<rapidjson::SizeType>(member.label.size()),
-                                allocator),
-                      allocator);
-      uris.PushBack(JsonValue(member.uri.c_str(),
-                              static_cast<rapidjson::SizeType>(member.uri.size()),
-                              allocator),
-                    allocator);
+    for (const auto& member : group.members) {
+      labels.PushBack(json_text(member.label, allocator), allocator);
+      uris.PushBack(json_text(member.uri, allocator), allocator);
     }
     output.AddMember("candidate_members", labels, allocator);
     output.AddMember("candidate_members_uri", uris, allocator);
     output_groups.PushBack(output, allocator);
   }
   result.AddMember("group_field", "item_uuids", allocator);
-  result.AddMember("aggregation",
-                   JsonValue(aggregation.c_str(),
-                             static_cast<rapidjson::SizeType>(aggregation.size()),
-                             allocator),
-                   allocator);
+  put_string(result, "aggregation", aggregation, allocator);
   result.AddMember("group_count", static_cast<uint64_t>(group_count), allocator);
   result.AddMember("groups_truncated",
                    group_count > static_cast<size_t>(max_groups), allocator);
@@ -654,146 +631,71 @@ std::optional<CatalogEngine::Impl::Candidate> CatalogEngine::Impl::project_candi
   return Candidate{std::move(label), canonical(required_string(fields, "uri")), score};
 }
 
-std::optional<std::string> CatalogEngine::Impl::search_items(
-    IndexEngine& index, KVStore& candidates, const BytesRow& row,
-    SearchRequest query, const std::string& request_json) {
-  const auto req = parse(request_json);
-  const auto scope = required_string(req, "scope");
-  const auto table = required_string(req, "candidate_table");
-  const auto primary_key = required_string(req, "primary_key");
-  const auto filter = parse(query.dsl);
-
-  JsonDoc compiled(rapidjson::kObjectType);
-  std::string revision;
-  {
-    std::lock_guard<std::mutex> guard(mutex_);
-    auto effective = compile_item_filter(scope, filter, compiled.GetAllocator());
-    compiled.CopyFrom(effective, compiled.GetAllocator());
-    revision = identity_revision(scope);
-  }
-
-  auto& allocator = compiled.GetAllocator();
-  JsonValue count_filter(rapidjson::kObjectType);
-  count_filter.AddMember("filter", JsonValue(
-      compiled.HasMember("filter") ? compiled["filter"] : compiled, allocator),
-      allocator);
-  JsonValue sorter(rapidjson::kObjectType);
-  sorter.AddMember("op", "count", allocator);
-  count_filter.AddMember("sorter", sorter, allocator);
-  SearchRequest count_query;
-  count_query.topk = 1;
-  count_query.dsl = encode(count_filter);
-  JsonDoc counts;
-  const auto count_response = index.search(count_query);
-  counts.Parse(count_response.extra_json.c_str(), count_response.extra_json.size());
-  if (!counts.IsObject() || !counts.HasMember("__total_count__") ||
-      !counts["__total_count__"].IsUint()) {
-    throw std::invalid_argument("Native index could not count eligible Item members");
-  }
-
-  SearchResult recalled;
-  query.topk = counts["__total_count__"].GetUint();
-  if (query.topk != 0) {
-    query.dsl = encode(compiled);
-    recalled = index.search(query);
-  }
-  if (recalled.labels.size() != recalled.scores.size()) {
-    throw std::runtime_error("Native Item candidate labels and scores differ in size");
-  }
-
-  const auto limit = std::min(recalled.labels.size(), static_cast<size_t>(query.topk));
-  std::vector<Candidate> projected;
-  projected.reserve(limit);
-  std::vector<std::string> keys;
-  keys.reserve(kItemCandidateBatchSize);
-  for (size_t start = 0; start < limit; start += kItemCandidateBatchSize) {
-    const auto end = std::min(limit, start + kItemCandidateBatchSize);
-    keys.clear();
-    for (size_t i = start; i < end; ++i) {
-      keys.push_back(table + std::to_string(recalled.labels[i]));
-    }
-    const auto records = candidates.get_data(keys);
-    if (records.size() != keys.size()) {
-      throw std::runtime_error("Incomplete Item candidate batch");
-    }
-    for (size_t i = 0; i < records.size(); ++i) {
-      if (records[i].empty()) continue;
-      const auto fields_value = row.deserialize_field(records[i], "fields");
-      const auto* encoded = std::get_if<std::string>(&fields_value);
-      if (!encoded) continue;
-      JsonDoc fields;
-      fields.Parse(encoded->data(), encoded->size());
-      if (fields.HasParseError() || !fields.IsObject()) continue;
-      if (auto candidate = project_candidate(fields, primary_key, recalled.scores[start + i])) {
-        projected.push_back(std::move(*candidate));
-      }
-    }
-  }
-
-  JsonDoc result(rapidjson::kObjectType);
-  {
-    // Index and Store reads above do not hold the Catalog lock.
-    std::lock_guard<std::mutex> guard(mutex_);
-    if (identity_revision(scope) != revision) return std::nullopt;
-    group_candidates(req, scope, result, [&](const CandidateConsumer& consume) {
-      for (const auto& candidate : projected) consume(candidate);
-    });
-  }
-  put_string(result, "revision", revision, result.GetAllocator());
-  return encode(result);
-}
-
 std::string CatalogEngine::Impl::aggregate_filter(
     IndexEngine& index, KVStore& candidates, const BytesRow& row,
-    const std::string& request_json) {
+    const std::string& request_json, const std::vector<uint64_t>* labels,
+    const std::vector<float>* scores) {
   const auto req = parse(request_json);
   const auto scope = required_string(req, "scope");
   const auto table = required_string(req, "candidate_table");
   const auto primary_key = required_string(req, "primary_key");
-  if (!req.HasMember("filter")) {
-    throw std::invalid_argument("Catalog requires filter");
-  }
   std::lock_guard<std::mutex> guard(mutex_);
   JsonDoc result(rapidjson::kObjectType);
   auto& allocator = result.GetAllocator();
-  JsonDoc dsl(rapidjson::kObjectType);
-  auto compiled = compile_item_filter(scope, req["filter"], dsl.GetAllocator());
-  if (compiled.HasMember("filter")) {
-    dsl.CopyFrom(compiled, dsl.GetAllocator());
-  } else {
-    dsl.AddMember("filter", compiled, dsl.GetAllocator());
-  }
-  const auto filter_dsl = encode(dsl);
   group_candidates(req, scope, result, [&](const CandidateConsumer& consume) {
-    // Only one bounded batch of stored records is decoded at a time. Dense
-    // vectors remain encoded, and no per-member data crosses the Python ABI.
     std::vector<std::string> keys;
     keys.reserve(kItemCandidateBatchSize);
+    size_t batch_offset = 0;
     const auto flush = [&]() {
       if (keys.empty()) return;
       const auto records = candidates.get_data(keys);
       if (records.size() != keys.size()) {
         throw std::runtime_error("Incomplete Item candidate batch");
       }
-      for (const auto& record : records) {
+      for (size_t i = 0; i < records.size(); ++i) {
+        const auto& record = records[i];
         if (record.empty()) {
+          if (labels) continue;
           throw std::runtime_error("Item candidate missing from Store snapshot");
         }
         const auto fields_value = row.deserialize_field(record, "fields");
-        if (!std::holds_alternative<std::string>(fields_value)) {
+        const auto* encoded = std::get_if<std::string>(&fields_value);
+        if (!encoded) {
+          if (labels) continue;
           throw std::runtime_error("Item candidate fields must be JSON text");
         }
-        const auto fields = parse(std::get<std::string>(fields_value));
-        if (auto candidate = project_candidate(fields, primary_key, 0.0)) {
+        JsonDoc fields;
+        fields.Parse(encoded->data(), encoded->size());
+        if (fields.HasParseError() || !fields.IsObject()) {
+          if (labels) continue;
+          throw std::invalid_argument("Catalog expects a JSON object");
+        }
+        const auto score = labels ? (*scores)[batch_offset + i] : 0.0;
+        if (auto candidate = project_candidate(fields, primary_key, score)) {
           consume(*candidate);
         }
       }
+      batch_offset += keys.size();
       keys.clear();
     };
-    index.visit_filtered_labels(filter_dsl, [&](uint64_t label) {
+    const auto add = [&](uint64_t label) {
       keys.push_back(table + std::to_string(label));
       if (keys.size() == kItemCandidateBatchSize) flush();
-    });
+    };
+    if (labels) {
+      if (!scores || labels->size() != scores->size()) {
+        throw std::invalid_argument("Item candidate labels and scores differ in size");
+      }
+      for (const auto label : *labels) add(label);
+    } else {
+      if (!req.HasMember("filter")) throw std::invalid_argument("Catalog requires filter");
+      JsonDoc dsl(rapidjson::kObjectType);
+      auto filter = compile_item_filter(scope, req["filter"], dsl.GetAllocator());
+      if (!filter.HasMember("filter")) {
+        dsl.AddMember("filter", filter, dsl.GetAllocator());
+      }
+      index.visit_filtered_labels(encode(dsl.ObjectEmpty() ? filter : dsl), add);
+    }
     flush();
   });
   put_string(result, "revision", identity_revision(scope), allocator);
@@ -895,14 +797,8 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
     const auto& item = declarations_.at(item_key);
     put_string(result, "uri", uri, allocator);
     put_string(result, "item_uuid", item.item_uuid, allocator);
-    JsonValue ids(rapidjson::kArrayType);
-    ids.PushBack(JsonValue(item.item_uuid.c_str(), allocator), allocator);
-    result.AddMember("item_uuids", ids, allocator);
-    JsonValue encoded_attrs(rapidjson::kArrayType);
-    for (const auto& value : item.item_attrs) {
-      encoded_attrs.PushBack(JsonValue(value.c_str(), allocator), allocator);
-    }
-    result.AddMember("item_attrs", encoded_attrs, allocator);
+    result.AddMember("item_uuids", json_strings(std::array{item.item_uuid}, allocator), allocator);
+    result.AddMember("item_attrs", json_strings(item.item_attrs, allocator), allocator);
   } else if (op == "resolve") {
     if (!req.HasMember("uris") || !req["uris"].IsArray()) {
       throw std::invalid_argument("Catalog resolve requires uris");
@@ -964,9 +860,7 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
     const auto prefix = key(scope, "/");
     std::vector<std::string> source_keys;
     std::map<std::string, std::string> updates;
-    JsonValue source_nodes(rapidjson::kArrayType);
-    JsonValue target_nodes(rapidjson::kArrayType);
-    JsonValue created_target_uris(rapidjson::kArrayType);
+    JsonValue previous(rapidjson::kObjectType);
     for (auto it = declarations_.lower_bound(prefix);
          it != declarations_.end() && it->first.rfind(prefix, 0) == 0; ++it) {
       const auto& uri = it->second.root_uri;
@@ -975,18 +869,12 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       const auto moved_uri = to_uri + suffix;
       const auto moved_key = key(scope, moved_uri);
       auto declaration = parse(it->second.payload);
-      source_nodes.PushBack(JsonValue(declaration, allocator), allocator);
+      previous.AddMember(json_text(uri, allocator), JsonValue(declaration, allocator), allocator);
       const auto existing = declarations_.find(moved_key);
-      if (existing != declarations_.end()) {
-        const auto target = parse(existing->second.payload);
-        target_nodes.PushBack(JsonValue(target, allocator), allocator);
-      } else {
-        created_target_uris.PushBack(
-            JsonValue(moved_uri.c_str(),
-                      static_cast<rapidjson::SizeType>(moved_uri.size()),
-                      allocator),
-            allocator);
-      }
+      auto target = existing == declarations_.end()
+                        ? JsonValue()
+                        : JsonValue(parse(existing->second.payload), allocator);
+      previous.AddMember(json_text(moved_uri, allocator), target, allocator);
       put_string(declaration, "uri", moved_uri, declaration.GetAllocator());
       source_keys.push_back(it->first);
       updates[moved_key] = encode(declaration);
@@ -1000,9 +888,7 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       JsonValue undo(rapidjson::kObjectType);
       put_string(undo, "from_uri", from_uri, allocator);
       put_string(undo, "to_uri", to_uri, allocator);
-      undo.AddMember("source_nodes", source_nodes, allocator);
-      undo.AddMember("target_nodes", target_nodes, allocator);
-      undo.AddMember("created_target_uris", created_target_uris, allocator);
+      undo.AddMember("previous", previous, allocator);
       result.AddMember("undo", undo, allocator);
     }
   } else if (op == "restore_move") {
@@ -1017,43 +903,27 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       throw std::invalid_argument(
           "Catalog restore source and target subtrees must not overlap");
     }
-    if (!undo.HasMember("source_nodes") || !undo["source_nodes"].IsArray() ||
-        !undo.HasMember("target_nodes") || !undo["target_nodes"].IsArray() ||
-        !undo.HasMember("created_target_uris") ||
-        !undo["created_target_uris"].IsArray()) {
+    if (!undo.HasMember("previous") || !undo["previous"].IsObject()) {
       throw std::invalid_argument("Catalog restore_move undo is invalid");
     }
 
     std::map<std::string, std::string> updates;
-    const auto restore_declarations = [&](const JsonValue& snapshots,
-                                          const std::string& root) {
-      for (const auto& snapshot : snapshots.GetArray()) {
-        const auto uri = canonical(required_string(snapshot, "uri"));
-        if (!in_tree(uri, root)) {
-          throw std::invalid_argument(
-              "Catalog restore declaration is outside its subtree");
-        }
-        required_item_uuid(snapshot);
-        if (snapshot.HasMember("item_attrs")) read_item_attrs(snapshot["item_attrs"]);
-        updates[key(scope, uri)] = encode(snapshot);
-      }
-    };
-    restore_declarations(undo["source_nodes"], from_uri);
-    restore_declarations(undo["target_nodes"], to_uri);
-
     std::vector<std::string> deletes;
-    for (const auto& value : undo["created_target_uris"].GetArray()) {
-      if (!value.IsString()) {
-        throw std::invalid_argument(
-            "Catalog restore target URIs must be strings");
+    for (const auto& entry : undo["previous"].GetObject()) {
+      const auto uri = canonical(std::string(entry.name.GetString(), entry.name.GetStringLength()));
+      if (!in_tree(uri, to_uri) && (entry.value.IsNull() || !in_tree(uri, from_uri))) {
+        throw std::invalid_argument("Catalog restore declaration is outside its subtree");
       }
-      const auto uri = canonical(
-          std::string(value.GetString(), value.GetStringLength()));
-      if (!in_tree(uri, to_uri)) {
-        throw std::invalid_argument(
-            "Catalog restore target is outside its subtree");
+      if (entry.value.IsNull()) {
+        deletes.push_back(key(scope, uri));
+      } else {
+        if (canonical(required_string(entry.value, "uri")) != uri) {
+          throw std::invalid_argument("Catalog restore declaration URI mismatch");
+        }
+        required_item_uuid(entry.value);
+        if (entry.value.HasMember("item_attrs")) read_item_attrs(entry.value["item_attrs"]);
+        updates[key(scope, uri)] = encode(entry.value);
       }
-      deletes.push_back(key(scope, uri));
     }
     // Restore saved declarations and remove move-created targets in one store
     // transaction before advancing the account revision.

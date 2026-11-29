@@ -16,6 +16,7 @@ from weakref import WeakValueDictionary
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
+from openviking.storage.expr import required_account_ids
 from openviking.storage.vectordb.collection.collection import Collection, ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
@@ -26,7 +27,7 @@ from openviking.storage.vectordb.collection.result import (
     UpsertDataResult,
 )
 from openviking.storage.vectordb.index.index import IIndex
-from openviking.storage.vectordb.index.local_index import LocalIndex, PersistentIndex, VolatileIndex
+from openviking.storage.vectordb.index.local_index import PersistentIndex, VolatileIndex
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
@@ -395,27 +396,10 @@ class LocalCollection(ICollection):
 
     @staticmethod
     def _catalog_scope(filters: Optional[Dict[str, Any]]) -> Optional[str]:
-        """Read only mandatory account predicates; never infer scope from an OR."""
         if not filters:
             return None
-        if "filter" in filters:
-            return LocalCollection._catalog_scope(filters["filter"])
-        if filters.get("op") == "and":
-            scopes = {
-                scope
-                for child in filters.get("conds", [])
-                if (scope := LocalCollection._catalog_scope(child)) is not None
-            }
-            if len(scopes) == 1:
-                return scopes.pop()
-        if (
-            filters.get("op") == "must"
-            and filters.get("field") == "account_id"
-            and len(filters.get("conds", [])) == 1
-            and isinstance(filters["conds"][0], str)
-        ):
-            return filters["conds"][0]
-        return None
+        scopes = required_account_ids(filters.get("filter", filters))
+        return scopes.pop() if len(scopes) == 1 else None
 
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
         meta_data: Dict[str, Any] = {}
@@ -663,8 +647,6 @@ class LocalCollection(ICollection):
         output_fields: Optional[List[str]] = None,
         advance: Optional[Dict[str, Any]] = None,
         return_detail_info: bool = False,
-        *,
-        item_members_only: bool = False,
     ) -> SearchResult:
         time_decay = (advance or {}).get("time_decay")
         if advance is not None and (
@@ -672,32 +654,9 @@ class LocalCollection(ICollection):
         ):
             raise NotImplementedError("Local advanced ranking supports time_decay only")
         search_result = SearchResult()
-        if item_members_only and self._catalog is not None:
-            catalog_scope = self._catalog_scope(filters)
-            if catalog_scope:
-                compiled = self.catalog_execute(
-                    {
-                        "op": "compile_item_filter",
-                        "scope": catalog_scope,
-                        "filter": filters or {},
-                    }
-                )
-                filters = compiled["filter"]
-                search_result.catalog_revision = compiled.get("revision")
         index = self.indexes.get(index_name)
         if not index:
             return search_result
-
-        if item_members_only:
-            # Use the filtered index population as the recall budget so the
-            # Item group limit cannot change which members contribute to sum.
-            predicate = (filters or {}).get("filter", filters)
-            counts = index.aggregate({"filter": predicate, "sorter": {"op": "count"}})
-            limit = counts.get(AggregateKeys.TOTAL_COUNT_INTERNAL.value)
-            if limit is None:
-                raise ValueError("Native index could not count eligible Item members")
-            if limit == 0:
-                return search_result
 
         sparse_raw_terms = []
         sparse_values = []
@@ -850,80 +809,62 @@ class LocalCollection(ICollection):
         scope = self._catalog_scope(filters)
         if scope is None:
             raise ValueError("Item grouping requires a mandatory account scope")
-        request: Dict[str, Any] = {
-            "op": "group_candidates",
+        request = {
             "scope": scope,
+            "filter": filters or {},
             "aggregation": aggregation,
             "max_groups": max_groups,
+            "candidate_table": StoreManager.CandsTable,
+            "primary_key": self.meta.primary_key,
         }
         if score_threshold is not None:
             request["score_threshold"] = score_threshold
         with self._catalog_lock:
             catalog = self._open_catalog()
-        native_request = {
-            **request,
-            "candidate_table": StoreManager.CandsTable,
-            "primary_key": self.meta.primary_key,
-        }
         barrier = self._index_mutation_barrier
         for _ in range(3):
             snapshot = barrier.item_snapshot(scope, wait_for_writes=filter_only)
             index = self.indexes.get(index_name)
-            if filter_only:
-                if not index:
-                    return {
-                        "group_field": "item_uuids",
-                        "aggregation": aggregation,
-                        "group_count": 0,
-                        "groups_truncated": False,
-                        "groups": [],
-                    }
-                if not self.store_mgr:
-                    raise RuntimeError("Store manager is not initialized")
-                try:
-                    grouped = index.aggregate_items(
-                        catalog,
-                        self.store_mgr.storage,
-                        {**native_request, "filter": filters or {}},
+            if index is None:
+                return {
+                    "group_field": "item_uuids",
+                    "aggregation": aggregation,
+                    "group_count": 0,
+                    "groups_truncated": False,
+                    "groups": [],
+                }
+            if not self.store_mgr:
+                raise RuntimeError("Store manager is not initialized")
+
+            options = {}
+            revision = None
+            if not filter_only:
+                compiled = self.catalog_execute({"op": "compile_item_filter", **request})
+                predicate = compiled["filter"]
+                counts = index.aggregate(
+                    {"filter": predicate.get("filter", predicate), "sorter": {"op": "count"}}
+                )
+                limit = counts.get(AggregateKeys.TOTAL_COUNT_INTERNAL.value)
+                if limit is None:
+                    raise ValueError("Native index could not count eligible Item members")
+                sparse = sparse_vector or {}
+                options["matches"] = (
+                    index.search(
+                        dense_vector or [], limit, predicate, list(sparse), list(sparse.values())
                     )
-                except RuntimeError:
-                    if barrier.is_item_snapshot_current(snapshot):
-                        raise
-                    continue
-            elif isinstance(index, LocalIndex) and index.dense_search is None:
-                if not self.store_mgr:
-                    raise RuntimeError("Store manager is not initialized")
-                grouped = index.search_items(
-                    catalog,
-                    self.store_mgr.storage,
-                    native_request,
-                    dense_vector,
-                    sparse_vector,
-                    filters,
+                    if limit
+                    else ([], [])
                 )
-            else:
-                # Preserve external dense-index routing, including cuVS fallback.
-                recalled = self.search_by_vector(
-                    index_name=index_name,
-                    dense_vector=dense_vector,
-                    sparse_vector=sparse_vector,
-                    filters=filters,
-                    output_fields=["uri"],
-                    item_members_only=True,
-                )
-                request["candidates"] = [
-                    {
-                        "label": str(item.id),
-                        "uri": item.fields["uri"],
-                        "score": float(item.score or 0.0),
-                    }
-                    for item in recalled.data
-                    if item.fields and item.fields.get("uri")
-                ]
-                grouped = self.catalog_execute(request)
-                if grouped.get("revision") != recalled.catalog_revision:
-                    continue
-            if grouped is not None and barrier.is_item_snapshot_current(snapshot):
+                revision = compiled["revision"]
+            try:
+                grouped = index.aggregate_items(catalog, self.store_mgr.storage, request, **options)
+            except RuntimeError:
+                if barrier.is_item_snapshot_current(snapshot):
+                    raise
+                continue
+            if (
+                revision is None or grouped["revision"] == revision
+            ) and barrier.is_item_snapshot_current(snapshot):
                 return grouped
         raise RuntimeError("Collection changed repeatedly during Item recall; retry the request")
 

@@ -7,8 +7,15 @@ from __future__ import annotations
 import uuid
 from typing import Any, Mapping
 
+from openviking.core.namespace_policy import is_system_uri
 from openviking.storage.acl import AclAction
-from openviking_cli.exceptions import InvalidArgumentError, NotInitializedError, OpenVikingError
+from openviking_cli.exceptions import (
+    FailedPreconditionError,
+    InvalidArgumentError,
+    NotInitializedError,
+    OpenVikingError,
+    UnimplementedError,
+)
 
 ITEM_ATTRS_OMITTED = object()
 
@@ -76,8 +83,6 @@ async def declare_item(
     if not as_item:
         return None
 
-    from openviking.core.namespace_policy import is_system_uri
-
     if is_system_uri(uri):
         raise InvalidArgumentError("Item declarations are not supported for the system namespace")
     await fs._ensure_access(uri, ctx, action=AclAction.WRITE)
@@ -131,8 +136,6 @@ async def validate_resource_item_update(
     build_index: bool = True,
 ) -> None:
     """Check a replacement before committing bytes under its resource lease."""
-    from openviking_cli.exceptions import UnimplementedError
-
     attrs = validate_item_declaration(as_item, item_attrs, is_dir=is_dir)
     execute = getattr(storage, "catalog_execute", None)
     if execute is None:
@@ -157,8 +160,6 @@ async def validate_resource_item_update(
 
 async def require_existing_item_root(storage, uri: str, ctx) -> None:
     """Allow an existing Item retry, without promoting an ordinary resource."""
-    from openviking_cli.exceptions import FailedPreconditionError, UnimplementedError
-
     execute = getattr(storage, "catalog_execute", None)
     if execute is None:
         raise UnimplementedError("Item declarations require Catalog support")
@@ -174,46 +175,33 @@ async def require_existing_item_root(storage, uri: str, ctx) -> None:
     )
 
 
-async def delete_catalog_subtree(fs, uri: str, ctx) -> None:
-    from openviking.core.namespace_policy import is_system_uri
-    from openviking_cli.exceptions import UnimplementedError
+async def _catalog_lifecycle(fs, request: dict[str, Any], ctx) -> dict[str, Any]:
+    execute = getattr(fs._get_vector_store(), "catalog_execute", None)
+    if execute is not None:
+        try:
+            return await execute(request, ctx=ctx)
+        except UnimplementedError:
+            pass
+    return {}
 
-    if is_system_uri(uri):
-        return
-    storage = fs._get_vector_store()
-    execute = getattr(storage, "catalog_execute", None)
-    if execute is None:
-        return
-    try:
-        await execute({"op": "delete_subtree", "uri": uri}, ctx=ctx)
-    except UnimplementedError:
-        return
+
+async def delete_catalog_subtree(fs, uri: str, ctx) -> None:
+    if not is_system_uri(uri):
+        await _catalog_lifecycle(fs, {"op": "delete_subtree", "uri": uri}, ctx)
 
 
 async def move_catalog_subtree(fs, from_uri: str, to_uri: str, ctx) -> dict[str, Any] | None:
-    """Move Item declarations and return an opaque token for exact rollback."""
-    from openviking.core.namespace_policy import is_system_uri
-    from openviking_cli.exceptions import UnimplementedError
-
     if is_system_uri(from_uri) or is_system_uri(to_uri):
         return None
-    storage = fs._get_vector_store()
-    execute = getattr(storage, "catalog_execute", None)
-    if execute is None:
+    result = await _catalog_lifecycle(
+        fs, {"op": "move_subtree", "from_uri": from_uri, "to_uri": to_uri}, ctx
+    )
+    if not result.get("moved_nodes"):
         return None
-    try:
-        result = await execute(
-            {"op": "move_subtree", "from_uri": from_uri, "to_uri": to_uri},
-            ctx=ctx,
-        )
-        if not result.get("moved_nodes", 0):
-            return None
-        undo = result.get("undo")
-        if not isinstance(undo, dict):
-            raise RuntimeError("Catalog move did not return rollback state")
-        return undo
-    except UnimplementedError:
-        return None
+    undo = result.get("undo")
+    if not isinstance(undo, dict):
+        raise RuntimeError("Catalog move did not return rollback state")
+    return undo
 
 
 async def restore_catalog_move(fs, undo: dict[str, Any], ctx) -> None:

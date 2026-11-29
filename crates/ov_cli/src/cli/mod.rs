@@ -29,6 +29,43 @@ pub(crate) use upload::{UploadCliOptions, legacy_upload_option_error};
 use crate::output::OutputFormat;
 use clap::{ArgAction, Parser, Subcommand};
 
+#[derive(clap::Args, Debug, Default)]
+pub(crate) struct ItemSearchArgs {
+    /// Metadata filter as JSON; Item attributes use field=item_attrs
+    #[arg(
+        long,
+        value_name = "json",
+        value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s),
+        help_heading = "Advanced options"
+    )]
+    pub(crate) filter: Option<serde_json::Value>,
+    /// Group matching chunks by their declared Item root
+    #[arg(
+        long = "search-as-item",
+        conflicts_with_all = ["read_content", "events_time_decay_protection"],
+        help_heading = "Common options"
+    )]
+    pub(crate) search_as_item: bool,
+    /// Item score aggregation (default: max)
+    #[arg(
+        long,
+        value_parser = ["max", "sum"],
+        requires = "search_as_item",
+        value_name = "max|sum",
+        help_heading = "Common options"
+    )]
+    pub(crate) aggregation: Option<String>,
+}
+
+impl ItemSearchArgs {
+    pub(crate) fn grouping(&self) -> Option<serde_json::Value> {
+        self.search_as_item.then(|| match &self.aggregation {
+            Some(aggregation) => serde_json::json!({"aggregation": aggregation}),
+            None => serde_json::json!({}),
+        })
+    }
+}
+
 const MAX_TIME_DECAY_DURATION_DAYS: u128 = 3000 * 365;
 
 /// Return the unchanged configuration name or a CLI usage error before contacting the server.
@@ -781,14 +818,6 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         context_type: Option<Vec<String>>,
-        /// Metadata filter as JSON; Item attributes use field=item_attrs
-        #[arg(
-            long,
-            value_name = "json",
-            value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s),
-            help_heading = "Advanced options"
-        )]
-        filter: Option<serde_json::Value>,
         /// Only include results matching all of these explicit tags
         #[arg(long = "tags", value_delimiter = ',')]
         tags: Option<Vec<String>>,
@@ -803,22 +832,8 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         events_time_decay_protection: Option<String>,
-        /// Group matching chunks by their declared Item root
-        #[arg(
-            long = "search-as-item",
-            conflicts_with_all = ["read_content", "events_time_decay_protection"],
-            help_heading = "Common options"
-        )]
-        search_as_item: bool,
-        /// Item score aggregation (default: max)
-        #[arg(
-            long,
-            value_parser = ["max", "sum"],
-            requires = "search_as_item",
-            value_name = "max|sum",
-            help_heading = "Common options"
-        )]
-        aggregation: Option<String>,
+        #[command(flatten)]
+        item: ItemSearchArgs,
     },
     /// [Experimental][Data] Run context-aware retrieval
     Search {
@@ -902,14 +917,6 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         context_type: Option<Vec<String>>,
-        /// Metadata filter as JSON; Item attributes use field=item_attrs
-        #[arg(
-            long,
-            value_name = "json",
-            value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s),
-            help_heading = "Advanced options"
-        )]
-        filter: Option<serde_json::Value>,
         /// Only include results matching all of these explicit tags
         #[arg(long = "tags", value_delimiter = ',')]
         tags: Option<Vec<String>>,
@@ -927,22 +934,8 @@ pub(crate) enum Commands {
         /// JSON args for keyword search: {"bm25_k1":1.2,"bm25_b":0.75,"post_process_input_limit":1000}
         #[arg(long, value_name = "json", help_heading = "Advanced options")]
         args: Option<String>,
-        /// Group matching chunks by their declared Item root
-        #[arg(
-            long = "search-as-item",
-            conflicts_with_all = ["read_content", "events_time_decay_protection"],
-            help_heading = "Common options"
-        )]
-        search_as_item: bool,
-        /// Item score aggregation (default: max)
-        #[arg(
-            long,
-            value_parser = ["max", "sum"],
-            requires = "search_as_item",
-            value_name = "max|sum",
-            help_heading = "Common options"
-        )]
-        aggregation: Option<String>,
+        #[command(flatten)]
+        item: ItemSearchArgs,
     },
     /// [Data] Run content pattern search
     Grep {

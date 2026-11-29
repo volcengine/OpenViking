@@ -619,6 +619,30 @@ class FSService:
             else:
                 raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
 
+        async def write_abstract(abstract, lease):
+            await viking_fs.write_file(
+                abstract_uri,
+                render_abstract_overview(
+                    ContextLevel.ABSTRACT,
+                    directory_uri,
+                    abstract,
+                    {
+                        "generated_by": {
+                            "component": "FSService",
+                            "trigger": "mkdir",
+                        },
+                        "freshness": {
+                            "total_entries": 0,
+                            "sampled_entries": 0,
+                            "unsampled_entries": 0,
+                            "pending_child_changes": 0,
+                        },
+                    },
+                ),
+                ctx=ctx,
+                lease_ref=lease,
+            )
+
         async def initialize(ingest_options, lease, *, preserve_existing=False):
             abstract = self._normalize_directory_description(description)
             if not abstract:
@@ -634,28 +658,7 @@ class FSService:
             if existing is not None:
                 abstract = body_for_preview(existing)
             else:
-                await viking_fs.write_file(
-                    abstract_uri,
-                    render_abstract_overview(
-                        ContextLevel.ABSTRACT,
-                        directory_uri,
-                        abstract,
-                        {
-                            "generated_by": {
-                                "component": "FSService",
-                                "trigger": "mkdir",
-                            },
-                            "freshness": {
-                                "total_entries": 0,
-                                "sampled_entries": 0,
-                                "unsampled_entries": 0,
-                                "pending_child_changes": 0,
-                            },
-                        },
-                    ),
-                    ctx=ctx,
-                    lease_ref=lease,
-                )
+                await write_abstract(abstract, lease)
             # A prior attempt may have written the summary but failed to enqueue it.
             return await vectorize_directory_meta(
                 uri=directory_uri,
@@ -718,10 +721,9 @@ class FSService:
             )
             declaration = None
             if as_item:
-                # Prepare the declaration before publishing the directory.
-                declaration = await run_to_completion(
-                    partial(
-                        declare_item,
+
+                async def declare():
+                    return await declare_item(
                         viking_fs,
                         directory_uri,
                         ctx,
@@ -729,7 +731,8 @@ class FSService:
                         item_attrs=item_attrs,
                         is_dir=True,
                     )
-                )
+
+                declaration = await run_to_completion(declare)
             item_root = declaration.pop("_item_root", None) if declaration else None
             ingest_options = IngestOptions(acl_update=acl_update, item_root=item_root)
             if item_root:

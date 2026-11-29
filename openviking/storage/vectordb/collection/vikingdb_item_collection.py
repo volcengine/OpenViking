@@ -7,9 +7,10 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.search_args import keyword_recall_options
 from openviking.storage.errors import VikingDBException
+from openviking.storage.expr import required_account_ids
 
 from .vikingdb_catalog import VikingDBCatalog, catalog_mode, is_account_sharded
-from .vikingdb_query_scope import account_partition_values, is_search_or_agg, with_account_partition
+from .vikingdb_query_scope import is_search_or_agg, with_account_partition
 
 
 class VikingDBItemCollectionMixin:
@@ -83,7 +84,7 @@ class VikingDBItemCollectionMixin:
                 raise NotImplementedError(
                     "The VikingDB group_by protocol currently requires union inheritance"
                 )
-        partitions = account_partition_values(filters)
+        partitions = required_account_ids(filters)
         if len(partitions) != 1:
             raise ValueError("VikingDB Item search requires one unconditional account_id equality")
         request = {

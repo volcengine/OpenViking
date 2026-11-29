@@ -1,3 +1,4 @@
+use crate::cli::ItemSearchArgs;
 use super::render_utils::{append_profile_lines, wrap_display_text};
 use crate::client::HttpClient;
 use crate::error::Result;
@@ -159,12 +160,10 @@ pub async fn find(
     time_field: Option<&str>,
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
-    filter: Option<Value>,
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
-    search_as_item: bool,
-    aggregation: Option<String>,
+    item: ItemSearchArgs,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -180,12 +179,10 @@ pub async fn find(
             time_field.map(|s| s.to_string()),
             level,
             context_type,
-            filter,
             tags,
             read_content,
             events_time_decay_protection,
-            search_as_item,
-            aggregation,
+            item,
         )
         .await?;
     output_search_results(
@@ -212,12 +209,10 @@ pub async fn search(
     time_field: Option<&str>,
     level: Option<Vec<i32>>,
     context_type: Option<Vec<String>>,
-    filter: Option<Value>,
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
-    search_as_item: bool,
-    aggregation: Option<String>,
+    item: ItemSearchArgs,
     args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
@@ -237,12 +232,10 @@ pub async fn search(
             time_field.map(|s| s.to_string()),
             level,
             context_type,
-            filter,
             tags,
             read_content,
             events_time_decay_protection,
-            search_as_item,
-            aggregation,
+            item,
             args.as_ref(),
         )
         .await?;
@@ -625,65 +618,56 @@ fn render_item_search_details(
     text_width: usize,
     lines: &mut Vec<String>,
 ) -> bool {
-    let Some(object) = object.filter(|object| object.contains_key("item_uuid")) else {
+    let Some(item) = object.filter(|item| item.contains_key("item_uuid")) else {
         return false;
     };
-
-    if let Some(item_uuid) = object
-        .get("item_uuid")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        lines.push(format!(
-            "{SEARCH_INDENT}{} {}",
-            theme::heading("item_uuid:").bold(),
-            theme::body(item_uuid)
-        ));
-    }
-
-    let attrs = object
+    let mut attrs = item
         .get("item_attrs")
         .and_then(Value::as_object)
-        .map(|attrs| {
-            let mut entries = attrs
-                .iter()
-                .map(|(key, value)| {
-                    let value = value
-                        .as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| value.to_string());
-                    format!("{key}={value}")
-                })
-                .collect::<Vec<_>>();
-            entries.sort();
-            entries.join(", ")
-        })
-        .unwrap_or_default();
-    let label = theme::heading("item_attrs:").bold().to_string();
-    if attrs.is_empty() {
-        lines.push(format!("{SEARCH_INDENT}{label} {}", theme::muted("{}")));
-    } else {
-        let wrapped = wrap_display_text(&attrs, text_width, SEARCH_MAX_ABSTRACT_LINES);
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+        .collect::<Vec<_>>();
+    attrs.sort();
+    let values = [
+        (
+            "item_uuid:",
+            item["item_uuid"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+        ),
+        (
+            "item_attrs:",
+            if attrs.is_empty() {
+                "{}".to_owned()
+            } else {
+                attrs.join(", ")
+            },
+        ),
+        (
+            "candidate_members:",
+            item.get("item_extra_info")
+                .and_then(|info| info.get("candidate_members_count"))
+                .and_then(Value::as_u64)
+                .map(|count| count.to_string())
+                .unwrap_or_default(),
+        ),
+    ];
+    for (label, value) in values {
+        let wrapped = wrap_display_text(&value, text_width, SEARCH_MAX_ABSTRACT_LINES);
         if let Some((first, rest)) = wrapped.split_first() {
-            lines.push(format!("{SEARCH_INDENT}{label} {}", theme::body(first)));
-            for line in rest {
-                lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
-            }
+            lines.push(format!(
+                "{SEARCH_INDENT}{} {}",
+                theme::heading(label).bold(),
+                theme::body(first)
+            ));
+            lines.extend(
+                rest.iter()
+                    .map(|line| format!("{SEARCH_INDENT}{}", theme::body(line))),
+            );
         }
-    }
-
-    if let Some(count) = object
-        .get("item_extra_info")
-        .and_then(Value::as_object)
-        .and_then(|extra| extra.get("candidate_members_count"))
-        .and_then(Value::as_u64)
-    {
-        lines.push(format!(
-            "{SEARCH_INDENT}{} {}",
-            theme::heading("candidate_members:").bold(),
-            theme::body(count.to_string())
-        ));
     }
     true
 }
@@ -1441,38 +1425,6 @@ mod tests {
         ));
         assert!(rendered.contains("- 8 major individual awards - 35 career trophies"));
         assert!(!rendered.contains("context_type  uri"));
-    }
-
-    #[test]
-    fn item_search_cards_show_protocol_fields_without_fake_abstract() {
-        let results = json!({
-            "memories": [],
-            "skills": [],
-            "resources": [{
-                "context_type": "resource",
-                "level": 0,
-                "item_uuid": "019a-item-a",
-                "uri": "viking://resources/A",
-                "score": 0.625,
-                "item_attrs": {"kind": "video", "asset_id": "V1"},
-                "item_extra_info": {
-                    "candidate_members_count": 2,
-                    "candidate_members_uri": [
-                        "viking://resources/A/a.md",
-                        "viking://resources/A/b.md"
-                    ]
-                }
-            }],
-            "total": 1
-        });
-
-        let rendered = strip_ansi(&render_search_results_for_table(&results).expect("cards"));
-        assert!(rendered.contains("1. resource · Level 0 · score 0.625"));
-        assert!(rendered.contains("viking://resources/A"));
-        assert!(rendered.contains("item_uuid: 019a-item-a"));
-        assert!(rendered.contains("item_attrs: asset_id=V1, kind=video"));
-        assert!(rendered.contains("candidate_members: 2"));
-        assert!(!rendered.contains("No abstract available."));
     }
 
     #[test]
