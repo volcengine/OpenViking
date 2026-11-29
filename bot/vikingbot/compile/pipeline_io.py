@@ -91,18 +91,28 @@ class PipelineResume:
 
     @classmethod
     def from_session(cls, loop, request, task_id, skill):
-        """Find the most recent matching plan and its retries in the caller's admitted history."""
+        """Find a compatible plan and its retries; the current instruction guides pending work."""
         if not request.conversation_id:
             return None
         messages = loop.sessions.get_or_create(loop.conversation_key, skip_heartbeat=True).messages
-        expected = request.model_dump(by_alias=True, exclude={"conversation_id"}, exclude_none=True)
+        expected = request.model_dump(
+            by_alias=True, exclude={"conversation_id", "instruction"}, exclude_none=True
+        )
+        # Publishing into the target can advance head while the retained sources stay valid.
+        expected.get("changes", {}).pop("head", None)
         tasks = []
         for row in messages:
             if row["role"] != "user":
                 continue
             if row["task_id"] == task_id:
                 break
-            if json.loads(row["content"]) == expected:
+            previous = json.loads(row["content"])
+            if not isinstance(previous, dict):
+                continue
+            previous.pop("instruction", None)
+            if isinstance(previous.get("changes"), dict):
+                previous["changes"].pop("head", None)
+            if previous == expected:
                 tasks.append(row["task_id"])
         else:
             return None
@@ -196,7 +206,15 @@ class PipelineResume:
                     return None
                 hashes[name] = content_hash(body)
                 await runtime.files.sandbox.write_file(relative, body)
-                documents.append(Document(name, relative, fields["source_refs"], row["content"]))
+                documents.append(
+                    Document(
+                        name,
+                        relative,
+                        fields["source_refs"],
+                        row["content"],
+                        row.get("target_revisions", {}).get(name),
+                    )
+                )
         except (ValueError, OSError):
             return None
         if row.get("output_hash") not in (None, digest(hashes)):

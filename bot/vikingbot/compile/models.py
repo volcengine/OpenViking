@@ -44,9 +44,6 @@ class CompileLimits(BaseModel):
     shuffle_batch_size: int = Field(default=4, ge=1, strict=True)
     # Per-task Reduce workers, also used for consolidating same-path candidate files.
     merge_concurrency: int = Field(default=10, ge=1)
-    concurrent_tasks: int = 10
-    accepted_tasks: int = 40
-    accepted_tasks_per_principal: int = 10
     salvage_grace_seconds: float = 120
     cleanup_grace_seconds: float = 40
     terminal_task_retention_seconds: float = 24 * 60 * 60

@@ -26,6 +26,8 @@ class Document:
     workspace_path: str
     source_refs: list[str] = field(default_factory=list)
     worker_summary: str = ""
+    # SHA-256 of this target read by the producing worker, or None for create-only writes.
+    target_sha256: str | None = None
 
 
 @dataclass
@@ -35,6 +37,12 @@ class Group:
     group_id: str
     documents: list[Document]
     target_uris: list[str] = field(default_factory=list)
+
+
+class MergeDecision(BaseModel):
+    """Complete merged Markdown, or null when the competing edits cannot be reconciled."""
+
+    content: str | None
 
 
 class RouteDecision(BaseModel):

@@ -29,6 +29,10 @@ class RenderedBundle:
     link_count: int = 0
     # Receipt-only skips do not verify the current target bytes for a recovery proof.
     used_publication_receipt: bool = False
+    # Targets changed since the worker's read.
+    conflicting_uris: set[str] = field(default_factory=set)
+    # Deleted outputs count toward task completion only.
+    deleted_on_resume: set[str] = field(default_factory=set)
 
 
 def _format_yaml_frontmatter_error(exc: yaml.YAMLError) -> str:

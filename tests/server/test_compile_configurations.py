@@ -174,8 +174,8 @@ def test_execution_rejects_invalid_owner(owner, payload):
         CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
 
 
-@pytest.mark.parametrize("selection", [{}, {"owner_user_id": "alice"}, {"session-id": "cmp_first"}])
-def test_named_execution_keeps_only_owner_and_conversation(selection):
+def test_named_execution_keeps_supported_args():
+    selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
     request = CompileRequest.model_validate(
         {"compile_name": "wiki", "args": {**selection, "model_name": "ignored", "mode": "full"}}
     )
@@ -497,6 +497,7 @@ async def test_delegated_execution_owner_actor_and_retries(
         user=UserIdentifier(ctx.account_id, "executor"), role=Role.GLOBAL, api_key="global-key"
     )
     app.dependency_overrides[get_request_context] = lambda: actor
+    store = service.compile.lifecycle.store
     name = SAVED_INPUTS["compile_name"]
     if saved:
         for user in ("alice", "bob", "executor"):
@@ -505,14 +506,17 @@ async def test_delegated_execution_owner_actor_and_retries(
                 json={
                     **SAVED_INPUTS,
                     "instruction": user,
-                    "args": {"owner_user_id": user, "model_name": "saved"},
+                    "args": {"owner_user_id": user, "model_name": "saved", "loop_turn": 200},
                 },
             )
             assert created.status_code == 200, created.text
     inputs = {"compile_name": name} if saved else INPUTS
     payload = {
         **inputs,
-        "args": {"owner_user_id": "alice", **({"session-id": "cmp_first"} if saved else {})},
+        "args": {
+            "owner_user_id": "alice",
+            **({"session-id": "cmp_first", "loop_turn": 300} if saved else {}),
+        },
     }
     runtime.create = AsyncMock(wraps=runtime.create)
     commit = AsyncMock(wraps=service.viking_fs.commit)
@@ -532,10 +536,9 @@ async def test_delegated_execution_owner_actor_and_retries(
     if saved:
         assert runtime.calls[0]["args"]["model_name"] == "saved"
         assert runtime.calls[0]["args"]["session-id"] == "cmp_first"
-        saved_args = (await service.compile.lifecycle.store.get(ctx.account_id, "alice", name))[
-            "args"
-        ]
-        assert "session-id" not in saved_args
+        assert runtime.calls[0]["args"]["loop_turn"] == 300
+        saved_args = (await store.get(ctx.account_id, "alice", name))["args"]
+        assert "session-id" not in saved_args and saved_args["loop_turn"] == 200
     connection = runtime.create.await_args.kwargs["connection"]
     assert (connection["user_id"], connection["api_key"]) == ("executor", "global-key")
     filesystem_ctx = commit.await_args.kwargs["ctx"]
@@ -548,20 +551,31 @@ async def test_delegated_execution_owner_actor_and_retries(
     submission = await client.get(f"/api/v1/compile/submissions/{headers['Idempotency-Key']}")
     assert submission.json()["result"]["task_id"] == task_id
     if saved:
-        run = await service.compile.lifecycle.store.get_run(ctx.account_id, "alice", name, task_id)
-        assert (run["actor"], run["params"]["instruction"]) == ("executor", "alice")
+        run = await store.get_run(ctx.account_id, "alice", name, task_id)
+        assert run["status"] == "completed", run["error"]
+        assert run["actor"] == "executor" and run["params"]["instruction"] == "alice"
+        assert await service.compile.get_run(name, task_id, owner) == run
+        assert (await service.compile.list_runs(name, owner, limit=20, cursor=None))["runs"] == [
+            run
+        ]
+        assert await service.compile.lifecycle.get_run(ctx.account_id, "bob", name, task_id) is None
+        assert (
+            await service.compile.lifecycle.get_run(ctx.account_id, "executor", name, task_id)
+            is None
+        )
 
     # Retries are owner-scoped: same owner replays, another owner gets a new task.
     app.dependency_overrides[get_request_context] = lambda: actor
     repeated = await client.post("/api/v1/compile", json=payload, headers=headers)
     assert repeated.json()["result"]["task_id"] == task_id
     if saved:
-        changed = await client.post(
-            "/api/v1/compile",
-            json={**payload, "args": {**payload["args"], "session-id": "cmp_other"}},
-            headers=headers,
-        )
-        assert changed.status_code == 409, changed.text
+        for override in ({"session-id": "cmp_other"}, {"loop_turn": 400}):
+            changed = await client.post(
+                "/api/v1/compile",
+                json={**payload, "args": {**payload["args"], **override}},
+                headers=headers,
+            )
+            assert changed.status_code == 409, changed.text
     other = await client.post(
         "/api/v1/compile",
         json={**inputs, "args": {"owner_user_id": "bob"}},

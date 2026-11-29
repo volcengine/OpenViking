@@ -100,7 +100,7 @@ POST /api/v1/compile
 
 VikingBot Simple 模式接受正整数 `args.loop_turn`，将本次任务的最大轮数设为 `max(150, loop_turn)`，任务可以提前完成。例如 `--args '{"loop_turn":300}'` 允许最多 300 轮。省略或传入其他类型、非正数时沿用服务默认上限（通常为 150 轮）。Complex 模式忽略此参数。
 
-VikingBot 的 Simple 和 Complex 模式均以首次任务 ID 创建本地会话。后续运行传入 `--args '{"session-id":"cmp_…"}'` 时，Runtime 用上一任务的记录生成交接摘要。Simple 取上一任务的请求及其最近最多 10 条非用户消息，保留会话顺序。Complex 按阶段选取决策和 worker 总结，并附上已有的发布结果和 worker 错误。并发 worker 的轮次按分工标识写入同一份会话 JSONL。每次运行仍有独立任务 ID，供查询和取消使用。
+VikingBot 的 Simple 和 Complex 模式均以首次任务 ID 创建本地会话。后续运行传入 `--args '{"session-id":"cmp_…"}'` 即可继续该会话。每次运行都有独立的任务 ID，供查询和取消使用。并发 worker 的轮次按分工标识写入同一份会话 JSONL。
 
 每次成功受理均返回 `202 Accepted` 和通用 TaskRecord：
 

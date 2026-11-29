@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import shlex
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import copy
 from functools import partial
+from pathlib import PurePosixPath
 
 from openviking.core.namespace import classify_uri
 from openviking.session.memory.utils.memory_fields import strip_memory_fields_trailer
@@ -19,7 +22,7 @@ from openviking.utils.path_safety import (
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.loop import AgentLoop, _PlainTextDelivered
 from vikingbot.agent.remote_skills import SkillRuntimeContext
-from vikingbot.agent.tools.base import Tool
+from vikingbot.agent.tools.base import MultimodalToolResult, Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
 from vikingbot.agent.tools.ov_file import (
@@ -181,10 +184,14 @@ class CompileWriteTool(Tool):
         self.unconfirmed: set[str] = set()
         self._active: set[str] = set()
 
+    def target_uri(self, path: str) -> str:
+        """Resolve an output-relative path to its storage URI, rejecting unsafe or reserved paths."""
+        relative = validate_relative_file_path(path)
+        return normalize_storage_target_uri(safe_join_viking_uri(self.target, relative))
+
     async def execute(self, tool_context, path: str, content: str, mode: str = "replace"):
         """Return the file outcome after OV acknowledges the write. In-flight paths survive cancellation."""
-        relative = validate_relative_file_path(path)
-        uri = normalize_storage_target_uri(safe_join_viking_uri(self.target, relative))
+        uri = self.target_uri(path)
         if uri in self._active or uri in self.unconfirmed:
             raise ValueError(f"Write already in flight or awaiting confirmation: {uri}")
         self._active.add(uri)
@@ -241,26 +248,42 @@ class CompileDiffTool(Tool):
 
     def __init__(self, client, changes):
         self.client, self.changes = client, changes
+        # Positions in failed requests that no subsequent page has covered.
+        self.unread_positions: set[int] = set()
 
     async def execute(self, tool_context, offset=0, limit=20):
         """Return one diff page for the fixed directories and snapshots."""
-        page = await self.client.diff_paths(
-            self.changes["diff_dirs"],
-            base=self.changes["base"],
-            head=self.changes["head"],
-            offset=offset,
-            limit=limit,
-        )
+        try:
+            page = await self.client.diff_paths(
+                self.changes["diff_dirs"],
+                base=self.changes["base"],
+                head=self.changes["head"],
+                offset=offset,
+                limit=limit,
+            )
+        except Exception:
+            self.unread_positions.update(range(offset, offset + limit))
+            raise
+        if self.unread_positions:
+            # A terminal page also rules out changes beyond the end of this immutable diff.
+            end = page["next_offset"] if page["has_more"] else None
+            self.unread_positions = {
+                pos
+                for pos in self.unread_positions
+                if pos < offset or (end is not None and pos >= end)
+            }
         return json.dumps(page, ensure_ascii=False)
 
 
 class CompileReadTool(Tool):
     """Expose one OV reader within the task's source, target and Skill directories."""
 
-    def __init__(self, tool, roots, recovery_roots):
+    def __init__(self, tool, roots, recovery_roots, *, unread_uris: set[str] | None = None):
         self.tool = tool
         self.roots = roots
         self.recovery_roots = recovery_roots
+        # Multi-reads share canonical URIs awaiting a successful read.
+        self.unread_uris = unread_uris
 
     @property
     def name(self):
@@ -313,7 +336,15 @@ class CompileReadTool(Tool):
                 args["with_revision"] = True
         else:
             args["uri"] = canonical[0]
+        if self.unread_uris is not None:
+            self.unread_uris.update(canonical)
         result = await self.tool.execute(context, **args)
+        if self.unread_uris is not None:
+            text = result.text if isinstance(result, MultimodalToolResult) else result
+            if isinstance(text, VikingMultiReadResult):
+                self.unread_uris.difference_update(
+                    uri for uri in canonical if uri not in text.errors
+                )
         if isinstance(result, str) and result.startswith("Error "):
             return "Error: " + result
         return result
@@ -401,6 +432,52 @@ class CompileLoop(AgentLoop):
         return result
 
 
+def _exec_write_receipts(command, output, skill, script_root, target):
+    """Yield target URIs from JSON write receipts forwarded by one packaged script invocation."""
+    stdout = output.partition("\nSTDERR:\n")[0].strip()
+    if not stdout.startswith("{"):
+        return
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>\n")
+        lexer.whitespace = " \t\r"
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        args = list(lexer)
+        controls = set(lexer.punctuation_chars)
+        if not args or any(arg and set(arg) <= controls for arg in args):
+            return
+        program = PurePosixPath(args[0]).name
+        script = (
+            args[1]
+            if len(args) > 1 and program in {"python", "python3", "bash", "sh", "node"}
+            else args[0]
+        )
+        if (
+            not script_root
+            or not script.startswith(script_root + "/")
+            or script[len(script_root) + 1 :] not in skill.files
+        ):
+            return
+        decoder = json.JSONDecoder()
+        while stdout:
+            receipt, end = decoder.raw_decode(stdout)
+            if isinstance(receipt, dict) and receipt.get("ok") is True:
+                receipt = receipt.get("result")
+            if (
+                isinstance(receipt, dict)
+                and receipt.get("content_updated") is True
+                and receipt.get("mode") in ("create", "replace", "append")
+                and type(receipt.get("written_bytes")) is int
+                and receipt["written_bytes"] >= 0
+            ):
+                uri = receipt.get("uri")
+                if isinstance(uri, str) and uri.startswith(target + "/"):
+                    yield validate_safe_viking_uri_path(uri)
+            stdout = stdout[end:].lstrip()
+    except ValueError:
+        return
+
+
 async def run(
     loop,
     client,
@@ -414,12 +491,7 @@ async def run(
     *,
     exec_enabled=False,
 ):
-    """Compile with task-scoped tools and retain confirmed writes as partial results on failure.
-
-    When exec is enabled, the task resolves script paths against the selected remote Skill.
-    The loop owns the shared conversation. session_key scopes this execution's tools.
-    The session records each completed model turn under the executing task ID.
-    """
+    """Compile with task-scoped tools, retaining confirmed writes if a later turn fails."""
     changes = request.changes or {}
     incremental = (changes.get("execution") or {}).get("mode") == "incremental"
     recovery = incremental and changes.get("recovery_sources")
@@ -435,17 +507,28 @@ async def run(
     # Bind file paths to the same task workspace that exec uses.
     registry.register(CompileChildTool(WriteFileTool(), ".", merge_only=True))
     roots = [*sources, request.skill, request.to]
+    unread_uris: set[str] = set()
     for reader in (VikingListTool, VikingMultiReadTool, VikingGlobTool, VikingGrepTool):
         tool = reader(config=loop.config, client=client)
         if isinstance(tool, VikingMultiReadTool):
             tool = CompileImageReadTool(tool, {})
-        registry.register(CompileReadTool(tool, roots, [*sources, request.to] if recovery else []))
+        registry.register(
+            CompileReadTool(
+                tool,
+                roots,
+                [*sources, request.to] if recovery else [],
+                unread_uris=unread_uris if reader is VikingMultiReadTool else None,
+            )
+        )
+    diff_tool = None
     if changes:
         assignment.update({k: changes[k] for k in ("base", "head", "full_dirs", "diff_dirs")})
         if changes["diff_dirs"]:
-            registry.register(CompileDiffTool(client, changes))
+            diff_tool = CompileDiffTool(client, changes)
+            registry.register(diff_tool)
     writer = CompileWriteTool(client, request.to, save_progress)
     registry.register(writer)
+    exec_written_uris: set[str] = set()
     confirmed_reads = None
     reminded_recovery = False
 
@@ -453,6 +536,7 @@ async def run(
         nonlocal confirmed_reads, reminded_recovery
         if (
             writer.unconfirmed
+            or exec_written_uris
             or any(outcome != "unchanged" for outcome in writer.outcomes.values())
             or context.text.startswith("INCOMPLETE:")
         ):
@@ -507,6 +591,7 @@ async def run(
             )
         return None
 
+    captured_turns = []
     runtime = None
     exec_tool = loop.tools.get("exec") if exec_enabled else None
     try:
@@ -526,7 +611,26 @@ async def run(
                     "SKILL_INVALID", "Expected a remote Skill definition", stage="agent"
                 )
             assignment["skill"] = runtime.render_skill_content(active)
-            registry.register(exec_tool)
+
+            def script_writes(command, output):
+                """Yield confirmed target URIs from the active Skill's script output."""
+                return _exec_write_receipts(
+                    command,
+                    output,
+                    active,
+                    runtime.materializations.get(active.root_uri),
+                    request.to,
+                )
+
+            async def execute(tool_context, command, **kwargs):
+                """Keep acknowledged writes even if a later model turn fails."""
+                output = await exec_tool.execute(tool_context, command, **kwargs)
+                exec_written_uris.update(script_writes(command, output))
+                return output
+
+            scoped_exec = copy(exec_tool)
+            scoped_exec.execute = execute
+            registry.register(scoped_exec)
         assignment_text = json.dumps(assignment, ensure_ascii=False)
         workflow = _RESUME_WORKFLOW if request.conversation_id else _SOURCE_WORKFLOW
         prompt = _PROMPT.format(source_workflow=workflow)
@@ -541,6 +645,7 @@ async def run(
                 tool_registry=registry,
                 skill_runtime=runtime,
                 openviking_connection=connection,
+                captured_turns=captured_turns,
                 publish_events=False,
                 inject_write_experience=False,
                 require_natural_completion=True,
@@ -548,9 +653,12 @@ async def run(
                 on_plain_text=confirm_recovery if recovery else None,
             )
     except Exception as exc:
-        if not any(outcome in {"created", "updated"} for outcome in writer.outcomes.values()):
+        if not exec_written_uris and not any(
+            outcome in {"created", "updated"} for outcome in writer.outcomes.values()
+        ):
             raise
-        final, calls, tokens = f"INCOMPLETE: {str(exc) or type(exc).__name__}", [], {}
+        calls = [call for turn in captured_turns for call in turn["tool_calls"]]
+        final, tokens = f"INCOMPLETE: {str(exc) or type(exc).__name__}", {}
     else:
         if final is not None:
             await loop.record(session_key, final, reasoning_content=reasoning, token_usage=tokens)
@@ -562,53 +670,96 @@ async def run(
     result = CompileResult(from_=request.from_, to=request.to, skill=request.skill)
     for uri, outcome in writer.outcomes.items():
         getattr(result, outcome).append(uri)
-    count = len(result.created) + len(result.updated)
-    result.page_count = len(writer.outcomes)
+    has_writes = bool(result.created or result.updated or exec_written_uris)
+    result.page_count = len(writer.outcomes.keys() | exec_written_uris)
     inspected_source = False
-    write_error = ""
+    # Replay attempts in order so only a successful retry of the same operation clears its error.
+    write_errors: dict[str, str] = {}
+    list_errors: dict[str, str] = {}
     for call in calls:
         name = call["tool_name"]
         output = call["result"]
-        if not call["execute_success"]:
-            warning = str(output)[:300]
-            result.warnings.append(warning)
-            if name == writer.name:
-                write_error = warning
+        if name == writer.name:
+            path = call["resolved_args"].get("path")
+            try:
+                target = writer.target_uri(path if isinstance(path, str) else "")
+            except ValueError:
+                target = f"Invalid write path {path!r}"
+            if call["execute_success"]:
+                write_errors.pop(target, None)
+            else:
+                write_errors[target] = f"{target}: {output}"[:300]
             continue
-        if name == CompileDiffTool.name:
+        if name == "openviking_list":
+            raw_uri = call["resolved_args"].get("uri")
+            try:
+                uri = validate_safe_viking_uri_path(raw_uri if isinstance(raw_uri, str) else "")
+            except ValueError:
+                result.warnings.append(str(output)[:300])
+                continue
+            if any(uri == root or uri.startswith(root + "/") for root in sources):
+                if call["execute_success"]:
+                    inspected_source = True
+                    list_errors.pop(uri, None)
+                else:
+                    list_errors[uri] = f"{uri}: {output}"[:300]
+                continue
+        if not call["execute_success"]:
+            result.warnings.append(str(output)[:300])
+            continue
+        if name == "exec" and write_errors and exec_written_uris:
+            for uri in script_writes(call["resolved_args"]["command"], output):
+                write_errors.pop(uri, None)
+        elif name == CompileDiffTool.name:
             inspected_source = True
-        elif name in {"openviking_multi_read", "openviking_list"}:
-            args = call["resolved_args"]
-            for uri in args.get("uris") or [args["uri"]]:
+        elif name == "openviking_multi_read":
+            for uri in call["resolved_args"]["uris"]:
                 uri = validate_safe_viking_uri_path(uri)
                 if any(uri == root or uri.startswith(root + "/") for root in sources):
                     if isinstance(output, VikingMultiReadResult) and uri in output.errors:
                         result.warnings.append(f"{uri}: {output.errors[uri]}"[:300])
                     else:
                         inspected_source = True
+    result.warnings.extend(write_errors.values())
+    result.warnings.extend(list_errors.values())
     if writer.unconfirmed:
         result.warnings.append("Unconfirmed writes: " + ", ".join(sorted(writer.unconfirmed)))
+    unread_sources = sorted(
+        uri
+        for uri in unread_uris
+        if any(uri == root or uri.startswith(root + "/") for root in sources)
+    )
+    if unread_sources:
+        result.warnings.append("Unread sources: " + ", ".join(unread_sources))
+    unread_diff = incremental and diff_tool is not None and bool(diff_tool.unread_positions)
+    if unread_diff:
+        result.warnings.append(f"Unread source diff at offset {min(diff_tool.unread_positions)}")
     incomplete = final and final.lstrip().startswith("INCOMPLETE:")
     if incomplete:
         result.warnings.append(final[:600])
-    if final is not None and not count and (writer.unconfirmed or incomplete):
+    if final is not None and not has_writes and (writer.unconfirmed or incomplete):
         raise CompileFailure("COMPILE_INCOMPLETE", result.warnings[-1], stage="agent")
+    allow_no_output = inspected_source if incremental else bool(request.conversation_id)
     if final is None:
         result.warnings.append("Partial compilation: iteration limit reached.")
-    elif not writer.outcomes and (
-        write_error
-        or (
-            not (incremental and inspected_source)
-            and (runtime is None or not runtime.allows_tool("exec"))
-        )
-    ):
+    elif not result.page_count and (write_errors or not allow_no_output):
         raise CompileFailure(
             "COMPILE_INCOMPLETE",
-            write_error or "No output or verified incremental no-change result.",
+            next(
+                iter(write_errors.values()), "No output or verified incremental no-change result."
+            ),
             stage="agent",
         )
-    if writer.unconfirmed or incomplete or final is None:
+    if (
+        write_errors
+        or list_errors
+        or writer.unconfirmed
+        or incomplete
+        or final is None
+        or unread_sources
+        or unread_diff
+    ):
         result.completion_status = "partial"
-    elif confirmed_reads and not count:
+    elif confirmed_reads and not has_writes:
         result.recovery_proof = await verify_recovery_sources(client, changes, *confirmed_reads)
     return result

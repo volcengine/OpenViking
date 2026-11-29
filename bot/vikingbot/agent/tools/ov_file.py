@@ -1188,6 +1188,12 @@ class VikingMultiReadTool(OVFileTool):
             "required": ["uris"],
         }
 
+    async def _read_text(self, client, uri, offset, limit):
+        """Read the requested text window, propagating per-file errors to the batch result."""
+        return await client.read_content(
+            uri, level="read", offset=offset, limit=limit, raise_on_error=True
+        )
+
     @classmethod
     async def _read_image(cls, client, uri, *, for_compile: bool = False):
         """Load one native image and opt into pixel normalization for Compile."""
@@ -1375,13 +1381,7 @@ class VikingMultiReadTool(OVFileTool):
                                 "base_hash": hashlib.sha256(raw).hexdigest(),
                                 "success": True,
                             }
-                        content = await client.read_content(
-                            uri,
-                            level=level,
-                            offset=offset,
-                            limit=limit,
-                            raise_on_error=True,
-                        )
+                        content = await self._read_text(client, uri, offset, limit)
                         skill_runtime = getattr(tool_context, "skill_runtime", None)
                         if skill_runtime is not None:
                             activation_params = {

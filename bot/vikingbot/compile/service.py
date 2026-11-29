@@ -8,6 +8,7 @@ import json
 import shutil
 import time
 import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ from vikingbot.compile.models import (
     has_directory_plan,
     utc_now,
 )
+from vikingbot.compile.ops.finalize import publish
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
@@ -198,13 +200,9 @@ class BotCompileService:
             shuffle_batch_size=self.config.compile.shuffle_batch_size,
             merge_concurrency=self.config.compile.reduce_concurrency or model_concurrency,
         )
-        self._semaphore = asyncio.Semaphore(self.limits.concurrent_tasks)
         self._model_slots = asyncio.Semaphore(model_concurrency)
-        self._target_locks: dict[tuple[str, str], tuple[asyncio.Lock, int]] = {}
-        self._target_locks_guard = asyncio.Lock()
-        self._admission_guard = asyncio.Lock()
-        self._admitted_tasks = 0
-        self._admitted_by_principal: dict[str, int] = {}
+        # Includes submissions writing their first message and active runners.
+        self._conversation_users: Counter[SessionKey] = Counter()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._start_lock = asyncio.Lock()
         self._started = False
@@ -254,8 +252,8 @@ class BotCompileService:
                     status="accepted",
                     to=existing.sanitized_request.to,
                 )
-        await self._admit(principal_scope)
         runner_started = False
+        conversation_key = None
         try:
             connection = (
                 request.openviking_connection.model_dump(exclude_none=True)
@@ -314,12 +312,14 @@ class BotCompileService:
                     status="accepted",
                     to=existing.sanitized_request.to,
                 )
+            conversation_key = task.conversation_key
+            self._conversation_users[conversation_key] += 1
             try:
                 instruction = normalized_request.model_dump_json(
                     by_alias=True, exclude={"conversation_id"}, exclude_none=True
                 )
                 await self.agent_loop.sessions.append_messages(
-                    task.conversation_key,
+                    conversation_key,
                     [{"role": "user", "content": instruction, "task_id": task_id}],
                     skip_heartbeat=True,
                 )
@@ -330,16 +330,13 @@ class BotCompileService:
                 await self._fail(task_id, failure)
                 raise failure from exc
             runner = asyncio.create_task(
-                self._run_admitted_task(
-                    task_id,
-                    normalized_request,
-                    connection,
-                    principal_scope,
-                ),
+                self._run_task_with_cleanup(task_id, normalized_request, connection),
                 name=f"compile:{task_id}",
             )
             self._tasks.add(runner)
             runner.add_done_callback(self._tasks.discard)
+            # A runner cancelled before its first turn never enters its coroutine's finally block.
+            runner.add_done_callback(lambda _: self._release_conversation(conversation_key))
             runner_started = True
             return CompileAccepted(
                 session_id=task_id,
@@ -347,8 +344,15 @@ class BotCompileService:
                 to=normalized_request.to,
             )
         finally:
-            if not runner_started:
-                await self._release_admission(principal_scope)
+            if not runner_started and conversation_key is not None:
+                self._release_conversation(conversation_key)
+
+    def _release_conversation(self, key: SessionKey) -> None:
+        """Release one task's claim on key and evict its history when the last task exits."""
+        self._conversation_users[key] -= 1
+        if not self._conversation_users[key]:
+            del self._conversation_users[key]
+            self.agent_loop.sessions.evict(key)
 
     async def _finish_task(self, task_id: str, mutate: Callable[[CompileTask], None]) -> None:
         """Save the terminal transition and append its outcome to the session once."""
@@ -459,44 +463,17 @@ class BotCompileService:
             return CompileCapabilities(exec_enabled=direct.allow_exec and direct.allow_compile_exec)
         return CompileCapabilities(exec_enabled=backend in _COMPILE_ISOLATED_EXEC_BACKENDS)
 
-    async def _admit(self, principal_scope: str) -> None:
-        async with self._admission_guard:
-            principal_tasks = self._admitted_by_principal.get(principal_scope, 0)
-            if (
-                self._admitted_tasks >= self.limits.accepted_tasks
-                or principal_tasks >= self.limits.accepted_tasks_per_principal
-            ):
-                raise CompileFailure(
-                    "RESOURCE_EXHAUSTED",
-                    "Compile task admission limit exceeded.",
-                    stage="queued",
-                )
-            self._admitted_tasks += 1
-            self._admitted_by_principal[principal_scope] = principal_tasks + 1
-
-    async def _release_admission(self, principal_scope: str) -> None:
-        async with self._admission_guard:
-            principal_tasks = self._admitted_by_principal.get(principal_scope, 0)
-            if principal_tasks == 0:
-                return
-            if principal_tasks <= 1:
-                self._admitted_by_principal.pop(principal_scope, None)
-            else:
-                self._admitted_by_principal[principal_scope] = principal_tasks - 1
-            self._admitted_tasks -= 1
-
     async def _prune_terminal_tasks(self) -> None:
         await self.store.prune_terminal(
             retention_seconds=self.limits.terminal_task_retention_seconds,
             max_records=self.limits.terminal_task_records,
         )
 
-    async def _run_admitted_task(
+    async def _run_task_with_cleanup(
         self,
         task_id: str,
         request: SanitizedCompileRequest,
         connection: dict[str, Any],
-        principal_scope: str,
     ) -> None:
         try:
             await self._run_task(task_id, request, connection)
@@ -508,7 +485,6 @@ class BotCompileService:
             try:
                 await self._finish_cancellation(task_id)
             finally:
-                await self._release_admission(principal_scope)
                 await self._prune_terminal_tasks()
 
     async def _finish_cancellation(self, task_id: str) -> None:
@@ -725,63 +701,22 @@ class BotCompileService:
             "viking://" + "/".join(parts[: classification.content_index + 1]),
         )
 
-    async def _retain_target_lock(self, target: tuple[str, str]) -> asyncio.Lock:
-        """Retain a task lock keyed by effective account and canonical target URI."""
-        async with self._target_locks_guard:
-            lock, references = self._target_locks.get(target, (asyncio.Lock(), 0))
-            self._target_locks[target] = (lock, references + 1)
-            return lock
-
-    async def _release_target_lock(self, target: tuple[str, str], lock: asyncio.Lock) -> None:
-        """Remove an account-target lock after its last active or waiting task exits."""
-        async with self._target_locks_guard:
-            current, references = self._target_locks.get(target, (lock, 0))
-            if current is not lock:
-                return
-            if references <= 1:
-                self._target_locks.pop(target, None)
-            else:
-                self._target_locks[target] = (lock, references - 1)
-
-    async def _acquire_execution_slot(self, target_lock: asyncio.Lock) -> None:
-        await target_lock.acquire()
-        try:
-            await self._semaphore.acquire()
-        except BaseException:
-            target_lock.release()
-            raise
-
     async def _run_task(
         self,
         task_id: str,
         request: SanitizedCompileRequest,
         connection: dict[str, Any],
     ) -> None:
-        account_id = (
-            "default" if self._openviking_auth_mode() == "dev" else connection["account_id"]
-        )
-        target = (account_id, request.to)
-        task_lock = await self._retain_target_lock(target)
-        acquired = False
         try:
-            await self._acquire_execution_slot(task_lock)
-            acquired = True
-
-            try:
-                await self._execute_task(task_id, request, connection)
-            except CompileFailure as exc:
-                await self._fail(task_id, exc)
-            except Exception as exc:
-                logger.exception("Compile task {} failed", task_id)
-                task = await self.store.get(task_id)
-                stage = task.stage if task else "agent"
-                code = self._unexpected_error_code(exc, stage=stage)
-                await self._fail(task_id, CompileFailure(code, str(exc), stage=stage))
-        finally:
-            if acquired:
-                self._semaphore.release()
-                task_lock.release()
-            await self._release_target_lock(target, task_lock)
+            await self._execute_task(task_id, request, connection)
+        except CompileFailure as exc:
+            await self._fail(task_id, exc)
+        except Exception as exc:
+            logger.exception("Compile task {} failed", task_id)
+            task = await self.store.get(task_id)
+            stage = task.stage if task else "agent"
+            code = self._unexpected_error_code(exc, stage=stage)
+            await self._fail(task_id, CompileFailure(code, str(exc), stage=stage))
 
     async def _execute_task(
         self,
@@ -795,8 +730,6 @@ class BotCompileService:
                 raise CompileFailure(
                     "SKILL_INVALID", "Invalid Compile Skill snapshot", stage="agent"
                 )
-            # Task-local connection follows existing parent, child and tool client propagation.
-            connection = {**connection, "skill_snapshot": snapshot}
         target_type = classify_uri(request.to).context_type
         session_key = SessionKey(type="compile", channel_id=task_id, chat_id=task_id)
         task_config = self.config.model_copy(
@@ -909,6 +842,7 @@ class BotCompileService:
                 skill=skill_text,
                 usage=agent_usage,
             )
+            preserve_workspace = True
             preserve_workspace = await self._run_pipeline(task_id, pipeline)
         except BaseException as exc:
             # Source and merge evidence must survive failed or cancelled pipeline execution.
@@ -939,13 +873,7 @@ class BotCompileService:
             )
 
     async def _run_pipeline(self, task_id, pipeline, source_files=None) -> bool:
-        """Run the shared collection pipeline and publish through the target namespace API.
-
-        The API/task identity, admission, cancellation and target locks are owned by
-        the surrounding lifecycle. Acknowledged partial output completes with diagnostic errors.
-        Return whether the workspace must remain available for audit and replay.
-        The surrounding lifecycle also preserves shards on failure/cancellation.
-        """
+        """Publish the pipeline result and return whether to retain its workspace for replay."""
         client, request, usage = pipeline.client, pipeline.request, pipeline.usage
 
         def record_metrics(task):
@@ -1012,16 +940,11 @@ class BotCompileService:
                     client=client, target_uri=request.to, rendered=rendered
                 )
             elif rendered.operations:
-                result = await client.batch_write(
-                    root_uri=request.to,
-                    operations=rendered.operations,
-                    wait=False,
-                    skip_conflicts=True,
-                )
+                result = await publish(pipeline, rendered)
             conflicts = result.get("conflicts", [])
             for conflict in conflicts:
                 pipeline.warnings.append(
-                    f"Target left unchanged due to conflict: {conflict['uri']}: {conflict['message']}"
+                    f"Unresolved target conflict: {conflict['uri']}: {conflict['message']}"
                 )
             published = (
                 [*rendered.created, *rendered.updated, *rendered.unchanged]
@@ -1033,13 +956,15 @@ class BotCompileService:
                     *rendered.unchanged,
                 ]
             )
+            if skill_target and conflicts:
+                published = []
             expected = (
                 source_files
                 if source_files is not None
                 else {s["uri"] for s in pipeline.evidence.values()}
             )
             partial = bool(pipeline.failures or conflicts) or not pipeline.fully_published(
-                expected, published
+                expected, published, rendered.deleted_on_resume
             )
             recovery_proof = None
             if (
@@ -1078,14 +1003,17 @@ class BotCompileService:
             def complete(task):
                 if task.status not in TERMINAL_STATUSES and task.status != "cancelling":
                     record_metrics(task)
-                    task.status = "completed" if published or pipeline.noop else "failed"
-                    task.stage = "completed" if published or pipeline.noop else "writing"
+                    completed = bool(
+                        published or pipeline.noop or conflicts or rendered.used_publication_receipt
+                    )
+                    task.status = "completed" if completed else "failed"
+                    task.stage = "completed" if completed else "writing"
                     task.result = compiled
                     task.error = (
                         CompileErrorInfo(
                             code="COMPILE_INCOMPLETE", message="No output was acknowledged."
                         )
-                        if not published and not pipeline.noop
+                        if not completed
                         else None
                     )
 
@@ -1213,12 +1141,18 @@ class BotCompileService:
         client: VikingClient,
         target_uri: str,
         rendered: RenderedBundle,
-    ) -> dict[str, list[str]]:
-        """Publish one validated package, retaining untouched existing attachments.
+    ) -> dict[str, Any]:
+        """Publish one validated package, or return the conflicting URIs and skip the package.
 
         The returned URIs identify Skill roots, as required by Compile's Skill result.
         """
-        result = {"created": [], "updated": [], "unchanged": []}
+        conflicts = [
+            {"uri": uri, "code": "CONFLICT", "message": "Skill file changed before publication"}
+            for uri in sorted(rendered.conflicting_uris)
+        ]
+        result = {"created": [], "updated": [], "unchanged": [], "conflicts": conflicts}
+        if conflicts:
+            return result
         uris = [*(op["uri"] for op in rendered.operations), *rendered.unchanged]
         if not uris:
             return result
@@ -1243,11 +1177,14 @@ class BotCompileService:
             try:
                 stat = await client.stat(root_uri)
                 if not stat.get("isDir"):
-                    raise CompileFailure(
-                        "WRITE_CONFLICT",
-                        f"Skill target is not a directory: {root_uri}",
-                        stage="writing",
+                    conflicts.append(
+                        {
+                            "uri": root_uri,
+                            "code": "CONFLICT",
+                            "message": "Skill target is not a directory",
+                        }
                     )
+                    return result
                 exists = True
             except OpenVikingError as exc:
                 if exc.code != "NOT_FOUND":
@@ -1266,11 +1203,18 @@ class BotCompileService:
                 )
                 local = temp_root / relative
                 if operation["mode"] == "create" and local.exists():
-                    raise CompileFailure(
-                        "WRITE_CONFLICT", f"Skill file changed: {operation['uri']}", stage="writing"
+                    conflicts.append(
+                        {
+                            "uri": operation["uri"],
+                            "code": "CONFLICT",
+                            "message": "Skill file already exists",
+                        }
                     )
+                    continue
                 local.parent.mkdir(parents=True, exist_ok=True)
                 local.write_bytes(file_ops.file_bytes(operation))
+            if conflicts:
+                return result
             skill_md = skill_dir / "SKILL.md"
             validation = validate_skill_format(
                 skill_md.read_text(encoding="utf-8") if skill_md.is_file() else "",

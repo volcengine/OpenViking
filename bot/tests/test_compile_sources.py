@@ -529,13 +529,8 @@ async def test_compile_resizes_when_full_resolution_encoding_exceeds_budget(
 
 
 async def test_simple_compile_multi_read_preserves_images_and_per_uri_errors(runtime):
-    pipeline, _ = runtime
+    pipeline, png = runtime
     client = pipeline.client
-    with Image.new("RGB", (4096, 128), "white") as original, BytesIO() as output:
-        original.save(output, format="PNG")
-        source = output.getvalue()
-    client.stat.return_value = {"size": len(source)}
-    client.download_bytes.return_value = source
     target = pipeline.target + "/findings.md"
     client.read_raw.side_effect = NotFoundError("missing")
     client.write = AsyncMock(return_value={"uri": target, "content_updated": True})
@@ -544,24 +539,12 @@ async def test_simple_compile_multi_read_preserves_images_and_per_uri_errors(run
         reader = tool_registry.get("openviking_multi_read")
         context = ToolContext()
         missing = "viking://resources/cedar/missing.md"
-        uris = [missing, TEXT]
-        client.read_content.side_effect = [FileNotFoundError("missing"), "visible text"]
-        partial = await reader.execute(context, uris=uris)
-        assert not partial.startswith("Error:")
-        assert f"{missing} ---\nERROR: Error reading from Viking: missing" in partial
-        assert f"{TEXT} ---\nvisible text" in partial
-
-        client.read_content.side_effect = FileNotFoundError("missing")
-        failed = await reader.execute(context, uris=uris)
-        assert failed.startswith("Error:") and all(uri in failed for uri in uris)
-
-        result = await reader.execute(context, uris=[URI])
+        client.read_content.side_effect = FileNotFoundError(missing)
+        result = await reader.execute(context, uris=[URI, missing])
         assert isinstance(result, MultimodalToolResult)
-        assert URI in result.text and content_hash(source) in result.text
-        attachment = next(part for part in result.content if part["type"] == "image_url")
-        data = base64.b64decode(attachment["image_url"]["url"].split(",", 1)[1])
-        with Image.open(BytesIO(data)) as preview:
-            assert preview.size == (2048, 64)
+        assert URI in result.text and missing in result.text.errors
+        assert _inline_media_bytes([{"content": result.content}]) == len(png)
+        assert (await reader.execute(context, uris=[missing])).startswith("Error:")
         writer = tool_registry.get("openviking_write")
         await writer.execute(context, path="findings.md", content=f"[Source]({URI})")
         return "Done.", None, [], {}, 1

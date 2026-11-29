@@ -84,7 +84,9 @@ class Pipeline:
             )
         return text
 
-    async def run_agent(self, stage, registry, messages, *, on_plain_text=None, **worker):
+    async def run_agent(
+        self, stage, registry, messages, *, on_plain_text=None, max_iterations=None, **worker
+    ):
         """Run with stage-scoped tools and return the final reply, or None at the turn limit."""
         metadata = {"stage": stage, **worker}
         with self.loop.capture_system_prompts(self.session_key, **metadata):
@@ -96,7 +98,7 @@ class Pipeline:
                 publish_events=False,
                 inject_write_experience=False,
                 require_natural_completion=True,
-                max_iterations=self.limits.subagent_iterations,
+                max_iterations=max_iterations or self.limits.subagent_iterations,
                 agent_id=worker.get("worker", stage),
                 channel_metadata=metadata,
                 on_plain_text=on_plain_text,
@@ -114,6 +116,7 @@ class Pipeline:
         *,
         reader=None,
         record_fields=None,
+        max_iterations=None,
         **worker,
     ):
         """Return a validated decision, persisting its optional resume metadata with the result."""
@@ -140,6 +143,9 @@ class Pipeline:
             result = decision
             return _PlainTextFinal()
 
+        if self.request.conversation_id and stage != "plan":
+            # Routing and conflict resolution can use a plan written for an earlier instruction.
+            data = {**data, "instruction": self.request.instruction}
         await self.run_agent(
             stage,
             registry,
@@ -153,6 +159,7 @@ class Pipeline:
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
             ],
             on_plain_text=check_reply,
+            max_iterations=max_iterations,
             **worker,
         )
         if result is None:
@@ -210,7 +217,7 @@ class Pipeline:
             self.session_key, instructions, kind="assignment", **fields, **labels
         )
         try:
-            root, summary = await write_drafts(
+            root, summary, revisions = await write_drafts(
                 self,
                 system,
                 {
@@ -222,6 +229,8 @@ class Pipeline:
                 **labels,
             )
             documents, output_hash = await self.collect_drafts(root, source_refs, summary)
+            for doc in documents:
+                doc.target_sha256 = revisions.get(safe_join_viking_uri(self.target, doc.path))
         except (Exception, asyncio.CancelledError) as exc:
             await self.loop.record(
                 self.session_key, str(exc) or type(exc).__name__, kind="worker_error", **labels
@@ -235,6 +244,7 @@ class Pipeline:
             kind="draft_result",
             outputs=[doc.path for doc in documents],
             output_hash=output_hash,
+            target_revisions={d.path: d.target_sha256 for d in documents if d.target_sha256},
             **labels,
         )
         return documents
@@ -367,11 +377,11 @@ class Pipeline:
                 ) from exc
             raise
 
-    def fully_published(self, source_uris, published):
-        """Check that all source ranges completed and every source has acknowledged output."""
+    def fully_published(self, source_uris, published, deleted_on_resume=()):
+        """Check source coverage, accepting acknowledged outputs deleted before this resume."""
         if any(state != "prepared" for state in self.status.values()):
             return False
-        confirmed = set(published)
+        confirmed = set(published).union(deleted_on_resume)
         covered = set()
         for document in self.artifacts:
             if safe_join_viking_uri(self.target, document.path) not in confirmed:

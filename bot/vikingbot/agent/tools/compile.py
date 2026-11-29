@@ -6,9 +6,11 @@ import posixpath
 from copy import deepcopy
 from typing import Any, Mapping
 
+from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.utils.path_safety import sanitize_relative_viking_path
 from vikingbot.agent.tools.base import TOOL_RESULT_DIRECTORY, Tool, ToolContext
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
+from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
 
 
@@ -20,17 +22,31 @@ def _normalize_workspace_path(path: str) -> str:
 
 
 class CompileImageReadTool(VikingMultiReadTool):
-    """Reuse native multi-read while checking the prepared originals' identities."""
+    """Read assigned images and retain the byte revisions of complete target text reads."""
 
-    def __init__(self, reader: VikingMultiReadTool, hashes: Mapping[str, str]):
+    def __init__(
+        self, reader: VikingMultiReadTool, hashes: Mapping[str, str], *, target: str | None = None
+    ):
         super().__init__()
         self.reader, self.hashes = reader, hashes
+        self.target = target
+        # A worker can condition a replacement on the first complete version it saw.
+        self.target_revisions: dict[str, str] = {}
 
     async def _get_client(self, tool_context):
         return await self.reader._get_client(tool_context)
 
     async def _release_client(self, tool_context, client):
         await self.reader._release_client(tool_context, client)
+
+    async def _read_text(self, client, uri, offset, limit):
+        """Record the raw revision behind a complete target read and return its visible text."""
+        if self.target and uri.startswith(self.target + "/") and offset == 0 and limit == -1:
+            raw = await client.download_bytes(uri)
+            text = visible_content(raw.decode("utf-8"), uri=uri)
+            self.target_revisions.setdefault(uri, content_hash(raw))
+            return text
+        return await super()._read_text(client, uri, offset, limit)
 
     async def _read_image(self, client, uri):
         result = await super()._read_image(client, uri, for_compile=True)

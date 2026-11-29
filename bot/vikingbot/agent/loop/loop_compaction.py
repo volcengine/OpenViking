@@ -232,7 +232,8 @@ class LoopCompactionMixin:
 
         Keeps system messages and the original task, folds older turns into a
         structured summary note (the previous note is reused verbatim, only the
-        region since it is summarized), and retains the most recent complete turns.
+        region since it is summarized), and retains recent turns within the budget.
+        Summaries describe tool calls from their names and arguments, omitting result bodies.
         Retain the latest Rule lookup with complete blocks within its inline budget.
         Expired lookups are explicitly marked missing rather than summarized as
         constraints. Keep call/result pairing and the latest user correction.
@@ -270,7 +271,7 @@ class LoopCompactionMixin:
         for idx in expired_rules:
             # A Rule lookup may share its turn with writes or other useful work.
             # Expire only its own call/result pair, leaving that progress available
-            # for retention or summarization in the original order.
+            # for retention in the original order.
             block = blocks[idx]
             expired_ids = {
                 message.get("tool_call_id") for message in block if _is_rule_result(message)
@@ -331,7 +332,6 @@ class LoopCompactionMixin:
             if _compact_msg_chars(messages) > budget:
                 raise ValueError("Context exceeds output budget: fixed instructions cannot fit.")
             return messages
-        mandatory_indices.add(turn_indices[-1])
         if latest_user_idx is not None:
             mandatory_indices.add(latest_user_idx)
         window_indices = turn_indices[-3:]
@@ -341,7 +341,12 @@ class LoopCompactionMixin:
             for idx in turn_indices
             if idx not in mandatory_indices and (idx in older_indices or idx in expired_rules)
         ]
-        to_summarize = [message for idx in summary_indices for message in blocks[idx]]
+        to_summarize = [
+            message
+            for idx in summary_indices
+            for message in blocks[idx]
+            if message["role"] != "tool"
+        ]
 
         new_summary = ""
         if to_summarize:
@@ -374,10 +379,6 @@ class LoopCompactionMixin:
             except Exception as exc:
                 logger.warning("Tool-loop compaction summarization failed: {}", exc)
                 new_summary = ""
-            if not new_summary:
-                # Keep progress accompanying expired lookups if the summary cannot
-                # preserve it. The final budget check still prevents an oversized request.
-                mandatory_indices.update(idx for idx in summary_indices if idx in expired_rules)
 
         note_msg = {"role": "user", "content": _compact_build_note(previous_summary, new_summary)}
         if expired_rules:
@@ -387,17 +388,30 @@ class LoopCompactionMixin:
             )
 
         fixed_chars = _compact_msg_chars(system_msgs) + _compact_msg_chars([note_msg])
-        fixed_chars += sum(_compact_msg_chars(blocks[idx]) for idx in mandatory_indices)
         if task_msg is not None:
             fixed_chars += _compact_msg_chars([task_msg])
+        if latest_user_idx is not None:
+            fixed_chars += _compact_msg_chars(blocks[latest_user_idx])
         remaining = max(0, budget - fixed_chars)
         keep_indices = set(mandatory_indices)
-        for idx in reversed(window_indices):
-            if idx in mandatory_indices:
-                continue
+        # Reserve space for the current Rules, then keep recent turns and parallel
+        # work from expired lookups in newest-first order.
+        candidates = (set(window_indices) | expired_rules) - mandatory_indices
+        for idx in [*rule_indices[-1:], *sorted(candidates, reverse=True)]:
             size = _compact_msg_chars(blocks[idx])
             if size > remaining:
-                break
+                blocks[idx] = [
+                    {
+                        **m,
+                        "content": "Tool result omitted during compaction. Verify before relying on it.",
+                    }
+                    if m["role"] == "tool" and not _is_rule_result(m)
+                    else m
+                    for m in blocks[idx]
+                ]
+                size = _compact_msg_chars(blocks[idx])
+                if size > remaining and idx not in mandatory_indices:
+                    continue
             keep_indices.add(idx)
             remaining -= size
 
@@ -410,7 +424,7 @@ class LoopCompactionMixin:
         if _compact_msg_chars(out) > budget:
             raise ValueError(
                 "Context exceeds output budget after compaction; fixed instructions, "
-                "latest user input or newest tool turn must be reduced before requesting the model."
+                "latest user input or required Rules must be reduced before requesting the model."
             )
         return out
 
@@ -440,7 +454,8 @@ class LoopCompactionMixin:
                         "exactly these headings:\n## Current goal\n## Key facts & progress\n"
                         "## Saved files & coverage\n## Decisions\n## Constraints\n## Next steps / open questions\n"
                         "Record saved draft paths, covered sources/ranges and unwritten gaps; "
-                        "distinguish successful writes from plans or failed writes. Continue from saved files. "
+                        "Tool calls alone do not confirm success; mark unverified outcomes as unknown. "
+                        "Continue from confirmed saved files. "
                         "Be precise about names, paths, tools, and numbers. Do not invent anything."
                     ),
                 },

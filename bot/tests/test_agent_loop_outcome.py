@@ -188,15 +188,8 @@ class _MediaProvider(_FakeProvider):
 
 
 class _ImageRegistry:
-    def __init__(
-        self,
-        content=None,
-        *,
-        preserve_complete_result=False,
-        legacy_outcome=False,
-    ):
+    def __init__(self, content=None, *, legacy_outcome=False):
         self.content = content
-        self.preserve_complete_result = preserve_complete_result
         self.legacy_outcome = legacy_outcome
 
     def get_definitions(self, **kwargs):
@@ -224,11 +217,7 @@ class _ImageRegistry:
         result = MultimodalToolResult(text=label, content=content)
         if self.legacy_outcome:
             return SimpleNamespace(result=result, effective_params=params, skill_uris=())
-        return ToolExecutionResult(
-            result=result,
-            effective_params=params,
-            preserve_complete_result=self.preserve_complete_result,
-        )
+        return ToolExecutionResult(result=result, effective_params=params)
 
 
 @pytest.fixture
@@ -542,24 +531,6 @@ async def test_agent_loop_gates_multimodal_result_by_provider(make_loop, monkeyp
         assert tool_message["content"].startswith("Image resource.")
         assert "tool-result media policy" in tool_message["content"]
     assert tools_used[0]["result"] == "Image resource."
-
-
-@pytest.mark.asyncio
-async def test_agent_loop_honors_tool_result_preservation_policy(make_loop, monkeypatch):
-    provider = _MediaProvider([[_image_call("call-1")]])
-    loop = make_loop(provider=provider, max_iterations=2)
-    bound_rule_result = AsyncMock(wraps=loop._bound_rule_tool_result)
-    monkeypatch.setattr(loop, "_bound_rule_tool_result", bound_rule_result)
-
-    final, *_ = await loop._run_agent_loop(
-        messages=[{"role": "user", "content": "read it"}],
-        session_key=SessionKey(type="cli", channel_id="default", chat_id="result-policy"),
-        publish_events=False,
-        tool_registry=_ImageRegistry(preserve_complete_result=True),
-    )
-
-    assert final == "done"
-    bound_rule_result.assert_awaited_once()
 
 
 @pytest.mark.asyncio

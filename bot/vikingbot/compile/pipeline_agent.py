@@ -14,7 +14,7 @@ from vikingbot.compile.skill_resources import EvidenceReader
 
 
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
-    """Run a file worker for this assignment and return its isolated output root and completion summary."""
+    """Run the worker and return its output root, summary and observed target revisions."""
     root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
     output_root = f"{root}/output"
     sandbox = runtime.files.sandbox
@@ -53,9 +53,10 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     if reader.allowed:
         registry.register(reader)
     multi_read = VikingMultiReadTool(config=runtime.loop.config, client=runtime.client)
+    target_reader = CompileImageReadTool(multi_read, {}, target=runtime.target)
     registry.register(
         CompileReadTool(
-            CompileImageReadTool(multi_read, {}),
+            target_reader,
             roots=[runtime.request.skill, runtime.target],
             recovery_roots=[],
         )
@@ -94,4 +95,4 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     )
     if final is None:
         raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
-    return output_root, final
+    return output_root, final, target_reader.target_revisions

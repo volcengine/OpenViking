@@ -208,6 +208,10 @@ class SessionManager:
     def has_persisted(self, session_key: SessionKey) -> bool:
         return self._find_session_path(session_key) is not None
 
+    def evict(self, key: SessionKey) -> None:
+        """Evict the cached session after callers persist it to JSONL."""
+        self._cache.pop(key, None)
+
     def get_or_create(self, key: SessionKey, skip_heartbeat: bool = False) -> Session:
         """
         Get an existing session or create a new one.
