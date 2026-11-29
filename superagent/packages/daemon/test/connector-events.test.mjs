@@ -147,7 +147,7 @@ it('retains non-chat inputs during closed admission and drains them with chat in
   assert.equal(harness.groupBurst.pendingConversations, 0);
 });
 
-it('answers a group query without ending a burst still open in another chat', async (t) => {
+it('answers a group command without ending a burst still open in another chat', async (t) => {
   const store = new Store(':memory:', logger);
   const delivered = [];
   const commands = [];
@@ -166,9 +166,9 @@ it('answers a group query without ending a burst still open in another chat', as
   await harness.ingressBarrier;
   assert.equal(harness.groupBurst.pendingConversations, 1);
 
-  const command = (text, messageId) => chatEvent({ chatId: 'oc_group', chatType: 'group', senderId: 'ou_alice', messageId,
+  const group = (text, messageId) => chatEvent({ chatId: 'oc_group', chatType: 'group', senderId: 'ou_alice', messageId,
     content: text, mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot12345678' }] });
-  harness.handleConnectorEvent(command('@_user_1 /tasks', 'om_cmd00001').envelope);
+  harness.handleConnectorEvent(group('@_user_1 /tasks', 'om_cmd00001').envelope);
   await harness.ingressBarrier;
   assert.deepEqual(commands, ['tasks']);
   // The query answered from local state: nothing entered the runtime and the
@@ -176,11 +176,19 @@ it('answers a group query without ending a burst still open in another chat', as
   assert.equal(delivered.length, 0);
   assert.equal(harness.groupBurst.pendingConversations, 1);
 
-  // A control command still goes after it: it changes the session, so a batch
-  // must not land behind it.
-  harness.handleConnectorEvent(command('@_user_1 /new', 'om_cmd00002').envelope);
+  // A write refused in a group still reaches the command layer, and it changes
+  // nothing there either, so it must not end the other chat's batch.
+  harness.handleConnectorEvent(group('@_user_1 /new', 'om_cmd00002').envelope);
   await harness.ingressBarrier;
   assert.deepEqual(commands, ['tasks', 'new']);
+  assert.equal(delivered.length, 0);
+  assert.equal(harness.groupBurst.pendingConversations, 1);
+
+  // The same command in a direct chat does change the session, so the batches
+  // that already arrived go first.
+  harness.handleConnectorEvent(chatEvent({ chatId: 'ou_owner', chatType: 'p2p', senderId: 'ou_owner', messageId: 'om_cmd00003', content: '/new' }).envelope);
+  await harness.ingressBarrier;
+  assert.deepEqual(commands, ['tasks', 'new', 'new']);
   assert.equal(delivered.length, 1);
   assert.equal(harness.groupBurst.pendingConversations, 0);
 });

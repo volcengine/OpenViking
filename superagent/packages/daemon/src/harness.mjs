@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { normalizeEvent, deterministicFilter } from './event.mjs';
-import { commandCandidate, parseCommand, publicCommand } from './commands.mjs';
+import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
 import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
@@ -172,10 +172,13 @@ export class Harness {
         command: command.name ?? 'unknown',
       });
       this.enqueueIngress(async () => {
-        // A group's read-only query answers from local state and never enters the
-        // runtime, so it leaves the burst still open in another chat alone: only
-        // an action that changes the session must not overtake a batch.
-        if (!(event.chatType === 'group' && publicCommand(command))) this.groupBurst.flushAll();
+        // A group line never changes the session — the command layer refuses
+        // every command there that is not one of the read-only views, before it
+        // touches the runtime — so no group command has to overtake a buffered
+        // batch: it answers from local state and the batch keeps its window.
+        // A control action in a direct chat still goes after the batches that
+        // already arrived.
+        if (event.chatType !== 'group') this.groupBurst.flushAll();
         await this.onSlashCommand(command, event, result.inbound);
       });
       return;
