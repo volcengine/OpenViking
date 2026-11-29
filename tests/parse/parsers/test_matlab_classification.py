@@ -158,17 +158,18 @@ def test_project_files_only_reach_the_aggregation_table():
     assert nested["action"] == ACTION_AGGREGATE
 
 
-def test_unknown_extension_is_kept_and_marked():
+def test_unknown_and_foreign_extensions_keep_the_general_pipeline():
     unknown = classify_path("data/params.zzz")
     assert unknown["action"] == ACTION_IMPORT
-    assert unknown["summary"] == SUMMARY_ORIGINAL
-    assert "unclassified" in unknown["tags"]
+    # The table leaves formats it does not own to OpenViking's own handling.
+    assert unknown["summary"] == ""
+    assert unknown["categories"] == []
 
-    # The extensions that used to fall through now have a category of their own.
-    for name in ("shot.gif", "shot.jpg", "scene.svg", "scene.wrl"):
+    for name in ("shot.gif", "shot.jpg", "scene.svg", "scene.wrl", "book.xlsx", "tool.py"):
         labels = classify_path(name)
-        assert labels["categories"] == ["图像/三维模型"]
-        assert "unclassified" not in labels["tags"]
+        assert labels["summary"] == ""
+        assert labels["categories"] == []
+        assert "OpenViking" in str(labels["reason"])
 
 
 def test_export_with_a_generated_source_is_redundant():
@@ -238,13 +239,13 @@ def test_fixture_account_and_project_table():
     assert all(row.get("target") for row in categorized)
 
 
-def test_editor_backup_is_excluded_and_workbook_is_read_as_cells():
-    """Editor leftovers stay out of the tree; a spreadsheet is parsed, not copied."""
+def test_editor_backup_is_excluded_and_workbook_follows_openviking():
+    """Editor leftovers stay out of the tree; a spreadsheet is not the project's."""
     backup = classify_path("src/old_script.m.asv")
     assert backup["action"] == ACTION_EXCLUDE
     assert backup["reason"] == "matlab derived file"
 
     workbook = classify_path("model/Plant/Calibrations/SiEngineData.xlsx")
     assert workbook["action"] == ACTION_IMPORT
-    assert workbook["summary"] == "parse"
-    assert workbook["categories"] == ["数据/目标二进制"]
+    assert workbook["summary"] == ""
+    assert workbook["categories"] == []

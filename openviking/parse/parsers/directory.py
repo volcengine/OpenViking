@@ -272,8 +272,6 @@ class DirectoryParser(BaseParser):
                 else {}
             )
             from openviking.parse.parsers.matlab.classification import SUMMARY_PARSE
-            from openviking.parse.parsers.matlab.parser import PROJECT_SHARED_EXTENSIONS
-
             # A declared MATLAB import hands every project format to its parser;
             # the global registry claims none of those extensions itself.
             project_parser = None
@@ -296,13 +294,10 @@ class DirectoryParser(BaseParser):
                 )
                 use_understanding = bool(split_content and configured_for_understanding)
                 native_parser = None if use_understanding else self._assign_parser(cf, registry)
-                if project_parser is not None and (
-                    project_parser.can_parse(cf.path)
-                    or Path(cf.path).suffix.lower() in PROJECT_SHARED_EXTENSIONS
-                ):
-                    # Every format the project parser reads belongs to it, including
-                    # the spreadsheet the general document pipeline also claims: a
-                    # workbook is read here as cells and formulas, not as a page.
+                if project_parser is not None and project_parser.can_parse(cf.path):
+                    # Formats the project parser owns belong to it; anything else
+                    # (a spreadsheet, a script in another language) keeps the
+                    # general parser the registry assigned.
                     native_parser = project_parser
                 if scan_result.matlab_project and cf.summary and cf.summary != SUMMARY_PARSE:
                     # The classification table owns the summary strategy: these
@@ -312,7 +307,11 @@ class DirectoryParser(BaseParser):
                 file_parser = parser_router if use_understanding else native_parser
                 file_split_content = bool(
                     split_content
-                    and not (scan_result.matlab_project and native_parser is not None)
+                    and not (
+                        scan_result.matlab_project
+                        and project_parser is not None
+                        and native_parser is project_parser
+                    )
                 )
                 native_parser_unavailable = bool(
                     not file_split_content

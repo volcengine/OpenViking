@@ -39,7 +39,6 @@ from openviking.parse.parsers.matlab.structured import (
     protected_metadata,
     sldd_entry_rows,
 )
-from openviking.parse.parsers.matlab.workbook import parse_workbook, workbook_text
 from openviking.parse.registry import ParserRegistry
 
 SAMPLE = Path(__file__).parents[2] / "matlab_repos" / "matlab-ingest-fixture"
@@ -2295,99 +2294,8 @@ async def test_unpackable_and_installer_files_resolve_as_file_nodes(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_xlsx_cells_are_read_instead_of_the_workbook_bytes(tmp_path):
-    """A project spreadsheet is a table: every sheet is stored as cells."""
-    source = (
-        SAMPLE
-        / "model"
-        / "VirtualVehicle"
-        / "SI"
-        / "Plant"
-        / "Calibrations"
-        / "MappedEngine"
-        / "SiEngineData.xlsx"
-    )
-    result = await MatlabParser().parse(
-        source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
-    )
-    root = Path(result.artifact_ref.root) / "SiEngineData.xlsx"
-
-    assert sorted(path.name for path in root.iterdir()) == [
-        "SiEngineData.xlsx.json",
-        "SiEngineData.xlsx.md",
-    ]
-    payload = json.loads((root / "SiEngineData.xlsx.json").read_text(encoding="utf-8"))
-    assert payload["schema"] == "ov.matlab.workbook/1"
-    assert payload["parse_status"] == "parsed"
-    assert payload["summary"]["sheet_names"] == ["Firing Data", "Nonfiring Data"]
-    firing = payload["sheets"][0]
-    assert firing["range"].startswith("A1:")
-    assert firing["header"][:4] == ["Name:", "Torque", "EngSpd", "AirMassFlwRate"]
-    # Numbers stay numbers; a blank cell stays a hole instead of shifting the row.
-    assert firing["cells"][2][0] == "Data:"
-    assert isinstance(firing["cells"][2][1], float)
-    assert firing["cells"][3][0] is None
-    assert isinstance(firing["cells"][3][1], float)
-    assert result.meta["original_preserved"] is False
-    assert result.meta["sheet_count"] == 2
-    assert result.meta["cell_count"] > 2000
-    assert result.meta["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
-    page = (root / "SiEngineData.xlsx.md").read_text(encoding="utf-8")
-    assert "## Firing Data" in page
-    assert "Torque" in page
-
-
-@pytest.mark.asyncio
-async def test_xlsx_formulas_dates_and_merged_ranges_are_kept(tmp_path):
-    """Cells carry their formula, a date-formatted number, and merged ranges."""
-    openpyxl = pytest.importorskip("openpyxl")
-    import datetime
-
-    source = tmp_path / "calibration.xlsx"
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    sheet.title = "Table"
-    sheet["A1"] = "speed"
-    sheet["B1"] = "torque"
-    sheet["A2"] = 100
-    sheet["B2"] = "=A2*2"
-    sheet["A3"] = datetime.date(2026, 5, 4)
-    sheet["A3"].number_format = "yyyy-mm-dd"
-    sheet["C1"] = True
-    sheet.merge_cells("D1:E1")
-    sheet["D1"] = "merged label"
-    workbook.save(source)
-
-    payload = parse_workbook(source)
-    table = payload["sheets"][0]
-    assert table["formulas"] == {"B2": "=A2*2"}
-    # openpyxl stores the formula without a cached result, so the cell has no value.
-    assert table["cells"][1][1] is None
-    assert table["cells"][2][0] == "2026-05-04"
-    assert table["cells"][0][2] is True
-    assert table["merged"] == ["D1:E1"]
-    assert "=A2*2" in workbook_text(payload)
-
-
-@pytest.mark.asyncio
-async def test_unreadable_workbook_keeps_its_bytes(tmp_path):
-    """A renamed or damaged workbook is kept as the file itself."""
-    source = tmp_path / "legacy.xlsx"
-    source.write_bytes(b"not a zip at all")
-    result = await MatlabParser().parse(
-        source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
-    )
-    root = Path(result.artifact_ref.root) / "legacy.xlsx"
-    assert (root / "legacy.xlsx").read_bytes() == source.read_bytes()
-    payload = json.loads((root / "legacy.xlsx.json").read_text(encoding="utf-8"))
-    assert payload["parse_status"] == "unreadable"
-    assert result.meta["original_preserved"] is True
-    assert any("单元格读取失败" in warning for warning in result.warnings)
-
-
-@pytest.mark.asyncio
-async def test_project_spreadsheet_is_routed_to_the_project_parser(tmp_path):
-    """Inside a project the workbook is read as cells, not as a document page."""
+async def test_non_matlab_formats_keep_the_general_pipeline(tmp_path):
+    """A workbook or a script in a project is handled like it is anywhere else."""
     source = tmp_path / "plant"
     source.mkdir()
     shutil.copyfile(
@@ -2406,21 +2314,44 @@ async def test_project_spreadsheet_is_routed_to_the_project_parser(tmp_path):
         / "MappedMotorDataset.xlsx",
         source / "MappedMotorDataset.xlsx",
     )
+    shutil.copyfile(SAMPLE / "tools" / "make_artifacts.py", source / "make_artifacts.py")
     result = await DirectoryParser().parse(
         source,
         matlab=True,
         parse_output_store=LocalParseOutputStore(tmp_path / "artifacts"),
     )
     root = Path(result.artifact_ref.root) / "plant"
-    workbook = json.loads(
-        (root / "MappedMotorDataset.xlsx" / "MappedMotorDataset.xlsx.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert workbook["sheets"][0]["name"] == "MBC Data"
-    assert workbook["sheets"][0]["header"][:3] == ["Name:", "MtrSpd", "MtrTrq"]
+    # The model keeps the project parser and its artifacts.
+    assert (root / "SteeringSystem.slx" / "SteeringSystem.slx.json").is_file()
+    # The workbook goes through the general document pipeline (AnyDoc pages),
+    # not the project's cell reader.
+    assert not list(root.rglob("MappedMotorDataset.xlsx.json"))
+    pages = sorted(path.name for path in (root / "MappedMotorDataset").glob("*.md"))
+    assert pages and pages[0].startswith("MappedMotorDataset")
+    # A script in another language is stored the way a normal import stores it.
+    assert (root / "make_artifacts.py").read_bytes() == (
+        SAMPLE / "tools" / "make_artifacts.py"
+    ).read_bytes()
     processed = {item["path"]: item["parser"] for item in result.meta["processed_files"]}
-    assert processed["MappedMotorDataset.xlsx"] == "MatlabParser"
+    assert processed["SteeringSystem.slx"] == "MatlabParser"
+    assert processed["MappedMotorDataset.xlsx"] == "AnyDocParser"
+    assert processed["make_artifacts.py"] == "direct"
+
+
+def test_project_classification_owns_only_matlab_formats():
+    """The ingest table decides only for the project's own formats."""
+    from openviking.parse.parsers.matlab.classification import classify_path, owns_format
+
+    assert owns_format("model.slx") and owns_format("flames.mat") and owns_format("a.mexw64")
+    assert not owns_format("book.xlsx") and not owns_format("tool.py")
+    model = classify_path("model/model.slx")
+    assert model["summary"] == "parse" and model["action"] == "import"
+    for name in ("data/book.xlsx", "tools/tool.py", "figures/shot.png"):
+        labels = classify_path(name)
+        assert labels["summary"] == ""
+        assert labels["action"] == "import"
+        assert labels["categories"] == []
+        assert "OpenViking" in str(labels["reason"])
 
 
 @pytest.mark.asyncio

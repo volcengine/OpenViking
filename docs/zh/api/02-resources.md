@@ -23,7 +23,7 @@ OpenViking 支持多种资源类型，按照功能分类如下：
 
 | 类型 | 扩展名 | 说明 |
 |------|--------|------|
-| Excel | `.xlsx`, `.xls`, `.xlsm`, `.xlsb`, `.ods`, `.csv` | 基于 anydoc 按工作表转换为 Markdown 表格；MATLAB 工程里的 `.xlsx` 走工程解析器，逐单元格读取（见下文 MATLAB 工程文件） |
+| Excel | `.xlsx`, `.xls`, `.xlsm`, `.xlsb`, `.ods`, `.csv` | 基于 anydoc 按工作表转换为 Markdown 表格；MATLAB 工程里的 `.xlsx` 也走这条通用管线，不归工程解析器 |
 | PowerPoint | `.pptx`, `.ppt`, `.pptm`, `.pps`, `.ppsx`, `.ppsm`, `.pot`, `.odp` | 基于 anydoc 按幻灯片提取内容和嵌入图片并转换为 Markdown |
 
 **代码类**
@@ -50,7 +50,7 @@ OpenViking 支持多种资源类型，按照功能分类如下：
 | 受保护模型、缓存与备份 | `.slxp`, `.mdlp`, `.slxc`, `.autosave` | 保存原文件、可验证元数据和明确的不可读边界；SLXP 另提取可见容器清单，不伪造模型结构 |
 | MEX 与编辑器备份 | `.mexa64`, `.mexw64`, `.mexmaci64`, `.mexmaca64`, `.asv` | MEX 按平台二进制保存为单个文件，不反汇编或执行；ASV 是编辑器自动备份，与工程内源码重复，直接排除不入库 |
 | MATLAB P-code | `.p` | 只保留原始文件，不另写说明；用途由 L0/L1 判断，可参与依赖编译，但不伪造内部逻辑 |
-| 工程内表格 | `.xlsx` | 逐单元格读取工作表：值、公式原文、日期（按单元格数字格式还原为 ISO）、合并区域与表头，产出 `workbook.json`（`ov.matlab.workbook/1`）与可读的 `workbook.md` 表格页；单元格过多时截断并标注 `truncated`；读不出的工作簿保留原件并给出警告 |
+| 工程内表格 | `.xlsx` | 不归工程解析器：Excel、Python 脚本、图片这类非 MATLAB 专有格式按 OpenViking 的默认管线处理（`.xlsx` 由 anydoc 转 Markdown），只有工程自己的格式才按本节规则解析 |
 
 MATLAB 本体的结构也不只按后缀处理：M 文件会区分脚本、函数和 `classdef`，识别 `+package` 命名空间、`@Class` 方法目录、继承声明和 `%%` 代码节；Live Script、App、FIG、MAT、P-code 与 MEX 分别走上述格式路径。Simulink 侧保留 Model Reference、库链接、Mask、Variant Subsystem 与 Variant Source/Sink 实例参数，Stateflow 单独生成状态/转移页，Simscape 使用守恒网络语义。
 

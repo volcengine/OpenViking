@@ -53,7 +53,6 @@ from openviking.parse.parsers.matlab.structured import (
     requirement_rows,
     sldd_entry_documents,
 )
-from openviking.parse.parsers.matlab.workbook import parse_workbook, workbook_text
 
 _NATIVE_BINARY_SUFFIXES = {
     ".mexa64",
@@ -111,10 +110,6 @@ _MEMBER_SKIP_SUFFIXES = frozenset(
 )
 _MEMBER_EXPANSION_DEPTH = contextvars.ContextVar("matlab_member_expansion_depth", default=0)
 
-# Formats the general document pipeline also claims. Inside a MATLAB project the
-# project parser owns them: a workbook is a table of numbers there, so its cells
-# are read instead of being handed to the office-document renderer.
-PROJECT_SHARED_EXTENSIONS = frozenset({".xlsx"})
 # Sources whose bytes are the only useful output. Installers, p-code and
 # platform binaries are imported as the original file itself: no wrapper
 # folder and no manifest/metadata sidecar. L0/L1 decides what the file is for.
@@ -474,36 +469,6 @@ class MatlabParser(BaseParser):
                         **_source_identity(path),
                     }
                     title = path.stem
-            elif suffix == ".xlsx":
-                folder = _output_folder(path)
-                payload = await asyncio.to_thread(parse_workbook, path)
-                parsed = payload.get("parse_status") == "parsed"
-                await writer.write_text(
-                    f"{folder}/{main_page(path, 'json')}",
-                    json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-                )
-                # The table page is what the ingest searches; the JSON keeps every
-                # cell, formula and merged range for anything that needs the values.
-                await writer.write_text(f"{folder}/{main_page(path, 'md')}", workbook_text(payload))
-                if not parsed:
-                    # An unreadable workbook (encrypted, renamed .xls, damaged ZIP)
-                    # leaves the bytes as the only copy of the file.
-                    await writer.write_bytes(
-                        f"{folder}/{path.name}", await asyncio.to_thread(path.read_bytes)
-                    )
-                    warnings.append(
-                        f"{path.name}: 单元格读取失败，保留原件（{payload.get('error', '')}）"
-                    )
-                meta = {
-                    "matlab_format": "xlsx",
-                    "structured_format": payload["schema"],
-                    "original_preserved": not parsed,
-                    "sheet_count": payload.get("sheet_count", 0),
-                    "cell_count": (payload.get("summary") or {}).get("cells", 0),
-                    "formula_cells": (payload.get("summary") or {}).get("formula_cells", 0),
-                    **_source_identity(path),
-                }
-                title = path.stem
             elif suffix in _ORIGINAL_ONLY_SUFFIXES:
                 # The source is the resource: import it at the artifact root so
                 # the import yields one file node and nothing else.

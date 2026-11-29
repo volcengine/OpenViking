@@ -46,6 +46,83 @@ SUMMARY_ON_DEMAND = "on_demand"
 SUMMARY_AGGREGATE = "aggregate"
 
 TAG_UNCLASSIFIED = "unclassified"
+
+# Formats the project parser owns: the 65 the ingest fixture covers, plus the
+# protected-model containers and MEX/ILK families no other parser reads.
+# Everything else in the project (.xlsx, .py, images, .stl, ...) keeps
+# OpenViking's own handling, exactly as it would outside a project.
+MATLAB_FORMATS = frozenset(
+    {
+        ".m",
+        ".mdl",
+        ".ssc",
+        ".tlc",
+        ".c",
+        ".h",
+        ".cpp",
+        ".hpp",
+        ".mk",
+        ".bat",
+        ".rsp",
+        ".rtw",
+        ".tmf",
+        ".map",
+        ".html",
+        ".prj",
+        ".asv",
+        ".xml",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".csv",
+        ".txt",
+        ".ini",
+        ".arxml",
+        ".dbc",
+        ".ldf",
+        ".a2l",
+        ".md",
+        ".slx",
+        ".sldd",
+        ".mlx",
+        ".mlapp",
+        ".mlproj",
+        ".mltbx",
+        ".mlappinstall",
+        ".sltx",
+        ".mlpkginstall",
+        ".slreqx",
+        ".slmx",
+        ".mldatx",
+        ".sfx",
+        ".fmu",
+        ".ctf",
+        ".jar",
+        ".hex",
+        ".s19",
+        ".mat",
+        ".fig",
+        ".mdf",
+        ".mf4",
+        ".blf",
+        ".elf",
+        ".bin",
+        ".mexw64",
+        ".dll",
+        ".exe",
+        ".lib",
+        ".obj",
+        ".pdb",
+        ".p",
+        ".slxp",
+        ".sscp",
+        ".slxc",
+        ".autosave",
+        ".mdlp",
+    }
+)
+_MATLAB_GLOBS = ("*.mex*", "*.ilk", "*.slx.r*")
+
 TAG_POSSIBLE_REDUNDANT = "possible_redundant"
 
 BUILD_DIR_NAMES = frozenset({"slprj", "sfprj"})
@@ -159,13 +236,6 @@ RULES: Tuple[Rule, ...] = (
         exts=(".fig", ".mat", ".mdf", ".mf4", ".blf"),
         summary=SUMMARY_PARSE,
     ),
-    # A spreadsheet in a project is a table of numbers (calibration data, lookup
-    # breakpoints), so the cells are read instead of the workbook bytes.
-    Rule(
-        (CATEGORY_DATA,),
-        exts=(".xlsx",),
-        summary=SUMMARY_PARSE,
-    ),
     # A model backup (model.slx.r2023a) is still a model container.
     Rule(
         (CATEGORY_CONTAINER,),
@@ -204,22 +274,6 @@ RULES: Tuple[Rule, ...] = (
         action=ACTION_ATTACH,
         summary=SUMMARY_ON_DEMAND,
     ),
-    Rule(
-        (CATEGORY_MEDIA,),
-        exts=(".stl",),
-        action=ACTION_ATTACH,
-        summary=SUMMARY_ORIGINAL,
-    ),
-    Rule(
-        (CATEGORY_MEDIA,),
-        exts=(".png", ".gif", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".svg"),
-        summary=SUMMARY_PARSE,
-    ),
-    Rule(
-        (CATEGORY_MEDIA,),
-        exts=(".wrl",),
-        summary=SUMMARY_ORIGINAL,
-    ),
     # Source, configuration and generated reports stay the file itself.
     Rule(
         (CATEGORY_TEXT,),
@@ -235,8 +289,6 @@ RULES: Tuple[Rule, ...] = (
             ".bat",
             ".rsp",
             ".html",
-            ".tlh",
-            ".py",
             ".xml",
             ".json",
             ".yaml",
@@ -249,8 +301,6 @@ RULES: Tuple[Rule, ...] = (
             ".ldf",
             ".a2l",
             ".md",
-            ".dmr",
-            ".twm",
         ),
         summary=SUMMARY_ORIGINAL,
     ),
@@ -344,6 +394,15 @@ def _location_label(rel_parts: Sequence[str], build: Optional[Tuple[int, str]]) 
     return "工程目录"
 
 
+def owns_format(name: str) -> bool:
+    """Whether the MATLAB project parser owns this file's format."""
+    ext = Path(name).suffix.lower()
+    if ext in MATLAB_FORMATS:
+        return True
+    folded = name.casefold()
+    return any(fnmatch.fnmatch(folded, pattern) for pattern in _MATLAB_GLOBS)
+
+
 def classify_path(rel_path: str | Path) -> dict[str, object]:
     """Classify one project-relative path into categories, tags, action and summary."""
     parts = _relative_parts(rel_path)
@@ -386,6 +445,13 @@ def classify_path(rel_path: str | Path) -> dict[str, object]:
     elif resources_index is not None:
         categories = categories or [CATEGORY_TEXT]
         action, summary, reason = ACTION_AGGREGATE, SUMMARY_AGGREGATE, "工程 resources 只进聚合表"
+    elif not owns_format(name):
+        # Only the project's own formats follow the table below; a spreadsheet,
+        # a script in another language or an image keeps OpenViking's general
+        # ingestion path, as it would outside a project.
+        action, summary = ACTION_IMPORT, ""
+        categories, tags = [], []
+        reason = "非 MATLAB 专有格式，按 OpenViking 默认处理"
     elif action == ACTION_AGGREGATE:
         reason = "MATLAB 工程文件只进聚合表"
     # 2. Category.
