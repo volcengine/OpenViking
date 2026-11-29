@@ -1733,19 +1733,28 @@ export class ActionService {
       nowMs,
       timezone,
     });
-    const timer = await Promise.resolve().then(() => this.timers.create({
-      title: input.title,
-      text: input.text,
-      timezone,
-      schedule: normalized.schedule,
-      nextRunAtMs: normalized.nextRunAtMs,
-      maxRuns,
-      delivery: this.normalizeDelivery(input.delivery),
-      createdFromEventId: fence.event_id,
-      createdFromSource: fence.connector_instance,
-      createdAtMs: nowMs,
-    })).finally(() => this.onTimersChanged?.());
-    return this.timerResult(timer, { duplicate: false });
+    const delivery = this.normalizeDelivery(input.delivery);
+    try {
+      const timer = await this.timers.create({
+        title: input.title,
+        text: input.text,
+        timezone,
+        schedule: normalized.schedule,
+        nextRunAtMs: normalized.nextRunAtMs,
+        maxRuns,
+        delivery,
+        createdFromEventId: fence.event_id,
+        createdFromSource: fence.connector_instance,
+        createdAtMs: nowMs,
+      });
+      return this.timerResult(timer, { duplicate: false });
+    } catch (error) {
+      if (!this.timers.needsRefresh) throw error;
+      throw blocked(error.code ?? 'timer_unavailable',
+        `Timer creation could not be confirmed. It may already exist. Check list_timers before creating another timer. Storage error: ${safeError(error)}`);
+    } finally {
+      this.onTimersChanged?.();
+    }
   }
 
   timerResult(timer, { duplicate = false } = {}) {
