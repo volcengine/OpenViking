@@ -503,9 +503,7 @@ def _parse_chart(root, member: str) -> Chart:
     chart = Chart(
         name=props.get("name", Path(member).stem),
         chart_type=_CHART_TYPES.get(props.get("type", ""), "state chart"),
-        action_language=_ACTION_LANGUAGES.get(
-            props.get("actionLanguage", ""), "未声明"
-        ),
+        action_language=_ACTION_LANGUAGES.get(props.get("actionLanguage", ""), "未声明"),
         parallel=props.get("decomposition") == "SET_CHART",
         sample_time=props.get("sampleTime", ""),
         machine=_MACHINES.get(props.get("stateMachineType", ""), ""),
@@ -572,8 +570,7 @@ def _parse_chart(root, member: str) -> Chart:
                         active_state_output=_activity_output(element),
                         is_box=tag == "box" or state_type == "GROUP_STATE",
                         is_subchart=element_props.get("superState") == "SUBCHART",
-                        generated=_flag(element_props, "isAutoCreated")
-                        or _autogen(element),
+                        generated=_flag(element_props, "isAutoCreated") or _autogen(element),
                         order=element_props.get("executionOrder", ""),
                         description=_description(element_props.get("description", "")),
                         **(_simulink_state(element, element_props)),
@@ -691,18 +688,12 @@ def _data_type_props(element) -> dict[str, str]:
     if type_node is None:
         return {}
     found = {
-        item.get("Name"): item.text or ""
-        for item in type_node.findall("./P")
-        if item.get("Name")
+        item.get("Name"): item.text or "" for item in type_node.findall("./P") if item.get("Name")
     }
     fixpt = type_node.find("./fixpt")
     if fixpt is not None:
         found.update(
-            {
-                item.get("Name"): item.text or ""
-                for item in fixpt.findall("./P")
-                if item.get("Name")
-            }
+            {item.get("Name"): item.text or "" for item in fixpt.findall("./P") if item.get("Name")}
         )
     return {name: found[name] for name in _TYPE_PROP_NAMES if found.get(name)}
 
@@ -844,9 +835,7 @@ def _references(chart: Chart) -> tuple[dict[str, str], dict[str, str]]:
 def _reference(names: dict[str, str], paths: dict[str, str]) -> dict[str, str]:
     """Name every state and function; qualify repeated names with their path."""
     counts = Counter(names.values())
-    return {
-        ssid: paths[ssid] if counts[name] > 1 else name for ssid, name in names.items()
-    }
+    return {ssid: paths[ssid] if counts[name] > 1 else name for ssid, name in names.items()}
 
 
 def _order_key(transition: Transition) -> int:
@@ -1087,14 +1076,9 @@ def _collapse(
             elif ends != "dead-end":
                 payload.update(target_flags)
             steps = [
-                _compact({**_transition_parts(step), "order": step.order})
-                for step in prefix[1:]
+                _compact({**_transition_parts(step), "order": step.order}) for step in prefix[1:]
             ]
-            steps = [
-                step
-                for step in steps
-                if set(step) - {"order"}
-            ]
+            steps = [step for step in steps if set(step) - {"order"}]
             if steps:
                 payload["via"] = steps
             if not payload["from"]:
@@ -1258,9 +1242,7 @@ def _flow_statements(
             built[-1:] = built[-1]["cases"]
         return built
 
-    entries = {
-        source: items for source, items in edges.items() if source not in junction_ssids
-    }
+    entries = {source: items for source, items in edges.items() if source not in junction_ssids}
     if len(entries) == 1 and "" in entries:
         # Everything starts at the chart entry: the flow is one statement list.
         statements: list[dict] = []
@@ -1428,9 +1410,7 @@ def chart_json(chart: Chart) -> dict:
         overflowed: set[str] = set()
         collapsed = _collapse(chart, names, paths, overflowed)
         flow_scopes |= overflowed
-        scoped = {
-            scope: items for scope, items in collapsed.items() if scope not in flow_scopes
-        }
+        scoped = {scope: items for scope, items in collapsed.items() if scope not in flow_scopes}
     flows = {
         scope: _flow_statements(
             chart,
@@ -1492,26 +1472,28 @@ def chart_json(chart: Chart) -> dict:
 
     chart_level = render(containers[""])
     messages = len([item for item in chart.data if item.is_message])
-    return _compact({
-        "schema": STATE_FLOW_SCHEMA,
-        "chart": chart.name,
-        "type": chart.chart_type,
-        "parallel": True if chart.parallel else "",
-        "action_language": chart.action_language,
-        "sample_time": chart.sample_time,
-        "machine": chart.machine,
-        "variant": chart.variant,
-        "app": True if chart.app else "",
-        "execute_at_initialization": True if chart.execute_at_initialization else "",
-        "initialize_output": True if chart.initialize_output else "",
-        "summary": {
-            "states": len(chart.states),
-            "functions": len(chart.functions),
-            "notes": len(chart.notes),
-            "transitions": state_transition_count(chart),
-            "events": len(chart.events),
-            "data": len([item for item in chart.data if not _is_function_interface(item)]),
-            "messages": messages,
-        },
-        **chart_level,
-    })
+    return _compact(
+        {
+            "schema": STATE_FLOW_SCHEMA,
+            "chart": chart.name,
+            "type": chart.chart_type,
+            "parallel": True if chart.parallel else "",
+            "action_language": chart.action_language,
+            "sample_time": chart.sample_time,
+            "machine": chart.machine,
+            "variant": chart.variant,
+            "app": True if chart.app else "",
+            "execute_at_initialization": True if chart.execute_at_initialization else "",
+            "initialize_output": True if chart.initialize_output else "",
+            "summary": {
+                "states": len(chart.states),
+                "functions": len(chart.functions),
+                "notes": len(chart.notes),
+                "transitions": state_transition_count(chart),
+                "events": len(chart.events),
+                "data": len([item for item in chart.data if not _is_function_interface(item)]),
+                "messages": messages,
+            },
+            **chart_level,
+        }
+    )

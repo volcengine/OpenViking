@@ -65,9 +65,12 @@ def _mdf4_blocks(data: bytes):
 def _tx_text(data: bytes, offset: int) -> str:
     if not offset or offset + 24 > len(data):
         return ""
-    return data[offset + 24 : offset + min(256, length_at(data, offset))].split(b"\0", 1)[
-        0
-    ].decode("utf-8", errors="replace").strip()
+    return (
+        data[offset + 24 : offset + min(256, length_at(data, offset))]
+        .split(b"\0", 1)[0]
+        .decode("utf-8", errors="replace")
+        .strip()
+    )
 
 
 def length_at(data: bytes, offset: int) -> int:
@@ -133,9 +136,7 @@ def _decode_mdf4(data: bytes) -> dict[str, Any]:
                     break
                 try:
                     values.append(
-                        struct.unpack_from(
-                            "<d" if width == 8 else "<f", data_payload, position
-                        )[0]
+                        struct.unpack_from("<d" if width == 8 else "<f", data_payload, position)[0]
                     )
                 except struct.error:
                     break
@@ -146,8 +147,7 @@ def _decode_mdf4(data: bytes) -> dict[str, Any]:
         "version": "4",
         "channel_groups": len(groups),
         "record_size": record_size,
-        "sample_count": sample_count
-        or (len(channels[0]["values"]) if channels else 0),
+        "sample_count": sample_count or (len(channels[0]["values"]) if channels else 0),
         "channels": channels,
         "parse_status": "parsed"
         if any(channel["values"] for channel in channels)
@@ -229,7 +229,9 @@ def _decode_mdf3(data: bytes) -> dict[str, Any]:
         "record_size": record_size,
         "sample_count": len(channels[0]["values"]) if channels else 0,
         "channels": channels,
-        "parse_status": "parsed" if any(channel["values"] for channel in channels) else "metadata-only",
+        "parse_status": "parsed"
+        if any(channel["values"] for channel in channels)
+        else "metadata-only",
     }
 
 

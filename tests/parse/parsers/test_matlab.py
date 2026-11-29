@@ -99,11 +99,7 @@ def test_slx_nested_systems_ports_parameters_and_branches():
     total_rows = sum(len(document["edges"]) for document in documents.values())
     total_edges = sum(len(system.edges) for system in systems)
     assert 0 < total_rows <= total_edges
-    assert any(
-        len(edge["to"]) > 1
-        for document in documents.values()
-        for edge in document["edges"]
-    )
+    assert any(len(edge["to"]) > 1 for document in documents.values() for edge in document["edges"])
     assert (
         documents["IPS_Supervisory_Control/Generator_Control.ON.GenControl/main.json"]["type"]
         == "simulink-subsystem"
@@ -331,9 +327,9 @@ def test_stateflow_charts_name_every_component_and_keep_actions():
     )
     assert len(list(all_transitions(supervisory))) == 35
     # Names repeat below different parents, so those references carry the path.
-    references = [
-        item.get("from") for item in all_transitions(supervisory) if item.get("from")
-    ] + [item.get("to") for item in all_transitions(supervisory) if item.get("to")]
+    references = [item.get("from") for item in all_transitions(supervisory) if item.get("from")] + [
+        item.get("to") for item in all_transitions(supervisory) if item.get("to")
+    ]
     assert "Operating_Modes/Wait1" in references
     assert "Driving/Wait" not in references
     op_mode = find_state(supervisory, "Low_Power_Charge_Sustain")["functions"][0]
@@ -436,9 +432,7 @@ def test_stateflow_sfx_keeps_hierarchy_notes_and_matlab_functions():
     assert loaded in connected["states"]
     assert find_state(chart, "Running") in loaded["states"]
     assert find_state(chart, "Running")["entry"] == "EnterRunningState();"
-    assert find_state(chart, "Disconnected")["entry"].endswith(
-        "notify(tg_, 'Disconnected');\nend"
-    )
+    assert find_state(chart, "Disconnected")["entry"].endswith("notify(tg_, 'Disconnected');\nend")
     assert connected["exit"] == "notify(tg_, 'Disconnecting');\ntg_.disconnectTarget();"
 
     # Notes stay with the state whose transitions they explain.
@@ -470,8 +464,7 @@ def test_stateflow_sfx_keeps_hierarchy_notes_and_matlab_functions():
 
 def test_stateflow_output_carries_no_machine_identifiers():
     charts = [
-        chart_json(chart)
-        for chart in parse_stateflow(SAMPLE / "model" / "TargetStateChart.sfx")
+        chart_json(chart) for chart in parse_stateflow(SAMPLE / "model" / "TargetStateChart.sfx")
     ] + [chart_json(chart) for chart in parse_stateflow(CONTROLLER)]
     for chart in charts:
         keys = set(keys_of(chart))
@@ -607,9 +600,7 @@ bind:
             "size": "未声明",
         }
     ]
-    assert top["events"] == [
-        {"name": "E1", "scope": "INPUT_EVENT", "trigger": "RISING_EDGE_EVENT"}
-    ]
+    assert top["events"] == [{"name": "E1", "scope": "INPUT_EVENT", "trigger": "RISING_EDGE_EVENT"}]
     function = top["functions"][0]
     assert function["kind"] == "truth_table"
     assert function["name"] == "truth table 1"
@@ -628,9 +619,7 @@ bind:
 
     # The junction on the Top -> Done path carries its own condition into the path.
     through = next(
-        item
-        for item in top["transitions"]
-        if item["from"] == "Top" and item["to"] == "Done"
+        item for item in top["transitions"] if item["from"] == "Top" and item["to"] == "Done"
     )
     assert through["event"] == "E1"
     assert through["condition"] == "x > 0"
@@ -709,8 +698,7 @@ def test_stateflow_transition_count_counts_states_not_junctions(tmp_path):
     # state, so the branch out of the junction counts once per state it reaches.
     assert chart["summary"]["transitions"] == 5
     forwarded = {
-        (item.get("from"), item.get("to"), item.get("condition"))
-        for item in chart["transitions"]
+        (item.get("from"), item.get("to"), item.get("condition")) for item in chart["transitions"]
     }
     assert forwarded == {
         (None, "A", None),
@@ -723,9 +711,7 @@ def test_stateflow_transition_count_counts_states_not_junctions(tmp_path):
 
 def test_stateflow_flow_steps_are_not_counted_as_transitions():
     chart = chart_json(
-        parse_stateflow(
-            STATE_FLOW_EXAMPLES / "PatternWizard" / "sf_pw_ifelseifelseifelse_.sfx"
-        )[0]
+        parse_stateflow(STATE_FLOW_EXAMPLES / "PatternWizard" / "sf_pw_ifelseifelseifelse_.sfx")[0]
     )
     # Four branches run here, but a flow chart changes no state: the steps are
     # branches, not transitions, and counting them made the numbers incomparable.
@@ -803,9 +789,7 @@ STATE_FLOW_EXAMPLES = SAMPLE / "model" / "StateflowExamples"
 
 def stateflow_examples():
     return sorted(
-        path
-        for path in STATE_FLOW_EXAMPLES.rglob("*")
-        if path.suffix.lower() in {".slx", ".sfx"}
+        path for path in STATE_FLOW_EXAMPLES.rglob("*") if path.suffix.lower() in {".slx", ".sfx"}
     )
 
 
@@ -983,9 +967,7 @@ def test_stateflow_example_messages_and_functions():
 
 def test_stateflow_flow_chart_reads_as_if_else_without_junctions():
     else_if = chart_json(
-        parse_stateflow(
-            STATE_FLOW_EXAMPLES / "PatternWizard" / "sf_pw_ifelseifelseifelse_.sfx"
-        )[0]
+        parse_stateflow(STATE_FLOW_EXAMPLES / "PatternWizard" / "sf_pw_ifelseifelseifelse_.sfx")[0]
     )
     assert else_if["flow"] == {
         "comment": "%comment",
@@ -1011,9 +993,7 @@ def test_stateflow_flow_chart_reads_as_if_else_without_junctions():
 
 def test_stateflow_flow_chart_writes_loops_as_loops():
     model = STATE_FLOW_EXAMPLES / "FixedPointMandelbrotSetExample" / "sf_mandelbrot_fixpt.slx"
-    chart = next(
-        chart_json(chart) for chart in parse_stateflow(model) if chart.name == "Chart"
-    )
+    chart = next(chart_json(chart) for chart in parse_stateflow(model) if chart.name == "Chart")
     flow = next(item for item in chart["functions"] if item["name"] == "mandel_fix")["flow"]
     assert flow["do"][0].startswith("a0 = fi(a, 1, 16, 13);")
     inner = flow["then"][0]["cases"][0]
@@ -1095,9 +1075,7 @@ def test_slx_block_ports_edges_and_children_have_no_generated_ids():
     assert "block_type" not in space
     assert "id" not in space
 
-    edge = next(
-        item for item in document["edges"] if item["from"] == ["Space Environment", "Env"]
-    )
+    edge = next(item for item in document["edges"] if item["from"] == ["Space Environment", "Env"])
     assert edge["signal"] is None
     assert len(edge["to"]) >= 2
     assert all(target[1] for target in edge["to"])
@@ -1126,12 +1104,7 @@ def test_slx_unnamed_ports_fall_back_to_port_index():
 async def test_sldd_arrays_go_to_npy_and_original_is_dropped(tmp_path):
     np = pytest.importorskip("numpy")
     dictionary = (
-        SAMPLE
-        / "model"
-        / "VirtualVehicle"
-        / "EngineData"
-        / "Dictionaries"
-        / "CiEngineCore.sldd"
+        SAMPLE / "model" / "VirtualVehicle" / "EngineData" / "Dictionaries" / "CiEngineCore.sldd"
     )
     result = await MatlabParser().parse(
         dictionary, parse_output_store=LocalParseOutputStore(tmp_path)
@@ -1172,12 +1145,7 @@ async def test_sldd_arrays_go_to_npy_and_original_is_dropped(tmp_path):
 @pytest.mark.asyncio
 async def test_sldd_one_dimensional_values_stay_inline(tmp_path):
     dictionary = (
-        SAMPLE
-        / "model"
-        / "VirtualVehicle"
-        / "EngineData"
-        / "Dictionaries"
-        / "CiEngineCore.sldd"
+        SAMPLE / "model" / "VirtualVehicle" / "EngineData" / "Dictionaries" / "CiEngineCore.sldd"
     )
     result = await MatlabParser().parse(
         dictionary, parse_output_store=LocalParseOutputStore(tmp_path)
@@ -1193,7 +1161,9 @@ async def test_sldd_one_dimensional_values_stay_inline(tmp_path):
     assert all("data" not in row for row in inline)
     # Only a 1x1 value is allowed to carry numbers in the JSONL line.
     assert all(row["dimensions"] == [1, 1] for row in inline)
-    assert all(list(map(int, row["dimensions"])) != [1, 1] or "value" not in row for row in external)
+    assert all(
+        list(map(int, row["dimensions"])) != [1, 1] or "value" not in row for row in external
+    )
 
 
 def test_slx_rejects_missing_model_root(tmp_path):
@@ -1288,9 +1258,7 @@ async def test_mat_that_cannot_be_read_keeps_its_bytes(tmp_path, monkeypatch):
     def unreadable(path):
         raise RuntimeError("MAT v7.3 parsing requires h5py")
 
-    monkeypatch.setattr(
-        "openviking.parse.parsers.matlab.parser.parse_mat_documents", unreadable
-    )
+    monkeypatch.setattr("openviking.parse.parsers.matlab.parser.parse_mat_documents", unreadable)
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
@@ -1545,9 +1513,7 @@ def _sdi_mldatx(tmp_path: Path) -> Path:
             "<Tmin>-16</Tmin><Tmax>816</Tmax><Ymin>-1.0</Ymin><Ymax>22.6</Ymax>"
             "<visualizationID>timeplotplugin</visualizationID></SubPlot3></SubPlots></sdi>",
         )
-        archive.writestr(
-            "compression/compression_flag.json", '{"CompressionFlag": true}'
-        )
+        archive.writestr("compression/compression_flag.json", '{"CompressionFlag": true}')
         archive.writestr("parquet/run2875/0", b"PAR1" * 8)
         archive.writestr("metadata/thumbnail.png", b"\x89PNG")
     return path
@@ -1785,17 +1751,11 @@ def test_mlapp_menus_and_tabs_nest_by_the_object_graph(tmp_path):
     assert {"TheoreticalTab", "MonteCarloTab"} <= set(tabs)
     # A tab is a child of its tab group, and its controls are children of the tab.
     theoretical = tabs["TheoreticalTab"]
-    assert "DifferentialencodingCheckBox" in {
-        node["name"] for node in theoretical["children"]
-    }
-    assert "DifferentialencodingCheckBox" not in {
-        node["name"] for node in tab_group["children"]
-    }
+    assert "DifferentialencodingCheckBox" in {node["name"] for node in theoretical["children"]}
+    assert "DifferentialencodingCheckBox" not in {node["name"] for node in tab_group["children"]}
     # Nested menus keep their own children.
     help_menu = children["HelpMenu"]
-    assert "AboutCommunicationsToolboxMenu" in {
-        node["name"] for node in help_menu["children"]
-    }
+    assert "AboutCommunicationsToolboxMenu" in {node["name"] for node in help_menu["children"]}
 
 
 @pytest.mark.asyncio
@@ -1990,9 +1950,7 @@ async def test_unpacked_artifacts_keep_the_source_suffix(tmp_path):
     assert pages and all(name.endswith(".slx.json") for name in pages)
     assert not list(model_root.rglob("main.json"))
 
-    result = await parser.parse(
-        SAMPLE / "model" / "TargetStateChart.sfx", parse_output_store=store
-    )
+    result = await parser.parse(SAMPLE / "model" / "TargetStateChart.sfx", parse_output_store=store)
     sfx_root = Path(result.artifact_ref.root) / "TargetStateChart.sfx"
     assert sorted(path.name for path in sfx_root.iterdir()) == ["TargetStateChart.sfx.json"]
 
@@ -2503,4 +2461,6 @@ async def test_archive_members_are_kept_when_the_tree_is_not_there(tmp_path):
     assert (root / "members" / "src" / "keep.m").is_file()
     manifest = json.loads((root / "Alone.mlproj.json").read_text(encoding="utf-8"))
     assert manifest["expansion"]["expanded"] == 1
-    assert [item["member"] for item in manifest["expansion"]["skipped"]] == ["fsroot/bin/engine.dll"]
+    assert [item["member"] for item in manifest["expansion"]["skipped"]] == [
+        "fsroot/bin/engine.dll"
+    ]

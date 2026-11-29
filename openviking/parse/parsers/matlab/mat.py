@@ -90,8 +90,8 @@ def _npy_dtype(array: Any) -> str:
 def _is_scalar(array: Any) -> bool:
     import numpy as np
 
-    return array.size == 1 and array.ndim <= 2 and not np.issubdtype(
-        array.dtype, np.complexfloating
+    return (
+        array.size == 1 and array.ndim <= 2 and not np.issubdtype(array.dtype, np.complexfloating)
     )
 
 

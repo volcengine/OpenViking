@@ -10,6 +10,7 @@ import json
 import zipfile
 from pathlib import Path
 
+from openviking.parse.parsers.matlab.figures import parse_figure
 from openviking.parse.parsers.matlab.formats import archive_manifest
 from openviking.parse.parsers.matlab.mdl import parse_mdl
 from openviking.parse.parsers.matlab.measurement import parse_measurement
@@ -18,7 +19,6 @@ from openviking.parse.parsers.matlab.packages import (
     jar_metadata,
     package_metadata,
 )
-from openviking.parse.parsers.matlab.figures import parse_figure
 from openviking.parse.parsers.matlab.structured import (
     parse_mldatx,
     parse_requirement_set,
@@ -144,9 +144,7 @@ def test_measurement_channels_and_protected_metadata():
 
     pcode = protected_metadata(SAMPLE / "src" / "autoblkscheckparams.p", "pcode")
     assert pcode["version_hint"]
-    slxp = protected_metadata(
-        SAMPLE / "packages" / "EvPowertrainController2EM.slxp", "slxp"
-    )
+    slxp = protected_metadata(SAMPLE / "packages" / "EvPowertrainController2EM.slxp", "slxp")
     assert slxp["container"] == "zip"
     assert slxp["members"]
     assert zipfile.is_zipfile(SAMPLE / "packages" / "EvPowertrainController2EM.slxp")

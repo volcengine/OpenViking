@@ -660,9 +660,7 @@ class MatlabParser(BaseParser):
                 metadata = await asyncio.to_thread(
                     protected_metadata, path, f"measurement-{suffix.removeprefix('.')}"
                 )
-                documents, measurement_warnings = await asyncio.to_thread(
-                    parse_measurement, path
-                )
+                documents, measurement_warnings = await asyncio.to_thread(parse_measurement, path)
                 for name, document in documents.items():
                     await writer.write_text(f"{folder}/{stamped(path, name)}", document)
                 warnings.extend(measurement_warnings)
@@ -674,9 +672,7 @@ class MatlabParser(BaseParser):
                     await writer.write_bytes(
                         f"{folder}/{path.name}", await asyncio.to_thread(path.read_bytes)
                     )
-                metadata["parse_status"] = channel_payload.get(
-                    "parse_status", "metadata-only"
-                )
+                metadata["parse_status"] = channel_payload.get("parse_status", "metadata-only")
                 await writer.write_text(
                     f"{folder}/{main_page(path, 'json')}",
                     json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
@@ -766,9 +762,7 @@ class MatlabParser(BaseParser):
                 }:
                     await writer.write_bytes(
                         f"{folder}/modelDescription.xml",
-                        await asyncio.to_thread(
-                            _zip_member_bytes, path, "modelDescription.xml"
-                        ),
+                        await asyncio.to_thread(_zip_member_bytes, path, "modelDescription.xml"),
                     )
                 if suffix == ".sltx":
                     template = dict(manifest.get("template") or {})

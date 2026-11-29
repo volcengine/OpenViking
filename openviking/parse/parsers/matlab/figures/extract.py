@@ -838,11 +838,15 @@ def parse_figure(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
             figure_entries.extend(mcos_figures)
             charts.extend(mcos_charts)
             files.update(mcos_files)
-            if not mcos_charts and not (
-                mcos_summary.get("series")
-                or mcos_summary["series_pairs"]
-                or mcos_summary["matrices"]
-            ) and not mcos_summary.get("texts"):
+            if (
+                not mcos_charts
+                and not (
+                    mcos_summary.get("series")
+                    or mcos_summary["series_pairs"]
+                    or mcos_summary["matrices"]
+                )
+                and not mcos_summary.get("texts")
+            ):
                 warnings.append("解出了对象与类名，但这个文件里没有找到可用的数值数组")
         else:
             warnings.append(

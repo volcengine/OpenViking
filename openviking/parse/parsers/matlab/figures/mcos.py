@@ -896,7 +896,7 @@ def _nearest_class(
     if position is None:
         return None
     best: tuple[int, int] | None = None
-    for index, (record_position, name) in enumerate(records):
+    for index, (record_position, _name) in enumerate(records):
         if index in used:
             continue
         distance = abs(record_position - position)
@@ -918,7 +918,8 @@ def _is_box_record(item: dict[str, Any], position: list[float] | None) -> bool:
     if item.get("points") != 4 or len(values) != 4:
         return False
     if position is not None and all(
-        abs(float(left) - float(right)) <= 1e-9 for left, right in zip(values, position)
+        abs(float(left) - float(right)) <= 1e-9
+        for left, right in zip(values, position, strict=False)
     ):
         return True
     if item.get("property") == "ZData_I" and item.get("index") and max(values) > 1.0:
@@ -978,9 +979,7 @@ def read_figure(payload: Payload) -> dict[str, Any]:
         if name in _DATA_PROPERTIES
     }
     class_records = [
-        (position, name)
-        for position, _reference, name in stream
-        if name in _DATA_CLASSES
+        (position, name) for position, _reference, name in stream if name in _DATA_CLASSES
     ]
     used_classes: set[int] = set()
 
@@ -1003,11 +1002,7 @@ def read_figure(payload: Payload) -> dict[str, Any]:
         axis_type = _axes_kind(markers.get(start, ""))
 
         items = sorted(by_block[block_index], key=lambda item: item["slot"])
-        items = [
-            item
-            for item in items
-            if not _is_box_record(item, position)
-        ]
+        items = [item for item in items if not _is_box_record(item, position)]
         names = _display_names(block_texts, len(items))
         plotted = []
         for order, item in enumerate(items):
@@ -1016,9 +1011,7 @@ def read_figure(payload: Payload) -> dict[str, Any]:
                 value = item.get(key)
                 if value is not None:
                     fields[key] = value
-            source = _nearest_class(
-                value_positions.get(item["slot"]), class_records, used_classes
-            )
+            source = _nearest_class(value_positions.get(item["slot"]), class_records, used_classes)
             plotted.append(
                 {
                     "class": source,
@@ -1170,9 +1163,7 @@ def read_store(payload: Payload) -> McosStore | None:
     position = start + 16
     while position + 16 <= end:
         namespace, name = struct.unpack_from("<II", blob, position)
-        parts = [
-            strings[index - 1] for index in (namespace, name) if 0 < index <= len(strings)
-        ]
+        parts = [strings[index - 1] for index in (namespace, name) if 0 < index <= len(strings)]
         classes.append(".".join(part for part in parts if part))
         position += 16
 
@@ -1281,7 +1272,9 @@ def design_records(payload: Payload, store: McosStore) -> dict[int, list[Any]]:
     """
     records: dict[int, list[Any]] = {}
     for obj in store.objects.values():
-        chain = store.dynamic[obj.dependency - 1] if 0 < obj.dependency <= len(store.dynamic) else []
+        chain = (
+            store.dynamic[obj.dependency - 1] if 0 < obj.dependency <= len(store.dynamic) else []
+        )
         found: list[Any] = []
         for record_id in chain:
             record = store.objects.get(record_id)

@@ -257,9 +257,7 @@ def _mlx_output_blocks(
                 files[name] = base64.b64decode(match.group(2))
                 block = {"type": "output", "content": name, "media": "image"}
         else:
-            text = " ".join(
-                _scalar(node.text) for node in data.iter() if _scalar(node.text)
-            )
+            text = " ".join(_scalar(node.text) for node in data.iter() if _scalar(node.text))
             if text:
                 block = {"type": "output", "content": text, "media": kind or "value"}
         if block is None:
@@ -612,8 +610,7 @@ def _test_payload(
         criteria = document.get("Criteria") or {}
         results = _flat_values(document, {"Result", "ResultStatus", "Verdict", "Outcome"})
         statuses = [
-            item.get("text") if isinstance(item, dict) else _scalar(str(item))
-            for item in results
+            item.get("text") if isinstance(item, dict) else _scalar(str(item)) for item in results
         ]
         case = {
             "name": (model.get("Name") or {}).get("text", ""),
@@ -1156,7 +1153,8 @@ def _matlab_value(text: str) -> Any:
     if value.startswith("[") and value.endswith("]"):
         rows = _split_matlab(value[1:-1], ";")
         parsed = [
-            [_matlab_value(token) for token in _split_matlab(row, ",")] if "," in row
+            [_matlab_value(token) for token in _split_matlab(row, ",")]
+            if "," in row
             else [_matlab_value(token) for token in row.split()]
             for row in rows
         ]
@@ -1225,9 +1223,13 @@ def _mlapp_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if parent is None:
             continue
         parent["children"].append(node)
-    roots = [figure] if figure is not None else [node for node in nodes if not any(
-        node in container["children"] for container in nodes
-    )]
+    roots = (
+        [figure]
+        if figure is not None
+        else [
+            node for node in nodes if not any(node in container["children"] for container in nodes)
+        ]
+    )
     return roots
 
 
@@ -1301,6 +1303,7 @@ def _flat_int_words(value: Any) -> list[int]:
             return words
         return [int(item) for item in np.asarray(value).ravel().tolist()]
     return []
+
 
 def _mlapp_figure_object(values: dict[str, Any], store: Any) -> int | None:
     """Object id of the app's figure, from ``components.UIFigure`` metadata."""
@@ -1382,9 +1385,7 @@ def _mlapp_design(
                 ids = _strings_in(row["Id"])
                 parents = _strings_in(row["ParentGroupId"])
                 if ids:
-                    groups.append(
-                        {"id": ids[0], "parent_id": parents[0] if parents else None}
-                    )
+                    groups.append({"id": ids[0], "parent_id": parents[0] if parents else None})
 
     store = mcos.read_store(payload)
     if store is not None:
@@ -1448,9 +1449,7 @@ def parse_mlapp(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
         names = set(archive.namelist())
         if "matlab/document.xml" in names:
             code = "\n".join(
-                block["content"]
-                for block in _mlx_blocks(archive)[0]
-                if block["type"] == "code"
+                block["content"] for block in _mlx_blocks(archive)[0] if block["type"] == "code"
             )
             if code:
                 files["code.m"] = code.encode("utf-8")
@@ -1546,9 +1545,7 @@ def protected_metadata(path: str | Path, kind: str) -> dict[str, Any]:
     return metadata
 
 
-_NUMBER = re.compile(
-    r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[-+]?(?:NaN|Inf|nan|inf)"
-)
+_NUMBER = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[-+]?(?:NaN|Inf|nan|inf)")
 _SLDD_PROPERTY_MAP = {
     "Name": "name",
     "Class": "class",
@@ -1657,10 +1654,7 @@ def _npy_bytes(tokens: list[str], dimensions: list[int]) -> bytes:
     dictionary keeps its numbers readable without numpy being installed.
     """
     shape = tuple(int(part) for part in dimensions)
-    header = (
-        "{'descr': '<f8', 'fortran_order': True, 'shape': %s, }"
-        % (shape,)
-    )
+    header = "{'descr': '<f8', 'fortran_order': True, 'shape': %s, }" % (shape,)
     padding = 16 - (10 + len(header) + 1) % 16
     header = header + " " * padding + "\n"
     body = b"".join(struct.pack("<d", _token_float(token)) for token in tokens)
@@ -1699,12 +1693,17 @@ class _SlddArrayWriter:
 
 
 def _unwrap(value: Any) -> Any:
-    if isinstance(value, dict) and "value" in value and set(value) <= {
-        "dimension",
-        "class",
-        "value",
-        "data",
-    }:
+    if (
+        isinstance(value, dict)
+        and "value" in value
+        and set(value)
+        <= {
+            "dimension",
+            "class",
+            "value",
+            "data",
+        }
+    ):
         return value["value"]
     return value
 
@@ -1727,9 +1726,7 @@ def _inline_value(value: Any) -> Any:
     return value
 
 
-def _rewrite_arrays(
-    node: Any, collector: _SlddArrayWriter, path: str, root: bool = False
-) -> Any:
+def _rewrite_arrays(node: Any, collector: _SlddArrayWriter, path: str, root: bool = False) -> Any:
     """Replace every numeric array inside a value tree with a .npy pointer.
 
     ``root`` marks the entry's own value object, whose ``Value`` property names
@@ -1891,9 +1888,11 @@ def sldd_entry_documents(
             "is_derived": entry.get("derived"),
         }
         value = entry.get("value")
-        if isinstance(value, dict) and isinstance(value.get("class"), str) and value[
-            "class"
-        ].startswith("Simulink"):
+        if (
+            isinstance(value, dict)
+            and isinstance(value.get("class"), str)
+            and value["class"].startswith("Simulink")
+        ):
             row["class"] = value["class"]
             rewritten = _rewrite_arrays(value, collector, stem, root=True)
             row.update(

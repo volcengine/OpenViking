@@ -246,7 +246,6 @@ node_modules/
 
 # Local scratch / working notes
 .scratch/
-.agentsdo/
 
 # Shared runtime copies built at pack time by examples/memory-plugin-shared/sync.mjs.
 # The plugins that publish as an npm package or as a tarball generate these on
