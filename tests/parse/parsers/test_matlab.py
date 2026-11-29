@@ -1800,6 +1800,36 @@ def test_mlapp_menus_and_tabs_nest_by_the_object_graph(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "model/asbCubeSatMBSE/CubeSatMBSEModel/ModelVisualization/asbCubeSatVisualization.slx",
+        "data/flames.mat",
+        "data/teapotdemo.fig",
+        "model/TargetStateChart.sfx",
+        "src/bertool.mlapp",
+    ],
+)
+async def test_unpacked_container_keeps_no_copy_of_its_source(tmp_path, relative):
+    """A file that is unpacked is stored as its artifacts, never as both."""
+    source = SAMPLE / relative
+    result = await MatlabParser().parse(
+        source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
+    )
+    root = Path(result.artifact_ref.root)
+    original = source.read_bytes()
+    copies = [
+        str(item.relative_to(root))
+        for item in root.rglob("*")
+        if item.is_file()
+        and item.name != ".artifact_manifest.json"
+        and item.read_bytes() == original
+    ]
+    assert copies == []
+    assert result.meta["original_preserved"] is False
+
+
+@pytest.mark.asyncio
 async def test_unreadable_mlapp_keeps_the_original_file(tmp_path):
     path = tmp_path / "broken.mlapp"
     path.write_bytes(b"not-a-zip")
