@@ -689,6 +689,7 @@ class CollectionAdapter(ABC):
         # Spool only IDs to disk to keep memory bounded for large accounts.
         with TemporaryFile(mode="w+t", encoding="utf-8") as pending_ids:
             offset = 0
+            deleted_count = 0
             while True:
                 matched = self.query(
                     filter=filter,
@@ -701,32 +702,28 @@ class CollectionAdapter(ABC):
                 if not matched:
                     break
                 offset += len(matched)
-                delete_ids = []
-                for record in matched:
-                    record_id = record["id"]
-                    if (
-                        preserve_item_root_id is not None
-                        and record_id == preserve_item_root_id
-                        and record.get("item_uuids")
-                    ):
-                        # Index results can inherit the UUID. The collection returns
-                        # the declaration stored on this specific record.
-                        existing = self.get([record_id], partition_by=partition_by)
-                        if any(row.get("item_uuids") for row in existing):
-                            continue
-                    delete_ids.append(record_id)
-                if delete_ids:
-                    pending_ids.write(json.dumps(delete_ids) + "\n")
+                batch_ids = [record["id"] for record in matched]
+                if preserve_item_root_id is not None and any(
+                    row["id"] == preserve_item_root_id and row.get("item_uuids") for row in matched
+                ):
+                    # The scalar index can return an inherited UUID. Check the stored root.
+                    root = self.get([preserve_item_root_id], partition_by=partition_by)
+                    if any(row.get("item_uuids") for row in root):
+                        batch_ids = [
+                            record_id
+                            for record_id in batch_ids
+                            if record_id != preserve_item_root_id
+                        ]
+                if batch_ids:
+                    pending_ids.write(json.dumps(batch_ids) + "\n")
+                    deleted_count += len(batch_ids)
 
             pending_ids.seek(0)
-            deleted_count = 0
             for batch in pending_ids:
-                batch_ids = json.loads(batch)
                 coll.delete_data(
-                    batch_ids,
+                    json.loads(batch),
                     **({"partition_by": partition_by} if partition_by is not None else {}),
                 )
-                deleted_count += len(batch_ids)
             return deleted_count
 
     @staticmethod

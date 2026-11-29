@@ -20,11 +20,7 @@ class _VectorMixin:
     """Vector store integration: delete/update URIs, get store/embedder."""
 
     async def _delete_from_vector_store(
-        self,
-        uris: List[str],
-        ctx: Optional[RequestContext] = None,
-        *,
-        preserve_item_root: str | None = None,
+        self, uris: List[str], ctx: Optional[RequestContext] = None
     ) -> None:
         """Delete records with specified URIs from vector store.
 
@@ -36,11 +32,7 @@ class _VectorMixin:
         real_ctx = self._ctx_or_default(ctx)
 
         try:
-            await vector_store.delete_uris(
-                real_ctx,
-                uris,
-                **({"preserve_item_root": preserve_item_root} if preserve_item_root else {}),
-            )
+            await vector_store.delete_uris(real_ctx, uris)
             for uri in uris:
                 logger.debug("Deleted from vector store: %s", safe_uri_for_log(str(uri)))
         except Exception as e:

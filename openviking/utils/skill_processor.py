@@ -14,6 +14,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import AsyncIterator, Iterable
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +51,7 @@ from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import deny_direct_local_skill_input
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.catalog import declare_item
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
@@ -57,7 +59,12 @@ from openviking.telemetry import get_current_telemetry, register_telemetry
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking.utils.zip_safe import safe_extract_zip
-from openviking_cli.exceptions import ConflictError, InvalidArgumentError, ResourceExhaustedError
+from openviking_cli.exceptions import (
+    ConflictError,
+    InvalidArgumentError,
+    ResourceExhaustedError,
+    UnimplementedError,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -266,22 +273,14 @@ class SkillProcessor:
                 )
             item_root = None
             if not skill_exists:
-                from openviking.storage.catalog import declare_item
-                from openviking_cli.exceptions import UnimplementedError
-
-                try:
-                    # A failed declaration must remain retryable as a new
-                    # package, without persisting an apparently legacy SKILL.md.
+                # Leave SKILL.md unwritten if the declaration needs to be retried.
+                with suppress(UnimplementedError):
                     declaration = await run_to_completion(
                         lambda: declare_item(
                             viking_fs, skill_dir_uri, ctx, as_item=True, is_dir=True
                         )
                     )
-                    if declaration:
-                        item_root = declaration.get("_item_root")
-                except UnimplementedError:
-                    # Existing backends keep their legacy package entrypoint.
-                    pass
+                    item_root = (declaration or {}).get("_item_root")
             write_start = time.perf_counter()
             await run_to_completion(
                 lambda: self._write_skill_content(
@@ -353,7 +352,7 @@ class SkillProcessor:
                     ctx,
                     lease,
                     source_path=skill_dict.get("source_path", ""),
-                    **({"ingest_options": IngestOptions(item_root=item_root)} if item_root else {}),
+                    ingest_options=IngestOptions(item_root=item_root) if item_root else None,
                 )
                 lease = None  # The semantic worker owns the handed-off lease.
 
