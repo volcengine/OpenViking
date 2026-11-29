@@ -230,7 +230,16 @@ def read_payload(path: str | Path) -> Payload:
 
     source = Path(path)
     values = loadmat(str(source), squeeze_me=False, struct_as_record=True)
-    workspace = values.get("__function_workspace__")
+    return read_workspace(values.get("__function_workspace__"))
+
+
+def read_workspace(workspace: Any) -> Payload:
+    """Decode the ``FileWrapper__`` cell of an already loaded MAT workspace.
+
+    A figure and an App Designer ``appModel.mat`` use the same MCOS wrapper, and
+    a caller that already holds the workspace (from a ZIP member) need not write
+    it back to disk.
+    """
     if workspace is None:
         return Payload()
     buffer = workspace.tobytes()

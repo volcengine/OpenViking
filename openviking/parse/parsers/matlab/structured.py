@@ -1019,58 +1019,324 @@ def parse_requirement_set(path: str | Path) -> dict[str, Any]:
     }
 
 
+# App Designer keeps one design record per component in
+# ``appdesigner/appModel.mat``: a struct with the component's code name and the
+# code that creates and configures it. The first line is the constructor
+# (``app.ad_CODENAME_ad = uibutton(app.ad_PARENTCODENAME_ad, 'push');``) and
+# every following line sets one property.
+_MLAPP_COMPONENT_FIELDS = frozenset({"CodeName", "ComponentCode"})
+_MLAPP_CONTAINER_TYPES = frozenset(
+    {
+        "uifigure",
+        "uipanel",
+        "uibuttongroup",
+        "uicontainer",
+        "uitab",
+        "uitabgroup",
+        "uigridlayout",
+        "uiflowcontainer",
+        "uisplitpane",
+    }
+)
+
+
+def _strings_in(value: Any) -> list[str]:
+    """Every string inside a nested cell/struct value, in order."""
+    import numpy as np
+
+    if value is None:
+        return []
+    if isinstance(value, np.ndarray):
+        if value.dtype == object:
+            found: list[str] = []
+            for item in value.ravel():
+                found.extend(_strings_in(item))
+            return found
+        if value.dtype.kind in {"U", "S"}:
+            return [str(item) for item in value.ravel() if str(item)]
+        return []
+    if isinstance(value, str):
+        return [value] if value else []
+    return []
+
+
+def _split_matlab(text: str, separators: str) -> list[str]:
+    """Split on top-level separators, keeping quoted strings and brackets whole."""
+    parts: list[str] = []
+    buffer: list[str] = []
+    quote = False
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "'":
+            if quote and index + 1 < len(text) and text[index + 1] == "'":
+                buffer.extend(["'", "'"])
+                index += 2
+                continue
+            quote = not quote
+            buffer.append(char)
+        elif quote:
+            buffer.append(char)
+        elif char in "([{":
+            depth += 1
+            buffer.append(char)
+        elif char in ")]}":
+            depth = max(0, depth - 1)
+            buffer.append(char)
+        elif char in separators and depth == 0:
+            parts.append("".join(buffer))
+            buffer = []
+        else:
+            buffer.append(char)
+        index += 1
+    parts.append("".join(buffer))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _matlab_number(token: str) -> Any:
+    text = token.strip()
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        return token
+
+
+def _matlab_value(text: str) -> Any:
+    """A design-time property value as JSON: string, number, boolean or list."""
+    value = text.strip().rstrip(";").strip()
+    if not value:
+        return None
+    if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    if value in {"true", "false"}:
+        return value == "true"
+    if value.startswith("{") and value.endswith("}"):
+        return [_matlab_value(part) for part in _split_matlab(value[1:-1], ",;")]
+    if value.startswith("[") and value.endswith("]"):
+        rows = _split_matlab(value[1:-1], ";")
+        parsed = [
+            [_matlab_value(token) for token in _split_matlab(row, ",")] if "," in row
+            else [_matlab_value(token) for token in row.split()]
+            for row in rows
+        ]
+        return parsed[0] if len(parsed) == 1 else parsed
+    return _matlab_number(value)
+
+
+def _mlapp_position(properties: dict[str, Any]) -> list[float] | None:
+    for key in ("Position", "InnerPosition", "OuterPosition"):
+        value = properties.get(key)
+        if isinstance(value, list) and len(value) >= 4:
+            numbers = [item for item in value[:4] if isinstance(item, (int, float))]
+            if len(numbers) == 4:
+                return [float(item) for item in numbers]
+    return None
+
+
+def _mlapp_component(name: str, group: str | None, lines: list[str]) -> dict[str, Any]:
+    match = re.search(r"=\s*([A-Za-z_][\w.]*)\s*\(", lines[0]) if lines else None
+    properties: dict[str, Any] = {}
+    for line in lines[1:]:
+        assignment = re.match(r"\s*app\.ad_CODENAME_ad\.([A-Za-z_]\w*)\s*=\s*(.+)$", line)
+        if assignment:
+            properties[assignment.group(1)] = _matlab_value(assignment.group(2))
+    return {
+        "name": name,
+        "type": match.group(1) if match else "",
+        "group_id": group or None,
+        "position": _mlapp_position(properties),
+        "properties": properties,
+        "source": lines[0],
+        "children": [],
+    }
+
+
+def _mlapp_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Nest components under the smallest container their position fits.
+
+    App Designer writes each component's ``Position`` relative to the inside of
+    its container, so a child is placed under the smallest container whose width
+    and height can hold it; components without a position (menus) go under the
+    figure. This reconstructs the design tree from the serialized records.
+    """
+    figure = next((node for node in nodes if node["type"] == "uifigure"), None)
+    for node in nodes:
+        if node is figure:
+            continue
+        parent = figure
+        position = node["position"]
+        if position and len(position) == 4:
+            x, y, width, height = position
+            closest: tuple[float, dict[str, Any]] | None = None
+            for container in nodes:
+                if container is node or container["type"] not in _MLAPP_CONTAINER_TYPES:
+                    continue
+                box = container["position"]
+                if not box or len(box) < 4:
+                    continue
+                if x >= -1 and y >= -1 and x + width <= box[2] + 1 and y + height <= box[3] + 1:
+                    area = box[2] * box[3]
+                    if closest is None or area < closest[0]:
+                        closest = (area, container)
+            if closest is not None:
+                parent = closest[1]
+        if parent is None:
+            continue
+        parent["children"].append(node)
+    roots = [figure] if figure is not None else [node for node in nodes if not any(
+        node in container["children"] for container in nodes
+    )]
+    return roots
+
+
+def _mlapp_design(
+    values: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, str]:
+    """Component tree, design groups, count and status from an appModel.mat."""
+    from openviking.parse.parsers.matlab.figures.mcos import read_workspace
+
+    workspace = values.get("__function_workspace__")
+    if workspace is None:
+        return [], [], 0, "no __function_workspace__ in appdesigner/appModel.mat"
+    payload = read_workspace(workspace)
+    nodes: list[dict[str, Any]] = []
+    for entry in payload.entries:
+        if entry.kind != "struct" or not _MLAPP_COMPONENT_FIELDS <= set(entry.fields):
+            continue
+        record = entry.values
+        name = (_strings_in(record["CodeName"]) or [""])[0]
+        group = (_strings_in(record["GroupId"]) or [None])[0]
+        lines = _strings_in(record["ComponentCode"])
+        if not name or not lines:
+            continue
+        node = _mlapp_component(name, group, lines)
+        for field in record.dtype.names or ():
+            if field in {"CodeName", "GroupId", "ComponentCode"}:
+                continue
+            text = (_strings_in(record[field]) or [None])[0]
+            if text:
+                node[field[0].lower() + field[1:]] = text
+        nodes.append(node)
+    components = values.get("components")
+    groups: list[dict[str, Any]] = []
+    if isinstance(components, object) and getattr(components, "dtype", None) is not None:
+        if "Groups" in (components.dtype.names or ()):
+            for item in components["Groups"].ravel():
+                row = item[0, 0] if getattr(item, "dtype", None) is not None else item
+                ids = _strings_in(row["Id"])
+                parents = _strings_in(row["ParentGroupId"])
+                if ids:
+                    groups.append(
+                        {"id": ids[0], "parent_id": parents[0] if parents else None}
+                    )
+    status = "parsed" if nodes else "no design-time component records"
+    return _mlapp_tree(nodes), groups, len(nodes), status
+
+
 def parse_mlapp(path: str | Path) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """App Designer app -> classdef code plus the component tree when readable."""
+    """App Designer app -> component tree, classdef source and saved screenshot.
+
+    The tree comes from the design records in ``appdesigner/appModel.mat`` (read
+    through its MCOS workspace, not the generic MAT export), the source from
+    ``matlab/document.xml`` and the screenshot from
+    ``metadata/appScreenshot.png``. Each is returned as its own artifact; the
+    container's other packaging metadata is not kept.
+    """
     path = Path(path)
     files: dict[str, bytes] = {}
-    code_cells: list[dict[str, Any]] = []
-    components: Any = None
-    component_status = "appdesigner/appModel.mat not present"
+    document: dict[str, Any] = {
+        "schema": "ov.matlab.mlapp/2",
+        "app": path.stem,
+        "sources": {
+            "code": "matlab/document.xml",
+            "components": "appdesigner/appModel.mat",
+            "screenshot": "metadata/appScreenshot.png",
+        },
+        "boundary": (
+            "Design-time component tree and properties from appdesigner/appModel.mat; "
+            "parents are taken from the smallest container each position fits; "
+            "the GUI is not rebuilt or rendered."
+        ),
+    }
     if not zipfile.is_zipfile(path):
-        return (
+        document.update(
             {
-                "schema": "ov.matlab.mlapp/1",
-                "app": path.stem,
-                "code": "",
-                "cells": [],
-                "components": None,
                 "component_status": "Not a ZIP/OPC container",
-            },
-            files,
+                "component_count": 0,
+                "components": [],
+                "groups": [],
+                "screenshot": None,
+            }
         )
+        return document, files
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         if "matlab/document.xml" in names:
-            code_cells = [block for block in _mlx_blocks(archive)[0] if block["type"] == "code"]
+            code = "\n".join(
+                block["content"]
+                for block in _mlx_blocks(archive)[0]
+                if block["type"] == "code"
+            )
+            if code:
+                files["code.m"] = code.encode("utf-8")
+        if "metadata/appScreenshot.png" in names:
+            screenshot = archive.read("metadata/appScreenshot.png")
+            files["screenshot.png"] = screenshot
+            document["screenshot"] = {
+                "file": f"{path.name}.png",
+                "source": "metadata/appScreenshot.png",
+                "bytes": len(screenshot),
+            }
         if "appdesigner/appModel.mat" in names:
             try:
                 from scipy.io import loadmat
 
-                raw = read_xml_member(archive, "appdesigner/appModel.mat", max_bytes=64 * 1024 * 1024)
+                raw = read_xml_member(
+                    archive, "appdesigner/appModel.mat", max_bytes=64 * 1024 * 1024
+                )
                 values = loadmat(io.BytesIO(raw), squeeze_me=False, struct_as_record=True)
-                components = {
-                    name: _mat_object(value)
-                    for name, value in values.items()
-                    if not name.startswith("__")
-                }
-                component_status = "parsed"
+                components, groups, count, status = _mlapp_design(values)
+                code_row = values.get("code")
+                class_name = ""
+                if getattr(code_row, "dtype", None) is not None and "ClassName" in (
+                    code_row.dtype.names or ()
+                ):
+                    class_name = (_strings_in(code_row["ClassName"]) or [""])[0]
             except Exception as exc:  # noqa: BLE001 - version dependent container
-                component_status = f"unreadable: {type(exc).__name__}"
-    code = "\n".join(cell["content"] for cell in code_cells)
-    if code:
-        files["code.m"] = code.encode("utf-8")
-    return (
-        {
-            "schema": "ov.matlab.mlapp/1",
-            "app": path.stem,
-            "code": code,
-            "cells": code_cells,
-            "components": components,
-            "component_status": component_status,
-            "boundary": "Static classdef and component properties; the GUI is not rebuilt.",
-        },
-        files,
-    )
+                components, groups, count, status, class_name = (
+                    [],
+                    [],
+                    0,
+                    f"unreadable: {type(exc).__name__}",
+                    "",
+                )
+            document.update(
+                {
+                    "class_name": class_name or path.stem,
+                    "component_status": status,
+                    "component_count": count,
+                    "components": components,
+                    "groups": groups,
+                }
+            )
+            files["components.json"] = (
+                json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+            ).encode("utf-8")
+        else:
+            document.update(
+                {
+                    "component_status": "appdesigner/appModel.mat not present",
+                    "component_count": 0,
+                    "components": [],
+                    "groups": [],
+                }
+            )
+    return document, files
 
 
 def protected_metadata(path: str | Path, kind: str) -> dict[str, Any]:

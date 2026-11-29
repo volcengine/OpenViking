@@ -575,8 +575,8 @@ def test_r2025b_container_reads_a_sample_of_the_corpus():
 
 
 @pytest.mark.asyncio
-async def test_r2025b_figure_keeps_its_bytes_until_properties_are_named(tmp_path):
-    """A partial MCOS read still ships its JSON/markdown pages and source bytes."""
+async def test_r2025b_figure_keeps_only_its_json_page(tmp_path):
+    """A partial MCOS read still ships its JSON page; the source bytes are not added."""
     source = GALLERY_FIXTURES / "fig/01_line_basic.fig"
     result = await MatlabParser().parse(
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
@@ -585,10 +585,9 @@ async def test_r2025b_figure_keeps_its_bytes_until_properties_are_named(tmp_path
     figure = json.loads((root / "01_line_basic.fig.json").read_text(encoding="utf-8"))
     assert figure["status"] == "parsed_mcos"
     assert figure["mcos"]["classes"]
-    assert (root / "01_line_basic.fig.md").is_file()
-    assert "MCOS" in (root / "01_line_basic.fig.md").read_text(encoding="utf-8")
-    assert (root / "01_line_basic.fig").is_file()
-    assert result.meta["original_preserved"] is True
+    assert not (root / "01_line_basic.fig").exists()
+    assert not (root / "01_line_basic.fig.md").exists()
+    assert result.meta["original_preserved"] is False
 
 
 def test_mat_v73_hdf5_figure_reads_its_handle_tree():

@@ -20,7 +20,7 @@ from typing import Any, List, Optional, Union
 from openviking.parse.base import NodeType, ParseResult, ResourceNode, create_parse_result
 from openviking.parse.output import copy_artifact_tree, create_parse_artifact_writer
 from openviking.parse.parsers.base_parser import BaseParser
-from openviking.parse.parsers.matlab.figures import figure_text, parse_figure
+from openviking.parse.parsers.matlab.figures import parse_figure
 from openviking.parse.parsers.matlab.formats import (
     additional_extensions,
     archive_manifest,
@@ -178,18 +178,6 @@ def _source_identity(path: Path) -> dict:
     return {"source_bytes": len(data), "source_sha256": hashlib.sha256(data).hexdigest()}
 
 
-def _parse_is_incomplete(suffix: str, payload: dict) -> bool:
-    """Whether the parsed payload is known to leave part of the source out."""
-    if suffix == ".fig":
-        # Charts recovered from the MCOS payload keep the source bytes too: the
-        # reader works by position, and re-reading is cheap if a later release
-        # changes the record layout.
-        return payload.get("status") not in {None, "parsed"}
-    if suffix == ".mldatx":
-        return bool(payload.get("unparsed_member_count"))
-    return False
-
-
 class MatlabParser(BaseParser):
     """Parse MATLAB project files into the plan's JSON, JSONL and original-file set."""
 
@@ -344,10 +332,18 @@ class MatlabParser(BaseParser):
         output_store = kwargs.pop("parse_output_store", None)
         language = kwargs.get("language", "zh")
         suffix = path.suffix.lower()
+        mlapp: tuple[dict, dict[str, bytes]] | None = None
+        if suffix == ".mlapp":
+            # The three app artifacts are read before the writer is created: an
+            # app that yields none of them is kept as the original file.
+            mlapp = await asyncio.to_thread(parse_mlapp, path)
+            root_type = "dir" if mlapp[1] else "file"
+        else:
+            root_type = "file" if suffix in _ORIGINAL_ONLY_SUFFIXES else "dir"
         writer = await create_parse_artifact_writer(
             output_store,
             viking_fs=self._get_viking_fs() if output_store is None else None,
-            root_type="file" if suffix in _ORIGINAL_ONLY_SUFFIXES or suffix == ".mlapp" else "dir",
+            root_type=root_type,
         )
         warnings: list[str] = []
         try:
@@ -469,17 +465,12 @@ class MatlabParser(BaseParser):
                         else:
                             await writer.write_text(f"{folder}/{name}", document)
                     warnings.extend(mat_warnings)
-                    # A MAT file is kept as its parsed values, except when the
-                    # reader reports content it could not expand (HDF5 reference
-                    # arrays): then the bytes stay the only complete copy.
-                    incomplete = bool(mat_warnings)
-                    if incomplete:
-                        await writer.write_bytes(
-                            f"{folder}/{path.name}", await asyncio.to_thread(path.read_bytes)
-                        )
+                    # A parsed MAT file keeps only its exported values: the
+                    # source bytes are not added beside them, even when some
+                    # HDF5 references stay unexpanded (the warning names them).
                     meta = {
                         "matlab_format": "mat",
-                        "original_preserved": incomplete,
+                        "original_preserved": False,
                         **_source_identity(path),
                     }
                     title = path.stem
@@ -527,21 +518,31 @@ class MatlabParser(BaseParser):
                 }
                 title = path.stem
             elif suffix == ".mlapp":
-                # An app's only searchable content is its classdef source. Write
-                # just that, one file at the artifact root, named after the
-                # source (``panel.mlapp.m``) so its origin format stays visible.
-                # An app whose source cannot be read keeps its original bytes.
-                payload, _ = await asyncio.to_thread(parse_mlapp, path)
-                code = payload.get("code") or ""
-                preserved = not code
-                if code:
-                    await writer.write_text(f"{path.name}.m", code.rstrip() + "\n")
+                # An app's content is three artifacts in one folder named after
+                # the app: the classdef source (``x.mlapp.m``), the design
+                # component tree (``x.mlapp.json``) and the saved screenshot
+                # (``x.mlapp.png``). An app that yields none keeps its bytes.
+                document, app_files = (
+                    mlapp if mlapp is not None else await asyncio.to_thread(parse_mlapp, path)
+                )
+                if app_files:
+                    folder = _output_folder(path)
+                    for name, data in app_files.items():
+                        extension = {
+                            "code.m": ".m",
+                            "components.json": ".json",
+                            "screenshot.png": ".png",
+                        }[name]
+                        await writer.write_bytes(f"{folder}/{path.name}{extension}", data)
                 else:
                     await writer.write_bytes(path.name, await asyncio.to_thread(path.read_bytes))
                 meta = {
                     "matlab_format": "mlapp",
-                    "structured_format": payload.get("schema", ""),
-                    "original_preserved": preserved,
+                    "structured_format": document.get("schema", ""),
+                    "component_status": document.get("component_status", ""),
+                    "component_count": document.get("component_count", 0),
+                    "screenshot": "screenshot.png" in app_files,
+                    "original_preserved": not app_files,
                     **_source_identity(path),
                 }
                 title = path.stem
@@ -559,14 +560,9 @@ class MatlabParser(BaseParser):
                 elif suffix in {".slreqx", ".slmx"}:
                     payload = await asyncio.to_thread(parse_requirement_set, path)
                 folder = _output_folder(path)
-                # Only parsed content is kept: the archive itself has no search
-                # value and can be tens of megabytes. When the parse reports
-                # content it could not expand, the bytes stay as well.
-                preserved = _parse_is_incomplete(suffix, payload)
-                if preserved:
-                    await writer.write_bytes(
-                        f"{folder}/{path.name}", await asyncio.to_thread(path.read_bytes)
-                    )
+                # Only the parsed content is kept: the container itself has no
+                # search value, and an unpacked file never ships its source too.
+                preserved = False
                 for name, data in auxiliary.items():
                     # FIG series files already carry their folder; other formats
                     # return plain names inside the output folder.
@@ -588,14 +584,11 @@ class MatlabParser(BaseParser):
                         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                     )
                 elif suffix == ".fig":
-                    # The JSON carries the chart types, series and labels; the
-                    # markdown page is what the ingest searches.
+                    # The JSON carries the chart types, series and labels; a
+                    # separate human-readable page would only duplicate it.
                     await writer.write_text(
                         f"{folder}/{main_page(path, 'json')}",
                         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-                    )
-                    await writer.write_text(
-                        f"{folder}/{main_page(path, 'md')}", figure_text(payload)
                     )
                 elif suffix == ".mldatx":
                     # A Simulink Test container and a Simulation Data Inspector
@@ -675,9 +668,6 @@ class MatlabParser(BaseParser):
                 title = path.stem
             elif suffix in _MEASUREMENT_BINARY_SUFFIXES:
                 folder = _output_folder(path)
-                await writer.write_bytes(
-                    f"{folder}/{path.name}", await asyncio.to_thread(path.read_bytes)
-                )
                 metadata = await asyncio.to_thread(
                     protected_metadata, path, f"measurement-{suffix.removeprefix('.')}"
                 )
@@ -688,14 +678,23 @@ class MatlabParser(BaseParser):
                     await writer.write_text(f"{folder}/{stamped(path, name)}", document)
                 warnings.extend(measurement_warnings)
                 channel_payload = json.loads(documents["channels.json"])
-                metadata["parse_status"] = channel_payload.get("parse_status", "metadata-only")
+                parsed = channel_payload.get("parse_status") == "parsed"
+                # Decoded channels are the content; the binary stays only when
+                # nothing could be decoded and its metadata is all there is.
+                if not parsed:
+                    await writer.write_bytes(
+                        f"{folder}/{path.name}", await asyncio.to_thread(path.read_bytes)
+                    )
+                metadata["parse_status"] = channel_payload.get(
+                    "parse_status", "metadata-only"
+                )
                 await writer.write_text(
                     f"{folder}/{main_page(path, 'json')}",
                     json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
                 )
                 meta = {
                     "matlab_format": suffix.removeprefix("."),
-                    "original_preserved": True,
+                    "original_preserved": not parsed,
                 }
                 title = path.stem
             elif suffix in _PRESERVED_CONTAINER_SUFFIXES:
@@ -749,13 +748,14 @@ class MatlabParser(BaseParser):
                     )
                     manifest["expansion"] = expansion["record"]
                 complete = expansion.get("complete", True)
-                preserved = suffix == ".fmu" or not complete
+                preserved = suffix == ".fmu"
                 if suffix == ".fmu":
                     # An FMU is compiled: its bytes and modelDescription are the content.
                     boundary = "FMU 保留原件字节与 modelDescription.xml 清单。"
-                elif preserved:
+                elif not complete:
                     boundary = (
-                        "有成员未能展开，原件字节保留以固化完整内容；已展开的成员见 expansion。"
+                        "有成员未能展开：已展开的成员见 members，失败成员只记在 "
+                        "expansion.failed，原件字节不保留。"
                     )
                 elif expansion.get("expanded"):
                     boundary = (

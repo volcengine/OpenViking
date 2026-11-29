@@ -1264,8 +1264,8 @@ def test_mat_three_dimensional_array_round_trips_through_npy(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_mat_with_unexpandable_references_keeps_its_bytes(tmp_path):
-    """When a part cannot be expanded, the original stays the only complete copy."""
+async def test_mat_with_unexpandable_references_keeps_only_the_parsed_values(tmp_path):
+    """A .mat is unpacked, so its source bytes are not added beside the export."""
     h5py = pytest.importorskip("h5py")
     source = tmp_path / "signals.mat"
     with h5py.File(source, "w") as handle:
@@ -1274,8 +1274,9 @@ async def test_mat_with_unexpandable_references_keeps_its_bytes(tmp_path):
         source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
     )
     root = Path(result.artifact_ref.root) / "signals.mat"
-    assert (root / "signals.mat").read_bytes() == source.read_bytes()
-    assert result.meta["original_preserved"] is True
+    assert not (root / "signals.mat").exists()
+    assert (root / "signals.mat.jsonl").is_file()
+    assert result.meta["original_preserved"] is False
     assert any("HDF5 引用数组" in warning for warning in result.warnings)
 
 
@@ -1477,8 +1478,8 @@ async def test_figure_series_beyond_the_inline_limit_is_saved_as_npy(tmp_path):
     data_ref = series["values"]["y"]
     assert (root / data_ref["data"]).is_file()
     assert np.load(root / data_ref["data"]).shape == (2000,)
-    assert (root / "long.fig.md").is_file()
-    assert "线图" in (root / "long.fig.md").read_text(encoding="utf-8")
+    # The JSON page is the only page; values live in the .npy files it names.
+    assert not (root / "long.fig.md").exists()
     # The values live in the artifact, so the original bytes are not kept.
     assert not (root / "long.fig").exists()
     assert result.meta["original_preserved"] is False
@@ -1590,8 +1591,8 @@ async def test_sdi_session_is_written_as_its_own_page(tmp_path):
     assert payload["kind"] == "sdi"
     assert payload["runs"][0]["model"] == "WEC_StateMachine"
     assert [path.name for path in root.glob("*.json")] == ["WindTurbineSDI.mldatx.json"]
-    assert (root / "WindTurbineSDI.mldatx").is_file()
-    assert result.meta["original_preserved"] is True
+    assert not (root / "WindTurbineSDI.mldatx").exists()
+    assert result.meta["original_preserved"] is False
 
 
 def test_mldatx_without_a_known_layout_only_indexes_its_members(tmp_path):
@@ -1606,8 +1607,8 @@ def test_mldatx_without_a_known_layout_only_indexes_its_members(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_test_file_with_non_xml_members_keeps_its_bytes(tmp_path):
-    """Non-XML test data is listed, not decoded, so the container stays too."""
+async def test_test_file_with_non_xml_members_keeps_only_its_page(tmp_path):
+    """Non-XML test data is listed, not decoded, and the container bytes are not kept."""
     source = tmp_path / "tests.mldatx"
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr(
@@ -1621,8 +1622,8 @@ async def test_test_file_with_non_xml_members_keeps_its_bytes(tmp_path):
     root = Path(result.artifact_ref.root) / "tests.mldatx"
     payload = json.loads((root / "tests.mldatx.json").read_text(encoding="utf-8"))
     assert payload["unparsed_members"] == ["battery/inputs.mat"]
-    assert (root / "tests.mldatx").is_file()
-    assert result.meta["original_preserved"] is True
+    assert not (root / "tests.mldatx").exists()
+    assert result.meta["original_preserved"] is False
 
 
 def test_requirement_set_extracts_requirements_and_links(tmp_path):
@@ -1656,10 +1657,50 @@ def test_mlapp_keeps_classdef_and_component_tree(tmp_path):
         archive.writestr("matlab/document.xml", document)
         archive.writestr("appdesigner/appModel.mat", buffer.getvalue())
     tree, files = parse_mlapp(path)
-    assert "classdef panel" in tree["code"]
-    assert tree["components"] is not None
-    assert tree["component_status"] == "parsed"
-    assert "code.m" in files
+    assert "classdef panel" in files["code.m"].decode("utf-8")
+    # A saved components struct without the MCOS workspace has no design records.
+    assert tree["components"] == []
+    assert tree["component_status"] == "no __function_workspace__ in appdesigner/appModel.mat"
+    assert "components.json" in files
+
+
+@pytest.mark.asyncio
+async def test_mlapp_writes_source_tree_and_screenshot(tmp_path):
+    """An app keeps its classdef, the design component tree and the screenshot."""
+    source = (
+        SAMPLE
+        / "model"
+        / "StateflowExamples"
+        / "ControlAnAppDesignerUserInterfaceExample"
+        / "sf_lamp_ui.mlapp"
+    )
+    result = await MatlabParser().parse(
+        source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
+    )
+    root = Path(result.artifact_ref.root) / "sf_lamp_ui.mlapp"
+    assert sorted(item.name for item in root.iterdir()) == [
+        "sf_lamp_ui.mlapp.json",
+        "sf_lamp_ui.mlapp.m",
+        "sf_lamp_ui.mlapp.png",
+    ]
+    document = json.loads((root / "sf_lamp_ui.mlapp.json").read_text(encoding="utf-8"))
+    assert document["schema"] == "ov.matlab.mlapp/2"
+    assert document["component_status"] == "parsed"
+    assert document["component_count"] == 9
+    figure = document["components"][0]
+    assert figure["type"] == "uifigure"
+    assert figure["name"] == "UIFigure"
+    mode = next(node for node in figure["children"] if node["name"] == "ModeButtonGroup")
+    assert mode["type"] == "uibuttongroup"
+    assert {node["name"] for node in mode["children"]} == {"SolidButton", "BlinkingButton"}
+    lamp = next(node for node in figure["children"] if node["name"] == "Lamp")
+    assert lamp["type"] == "uilamp" and lamp["properties"]["Position"] == [215, 123, 58, 58]
+    with zipfile.ZipFile(source) as archive:
+        screenshot = archive.read("metadata/appScreenshot.png")
+    assert (root / "sf_lamp_ui.mlapp.png").read_bytes() == screenshot
+    assert document["screenshot"]["bytes"] == len(screenshot)
+    assert result.meta["component_count"] == 9
+    assert result.meta["original_preserved"] is False
 
 
 @pytest.mark.asyncio
@@ -1682,16 +1723,14 @@ async def test_mlapp_keeps_only_the_classdef_source(tmp_path):
 
     store = LocalParseOutputStore(tmp_path / "artifacts")
     result = await MatlabParser().parse(path, parse_output_store=store)
-    root = Path(result.artifact_ref.root)
-    files = [
-        item.name
-        for item in root.iterdir()
-        if item.is_file() and item.name != ".artifact_manifest.json"
-    ]
-    # Only the classdef source is kept, at the root, named after the app.
-    assert files == ["panel.mlapp.m"]
+    root = Path(result.artifact_ref.root) / "panel.mlapp"
+    files = sorted(item.name for item in root.iterdir())
+    # The classdef source and the component tree, both named after the app.
+    assert files == ["panel.mlapp.json", "panel.mlapp.m"]
     assert "classdef panel" in (root / "panel.mlapp.m").read_text(encoding="utf-8")
-    assert not (root / "panel").exists()
+    document = json.loads((root / "panel.mlapp.json").read_text(encoding="utf-8"))
+    assert document["schema"] == "ov.matlab.mlapp/2"
+    assert document["components"] == []
     assert result.meta["original_preserved"] is False
 
 
