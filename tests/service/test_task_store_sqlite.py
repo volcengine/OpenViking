@@ -257,7 +257,8 @@ async def test_sqlite_local_writers_queue_without_blocking_reads_and_cancel_clea
         # queue outside the connection pool instead of timing out inside SQLite.
         await asyncio.sleep(0.15)
         assert all(not writer.done() for writer in [*writers, cancelled])
-        assert (await asyncio.wait_for(store.get_task("existing", **OWNER), 3)).stage is None
+        existing = await asyncio.wait_for(store.get_task("existing", **OWNER), 3)
+        assert existing is not None and existing.stage is None
         cancelled.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cancelled, 3)
@@ -266,7 +267,8 @@ async def test_sqlite_local_writers_queue_without_blocking_reads_and_cancel_clea
         results = await asyncio.wait_for(asyncio.gather(*writers), 3)
         assert all(result.created for result in results)
         assert await store.get_task("cancelled", **OWNER) is None
-        assert (await store.get_task("existing", **OWNER)).stage == "uncommitted"
+        existing = await store.get_task("existing", **OWNER)
+        assert existing is not None and existing.stage == "uncommitted"
 
         # Cancellation while holding the writer lock must roll back before the
         # next queued operation can proceed.
@@ -283,7 +285,8 @@ async def test_sqlite_local_writers_queue_without_blocking_reads_and_cancel_clea
             await asyncio.wait_for(holder, 3)
         release.set()
         assert (await asyncio.wait_for(writer, 3)).created
-        assert (await store.get_task("existing", **OWNER)).stage == "uncommitted"
+        existing = await store.get_task("existing", **OWNER)
+        assert existing is not None and existing.stage == "uncommitted"
         await store.close()
         await store.load()
         assert (
