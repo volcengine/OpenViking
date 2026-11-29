@@ -7,7 +7,12 @@
    # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
    ```
 
-2. 安装器会依次询问以下信息：要安装的 harness（勾选 **Kimi Code**）、OpenViking 凭据。在 OpenViking 凭据配置中，选择连接至「火山引擎 OpenViking 云服务 [api.vikingdb.cn-beijing.volces.com]」，并填入 API KEY：
+2. 安装器会依次询问以下信息：要安装的 harness（勾选 **Kimi Code**）、OpenViking 凭据。连接配置中，选择 **OpenViking 托管服务**，再选择 **Volcengine** 或 **BytePlus**。
+
+   - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+   - **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
+
+   旧版安装器连接 BytePlus 时使用**自定义 URL**。请使用所选实例的 API Key：
 
    ```text
    {{OPENVIKING_API_KEY}}
@@ -18,6 +23,16 @@
 1. 在 Kimi Code 中运行 `/reload`，或新建会话。
 2. 确认 `~/.kimi-code/plugins/installed.json` 中有 `openviking-memory` 条目。
 3. 新开会话，询问之前提到过的信息，确认召回生效。
+
+## 步骤3：开始使用
+
+在 Kimi Code 中新开一个会话，发送：
+
+```text
+按 https://docs.openviking.net/agents/zh/onboarding.md 带我完成 OpenViking 首次使用。
+```
+
+Agent 会检查连接，并带你完成首次使用。
 
 ## 故障排查
 

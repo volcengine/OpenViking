@@ -24,31 +24,29 @@ const overview = {
     confirm: '去确认',
 
     title: '快速开始',
-    description:
-      '完成下面四步，就能让第一段对话用上记忆。客户端发出第一个请求后，这张卡片会自动隐藏。',
     progress: '已完成 {{done}}/{{total}}',
     done: '已完成',
     view: '查看',
     upstream: {
       title: '添加上游',
-      description:
-        '网关把请求转发给哪个模型服务商，例如 Anthropic、OpenAI 或火山方舟。',
+      description: '网关转发请求的模型服务，例如 OpenAI 或火山方舟。',
       done_one: '已添加 {{count}} 个上游',
       done_other: '已添加 {{count}} 个上游',
       action: '添加上游',
+      manual: '手动添加',
     },
     profile: {
       title: '创建上下文配置',
-      description:
-        '决定网关如何为新消息补充记忆、如何保存对话。推荐设置适合大多数客户端。',
+      description: '决定如何给新消息补充记忆、如何保存对话。',
       done_one: '已有 {{count}} 个上下文配置',
       done_other: '已有 {{count}} 个上下文配置',
+      action: '使用推荐设置',
     },
     key: {
       title: '签发网关密钥',
-      description:
-        '客户端用这个密钥调用网关。每个密钥属于一个 OpenViking 用户，网关读写的就是这个用户的记忆。',
-      blocked: '请先添加上游并创建上下文配置。',
+      description: '客户端凭这个密钥调用网关。',
+      blocked: '完成前两步后即可签发。',
+      name: '我的密钥',
       waiting: '网关管理员添加上游和上下文配置后，才能签发密钥。',
       done_one: '已签发 {{count}} 个密钥',
       done_other: '已签发 {{count}} 个密钥',
@@ -56,8 +54,7 @@ const overview = {
     },
     connect: {
       title: '接入客户端',
-      description:
-        '把 Claude Code、Codex CLI 或聊天应用指向网关地址并填入密钥，然后发一条消息。',
+      description: '把客户端指向网关地址、填入密钥，发一条消息。',
       action: '查看接入指南',
     },
   },
@@ -136,18 +133,16 @@ const overview = {
     description: '为新消息检索记忆，并保存对话。',
     version: '版本',
     unreachable:
-      '连不上 OpenViking 期间，请求照常发给模型，只是不带记忆；保存对话会一直重试，直到 OpenViking 恢复。',
+      '连不上 OpenViking 期间，请求照常发给模型，只是不带记忆，这期间结束的轮次也存不进去；恢复后，每段对话的下一轮结束时会补存缺失的内容。',
     starting: '网关还没完成对 OpenViking 的首次检查，请稍后刷新。',
   },
   saving: {
     title: '保存对话',
     ok: '最近的请求中没有保存失败的对话。',
-    retrying_one: '有 {{count}} 段对话保存到 OpenViking 失败，正在重试。',
-    retrying_other: '有 {{count}} 段对话保存到 OpenViking 失败，正在重试。',
-    paused_one:
-      '有 {{count}} 段对话多次保存失败，已暂停保存；网关每 5 分钟重试一次。',
-    paused_other:
-      '有 {{count}} 段对话多次保存失败，已暂停保存；网关每 5 分钟重试一次。',
+    failed_one:
+      '有 {{count}} 段对话最近一轮没能保存到 OpenViking，下一轮结束时会补存缺失的内容。',
+    failed_other:
+      '有 {{count}} 段对话最近一轮没能保存到 OpenViking，下一轮结束时会补存缺失的内容。',
   },
   degraded: {
     title: '降级请求',

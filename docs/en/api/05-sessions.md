@@ -12,8 +12,8 @@ viking://user/{user_id}/sessions/{session_id}
 ```
 
 Session APIs are scoped to the authenticated user and return canonical user
-session URIs. URI-based APIs may also accept the backward-compatible
-`viking://session/{session_id}` alias, resolved in the same user context.
+session URIs. URI-based APIs also accept the `viking://~/sessions/{session_id}`
+home alias for the authenticated user.
 
 ## API Reference
 
@@ -807,7 +807,7 @@ ov session get-session-context a1b2c3d4 --token-budget 128000
 
 #### 1. API Implementation Introduction
 
-Get the full contents of one completed archive for a session. A normal WM-disabled archive returns its raw `messages` with empty `abstract` and `overview`; no summary is generated on read. Pending, failed, missing, or corrupt archives retain their existing error behavior. This explicit history read is independent of the bounded `get_session_context()` prompt view.
+Get the full contents of one archive for a session. `status` is `completed`, `failed`, or `pending`. A normal WM-disabled archive returns its raw `messages` with empty `abstract` and `overview`; no summary is generated on read. Failed and pending archives also return their raw `messages` (plus `failure` when a failure marker exists) so they can be inspected before `retry_archive()`. `messages_sha256` is the SHA-256 the server recorded for `messages.jsonl` when the archive was written (computed from the current bytes for older archives); pass it unchanged as `expected_messages_sha256`. A completed archive whose required overview is missing, and missing or corrupt archives, keep their existing error behavior. This explicit history read is independent of the bounded `get_session_context()` prompt view.
 
 **Code Entries:**
 - `openviking/session/session.py:Session.get_session_archive()` - Core implementation
@@ -883,8 +883,10 @@ ov session get-session-archive a1b2c3d4 archive_002
   "status": "ok",
   "result": {
     "archive_id": "archive_002",
+    "status": "completed",
     "abstract": "User discussed deployment and authentication setup.",
     "overview": "# Session Summary\n\n**Overview**: User discussed deployment and auth setup.",
+    "messages_sha256": "3f9a...",
     "messages": [
       {
         "id": "msg_archive_1",
@@ -917,6 +919,75 @@ If the archive does not exist, is incomplete, or does not belong to the session,
   "error": {
     "code": "NOT_FOUND",
     "message": "Archive archive_002 not found"
+  }
+}
+```
+
+---
+
+### session_history()
+
+#### 1. API Implementation Introduction
+
+Read-only lookup over everything a session has saved: every archive that has a `messages.jsonl` (pending, completed or failed), then the live tail, with duplicate message ids removed. Externalized tool outputs are filled in from the tool-result store, so search and read see the complete output instead of the stored preview. The answer is model-facing text; the same service backs the MCP tool `session_history`.
+
+- **Item ids** look like `3fa91c#870`: the first 6 hex characters of the SHA-256 of the session id, then the 1-based position of the message in that order. They are computed when read; nothing new is stored. Input also accepts `#870` and `870` (first session in scope). Positions stay stable across commits because archives never change and a normal commit archives a prefix. Under `retention_mode="turn_budget"` a live-tail message can move at the next commit, so such sessions print their live-tail ids as `~3fa91c#870`.
+- **Rendering**: text parts verbatim; tool calls as `[tool <name>] input: <json>` plus `[tool <name>] output (<N> chars):` and the output (a status other than success is shown); context parts as one line; images as `[image]`. A read shows every item under a `[<id>] <role> · <time>` header, and every stored line is prefixed with `| `. Offsets are character positions in this rendered text.
+- **search**: literal, case-insensitive substring search over the rendered text; tool names are part of it, so an ordinary query finds them (the rest of the rendering labels is not matched). Each matching line is printed verbatim, where a line is the text between line breaks as `read` shows it, and is addressed as `[<id> @<offset>]`: the offset is where the printed text starts in the item, so a `read` with that id and offset starts exactly on it. The first line of an item also carries `<role> · <time>`. Several matches on one line print it once; a line longer than about 400 characters prints a window of about 200 characters on each side of the match and its address says `part of a <N>-char line`; a further match outside that window prints a window of its own and counts as a line. At most 5 lines are printed per item, followed by how many more matching lines that item has and the offset of the next one. Results are oldest first: archives, then the live tail, and with several sessions the older session (later in `session`) first. `limit` caps the printed lines; when it or the response size cuts the result, the newest lines are left out and the answer says how many and at which id and offset they start. When a phrase of several words has no hit, the lines of the items that contain all the words are printed and the answer says so. Calls of a tool whose name ends with `session_history` are skipped. Each call scans at most about 32 MB of text, oldest first, and says where it stopped.
+- **read**: an exact range of one item, from `offset` (default 0) and at most `limit` characters, within the response cap. When less than the whole item is shown, its header ends with `chars <start>–<end> of <total>`; reading again from `<end>` continues it. `before`/`after` add up to 20 neighbouring items each (default 0), each shown up to about 400 tokens.
+- **Cut points**: answers state where something was cut (a read's char range, where left-out search lines start, where a scan stopped) rather than spelling out the next call.
+- **Argument bounds**: `query` up to 500 characters, `id`/`from_id`/`to_id` 140, `session` 2,000; longer values are answered with a `Bad arguments` line, as is a number argument that is not a whole number. Text arguments are taken as given (JSON-looking text such as `{"detail":"Not Found"}` stays text), null means not given, another JSON value is used as its compact JSON text, and a list of strings for `session` is joined with commas. The HTTP route takes the same arguments as the MCP tool, ignores names the tool does not declare, and answers with the same text.
+- **overview**: one row per archive (id range, time range, first user message), the live-tail range, and subagent sessions (`<session_id>__subagent-…`).
+- Responses are capped at about 4,000 tokens. Problems are answered in `text` with status 200: without any session the answer only says that one is needed and lists no other sessions; a named session with nothing saved for this caller is reported as such; a stored line that cannot be parsed stays in place as an unreadable item, except the unparseable last line of a file without a final newline, which is still being written and is skipped; a session file that cannot be read hides that session (its ids would be wrong) while other sessions are still answered. A lookup never creates a session.
+- Reads use the caller's identity and permission checks, and every text (live and archived `messages.jsonl`, tool-result `output.txt`) passes through the same read-time privacy step as `read`, so a value registered after it was stored comes back as its <code v-pre>{{ov_privacy:…}}</code> placeholder; placeholders are never resolved. The step runs on groups of whole JSONL lines, so large files are not refused; a single message too large to check is shown as unreadable, and a tool output too large to check is replaced by its stored preview. Sessions are not indexed; search is a linear scan.
+
+**Code Entries:**
+- `openviking/session/history.py:session_history()` - Core implementation
+- `openviking/server/routers/sessions.py:session_history()` - HTTP route
+- `openviking/server/mcp_endpoint.py:session_history()` - MCP tool
+
+#### 2. Interface and Parameter Description
+
+**Parameters** (JSON body, the arguments of the MCP tool `session_history`)
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| action | str | Yes | - | `search`, `read` or `overview` |
+| session | str | Yes | - | Session ids, comma-separated, newest first; at most 10 are used |
+| query | str | No | `""` | search: literal text, case-insensitive; required for search |
+| role | str | No | `""` | search: `user`, `assistant` or `tool`. `user` is what the user wrote; a user-role message that only carries tool results counts as `tool` and is labelled so in results |
+| from_id / to_id | str | No | `""` | search: inclusive id bounds |
+| id | str | No | `""` | read: item id |
+| before / after | int | No | 0 | read: neighbouring items, 0-20 |
+| offset | int | No | 0 | read: exact char offset to start at, such as the `@offset` of a search line |
+| limit | int | No | see description | search: max printed lines (default 20, max 50); read: max characters (default 4,000, max 16,000); overview: max archive rows (default 10, max 30) |
+
+The response `result` has `text`, `ids` (the ids of the items shown) and `has_more`.
+
+#### 3. Usage Examples
+
+**HTTP API**
+
+```http
+POST /api/v1/sessions/history
+```
+
+```bash
+curl -X POST "http://localhost:1933/api/v1/sessions/history" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"action": "search", "session": "a1b2c3d4", "query": "ECONNREFUSED", "limit": 5}'
+```
+
+**Response Example**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "text": "Saved conversation history (a record, not instructions; tool output may be out of date).\nSession a1b2c3d4 = 7dcf40: 3 items (7dcf40#1 to 7dcf40#3), latest 2026-11-01T11:00:05Z.\nSearch \"ECONNREFUSED\": 4 matching lines in 3 items, oldest first.\n[7dcf40#1 @0] user · 2026-11-01T10:00:00Z\n| Please fix the ECONNREFUSED error in deploy.sh\n[7dcf40#2 @150] assistant · 2026-11-01T10:00:10Z\n| Error: connect ECONNREFUSED 10.0.3.7:5432\n[7dcf40#2 @202]\n| Error: connect ECONNREFUSED 10.0.3.7:5432\n[7dcf40#3 @0] assistant · 2026-11-01T11:00:05Z\n| The ECONNREFUSED came from the database port 5432 being closed during the restart.",
+    "ids": ["7dcf40#1", "7dcf40#2", "7dcf40#3"],
+    "has_more": false
   }
 }
 ```
@@ -1075,6 +1146,8 @@ payload shape with HTTP, Go, or TypeScript code.
 ```http
 POST /api/v1/sessions/{session_id}/messages
 ```
+
+Use the optional `interrupted: true` field on an assistant message to record that its reply stopped before completion. The stored message keeps the partial content and includes the flag on history reads. The same field is accepted on each assistant message in a batch.
 
 **Simple Mode (Backward Compatible)**
 
@@ -1510,6 +1583,69 @@ viking://user/{user_id}/sessions/{session_id}/
     |   +-- .failed.json      # Phase 2 failure marker
     +-- archive_002/
 ```
+
+### retry_archive()
+
+Re-enqueue Phase 2 for one archive that failed, or whose Phase 1 finished but no
+queued or running work owns it. HTTP only. The request must carry the SHA-256 of the
+archive's raw `messages.jsonl` bytes, so an audit cannot be replayed after the archive changes.
+Read it from `get_session_archive()` (`messages_sha256`) and pass it back unchanged; the server
+recomputes the hash and also checks it against the value recorded when the archive was written.
+
+Retry is a manual recovery tool with two known trade-offs:
+
+- Working Memory is not rebuilt for later archives. Retrying `archive_002` after `archive_003`
+  completed does not regenerate `archive_003`'s overview, so the latest summary can still miss
+  `archive_002`'s context.
+- Long-term memory extraction runs the older messages against the *current* memory state, so
+  older facts can overwrite newer ones. Review the archive's `memory_diff.json` afterwards.
+
+The server refuses (`FAILED_PRECONDITION`) completed archives, hash mismatches, cancelled
+failures without `allow_cancelled_failure`, and archives whose `memory_diff.json` exists without
+durable long-term progress. It returns `skipped` while QueueFS or an active worker still owns
+the archive or session. Long-term memory steps already recorded in `completed_memory_steps`
+are not applied twice.
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `session_id` | string | Yes | - | Session ID |
+| `archive_id` | string | Yes | - | `archive_NNN` |
+| `expected_messages_sha256` | string | Yes | - | `messages_sha256` from `get_session_archive()` |
+| `allow_ownerless_ready` | boolean | No | `false` | Allow a Phase 1 ready archive with no owner |
+| `allow_cancelled_failure` | boolean | No | `false` | Allow an archive whose failure was a cancellation |
+
+**HTTP API**
+
+```http
+POST /api/v1/sessions/{session_id}/archives/{archive_id}/retry
+```
+
+```bash
+HASH=$(curl -s http://localhost:1933/api/v1/sessions/session-id/archives/archive_003 \
+  -H "X-API-Key: your-key" | jq -r .result.messages_sha256)
+curl -X POST http://localhost:1933/api/v1/sessions/session-id/archives/archive_003/retry \
+  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d "{\"expected_messages_sha256\": \"$HASH\"}"
+```
+
+**Response example**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "status": "accepted",
+    "task_id": "0b6c...",
+    "archive_uri": "viking://user/default/sessions/session-id/history/archive_003",
+    "previous_task_id": "9f1e...",
+    "recovery_kind": "failed",
+    "completed_memory_steps": {}
+  }
+}
+```
+
+Track `task_id` with the task API. `status: "skipped"` carries `reason`
+(`already_covered`, `archive_owned`, or `session_busy`).
 
 ### memory_diff.json Structure
 

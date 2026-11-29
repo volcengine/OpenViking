@@ -40,7 +40,7 @@ Parser 负责文档格式转换和结构化，在临时目录创建文件结构�
 
 ### 文档分节
 
-Markdown 解析器按标题和大小组织章节，合并较短小节，拆分过长内容。默认 `max_section_size` 为 2048 tokens，`max_section_chars` 为 6000 字符。配置还定义了 `section_size_flexibility=0.3`，但当前 Markdown 分节代码未使用该值。过长的单个表格行可以保持完整。这些值是分节目标，不能当作每个输出文件的绝对上限。
+Markdown 解析器按标题和字符数组织章节，合并较短小节，拆分过长内容。默认 `max_section_chars` 为 2000 字符；`max_section_size` 和 `section_size_flexibility` 仅保留配置兼容，不参与分节。普通文本遵守字符上限，过长的单个表格行仍保持完整。显式 `no_split` 模式不拆分正文。
 
 不同解析器和 `parse_mode` 的行为不同。需要保持单文件时，可在支持的导入中使用 `parse_mode="no_split"`，详见[资源管理](../api/02-resources.md)。
 
@@ -83,8 +83,8 @@ SemanticQueue 异步处理 L0/L1 生成和向量化。
 
 1. **并发生成文件摘要**：并发上限由 `vlm.max_concurrent` 控制
 2. **收集子目录摘要**：读取已生成的 .abstract.md
-3. **生成 .overview.md**：LLM 生成 L1 概览
-4. **提取 .abstract.md**：从 overview 提取 L0 摘要
+3. **生成 .abstract.md**：模型根据选中的节点摘要生成短 L0；人工维护的 L0 保持不变
+4. **渲染 .overview.md**：程序使用 L0 和条目摘要生成 L1，不调用模型生成整篇概览
 5. **写入文件**：以 OKF Markdown 保存正文和受保护元数据
 6. **向量化**：创建 Context 并入队 EmbeddingQueue
 
