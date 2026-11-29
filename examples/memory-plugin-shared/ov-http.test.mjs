@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { createServer } from "node:http";
+import { getEventListeners } from "node:events";
 
 import { buildOvHeaders, createOvHttp } from "./lib/ov-http.mjs";
 import { isRetryableFailure } from "./lib/retryable.mjs";
@@ -103,6 +104,89 @@ test("a network error is an envelope, not a throw", async () => {
   });
 });
 
+test("an already-cancelled request never reaches the server", async () => {
+  await withMockOpenViking((_req, res) => {
+    writeJson(res, { status: "ok", result: {} });
+  }, async (baseUrl, requests) => {
+    const caller = new AbortController();
+    caller.abort();
+    const result = await createOvHttp({ baseUrl }, { defaultTimeoutMs: 5000 })(
+      "/api/v1/sessions/cancelled/commit",
+      { method: "POST", body: "{}", signal: caller.signal },
+    );
+
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 0);
+    assert.notEqual(result.error.aborted, true, "caller cancellation is not a timeout");
+    assert.equal(requests.length, 0);
+  });
+});
+
+for (const { readingBody, abortReason } of [
+  { readingBody: false },
+  { readingBody: true },
+  { readingBody: true, abortReason: new SyntaxError("cancelled by caller") },
+]) {
+  test(`caller cancellation stops ${readingBody ? "response-body consumption" : "an in-flight request"}${abortReason ? " with a SyntaxError reason" : ""}`, async () => {
+    let arrived;
+    let release;
+    const requestArrived = new Promise((resolve) => { arrived = resolve; });
+    const held = new Promise((resolve) => { release = resolve; });
+    if (readingBody) {
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = async (...args) => {
+        const response = await realFetch(...args);
+        const readJson = response.json.bind(response);
+        response.json = () => {
+          arrived();
+          return readJson();
+        };
+        return response;
+      };
+    }
+    await withMockOpenViking(async (_req, res) => {
+      if (readingBody) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.flushHeaders();
+        res.write('{"status":"ok","result":');
+      }
+      if (!readingBody) arrived();
+      await held;
+      if (readingBody) res.end("{}}");
+      else writeJson(res, { status: "ok", result: {} });
+    }, async (baseUrl) => {
+      const caller = new AbortController();
+      const pending = createOvHttp({ baseUrl }, { defaultTimeoutMs: 1000 })(
+        "/api/v1/sessions/cancelled/commit",
+        { method: "POST", body: "{}", signal: caller.signal },
+      );
+      try {
+        await requestArrived;
+        caller.abort(abortReason);
+        const result = await pending;
+
+        assert.equal(result.ok, false);
+        assert.equal(result.status, 0);
+        assert.notEqual(result.error.aborted, true, "must stop on caller cancellation before the timeout");
+        assert.equal(getEventListeners(caller.signal, "abort").length, 0);
+      } finally {
+        release();
+        await pending;
+      }
+    });
+  });
+}
+
+test("settled requests remove their listener from a reusable caller signal", async () => {
+  const caller = new AbortController();
+  for (const status of [200, 503]) {
+    respond(status, { status: status === 200 ? "ok" : "error", result: {} });
+    await createOvHttp(CFG, { defaultTimeoutMs: 5000 })("/health", { signal: caller.signal });
+    assert.equal(getEventListeners(caller.signal, "abort").length, 0);
+  }
+  assert.equal(caller.signal.aborted, false);
+});
+
 test("an unparseable body is an empty result, or a failure when the caller requires JSON", async () => {
   respond(200, "not json at all", { json: false });
   const lenient = await createOvHttp(CFG, { defaultTimeoutMs: 5000 })("/health");
@@ -174,11 +258,14 @@ test("a timed-out request says so in the envelope, not in its message", async ()
     init.signal.addEventListener("abort", () => reject(new Error("terminated")));
   });
 
-  const res = await createOvHttp(CFG, { defaultTimeoutMs: 1000 })("/health");
+  const caller = new AbortController();
+  const res = await createOvHttp(CFG, { defaultTimeoutMs: 1000 })("/health", { signal: caller.signal });
 
   assert.equal(res.status, 0);
   assert.equal(res.error.name, "AbortError");
   assert.equal(res.error.aborted, true);
+  assert.equal(caller.signal.aborted, false);
+  assert.equal(getEventListeners(caller.signal, "abort").length, 0);
 });
 
 test("response-body transport failures remain retryable", async (t) => {

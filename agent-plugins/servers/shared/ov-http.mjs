@@ -70,12 +70,16 @@ export function createOvHttp(cfg = {}, {
   return async function fetchJSON(path, init = {}, options = {}) {
     const timeoutMs = Math.max(MIN_TIMEOUT_MS, Number(options.timeoutMs) || Number(defaultTimeoutMs) || 0);
     const controller = new AbortController();
+    const callerSignal = init.signal;
+    const abortFromCaller = () => controller.abort(callerSignal.reason);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
     }, timeoutMs);
     try {
+      if (callerSignal?.aborted) abortFromCaller();
+      else callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
       const headers = {
         ...buildOvHeaders(cfg, {
           actorPeerId: options.actorPeerId ?? resolveActorPeerId(),
@@ -86,7 +90,7 @@ export function createOvHttp(cfg = {}, {
       };
       const response = await fetch(`${baseUrl}${path}`, { ...init, headers, signal: controller.signal });
       const body = await response.json().catch((error) => {
-        if (!(error instanceof SyntaxError)) throw error;
+        if (controller.signal.aborted || !(error instanceof SyntaxError)) throw error;
         return null;
       });
       const contentType = response.headers.get("content-type") || "";
@@ -131,6 +135,7 @@ export function createOvHttp(cfg = {}, {
       return { ok: false, status: 0, result: null, error: failure };
     } finally {
       clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", abortFromCaller);
     }
   };
 }
