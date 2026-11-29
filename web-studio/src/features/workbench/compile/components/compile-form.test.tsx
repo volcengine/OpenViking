@@ -1,15 +1,27 @@
 // @vitest-environment jsdom
+import { queryClient as studioQueryClient } from '#/app/providers/query-client'
 import { CompileForm } from '#/features/workbench/compile/components/compile-form'
 import { prepareCompileHandoff } from '#/features/workbench/compile/lib/handoff'
 import { OvClientError } from '#/shared/api/ov-client/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   BUILTIN_SKILLS_ROOT: 'viking://system/compile/example-skills',
   createCompile: vi.fn(),
+  createCompileConfig: vi.fn(),
+  isCompileName: (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(name),
+  fetchCompileConfig: vi.fn(),
+  updateCompileConfig: vi.fn(),
   lookupSubmission: vi.fn(),
   fetchCompileSkills: vi.fn(async () => []),
   fetchCompileTask: vi.fn(),
@@ -38,7 +50,12 @@ vi.mock('#/features/workbench/compile/components/shared', () => ({
   CompileShell: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
-  CompileError: () => <div role="alert">Submission error</div>,
+  CompileError: ({ retry }: { retry?: () => void }) => (
+    <div role="alert">
+      Submission error
+      {retry && <button onClick={retry}>Retry read</button>}
+    </div>
+  ),
 }))
 vi.mock('#/features/workbench/compile/components/skill-picker', () => ({
   SkillPicker: () => null,
@@ -54,14 +71,32 @@ vi.mock('#/features/workbench/resources/lib/api', () => ({
   fetchFsStat: vi.fn(async () => ({ isDir: true })),
 }))
 
+async function choose(trigger: HTMLElement, name: string) {
+  await userEvent.click(trigger)
+  await userEvent.click(await screen.findByRole('option', { name }))
+  await waitFor(() =>
+    expect(trigger.getAttribute('aria-expanded')).toBe('false'),
+  )
+}
+
 const storageKey = 'compile-submission:recovery-test'
 const clients: QueryClient[] = []
 const task = { task_id: 'cmp-original', status: 'pending' }
-function mount(props: { fromTask?: string; sourceUri?: string } = {}) {
+function mount(
+  props: { fromTask?: string; sourceUri?: string; compileName?: string } = {},
+  cachedConfig?: unknown,
+  cachedAt = Date.now(),
+) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: studioQueryClient.getDefaultOptions().queries },
   })
   clients.push(client)
+  if (cachedConfig)
+    client.setQueryData(
+      ['compile-config', 'recovery-test', props.compileName],
+      cachedConfig,
+      { updatedAt: cachedAt },
+    )
   const page = render(
     <QueryClientProvider client={client}>
       <CompileForm {...props} />
@@ -226,6 +261,218 @@ it('still recovers an accepted task when execution is no longer configured', asy
   await waitFor(() => expect(api.navigate).toHaveBeenCalled())
   expect(api.createCompile).not.toHaveBeenCalled()
 })
+// Shape follows GET /api/v1/compile/config.
+const configuredTarget = {
+  compile_name: 'weekly-wiki',
+  from: savedDraft.sources.split('\n'),
+  to: savedDraft.to,
+  skill: savedDraft.skill,
+  instruction: savedDraft.instruction,
+  args: { mode_hint: 'summary' },
+  auto_update: true,
+  update_schedule: { frequency: 'weekly', weekday: 3, hour: 14, minute: 30 },
+  task_first_create_time: null,
+  last_run_time: null,
+  last_triggered_slot: null,
+  next_triggered_slot: '2026-11-04T14:30:00+08:00',
+}
+const planName = () => screen.getByRole('textbox', { name: 'schedule.name *' })
+
+it('saves a weekly plan without navigating to a task or leaving a submission recovery key', async () => {
+  prepareCompileHandoff(
+    'recovery-test',
+    'compile --from viking://resources/source --to viking://resources/wiki --skill viking://agent/skills/wiki',
+  )
+  api.createCompileConfig.mockResolvedValueOnce({ compile_name: 'weekly-wiki' })
+  const page = mount()
+  fireEvent.click(page.getByRole('checkbox', { name: 'schedule.enabled' }))
+  fireEvent.change(planName(), { target: { value: 'weekly-wiki' } })
+  await choose(
+    page.getByRole('combobox', { name: 'schedule.frequency' }),
+    'schedule.weekly',
+  )
+  await choose(
+    page.getByRole('combobox', { name: 'schedule.weekday' }),
+    'schedule.weekdays.3',
+  )
+  await choose(page.getByRole('combobox', { name: 'schedule.hour' }), '14')
+  await choose(page.getByRole('combobox', { name: 'schedule.minute' }), '30')
+  page.submit()
+  await waitFor(() =>
+    expect(api.navigate).toHaveBeenCalledWith({
+      to: '/compile',
+      search: { tab: 'schedules' },
+    }),
+  )
+  expect(api.createCompileConfig).toHaveBeenCalledWith({
+    compile_name: 'weekly-wiki',
+    from: ['viking://resources/source'],
+    to: 'viking://resources/wiki',
+    skill: 'viking://agent/skills/wiki',
+    args: {
+      auto_update: true,
+      update_schedule: configuredTarget.update_schedule,
+    },
+  })
+  expect(api.createCompile).not.toHaveBeenCalled()
+  expect(sessionStorage.getItem(storageKey)).toBeNull()
+})
+
+it('requires a valid plan name before saving a schedule', async () => {
+  prepareCompileHandoff(
+    'recovery-test',
+    'compile --from viking://resources/source --to viking://resources/wiki --skill viking://agent/skills/wiki',
+  )
+  const page = mount()
+  fireEvent.click(page.getByRole('checkbox', { name: 'schedule.enabled' }))
+  page.submit()
+  expect(await page.findByText('schedule.nameRequired')).toBeTruthy()
+  fireEvent.change(planName(), { target: { value: '-weekly' } })
+  page.submit()
+  expect(await page.findByText('schedule.nameInvalid')).toBeTruthy()
+  expect(api.createCompileConfig).not.toHaveBeenCalled()
+  expect(api.createCompile).not.toHaveBeenCalled()
+})
+
+it('keeps a failed plan save retryable without task submission recovery', async () => {
+  prepareCompileHandoff(
+    'recovery-test',
+    'compile --from viking://resources/source --to viking://resources/wiki --skill viking://agent/skills/wiki',
+  )
+  api.createCompileConfig
+    .mockRejectedValueOnce(new Error('response lost'))
+    .mockResolvedValueOnce({ compile_name: 'weekly-wiki' })
+  const page = mount()
+  fireEvent.click(page.getByRole('checkbox', { name: 'schedule.enabled' }))
+  fireEvent.change(planName(), { target: { value: 'weekly-wiki' } })
+  page.submit()
+  await waitFor(() => expect(page.getByRole('alert')).toBeTruthy())
+  expect(sessionStorage.getItem(storageKey)).toBeNull()
+  expect(page.queryByText('unknownSubmission')).toBeNull()
+  page.submit()
+  await waitFor(() => expect(api.navigate).toHaveBeenCalled())
+  expect(api.lookupSubmission).not.toHaveBeenCalled()
+})
+
+it('loads a registered target and disables its schedule without requiring an execution runtime', async () => {
+  api.fetchCompileConfig.mockResolvedValueOnce(configuredTarget)
+  api.updateCompileConfig.mockResolvedValueOnce({
+    ...configuredTarget,
+    auto_update: false,
+    update_schedule: null,
+  })
+  api.fetchCapabilities.mockResolvedValue({
+    configured: false,
+    can_create: false,
+  })
+  const page = mount({ compileName: configuredTarget.compile_name })
+  await waitFor(() =>
+    expect(
+      (
+        page.getByRole('checkbox', {
+          name: 'schedule.enabled',
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true),
+  )
+  expect(
+    (page.getByRole('textbox', { name: 'target *' }) as HTMLInputElement)
+      .readOnly,
+  ).toBe(true)
+  fireEvent.click(page.getByRole('checkbox', { name: 'schedule.enabled' }))
+  page.submit()
+  await waitFor(() =>
+    expect(api.updateCompileConfig).toHaveBeenCalledWith({
+      compile_name: configuredTarget.compile_name,
+      from: configuredTarget.from,
+      skill: savedDraft.skill,
+      instruction: savedDraft.instruction,
+      args: configuredTarget.args,
+      auto_update: false,
+      update_schedule: null,
+    }),
+  )
+  expect(api.createCompile).not.toHaveBeenCalled()
+})
+
+it('refetches a fresh cached configuration before enabling the editor', async () => {
+  api.fetchCompileConfig.mockResolvedValueOnce({
+    ...configuredTarget,
+    auto_update: false,
+    update_schedule: null,
+  })
+  const page = mount(
+    { compileName: configuredTarget.compile_name },
+    configuredTarget,
+  )
+  page.submit()
+  expect(api.updateCompileConfig).not.toHaveBeenCalled()
+  await waitFor(() =>
+    expect(
+      (page.getByRole('textbox', { name: 'target *' }) as HTMLInputElement)
+        .value,
+    ).toBe(savedDraft.to),
+  )
+  await waitFor(() =>
+    expect(
+      page
+        .getByRole('button', { name: 'schedule.save' })
+        .hasAttribute('disabled'),
+    ).toBe(false),
+  )
+  expect(
+    (
+      page.getByRole('checkbox', {
+        name: 'schedule.enabled',
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(false)
+})
+
+it('loads fresh configuration after a failed read instead of submitting cached settings', async () => {
+  const freshConfig = {
+    ...configuredTarget,
+    from: ['viking://resources/new-source'],
+    skill: 'viking://agent/skills/new-skill',
+    instruction: 'Use the latest configuration',
+    auto_update: false,
+    update_schedule: null,
+  }
+  api.fetchCompileConfig.mockReset()
+  api.fetchCompileConfig
+    .mockRejectedValueOnce(new Error('Network unavailable'))
+    .mockResolvedValueOnce(freshConfig)
+  api.updateCompileConfig.mockResolvedValueOnce(freshConfig)
+  const page = mount(
+    { compileName: configuredTarget.compile_name },
+    configuredTarget,
+    Date.now() - 20_000,
+  )
+  await page.findByRole('alert')
+  page.submit()
+  expect(api.updateCompileConfig).not.toHaveBeenCalled()
+  fireEvent.click(page.getByRole('button', { name: 'Retry read' }))
+  await waitFor(() =>
+    expect(
+      page
+        .getByRole('button', { name: 'schedule.save' })
+        .hasAttribute('disabled'),
+    ).toBe(false),
+  )
+  page.submit()
+  await waitFor(() =>
+    expect(api.updateCompileConfig).toHaveBeenCalledWith({
+      compile_name: configuredTarget.compile_name,
+      from: freshConfig.from,
+      skill: freshConfig.skill,
+      instruction: freshConfig.instruction,
+      args: freshConfig.args,
+      auto_update: false,
+      update_schedule: null,
+    }),
+  )
+})
+
 afterEach(() => {
   cleanup()
   clients.splice(0).forEach((client) => client.clear())

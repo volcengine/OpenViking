@@ -80,7 +80,7 @@ export async function runCompileSubmission(
   const tokens = tokenize(input)
   if (tokens[0] !== 'compile')
     return runCompileCommand(input, '', localizeStatus, localizeStage)
-  parseCompile(tokens)
+  const request = parseCompile(tokens)
   // A remounted terminal has no private request in memory. Resolve the saved
   // submission before interpreting the command as a new creation.
   const restoredKey = pending.current ? null : readKey()
@@ -101,6 +101,19 @@ export async function runCompileSubmission(
   }
   if (pending.current && pending.current.raw !== input)
     throw new CompileCommandError('pendingSubmission')
+  if (
+    !pending.current &&
+    !restoredKey &&
+    request.args &&
+    ('auto_update' in request.args || 'update_schedule' in request.args)
+  ) {
+    return runCompileCommand(
+      input,
+      `${Date.now()}:${createRandomUuid()}`,
+      localizeStatus,
+      localizeStage,
+    )
+  }
   const submission = pending.current ?? {
     raw: input,
     key: restoredKey || `${Date.now()}:${createRandomUuid()}`,

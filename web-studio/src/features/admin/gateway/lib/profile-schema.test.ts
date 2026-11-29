@@ -15,6 +15,20 @@ const profile = (patch: Partial<ProfileSettings> = {}): ProfileSettings => ({
 })
 
 describe('toProfileSettings', () => {
+  it.each(['seal_secrets', 'enroll_tool_secrets'] as const)(
+    'keeps %s, so saving never turns it off, and defaults it to off',
+    (field) => {
+      const stored: Profile = {
+        ...profile({ seal_secrets: true, [field]: true }),
+        id: 'p',
+        revision: 1,
+      }
+      expect(toProfileSettings(stored)[field]).toBe(true)
+      const { [field]: _, ...legacy } = profile()
+      expect(toProfileSettings(legacy as ProfileSettings)[field]).toBe(false)
+    },
+  )
+
   it('keeps known fields only while preserving false and zero values', () => {
     const stored: Profile = {
       ...profile({ recall: false, score_threshold: 0, session_max_tokens: 0 }),
@@ -39,6 +53,7 @@ describe('toProfileSettings', () => {
     const stored = profile({
       quotas: { resources: 200 },
       context_window: 128000,
+      capture_memory_types: ['events'],
     })
     expect(toProfileSettings(stored)).toEqual(stored)
   })
@@ -149,12 +164,9 @@ describe('tool access', () => {
     description: name,
   }))
 
-  it('offers only read-only and future tools by default', () => {
+  it('offers every tool by default', () => {
     expect(PROFILE_DEFAULTS.gateway_tools).toBe(true)
-    expect(
-      offeredTools(PROFILE_DEFAULTS, tools).map((tool) => tool.name),
-    ).toEqual(['read', 'future_tool'])
-    expect(offeredTools(profile({ disabled_tools: [] }), tools)).toEqual(tools)
+    expect(offeredTools(PROFILE_DEFAULTS, tools)).toEqual(tools)
   })
 
   it('excludes only raw MCP names and enables new tools automatically', () => {

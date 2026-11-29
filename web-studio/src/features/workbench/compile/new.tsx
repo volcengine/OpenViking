@@ -4,12 +4,13 @@ import { CompileForm } from '#/features/workbench/compile/components/compile-for
 
 export function NewCompile() {
   const { identityScopeKey } = useAppConnection()
-  const { fromTask, from } = getRouteApi('/compile/new').useSearch()
+  const { fromTask, from, name } = getRouteApi('/compile/new').useSearch()
   return (
     <CompileForm
-      key={`${identityScopeKey}:${fromTask || ''}:${from || ''}`}
-      fromTask={fromTask}
-      sourceUri={from}
+      key={`${identityScopeKey}:${name || ''}:${fromTask || ''}:${from || ''}`}
+      fromTask={name ? undefined : fromTask}
+      sourceUri={name ? undefined : from}
+      compileName={name}
     />
   )
 }

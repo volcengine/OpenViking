@@ -21,6 +21,18 @@ beforeEach(() => vi.resetAllMocks())
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Compile terminal regressions', () => {
+  it('surfaces scheduling-option rejections without keeping a recovery key', async () => {
+    const rejection = new Error('use POST /api/v1/compile/create')
+    api.createCompile.mockRejectedValue(rejection)
+    const saveKey = vi.fn()
+    const pending = { current: null }
+    const command = `compile --from viking://resources/a --to viking://resources/b --skill viking://agent/skills/s --args '{"auto_update":true,"update_schedule":{"frequency":"daily"}}'`
+    await expect(
+      runCompileSubmission(command, pending, (value) => value, saveKey),
+    ).rejects.toBe(rejection)
+    expect(pending.current).toBeNull()
+    expect(saveKey).not.toHaveBeenCalled()
+  })
   it('keeps status filters in the executable next-page command', async () => {
     api.fetchCompileTasks
       .mockResolvedValueOnce({ items: [], next_cursor: 'signed-cursor' })

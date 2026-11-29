@@ -8,7 +8,7 @@ export function CredentialStorageNotice() {
   useEffect(() => {
     if (credentialStorageMode() === 'session') {
       toast.warning(t('credentialStorage.sessionOnly'), {
-        id: 'credential-storage-session',
+        id: 'credential-storage-mode',
         duration: Infinity,
       })
     }

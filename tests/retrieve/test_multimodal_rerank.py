@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Regression coverage for reranking visual candidates rather than their captions."""
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -13,10 +13,17 @@ from tests.retrieve.test_hierarchical_retriever_image import MultimodalEmbedder
 from tests.retrieve.test_hierarchical_retriever_rerank import DummyStorage, _ctx, _result
 
 
+@pytest.fixture
+def mock_viking_fs():
+    # VikingFS proxies module attributes; restore the forwarded function after each test.
+    with patch("openviking.storage.viking_fs.get_viking_fs") as get_fs:
+        yield get_fs
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("image_query", [False, True])
 async def test_rerank_receives_image_content_even_with_misleading_abstract(
-    monkeypatch, image_query
+    mock_viking_fs, image_query
 ):
     image_uri = "viking://resources/photos/red.png"
     storage = DummyStorage(
@@ -26,10 +33,7 @@ async def test_rerank_receives_image_content_even_with_misleading_abstract(
         ]
     )
     read = AsyncMock(return_value=b"synthetic-image")
-    monkeypatch.setattr(
-        "openviking.storage.viking_fs.get_viking_fs",
-        lambda: type("FS", (), {"read_file_bytes": read})(),
-    )
+    mock_viking_fs.return_value = type("FS", (), {"read_file_bytes": read})()
     calls = []
 
     class VisualReranker:
@@ -72,7 +76,7 @@ async def test_rerank_receives_image_content_even_with_misleading_abstract(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [PermissionError("denied"), FileNotFoundError("missing")])
-async def test_unreadable_image_keeps_vector_score_and_is_not_sent(monkeypatch, failure):
+async def test_unreadable_image_keeps_vector_score_and_is_not_sent(mock_viking_fs, failure):
     from unittest.mock import Mock
 
     image_uri = "viking://resources/photos/red.png"
@@ -83,10 +87,7 @@ async def test_unreadable_image_keeps_vector_score_and_is_not_sent(monkeypatch, 
         ]
     )
     read = AsyncMock(side_effect=failure)
-    monkeypatch.setattr(
-        "openviking.storage.viking_fs.get_viking_fs",
-        lambda: type("FS", (), {"read_file_bytes": read})(),
-    )
+    mock_viking_fs.return_value = type("FS", (), {"read_file_bytes": read})()
     reranker = Mock(supports_multimodal=True)
     reranker.rerank_batch.return_value = [0.8]
     retriever = HierarchicalRetriever(storage, MultimodalEmbedder())
@@ -103,11 +104,12 @@ async def test_unreadable_image_keeps_vector_score_and_is_not_sent(monkeypatch, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode, multimodal", [(RetrieverMode.QUICK, True), (None, False)])
-async def test_image_query_does_not_read_or_rerank_when_unsupported(monkeypatch, mode, multimodal):
+async def test_image_query_does_not_read_or_rerank_when_unsupported(
+    mock_viking_fs, mode, multimodal
+):
     from unittest.mock import Mock
 
-    get_fs = Mock(side_effect=AssertionError("must not read images"))
-    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", get_fs)
+    mock_viking_fs.side_effect = AssertionError("must not read images")
     storage = DummyStorage([_result("viking://resources/red.png", 0.9)])
     retriever = HierarchicalRetriever(storage, MultimodalEmbedder())
     retriever._rerank_client = Mock(supports_multimodal=multimodal)
@@ -122,15 +124,14 @@ async def test_image_query_does_not_read_or_rerank_when_unsupported(monkeypatch,
     assert storage.search_calls[0]["level"] == [0, 1, 2]
     assert storage.search_calls[0]["limit"] == 1
     retriever._rerank_client.rerank_batch.assert_not_called()
-    get_fs.assert_not_called()
+    mock_viking_fs.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_directory_with_image_suffix_uses_text_without_reading_bytes(monkeypatch):
+async def test_directory_with_image_suffix_uses_text_without_reading_bytes(mock_viking_fs):
     from unittest.mock import Mock
 
-    get_fs = Mock(side_effect=AssertionError("directory is not an image"))
-    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", get_fs)
+    mock_viking_fs.side_effect = AssertionError("directory is not an image")
     storage = DummyStorage(
         [_result("viking://resources/red.png", 0.9, level=0, abstract="summary")]
     )
@@ -139,4 +140,4 @@ async def test_directory_with_image_suffix_uses_text_without_reading_bytes(monke
     retriever._rerank_client.rerank_batch.return_value = [0.7]
     await retriever.retrieve(TypedQuery(query="red", context_type=None, intent=""), _ctx())
     assert retriever._rerank_client.rerank_batch.call_args.args == ("red", ["summary"])
-    get_fs.assert_not_called()
+    mock_viking_fs.assert_not_called()
