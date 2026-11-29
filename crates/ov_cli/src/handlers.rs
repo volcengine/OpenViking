@@ -81,14 +81,14 @@ pub async fn handle_add_resource(
         merge_csv_options(ctx.config.upload.ignore_dirs.clone(), ignore_dirs);
     let effective_include = merge_csv_options(ctx.config.upload.include.clone(), include);
     let effective_exclude = merge_csv_options(ctx.config.upload.exclude.clone(), exclude);
-    let mut add_resource_args = parse_add_resource_args(resource_args.as_deref())?;
+    let add_resource_args = parse_add_resource_args(resource_args.as_deref())?;
     if let Some(args) = &add_resource_args {
         reject_manifest_run_keys(args)?;
     }
-    let args = add_resource_args.get_or_insert_with(Map::new);
-    args.entry("language".to_string()).or_insert_with(|| {
-        Value::String(crate::i18n::Language::current().as_code().to_string())
-    });
+    let add_resource_args = with_matlab_language_default(
+        add_resource_args,
+        crate::i18n::Language::current().as_code(),
+    );
 
     let auth = ctx.config.effective_auth(ctx.sudo);
     let client = client::HttpClient::new(
@@ -158,6 +158,46 @@ fn reject_manifest_run_keys(args: &Map<String, Value>) -> Result<()> {
         "--args {} are manifest-run options and need -m/--manifest.",
         run_keys.join(", ")
     )))
+}
+
+/// Key of the `args` entry that declares a MATLAB/Simulink import.
+const MATLAB_ARG: &str = "matlab";
+
+/// Key of the `args` entry that carries the interface language.
+const LANGUAGE_ARG: &str = "language";
+
+/// Whether an `args.matlab` value asks for the MATLAB pipeline.
+///
+/// Clients send a JSON boolean, but the CLI's `key:value` form produces strings,
+/// so `"false"` must not read as true.
+fn matlab_requested(value: &Value) -> bool {
+    match value {
+        Value::Bool(value) => *value,
+        Value::String(value) => matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "true" | "1" | "yes" | "on"
+        ),
+        Value::Number(value) => value.as_f64() == Some(1.0),
+        _ => false,
+    }
+}
+
+/// Fill `args.language` from the interface language, for a MATLAB import only.
+///
+/// The language steers which block descriptions the MATLAB pipeline writes; no
+/// other import reads it. A plain `ov add-resource` therefore sends the args it
+/// was given, unchanged.
+fn with_matlab_language_default(
+    args: Option<Map<String, Value>>,
+    language: &str,
+) -> Option<Map<String, Value>> {
+    let mut args = args?;
+    if !args.get(MATLAB_ARG).is_some_and(matlab_requested) {
+        return Some(args);
+    }
+    args.entry(LANGUAGE_ARG.to_string())
+        .or_insert_with(|| Value::String(language.to_string()));
+    Some(args)
 }
 
 pub(crate) fn parse_add_resource_args(raw: Option<&str>) -> Result<Option<Map<String, Value>>> {
@@ -2394,5 +2434,52 @@ mod add_resource_validation_tests {
         assert!(super::validate_watch_source(false, 0.0).is_ok());
         assert!(super::validate_watch_source(false, -1.0).is_ok());
         assert!(super::validate_watch_source(true, 1.0).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod add_resource_language_tests {
+    use super::with_matlab_language_default;
+    use serde_json::{json, Map, Value};
+
+    fn args(value: Value) -> Option<Map<String, Value>> {
+        Some(serde_json::from_value(value).expect("object"))
+    }
+
+    #[test]
+    fn language_default_follows_only_a_matlab_import() {
+        assert!(with_matlab_language_default(None, "zh").is_none());
+
+        let plain = with_matlab_language_default(args(json!({})), "zh").expect("args");
+        assert!(!plain.contains_key("language"));
+
+        let gain = with_matlab_language_default(args(json!({"matlab": true})), "zh").expect("args");
+        assert_eq!(gain.get("language"), Some(&json!("zh")));
+
+        let stringy =
+            with_matlab_language_default(args(json!({"matlab": "true"})), "en").expect("args");
+        assert_eq!(stringy.get("language"), Some(&json!("en")));
+    }
+
+    #[test]
+    fn language_default_ignores_a_false_or_missing_switch() {
+        for value in [json!({"matlab": false}), json!({"matlab": "false"}), json!({"matlab": 0})]
+        {
+            let plain = with_matlab_language_default(args(value), "zh").expect("args");
+            assert!(
+                !plain.contains_key("language"),
+                "no language without a MATLAB import: {plain:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_language_wins() {
+        let given = with_matlab_language_default(
+            args(json!({"matlab": true, "language": "en"})),
+            "zh",
+        )
+        .expect("args");
+        assert_eq!(given.get("language"), Some(&json!("en")));
     }
 }
