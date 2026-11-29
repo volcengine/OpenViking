@@ -217,6 +217,8 @@ class VikingDBCatalog:
         ):
             # The ordinary vector lifecycle already moves and deletes Item roots.
             raise NotImplementedError(f"VikingDB Catalog operation is not supported: {op}")
+        if op == "validate_resource_update" and request.get("build_index") is False:
+            return {"valid": True}
         mode = self._schema_mode()
         scope = request.get("scope")
         if not isinstance(scope, str) or not scope or "\0" in scope:
@@ -237,12 +239,15 @@ class VikingDBCatalog:
             return self._resolve(scope, [_uri(uri) for uri in request["uris"]], mode)
         uri = _uri(request["uri"])
         record_id = _id(scope, uri)
+        attrs = _attrs(request["item_attrs"]) if "item_attrs" in request else None
+        node_type = request.get("node_type", "dir")
         # The filesystem update plan lists the directories being removed.
-        child_ids = [_id(scope, _uri(p)) for p in request.get("uris", [])]
-        rows = self._fetch(scope, list(dict.fromkeys([record_id, *child_ids])))
+        ids_to_check = [_id(scope, _uri(p)) for p in request.get("uris", [])]
+        if op == "declare_item" or attrs is not None or node_type != "dir":
+            ids_to_check.append(record_id)
+        rows = self._fetch(scope, list(dict.fromkeys(ids_to_check)))
         own = rows.get(record_id, {})
         existing = own.get("item_uuids") or []
-        attrs = _attrs(request["item_attrs"]) if "item_attrs" in request else None
         if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
             raise ValueError("item_attrs cannot change after an Item is declared")
 
@@ -263,8 +268,8 @@ class VikingDBCatalog:
                 "index_with_root": not existing,
             }
 
-        if existing and request.get("node_type", "dir") != "dir":
+        if existing and node_type != "dir":
             raise ValueError("Cannot change an Item root node type")
         if any(r["uri"] != uri and r.get("item_uuids") for r in rows.values()):
             raise ValueError("Cannot replace a resource root containing independent child Items")
-        return {"valid": True, "has_item": bool(existing)}
+        return {"valid": True}

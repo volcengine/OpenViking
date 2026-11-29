@@ -128,6 +128,7 @@ async def validate_resource_item_update(
     item_attrs: Any = ITEM_ATTRS_OMITTED,
     is_dir: bool | None = None,
     directory_uris: list[str] | None = None,
+    build_index: bool = True,
 ) -> None:
     """Check a replacement before committing bytes under its resource lease."""
     from openviking_cli.exceptions import UnimplementedError
@@ -145,6 +146,8 @@ async def validate_resource_item_update(
         request["item_attrs"] = encode_item_attrs(attrs)
     if directory_uris:
         request["uris"] = directory_uris
+    if not build_index and not as_item:
+        request["build_index"] = False
     try:
         await execute(request, ctx=ctx)
     except UnimplementedError:

@@ -44,6 +44,8 @@ async def clear_skill_package_contents(
             ctx=ctx,
             lease_ref=lease_ref,
         )
+    # The summary is rebuilt in place by the embedding worker. Keep its
+    # VikingDB record so the existing merge can carry forward any Item UUID.
     await viking_fs._delete_from_vector_store(
-        [root_uri, f"{root_uri}/SKILL.md"], ctx=ctx, preserve_item_root=root_uri
+        [root_uri, f"{root_uri}/SKILL.md"], ctx=ctx, preserve_abstract=root_uri
     )

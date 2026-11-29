@@ -597,6 +597,7 @@ class ResourceProcessor:
                     item_attrs=item_attrs,
                     is_dir=not root_is_file,
                     directory_uris=removed_directories,
+                    build_index=vectorize,
                 )
         except Exception:
             telemetry.set(

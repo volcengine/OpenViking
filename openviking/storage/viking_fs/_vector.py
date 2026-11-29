@@ -24,7 +24,7 @@ class _VectorMixin:
         uris: List[str],
         ctx: Optional[RequestContext] = None,
         *,
-        preserve_item_root: str | None = None,
+        preserve_abstract: str | None = None,
     ) -> None:
         """Delete records with specified URIs from vector store.
 
@@ -39,7 +39,7 @@ class _VectorMixin:
             await vector_store.delete_uris(
                 real_ctx,
                 uris,
-                **({"preserve_item_root": preserve_item_root} if preserve_item_root else {}),
+                **({"preserve_abstract": preserve_abstract} if preserve_abstract else {}),
             )
             for uri in uris:
                 logger.debug("Deleted from vector store: %s", safe_uri_for_log(str(uri)))

@@ -172,7 +172,6 @@ class _PreparedVectorTransfer:
     batches: int
     affected_target_ids: tuple[str, ...] = ()
     target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    target_item_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -883,12 +882,22 @@ class _SingleAccountBackend:
         return await self.get_strict(ids)
 
     @_backend_operation
-    async def strict_delete(self, ids: List[str]) -> int:
+    async def strict_delete(
+        self, ids: List[str], *, records: List[Dict[str, Any]] | None = None
+    ) -> int:
         """Delete transaction records and propagate every backend failure."""
         if self._bound_account_id:
-            records = await self.strict_get(ids)
-            valid_ids = [str(record["id"]) for record in records if record.get("id")]
-            ids = valid_ids
+            if records is None:
+                records = await self.strict_get(ids)
+                ids = [str(record["id"]) for record in records if record.get("id")]
+            else:
+                requested = set(ids)
+                ids = [
+                    str(record["id"])
+                    for record in records
+                    if record.get("account_id") == self._bound_account_id
+                    and str(record.get("id")) in requested
+                ]
         if not ids:
             return 0
         return int(
@@ -2931,7 +2940,7 @@ class VikingVectorIndexBackend:
         uris: List[str],
         *,
         recursive: bool = False,
-        preserve_item_root: str | None = None,
+        preserve_abstract: str | None = None,
     ) -> int:
         """Return the number of records submitted for URI-scoped deletion."""
         deleted_count = 0
@@ -2948,12 +2957,8 @@ class VikingVectorIndexBackend:
                 Or([Eq("uri", uri), In("uri", [f"{uri}/"])]),
             ]
             backend = await self._get_backend_for_context(ctx)
-            if uri == preserve_item_root and backend._mode in {"vikingdb", "volcengine"}:
-                # The point read sees the declaration stored on L0, without inherited UUIDs.
-                root_id = vector_record_id(ctx.account_id, uri, 0)
-                rows = await backend.get_strict([root_id])
-                if any(row.get("item_uuids") for row in rows):
-                    conds.append(RawDSL({"op": "must_not", "field": "level", "conds": [0]}))
+            if uri == preserve_abstract and backend._mode in {"vikingdb", "volcengine"}:
+                conds.append(RawDSL({"op": "must_not", "field": "level", "conds": [0]}))
             deleted_count += await backend.delete_by_filter(And(conds))
         return deleted_count
 
@@ -3252,11 +3257,42 @@ class VikingVectorIndexBackend:
         ids: List[str],
         *,
         batch_size: int = 100,
+        replacements: List[Dict[str, Any]] | None = None,
     ) -> int:
         deleted = 0
+        backend = await self._get_backend_for_context(ctx) if replacements is not None else None
+        if getattr(backend, "_mode", None) not in {"vikingdb", "volcengine"}:
+            backend = None
+        replacements_by_id = (
+            {str(payload["id"]): payload for payload in replacements}
+            if backend is not None and replacements is not None
+            else {}
+        )
         for offset in range(0, len(ids), batch_size):
             batch = ids[offset : offset + batch_size]
-            batch_deleted = await self._strict_transfer_delete(ctx, batch)
+            if backend is not None:
+                # Reuse the tenant check that precedes a transfer's deletion.
+                # The point read exposes the root's own UUID, without inheritance.
+                records = await backend.strict_get(batch)
+                preserved = set()
+                for record in records:
+                    if record.get("level") != 0 or not record.get("item_uuids"):
+                        continue
+                    record_id = str(record["id"])
+                    if record_id != vector_record_id(ctx.account_id, str(record["uri"]), 0):
+                        continue
+                    payload = replacements_by_id.get(record_id)
+                    if payload is None:
+                        preserved.add(record_id)
+                    elif not payload.get("item_uuids"):
+                        payload["item_uuids"] = record["item_uuids"]
+                        payload["item_attrs"] = record.get("item_attrs") or []
+                batch = [record_id for record_id in batch if record_id not in preserved]
+                if not batch:
+                    continue
+                batch_deleted = await backend.strict_delete(batch, records=records)
+            else:
+                batch_deleted = await self._strict_transfer_delete(ctx, batch)
             residual = await self._strict_transfer_get(ctx, batch)
             if residual:
                 raise RuntimeError(
@@ -3493,39 +3529,6 @@ class VikingVectorIndexBackend:
                 str(record["uri"])
             ):
                 affected_target_ids.append(str(record["id"]))
-        target_item_fields: Dict[str, Dict[str, Any]] = {}
-        if affected_target_ids:
-            backend = await self._get_backend_for_context(ctx)
-            if getattr(backend, "_mode", None) in {"vikingdb", "volcengine"}:
-                affected_ids = set(affected_target_ids)
-                root_ids = [
-                    str(record["id"])
-                    for record in target_records
-                    if str(record["id"]) in affected_ids
-                    and record["id"] == vector_record_id(ctx.account_id, str(record["uri"]), 0)
-                ]
-                for start in range(0, len(root_ids), 100):
-                    # Only a point read gives the target's own UUID, without inheritance.
-                    for row in await self._strict_transfer_get(ctx, root_ids[start : start + 100]):
-                        if row.get("item_uuids"):
-                            target_item_fields[str(row["id"])] = {
-                                "item_uuids": row["item_uuids"],
-                                "item_attrs": row.get("item_attrs") or [],
-                            }
-                replaced_roots = {
-                    vector_record_id(
-                        ctx.account_id,
-                        rewrite_transfer_uri(str(record["uri"]), source_uri, target_uri),
-                        0,
-                    )
-                    for record in source_records
-                    if record.get("level") == 0
-                }
-                affected_target_ids = [
-                    record_id
-                    for record_id in affected_target_ids
-                    if record_id not in target_item_fields or record_id in replaced_roots
-                ]
         target_acl_fields: Dict[str, Dict[str, Any]] = {}
         if self.acl_manager is not None and replacement_target_uris:
             acl_target_uris = {uri for uri in replacement_target_uris if is_acl_uri(uri)}
@@ -3544,7 +3547,6 @@ class VikingVectorIndexBackend:
             batches=batches,
             affected_target_ids=tuple(affected_target_ids),
             target_acl_fields=target_acl_fields,
-            target_item_fields=target_item_fields,
         )
 
     async def copy_uri_mapping(
@@ -3578,8 +3580,6 @@ class VikingVectorIndexBackend:
         source_uri, target_uri = prepared.source_uri, prepared.target_uri
         source_records = prepared.source_records
         target_acl_fields = prepared.target_acl_fields
-        if prepared.affected_target_ids:
-            await self._delete_vector_transfer_ids(ctx, list(prepared.affected_target_ids))
         result = VectorTransferResult(scanned=len(source_records), batches=prepared.batches)
         timestamp = get_current_timestamp()
         target_payloads = [
@@ -3593,8 +3593,6 @@ class VikingVectorIndexBackend:
             )
             for record in source_records
         ]
-        for payload in target_payloads:
-            payload.update(prepared.target_item_fields.get(str(payload["id"]), {}))
         if target_acl_fields:
             for payload in target_payloads:
                 acl_fields = target_acl_fields.get(
@@ -3606,6 +3604,12 @@ class VikingVectorIndexBackend:
         if not target_payloads:
             return result
 
+        if prepared.affected_target_ids:
+            await self._delete_vector_transfer_ids(
+                ctx,
+                list(prepared.affected_target_ids),
+                replacements=target_payloads,
+            )
         attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):
@@ -3676,8 +3680,6 @@ class VikingVectorIndexBackend:
         source_uri, target_uri = prepared.source_uri, prepared.target_uri
         source_records = prepared.source_records
         target_acl_fields = dict(prepared.target_acl_fields)
-        if prepared.affected_target_ids:
-            await self._delete_vector_transfer_ids(ctx, list(prepared.affected_target_ids))
         result = VectorTransferResult(
             scanned=len(source_records),
             batches=prepared.batches,
@@ -3705,8 +3707,6 @@ class VikingVectorIndexBackend:
                 mode="move",
                 timestamp=timestamp,
             )
-            if not payload.get("item_uuids"):
-                payload.update(prepared.target_item_fields.get(str(payload["id"]), {}))
             acl_fields = target_acl_fields.get(
                 self._vector_entry_uri(str(payload["uri"]), target_acl_fields)
             )
@@ -3714,6 +3714,12 @@ class VikingVectorIndexBackend:
                 payload.update(acl_fields)
             target_payloads.append(payload)
         target_ids = [str(payload["id"]) for payload in target_payloads]
+        if prepared.affected_target_ids:
+            await self._delete_vector_transfer_ids(
+                ctx,
+                list(prepared.affected_target_ids),
+                replacements=target_payloads,
+            )
         attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):

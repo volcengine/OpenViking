@@ -171,12 +171,6 @@ class _IndexMutationBarrier:
                     self._generation += 1
                     self._all_accounts.generation += 1
 
-    @contextmanager
-    def read_snapshot(self) -> Iterator[None]:
-        """Freeze Store/index writes and replacement without changing generation."""
-        with self._exclusive():
-            yield
-
     def snapshot_generation(self) -> int:
         """Return a boundary ordered after any exclusive collection mutation."""
 
@@ -195,11 +189,17 @@ class _IndexMutationBarrier:
                 and self._generation == expected_generation
             )
 
-    def item_snapshot(self, scope: str) -> tuple[int, _AccountMutations, int]:
+    def item_snapshot(
+        self, scope: str, *, wait_for_writes: bool = False
+    ) -> tuple[int, _AccountMutations, int]:
         with self._condition:
-            while self._publisher or self._waiting_publishers:
-                self._condition.wait()
             account = self._account(scope)
+            while (
+                self._publisher
+                or self._waiting_publishers
+                or (wait_for_writes and (self._all_accounts.active or account.active))
+            ):
+                self._condition.wait()
             return self._all_accounts.generation, account, account.generation
 
     def is_item_snapshot_current(self, snapshot: tuple[int, _AccountMutations, int]) -> bool:
@@ -672,12 +672,12 @@ class LocalCollection(ICollection):
         ):
             raise NotImplementedError("Local advanced ranking supports time_decay only")
         search_result = SearchResult()
-        if getattr(self, "_catalog", None) is not None:
+        if item_members_only and self._catalog is not None:
             catalog_scope = self._catalog_scope(filters)
             if catalog_scope:
                 compiled = self.catalog_execute(
                     {
-                        "op": "compile_item_filter" if item_members_only else "compile_filter",
+                        "op": "compile_item_filter",
                         "scope": catalog_scope,
                         "filter": filters or {},
                     }
@@ -858,31 +858,6 @@ class LocalCollection(ICollection):
         }
         if score_threshold is not None:
             request["score_threshold"] = score_threshold
-        if filter_only:
-            # Acquire the collection barrier BEFORE the Catalog lock, matching
-            # writes/activation. It freezes Store + index publication/writes
-            # while native filtering, field projection and grouping run.
-            with self._index_mutation_barrier.read_snapshot():
-                with self._catalog_lock:
-                    catalog = self._open_catalog()
-                    index = self.indexes.get(index_name)
-                    if not index:
-                        return {
-                            "group_field": "item_uuids",
-                            "aggregation": aggregation,
-                            "group_count": 0,
-                            "groups_truncated": False,
-                            "groups": [],
-                        }
-                    if not self.store_mgr:
-                        raise RuntimeError("Store manager is not initialized")
-                    request.update(
-                        filter=filters or {},
-                        candidate_table=StoreManager.CandsTable,
-                        primary_key=self.meta.primary_key,
-                    )
-                    return index.aggregate_items(catalog, self.store_mgr.storage, request)
-
         with self._catalog_lock:
             catalog = self._open_catalog()
         native_request = {
@@ -890,10 +865,32 @@ class LocalCollection(ICollection):
             "candidate_table": StoreManager.CandsTable,
             "primary_key": self.meta.primary_key,
         }
+        barrier = self._index_mutation_barrier
         for _ in range(3):
-            snapshot = self._index_mutation_barrier.item_snapshot(scope)
+            snapshot = barrier.item_snapshot(scope, wait_for_writes=filter_only)
             index = self.indexes.get(index_name)
-            if isinstance(index, LocalIndex) and index.dense_search is None:
+            if filter_only:
+                if not index:
+                    return {
+                        "group_field": "item_uuids",
+                        "aggregation": aggregation,
+                        "group_count": 0,
+                        "groups_truncated": False,
+                        "groups": [],
+                    }
+                if not self.store_mgr:
+                    raise RuntimeError("Store manager is not initialized")
+                try:
+                    grouped = index.aggregate_items(
+                        catalog,
+                        self.store_mgr.storage,
+                        {**native_request, "filter": filters or {}},
+                    )
+                except RuntimeError:
+                    if barrier.is_item_snapshot_current(snapshot):
+                        raise
+                    continue
+            elif isinstance(index, LocalIndex) and index.dense_search is None:
                 if not self.store_mgr:
                     raise RuntimeError("Store manager is not initialized")
                 grouped = index.search_items(
@@ -926,9 +923,7 @@ class LocalCollection(ICollection):
                 grouped = self.catalog_execute(request)
                 if grouped.get("revision") != recalled.catalog_revision:
                     continue
-            if grouped is not None and self._index_mutation_barrier.is_item_snapshot_current(
-                snapshot
-            ):
+            if grouped is not None and barrier.is_item_snapshot_current(snapshot):
                 return grouped
         raise RuntimeError("Collection changed repeatedly during Item recall; retry the request")
 
@@ -1180,7 +1175,9 @@ class LocalCollection(ICollection):
                 cands_list,
                 ttl,
                 need_record_delta,
-                before_write=partial(barrier.before_member_write, mutation),
+                before_write=partial(barrier.before_member_write, mutation)
+                if self._catalog_enabled
+                else None,
             )
             mutation.mark_changed()
 
@@ -1250,7 +1247,9 @@ class LocalCollection(ICollection):
             delta_list = self.store_mgr.delete_data(
                 labels_list,
                 need_record_delta,
-                before_write=partial(barrier.before_member_write, mutation),
+                before_write=partial(barrier.before_member_write, mutation)
+                if self._catalog_enabled
+                else None,
             )
             mutation.mark_changed()
 
@@ -1355,7 +1354,9 @@ class LocalCollection(ICollection):
         with barrier.mutation() as mutation:
             delta_list = self.store_mgr.expire_data(
                 before_read=partial(barrier.reserve_labels, mutation),
-                before_write=partial(barrier.before_member_write, mutation),
+                before_write=partial(barrier.before_member_write, mutation)
+                if self._catalog_enabled
+                else None,
             )
             if delta_list:
                 mutation.mark_changed()
