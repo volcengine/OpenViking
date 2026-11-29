@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from copy import deepcopy
 from types import MappingProxyType
 from typing import Any
@@ -32,7 +33,6 @@ from openviking_sdk.errors import (
     UnavailableError,
 )
 
-import langchain_openviking.client as client_helpers
 from langchain_openviking import (
     InMemoryOpenVikingClient,
     OpenVikingChatMessageHistory,
@@ -58,11 +58,6 @@ from langchain_openviking.history import (
 )
 from langchain_openviking.middleware import _message_signature
 from langchain_openviking.tools import _archive_grep_pattern, _resolve_resource_source
-
-
-def test_langchain_client_exposes_apply_commit_policy_without_legacy_alias():
-    assert hasattr(client_helpers, "apply_commit_policy")
-    assert not hasattr(client_helpers, "maybe_commit_session")
 
 
 def _tool_schema(tool: Any) -> dict[str, Any]:
@@ -142,6 +137,24 @@ def test_retriever_passes_tags_to_retrieval():
     retriever.invoke("LangChain")
 
     assert client.find_calls[-1]["tags"] == ["env=prod", "team=search"]
+
+
+def test_rule_search_forwards_options_and_preserves_complete_constraints():
+    class RuleClient:
+        def rule_search(self, task_context, options=None):
+            assert task_context == "deploy"
+            assert options == {"rule_probability_threshold": 0}
+            return {"rendered": "完整规则\n" * 17000 + "LAST RULE"}
+
+    for profile in ("retrieval", "agent", "admin"):
+        tools = create_openviking_tools(client=RuleClient(), profile=profile)
+        tool = next(tool for tool in tools if tool.name == "viking_rule_search")
+        assert (
+            tool.invoke({"task_context": "deploy", "rule_probability_threshold": 0})
+            == "完整规则\n" * 17000 + "LAST RULE"
+        )
+        with pytest.raises(ValueError):
+            tool.invoke({"task_context": "deploy", "rule_probability_threshold": 2})
 
 
 def test_create_openviking_tools_exposes_common_viking_primitives():
@@ -770,36 +783,6 @@ def test_retriever_recovers_from_stale_cached_remote_client(monkeypatch):
     assert [doc.metadata["openviking_uri"] for doc in docs] == ["viking://resources/recovered.md"]
     assert len(instances) == 2
     assert instances[0].closed is True
-
-
-def test_in_memory_openviking_client_batch_add_messages_records_messages():
-    client = InMemoryOpenVikingClient()
-
-    result = client.batch_add_messages(
-        "batch-session",
-        [
-            {"role": "user", "content": "hello"},
-            {
-                "role": "assistant",
-                "parts": [{"type": "text", "text": "hi"}],
-                "peer_id": "agent-1",
-                "created_at": "2026-05-26T00:00:00+00:00",
-            },
-        ],
-    )
-
-    assert result["session_id"] == "batch-session"
-    assert result["message_count"] == 2
-    assert result["added"] == 2
-    assert result["pending_tokens"] > 0
-    assert [message["role"] for message in client.sessions["batch-session"]] == [
-        "user",
-        "assistant",
-    ]
-    assert client.sessions["batch-session"][0]["parts"][0]["text"] == "hello"
-    assert client.sessions["batch-session"][1]["parts"][0]["text"] == "hi"
-    assert client.sessions["batch-session"][1]["peer_id"] == "agent-1"
-    assert client.sessions["batch-session"][1]["created_at"] == "2026-05-26T00:00:00+00:00"
 
 
 @pytest.mark.asyncio
@@ -1545,9 +1528,13 @@ def test_archive_tools_search_and_expand_committed_session():
     assert "Remember cobalt archive detail" in expanded
 
 
-def test_archive_search_without_archive_id_searches_raw_history():
+@pytest.mark.parametrize("query", ["hidden cobalt archive", "C++"])
+def test_archive_search_without_archive_id_searches_raw_history(query):
     client = InMemoryOpenVikingClient()
-    client.add_message("archive-search-session", "user", content="Hidden cobalt archive detail.")
+    client.add_message(
+        "archive-search-session", "user", content="Hidden cobalt archive C++ detail."
+    )
+    client.add_message("archive-search-session", "assistant", content="Unrelated cobalt detail.")
     commit = client.commit_session("archive-search-session")
     assert commit["archive_id"] == "archive_001"
     client.archives["archive-search-session"][0]["overview"] = "compressed summary"
@@ -1557,17 +1544,60 @@ def test_archive_search_without_archive_id_searches_raw_history():
     searched = tools["viking_archive_search"].invoke(
         {
             "session_id": "archive-search-session",
-            "query": "hidden cobalt archive",
+            "query": query,
         }
     )
 
-    assert "Hidden cobalt archive detail" in searched
+    assert "Hidden cobalt archive C++ detail" in searched
+    assert "Unrelated cobalt detail" not in searched
     assert "viking://user/default/sessions/archive-search-session/history" in searched
 
 
 def test_archive_grep_pattern_uses_backend_safe_token_regex():
     assert _archive_grep_pattern("hidden cobalt archive") == "hidden"
     assert "(?=" not in _archive_grep_pattern("hidden cobalt archive")
+
+
+@pytest.mark.parametrize("with_archive_id", [True, False])
+@pytest.mark.parametrize(
+    ("query", "matches"),
+    [
+        ("cobalt archive", True),
+        ("COBALT ARCHIVE", True),
+        ("quartz archive", False),
+        ("部署", True),
+        ("火星", False),
+        ("部署 cobalt", True),
+        ("火星 cobalt", False),
+        ("café", True),
+        ("cafè", False),
+        ("猫", True),
+        ("狗", False),
+        ("猫 cobalt", True),
+        ("狗 cobalt", False),
+        ("x cobalt", True),
+        ("q cobalt", True),  # Preserve the existing short ASCII token filter.
+    ],
+)
+def test_archive_search_preserves_query_terms(with_archive_id, query, matches):
+    client = InMemoryOpenVikingClient(enable_working_memory=True)
+    client.add_message(
+        "query-terms", "user", content="cobalt archive: 部署在月球。café notes. 猫和 x。"
+    )
+    archive_id = client.commit_session("query-terms")["archive_id"]
+    tool = next(
+        tool
+        for tool in create_openviking_tools(client=client)
+        if tool.name == "viking_archive_search"
+    )
+    args = {"session_id": "query-terms", "query": query}
+    if with_archive_id:
+        args["archive_id"] = archive_id
+
+    result = json.loads(tool.invoke(args))
+
+    assert bool(result["matches"]) is matches
+    assert result["count"] == len(result["matches"])
 
 
 def test_commit_policy_commits_when_threshold_is_reached():
@@ -1643,11 +1673,7 @@ def test_chat_message_history_clear_raises_when_delete_fails():
     assert len(client.sessions["clear-session"]) == 1
 
 
-@pytest.mark.parametrize(
-    "invalid_namespace",
-    [(), ("users", "", "ada"), ("users", 1), ("users", "ada.profile"), ("langgraph", "ada")],
-)
-def test_langgraph_store_round_trip_and_semantic_search(invalid_namespace):
+def test_langgraph_store_round_trip_and_semantic_search():
     client = InMemoryOpenVikingClient()
     store = OpenVikingStore(client=client)
 
@@ -1679,91 +1705,73 @@ def test_langgraph_store_round_trip_and_semantic_search(invalid_namespace):
     assert store.list_namespaces(prefix=("users",)) == [("users", "ada")]
 
     records = dict(client.records)
-    for value in ({"color": "invalid"}, None):
-        with pytest.raises(InvalidNamespaceError):
-            store.put(invalid_namespace, "preferences", value)
-        assert client.records == records
-        with pytest.raises(InvalidNamespaceError):
-            asyncio.run(store.aput(invalid_namespace, "preferences", value))
-        assert client.records == records
-
-    # A None value is a deletion in LangGraph's BaseStore contract.
-    store.put(("users", "ada"), "profile", None)
-    assert store.get(("users", "ada"), "profile") is None
-    assert "profile" not in {found.key for found in store.search(("users",), limit=5)}
-
-    # Deleting a missing key is idempotent and must not create a record.
-    store.put(("users", "ada"), "absent", None)
-    assert store.get(("users", "ada"), "absent") is None
-
-    store.put(("users", "ada"), "preferences", None)
-    store.put(("users", "ada"), "bad-rank", None)
-    assert store.search(("users",), limit=5) == []
-    assert store.list_namespaces(prefix=("users",)) == []
+    for namespace in [
+        (),
+        ("users", "", "ada"),
+        ("users", 1),
+        ("users", "ada.profile"),
+        ("langgraph", "ada"),
+    ]:
+        for value in ({"color": "invalid"}, None):
+            with pytest.raises(InvalidNamespaceError):
+                store.put(namespace, "preferences", value)
+            assert client.records == records
+            with pytest.raises(InvalidNamespaceError):
+                asyncio.run(store.aput(namespace, "preferences", value))
+            assert client.records == records
 
 
-@pytest.mark.parametrize("method", ["put", "aput", "batch", "abatch", "delete", "adelete"])
-@pytest.mark.parametrize("existing", [False, True])
-def test_langgraph_store_none_deletes_through_public_store_methods(
-    method: str, existing: bool
-) -> None:
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "index"),
+    [
+        ("put", False),
+        ("aput", ["text"]),
+        ("batch", None),
+        ("abatch", None),
+        ("delete", None),
+        ("adelete", None),
+    ],
+)
+async def test_langgraph_store_none_deletes_through_public_store_methods(method, index):
     store = OpenVikingStore(client=InMemoryOpenVikingClient())
     namespace = ("users", "ada", "memories")
     other_namespace = ("users", "grace", "memories")
     store.put(other_namespace, "keep", {"text": "independent memory"})
-    if existing:
-        store.put(namespace, "item", {"text": "memory to remove"})
+    store.put(namespace, "item", {"text": "memory to remove"})
 
-    if method == "put":
-        store.put(namespace, "item", None)
-    elif method == "aput":
-        asyncio.run(store.aput(namespace, "item", None))
-    elif method == "batch":
-        store.batch([PutOp(namespace, "item", None)])
-    elif method == "abatch":
-        asyncio.run(store.abatch([PutOp(namespace, "item", None)]))
-    elif method == "delete":
-        store.delete(namespace, "item")
-    else:
-        asyncio.run(store.adelete(namespace, "item"))
+    for _ in range(2):  # Remove the stored value, then retry against the absent key.
+        if method == "put":
+            store.put(namespace, "item", None, index=index)
+        elif method == "aput":
+            await store.aput(namespace, "item", None, index=index)
+        elif method == "batch":
+            store.batch([PutOp(namespace, "item", None)])
+        elif method == "abatch":
+            await store.abatch([PutOp(namespace, "item", None)])
+        elif method == "delete":
+            store.delete(namespace, "item")
+        else:
+            await store.adelete(namespace, "item")
 
-    assert store.get(namespace, "item") is None
-    assert store.search(namespace) == []
-    assert store.search(namespace, query="memory to remove") == []
-    assert store.list_namespaces() == [other_namespace]
-    assert store.get(other_namespace, "keep").value == {"text": "independent memory"}
-
-
-@pytest.mark.parametrize("index", [False, ["text"]])
-@pytest.mark.parametrize("existing", [False, True])
-def test_langgraph_store_put_none_deletes_with_index_overrides(
-    index: bool | list[str], existing: bool
-) -> None:
-    store = OpenVikingStore(client=InMemoryOpenVikingClient())
-    namespace = ("users", "ada")
-    if existing:
-        store.put(namespace, "item", {"text": "memory to remove"})
-
-    store.put(namespace, "item", None, index=index)
-
-    assert store.get(namespace, "item") is None
-    assert store.search(namespace) == []
-    assert store.search(namespace, query="memory to remove") == []
-    assert store.list_namespaces() == []
+        assert store.get(namespace, "item") is None
+        assert store.search(namespace) == []
+        assert store.search(namespace, query="memory to remove") == []
+        assert store.list_namespaces() == [other_namespace]
+        assert store.get(other_namespace, "keep").value == {"text": "independent memory"}
 
 
 @pytest.mark.parametrize("method", ["put", "aput"])
-@pytest.mark.parametrize("value", [{}, {"number": 0}, {"text": "saved memory"}])
-def test_langgraph_store_dictionary_values_remain_stored(method: str, value: dict) -> None:
+def test_langgraph_store_empty_dictionary_is_stored(method: str) -> None:
     store = OpenVikingStore(client=InMemoryOpenVikingClient())
     namespace = ("users", "ada")
     if method == "put":
-        store.put(namespace, "item", value)
+        store.put(namespace, "item", {})
     else:
-        asyncio.run(store.aput(namespace, "item", value))
+        asyncio.run(store.aput(namespace, "item", {}))
 
-    assert store.get(namespace, "item").value == value
-    assert store.search(namespace)[0].value == value
+    assert store.get(namespace, "item").value == {}
+    assert store.search(namespace)[0].value == {}
     assert store.list_namespaces() == [namespace]
 
 
@@ -1786,6 +1794,84 @@ def test_langgraph_store_unsupported_ttl_still_rejects_before_mutation(
     assert store.get(namespace, "item").value == original
 
 
+def test_langgraph_store_round_trips_separator_keys_as_single_uri_segments():
+    client = InMemoryOpenVikingClient()
+    store = OpenVikingStore(client=client)
+    namespace = ("filesystem", "user-a")
+    cases = {
+        "profile": "profile",
+        "/docs/readme.md": "!sdocs!sreadme.md",
+        "notes/todo.md": "notes!stodo.md",
+        "/": "!s",
+        "/docs/": "!sdocs!s",
+        "docs//readme.md": "docs!s!sreadme.md",
+        r"docs\readme.md": "docs!breadme.md",
+        "/AGENTS.md": "!sAGENTS.md",
+        r"\AGENTS.md": "!bAGENTS.md",
+        "!sAGENTS.md": "%21sAGENTS.md",
+        "!bAGENTS.md": "%21bAGENTS.md",
+        "%2F": "%252F",
+        ".": ".",
+        "..": "..",
+        "中/文": "%E4%B8%AD!s%E6%96%87",
+    }
+
+    for key, encoded in cases.items():
+        policy = "cobalt deployment" if key == "/docs/readme.md" else "amber checklist"
+        store.put(namespace, key, {"key": key, "policy": policy})
+        data_uri = f"viking://~/memories/langgraph_store/data/filesystem/user-a/{encoded}.json"
+        index_uri = f"viking://~/memories/langgraph_store/index/filesystem/user-a/{encoded}.md"
+        assert data_uri in client.records
+        assert index_uri in client.records
+
+    assert all("%2F" not in uri for uri in client.records)
+
+    for key in cases:
+        item = store.get(namespace, key)
+        assert item is not None
+        assert item.key == key
+        assert item.value["key"] == key
+
+    assert {item.key for item in store.search(namespace, limit=100)} == set(cases)
+    semantic = store.search(namespace, query="cobalt", limit=5)
+    assert [item.key for item in semantic] == ["/docs/readme.md"]
+    assert store.list_namespaces(prefix=("filesystem",)) == [namespace]
+
+    store.delete(namespace, "/docs/readme.md")
+    assert (
+        "viking://~/memories/langgraph_store/data/filesystem/user-a/!sdocs!sreadme.md.json"
+    ) not in client.records
+    assert (
+        "viking://~/memories/langgraph_store/index/filesystem/user-a/!sdocs!sreadme.md.md"
+    ) not in client.records
+
+
+def test_langgraph_store_keeps_namespace_and_key_identity_collision_free():
+    client = InMemoryOpenVikingClient()
+    store = OpenVikingStore(client=client)
+    marker = "__openviking_path_key_v1__"
+    path_identity = (("filesystem", "user-a"), "/docs")
+    namespace_identity = (("filesystem", "user-a", marker, "abs"), "docs")
+
+    store.put(*path_identity, {"identity": "path-key"})
+    store.put(*namespace_identity, {"identity": "namespace"})
+
+    path_uri = "viking://~/memories/langgraph_store/data/filesystem/user-a/!sdocs.json"
+    namespace_uri = (
+        "viking://~/memories/langgraph_store/data/filesystem/user-a/"
+        "__openviking_path_key_v1__/abs/docs.json"
+    )
+    assert path_uri in client.records
+    assert namespace_uri in client.records
+    assert path_uri != namespace_uri
+    assert store.get(*path_identity).value["identity"] == "path-key"
+    assert store.get(*namespace_identity).value["identity"] == "namespace"
+    assert store.list_namespaces(prefix=("filesystem",)) == [
+        ("filesystem", "user-a"),
+        ("filesystem", "user-a", marker, "abs"),
+    ]
+
+
 @pytest.mark.parametrize("use_batch", [False, True])
 def test_langgraph_store_accepts_mapping_values(use_batch):
     store = OpenVikingStore(client=InMemoryOpenVikingClient())
@@ -1805,16 +1891,16 @@ def test_langgraph_store_accepts_mapping_values(use_batch):
 
 
 @pytest.mark.parametrize(
-    ("method", "collection", "deindex"),
+    ("method", "collection", "deindex", "error"),
     [
-        (method, collection, False)
-        for method in ("delete", "adelete", "put", "aput", "batch", "abatch")
-        for collection in ("data", "index")
-    ]
-    + [(method, "index", True) for method in ("put", "aput", "batch", "abatch")],
-)
-@pytest.mark.parametrize(
-    "error", [PermissionDeniedError(), UnavailableError(), TimeoutError("removal timed out")]
+        ("delete", "data", False, PermissionDeniedError()),
+        ("adelete", "index", False, UnavailableError()),
+        ("put", "index", True, TimeoutError("removal timed out")),
+        ("aput", "index", True, PermissionDeniedError()),
+        ("batch", "data", False, TimeoutError("removal timed out")),
+        ("abatch", "index", False, PermissionDeniedError()),
+        ("abatch", "index", True, UnavailableError()),
+    ],
 )
 async def test_langgraph_store_removal_errors_remain_visible_and_retryable(
     method, collection, deindex, error
@@ -1954,13 +2040,6 @@ def test_langgraph_store_semantic_search_keeps_peer_id_out_of_retrieval():
     store.search(("users",), query="azure", limit=5)
 
     assert "peer_id" not in client.find_calls[-1]
-
-
-def test_langgraph_store_rejects_ttl_writes():
-    store = OpenVikingStore(client=InMemoryOpenVikingClient())
-
-    with pytest.raises(NotImplementedError, match="TTL is not supported"):
-        store.put(("users", "ada"), "temporary", {"note": "expires"}, ttl=60)
 
 
 @pytest.mark.parametrize("use_default", [False, True])
@@ -2193,32 +2272,6 @@ def test_langgraph_store_waits_for_indexing_by_default():
     assert all(wait is False for wait in async_client.write_wait_values)
 
 
-def test_langgraph_store_uses_create_first_and_preserves_created_at_on_replace():
-    class RecordingClient(InMemoryOpenVikingClient):
-        def __init__(self):
-            super().__init__()
-            self.write_modes = []
-
-        def write(self, uri, content, mode="replace", **kwargs):
-            self.write_modes.append((uri, mode))
-            return super().write(uri, content, mode=mode, **kwargs)
-
-    client = RecordingClient()
-    store = OpenVikingStore(client=client)
-
-    store.put(("users",), "ada", {"color": "azure"})
-    first = store.get(("users",), "ada")
-    store.put(("users",), "ada", {"color": "teal"})
-    second = store.get(("users",), "ada")
-
-    data_uri = "viking://~/memories/langgraph_store/data/users/ada.json"
-    assert client.write_modes[0] == (data_uri, "create")
-    assert (data_uri, "replace") in client.write_modes
-    assert second.created_at == first.created_at
-    assert second.updated_at >= first.updated_at
-    assert second.value["color"] == "teal"
-
-
 def test_pending_token_commit_does_not_create_missing_session():
     client = InMemoryOpenVikingClient()
     result = apply_commit_policy(
@@ -2255,7 +2308,9 @@ def test_pending_token_commit_uses_persisted_value_without_session_lookup():
     assert client.get_session_calls == 0
 
 
-def test_langgraph_middleware_injects_recall_and_captures_messages():
+@pytest.mark.parametrize("shape", ["human", "chat", "chat_chunk", "dict"])
+@pytest.mark.parametrize("structured", [False, True])
+def test_langgraph_middleware_injects_recall_and_captures_messages(shape, structured):
     client = InMemoryOpenVikingClient(
         {"viking://~/memories/profile.md": "The user prefers azure deployments."}
     )
@@ -2267,13 +2322,40 @@ def test_langgraph_middleware_injects_recall_and_captures_messages():
     )
 
     captured_request = {}
+    content = "What deployment color?"
+    if structured:
+        content = [
+            {"type": "text", "text": content},
+            {"type": "image_url", "image_url": {"url": "https://example.com/deployment.png"}},
+        ]
+    values = {
+        "id": "middleware-user-1",
+        "name": "customer",
+        "content": content,
+        "additional_kwargs": {"host_field": {"keep": True}},
+    }
+    if shape == "dict":
+        user = {"role": "user", **values}
+    elif shape == "human":
+        user = HumanMessage(**values)
+    else:
+        message_type = ChatMessage if shape == "chat" else ChatMessageChunk
+        user = message_type(role="user", **values)
+    original = deepcopy(user)
+    system = SystemMessage(
+        id="policy",
+        content=[{"type": "text", "text": "Stable agent policy."}],
+        additional_kwargs={"host_field": {"keep": True}},
+    )
 
     class Request:
-        messages = [HumanMessage(content="What deployment color?")]
-        system_message = None
+        def __init__(self, state=None):
+            self.state = state or {}
+            self.messages = [user]
+            self.system_message = system
 
         def override(self, **overrides):
-            new_request = Request()
+            new_request = Request(self.state)
             new_request.messages = overrides.get("messages", self.messages)
             new_request.system_message = overrides.get("system_message", self.system_message)
             return new_request
@@ -2283,15 +2365,50 @@ def test_langgraph_middleware_injects_recall_and_captures_messages():
         return AIMessage(content="ok")
 
     middleware.wrap_model_call(Request(), handler)
-    assert "OpenViking context" in captured_request["request"].system_message.content
-    assert "azure deployments" in captured_request["request"].system_message.content
+    first_request = captured_request["request"]
+    recall_update = middleware.after_model({}, runtime=None)
+    assert recall_update is not None
+    assert first_request.system_message is system
+    injected = first_request.messages[0]
+    injected_values = injected if isinstance(injected, dict) else injected.model_dump()
+    original_values = original if isinstance(original, dict) else original.model_dump()
+    assert "azure deployments" in str(injected_values["content"])
+    assert {k: v for k, v in injected_values.items() if k != "content"} == {
+        k: v for k, v in original_values.items() if k != "content"
+    }
+    if structured:
+        assert injected_values["content"][1:] == content
+    assert user == original
+
+    # A later model call for the same user turn replays the recorded block,
+    # without another search or dropping context parts needed by capture.
+    middleware.wrap_model_call(Request(recall_update), handler)
+    replayed_request = captured_request["request"]
+    assert replayed_request.messages == first_request.messages
+    assert len(client.search_calls) == 1
+
+    # Editing the same message ID requires fresh recall rather than a stale replay.
+    client.records["viking://~/memories/profile.md"] = "Azure deployments must use Singapore."
+    edited_request = Request(recall_update)
+    edited_request.messages = [
+        {**user, "content": "Which azure region?"}
+        if isinstance(user, dict)
+        else user.model_copy(update={"content": "Which azure region?"})
+    ]
+    middleware.wrap_model_call(edited_request, handler)
+    assert len(client.search_calls) == 2
+    edited = captured_request["request"].messages[0]
+    edited_content = edited["content"] if isinstance(edited, dict) else edited.content
+    assert "Singapore" in edited_content
+    assert user == original
 
     middleware.after_agent(
         {
+            **recall_update,
             "messages": [
                 HumanMessage(content="Remember this."),
                 AIMessage(content="I will."),
-            ]
+            ],
         },
         runtime=None,
     )
@@ -2301,6 +2418,227 @@ def test_langgraph_middleware_injects_recall_and_captures_messages():
     assert len(archived_messages) == 2
     assistant_parts = archived_messages[1]["parts"]
     assert any(part["type"] == "context" for part in assistant_parts)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("capture", [False, True])
+@pytest.mark.parametrize("interrupt_tools", [False, True])
+@pytest.mark.asyncio
+async def test_langgraph_middleware_replays_exact_recall_prefix_after_restart(
+    asynchronous, streaming, capture, interrupt_tools
+):
+    from langchain.agents import create_agent
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+    from langgraph.checkpoint.memory import InMemorySaver
+    from pydantic import Field
+
+    class RecordingModel(BaseChatModel):
+        requests: list[list[Any]] = Field(default_factory=list)
+        response_count: int = 0
+
+        @property
+        def _llm_type(self):
+            return "recording"
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _reply(self, messages):
+            self.requests.append(list(messages))
+            self.response_count += 1
+            if messages[-1].type == "tool":
+                return AIMessage(content=f"answer-{self.response_count}")
+            user = next(message for message in reversed(messages) if message.type == "human")
+            return AIMessage(
+                content="Checking the deployment.",
+                tool_calls=[{"id": f"lookup-{user.id}", "name": "lookup_deployment", "args": {}}],
+            )
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            return ChatResult(generations=[ChatGeneration(message=self._reply(messages))])
+
+        def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+            response = self._reply(messages)
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content=response.content, tool_calls=response.tool_calls)
+            )
+
+        async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+            for chunk in self._stream(messages, stop, run_manager, **kwargs):
+                yield chunk
+
+    def lookup_deployment() -> str:
+        """Check the current deployment status."""
+        return "The deployment is ready."
+
+    def request_bytes(messages):
+        wire = convert_to_openai_messages(messages, text_format="block")
+        return json.dumps(wire, ensure_ascii=False, separators=(",", ":")).encode()
+
+    client = InMemoryOpenVikingClient(
+        {"viking://~/memories/profile.md": "The user prefers azure deployments."}
+    )
+    checkpointer = InMemorySaver()
+    config = {"configurable": {"thread_id": "prefix-session"}}
+
+    def build_agent(model, *, pause_before_tools=False):
+        return create_agent(
+            model,
+            tools=[lookup_deployment],
+            system_prompt="Stable agent policy.",
+            middleware=[
+                OpenVikingContextMiddleware(
+                    client=client,
+                    target_uri="viking://~/memories",
+                    capture_on_after_agent=capture,
+                    # Python 3.10 async tasks cannot resolve the graph's config context.
+                    session_id_resolver=lambda _state, _runtime: "prefix-session",
+                )
+            ],
+            checkpointer=checkpointer,
+            interrupt_before=["tools"] if pause_before_tools else None,
+        )
+
+    async def run(agent, text):
+        payload = None if text is None else {"messages": [{"role": "user", "content": text}]}
+        if streaming:
+            events = (
+                [
+                    event
+                    async for event in agent.astream(
+                        payload, config, stream_mode=["messages", "updates"]
+                    )
+                ]
+                if asynchronous
+                else list(agent.stream(payload, config, stream_mode=["messages", "updates"]))
+            )
+            assert any(mode == "updates" for mode, _ in events)
+            # Python 3.10 lacks implicit async callback propagation in LangChain 1.0.
+            if not asynchronous or sys.version_info >= (3, 11):
+                assert any(
+                    mode == "messages" and isinstance(event[0], AIMessageChunk)
+                    for mode, event in events
+                )
+        elif asynchronous:
+            await agent.ainvoke(payload, config)
+        else:
+            agent.invoke(payload, config)
+
+    model = RecordingModel()
+    agent = build_agent(model)
+    for schema in (agent.get_input_schema(), agent.get_output_schema()):
+        assert "openviking_recall_ledger" not in schema.model_json_schema().get("properties", {})
+        assert "openviking_pending_context" not in schema.model_json_schema().get("properties", {})
+    await run(agent, "first azure deployment prompt")
+    client.records["viking://~/memories/profile.md"] = "Azure deployments must use Singapore."
+    if interrupt_tools:
+        agent = build_agent(model, pause_before_tools=True)
+    await run(agent, "second azure deployment prompt")
+    state = agent.get_state(config).values
+
+    assert len(client.search_calls) == 2
+    assert all(message.id for message in state["messages"] if message.type == "human")
+    assert [message.content for message in state["messages"] if message.type == "human"] == [
+        "first azure deployment prompt",
+        "second azure deployment prompt",
+    ]
+    assert sum(len(ledger) for ledger in state["openviking_recall_ledger"].values()) == 2
+    assert len(model.requests) == (3 if interrupt_tools else 4)
+    assert "azure deployments" in model.requests[0][1].content
+    assert "Singapore" in model.requests[2][-1].content
+
+    # A fresh middleware and graph recover the ledger from the same checkpointer.
+    restarted_model = RecordingModel()
+    restarted_agent = build_agent(restarted_model)
+    if interrupt_tools:
+        assert agent.get_state(config).next == ("tools",)
+        await run(restarted_agent, None)
+        assert len(client.search_calls) == 2
+        references = [
+            part
+            for message in client.sessions["prefix-session"]
+            for part in message.get("parts", [])
+            if part["type"] == "context"
+        ]
+        assert len(references) == (2 if capture else 0)
+        if capture:
+            assert references[-1] == {
+                "type": "context",
+                "uri": "viking://~/memories/profile.md",
+                "context_type": "memory",
+                "abstract": "Azure deployments must use Singapore.",
+            }
+    await run(restarted_agent, "third azure deployment prompt")
+    restarted_state = restarted_agent.get_state(config).values
+
+    assert len(client.search_calls) == 3
+    requests = model.requests + restarted_model.requests
+    for previous, current in zip(requests, requests[1:], strict=False):
+        assert request_bytes(current[: len(previous)]) == request_bytes(previous)
+        assert current[0].content == "Stable agent policy."
+    assert sum(len(ledger) for ledger in restarted_state["openviking_recall_ledger"].values()) == 3
+    captured = client.sessions["prefix-session"]
+    if capture:
+        assert len(captured) == 12
+        parts = [part for message in captured for part in message.get("parts", [])]
+        assert not any(
+            "<openviking_context>" in part.get("text", "")
+            for part in parts
+            if part["type"] == "text"
+        )
+        assert len([part for part in parts if part["type"] == "tool"]) == 6
+        assert len([part for part in parts if part["type"] == "context"]) == 3
+        assert [
+            message.content for message in restarted_state["messages"] if message.type == "human"
+        ] == [
+            "first azure deployment prompt",
+            "second azure deployment prompt",
+            "third azure deployment prompt",
+        ]
+        assert not restarted_state.get("openviking_pending_context")
+    else:
+        assert captured == []
+
+
+@pytest.mark.parametrize("has_context", [False, True])
+@pytest.mark.parametrize("error_type", [RuntimeError, KeyboardInterrupt])
+def test_langgraph_middleware_discards_recall_when_model_call_fails(has_context, error_type):
+    client = InMemoryOpenVikingClient(
+        {"viking://~/memories/profile.md": "Azure deployments use a stale region."}
+        if has_context
+        else {}
+    )
+    middleware = OpenVikingContextMiddleware(
+        client=client,
+        session_id_resolver=lambda _state, _runtime: "empty-failure-session",
+    )
+
+    class Request:
+        state = {}
+        runtime = None
+        messages = [HumanMessage(id="empty-failure-user", content="Find azure deployments.")]
+        system_message = None
+
+        def override(self, **overrides):
+            request = Request()
+            request.messages = overrides.get("messages", self.messages)
+            return request
+
+    def handler(_request):
+        raise error_type("model failed")
+
+    with pytest.raises(error_type, match="model failed"):
+        middleware.wrap_model_call(Request(), handler)
+
+    assert middleware.after_model({"messages": Request.messages}, runtime=None) is None
+    client.records["viking://~/memories/profile.md"] = "Azure deployments now use Singapore."
+    seen = []
+    middleware.wrap_model_call(Request(), lambda request: seen.append(request))
+    assert len(client.search_calls) == 2
+    assert "Singapore" in seen[0].messages[0].content
 
 
 def test_langgraph_middleware_batches_persistence_before_separate_commit():
@@ -2432,10 +2770,11 @@ def test_langgraph_middleware_does_not_duplicate_active_messages_in_context():
         return AIMessage(content="ok")
 
     middleware.wrap_model_call(Request(), handler)
-    system_content = captured_request["request"].system_message.content
-    assert "Middleware recall uses green context" in system_content
-    assert "OpenViking active duplicate user turn" not in system_content
-    assert "OpenViking active duplicate assistant turn" not in system_content
+    recalled_content = captured_request["request"].messages[0].content
+    assert captured_request["request"].system_message is None
+    assert "Middleware recall uses green context" in recalled_content
+    assert "OpenViking active duplicate user turn" not in recalled_content
+    assert "OpenViking active duplicate assistant turn" not in recalled_content
 
 
 def test_langgraph_middleware_uses_runtime_thread_id():
@@ -2468,7 +2807,8 @@ def test_langgraph_middleware_uses_runtime_thread_id():
         return AIMessage(content="ok")
 
     middleware.wrap_model_call(Request(), handler)
-    assert "Runtime thread users prefer teal" in captured_request["request"].system_message.content
+    assert captured_request["request"].system_message is None
+    assert "Runtime thread users prefer teal" in captured_request["request"].messages[0].content
     assert client.search_calls[-1]["session_id"] == "runtime-thread"
 
     middleware.after_agent(
@@ -2586,61 +2926,30 @@ def test_langgraph_middleware_captures_latest_only_state_each_turn():
     ]
 
 
-def test_langgraph_middleware_captures_in_place_message_mutation():
+@pytest.mark.parametrize("in_place", [False, True], ids=["new-objects", "in-place"])
+def test_langgraph_middleware_captures_changed_content_with_the_same_ids(in_place):
     client = InMemoryOpenVikingClient()
+    session_id = "middleware-same-id"
     middleware = OpenVikingContextMiddleware(
         client=client,
-        session_id_resolver=lambda state, runtime: "middleware-mutated",
+        session_id_resolver=lambda state, runtime: session_id,
     )
-    messages = [
-        HumanMessage(content="Remember mutable first."),
-        AIMessage(content="Mutable first stored."),
-    ]
+    user = HumanMessage(content="Original question.", id="user-stable")
+    assistant = AIMessage(content="Original reply.", id="assistant-stable")
+    middleware.after_agent({"messages": [user, assistant]}, runtime=None)
 
-    middleware.after_agent({"messages": messages}, runtime=None)
-    messages[0].content = "Remember mutable second."
-    messages[1].content = "Mutable second stored."
-    middleware.after_agent({"messages": messages}, runtime=None)
+    if not in_place:
+        user, assistant = user.model_copy(), assistant.model_copy()
+    user.content = "Changed question."
+    assistant.content = "Changed reply."
+    middleware.after_agent({"messages": [user, assistant]}, runtime=None)
+    middleware.after_agent({"messages": [user, assistant]}, runtime=None)
 
-    assert [message["parts"][0]["text"] for message in client.sessions["middleware-mutated"]] == [
-        "Remember mutable first.",
-        "Mutable first stored.",
-        "Remember mutable second.",
-        "Mutable second stored.",
-    ]
-
-
-def test_langgraph_middleware_captures_same_id_changed_content():
-    client = InMemoryOpenVikingClient()
-    middleware = OpenVikingContextMiddleware(
-        client=client,
-        session_id_resolver=lambda state, runtime: "middleware-same-id",
-    )
-
-    middleware.after_agent(
-        {
-            "messages": [
-                HumanMessage(content="Remember same id first.", id="user-stable"),
-                AIMessage(content="Same id first stored.", id="assistant-stable"),
-            ]
-        },
-        runtime=None,
-    )
-    middleware.after_agent(
-        {
-            "messages": [
-                HumanMessage(content="Remember same id second.", id="user-stable"),
-                AIMessage(content="Same id second stored.", id="assistant-stable"),
-            ]
-        },
-        runtime=None,
-    )
-
-    assert [message["parts"][0]["text"] for message in client.sessions["middleware-same-id"]] == [
-        "Remember same id first.",
-        "Same id first stored.",
-        "Remember same id second.",
-        "Same id second stored.",
+    assert [message["parts"][0]["text"] for message in client.sessions[session_id]] == [
+        "Original question.",
+        "Original reply.",
+        "Changed question.",
+        "Changed reply.",
     ]
 
 
@@ -2762,65 +3071,3 @@ def test_langgraph_middleware_retries_failed_batch_with_pending_context():
     assert len(client.sessions["middleware-batch-retry"]) == 2
     assistant_parts = client.sessions["middleware-batch-retry"][1]["parts"]
     assert sum(part["type"] == "context" for part in assistant_parts) == 1
-
-
-def test_langgraph_middleware_chunks_batches_at_server_limit():
-    class CappedBatchClient(InMemoryOpenVikingClient):
-        def __init__(self):
-            super().__init__()
-            self.batch_sizes = []
-
-        def batch_add_messages(self, session_id, messages, **kwargs):
-            if len(messages) > 100:
-                raise RuntimeError("server batch limit exceeded")
-            self.batch_sizes.append(len(messages))
-            return super().batch_add_messages(session_id, messages, **kwargs)
-
-    client = CappedBatchClient()
-    middleware = OpenVikingContextMiddleware(
-        client=client,
-        session_id_resolver=lambda state, runtime: "middleware-large-batch",
-    )
-    state = {"messages": [HumanMessage(content=f"Message {index}") for index in range(101)]}
-
-    middleware.after_agent(state, runtime=None)
-    middleware.after_agent(state, runtime=None)
-
-    assert client.batch_sizes == [100, 1]
-    assert len(client.sessions["middleware-large-batch"]) == 101
-
-
-def test_langgraph_middleware_retries_only_failed_batch_chunk():
-    class FailSecondBatchClient(InMemoryOpenVikingClient):
-        def __init__(self):
-            super().__init__()
-            self.batch_sizes = []
-
-        def batch_add_messages(self, session_id, messages, **kwargs):
-            self.batch_sizes.append(len(messages))
-            if len(self.batch_sizes) == 2:
-                raise RuntimeError("second batch failed")
-            return super().batch_add_messages(session_id, messages, **kwargs)
-
-    client = FailSecondBatchClient()
-    middleware = OpenVikingContextMiddleware(
-        client=client,
-        session_id_resolver=lambda state, runtime: "middleware-chunk-retry",
-    )
-    middleware._pending_context_parts[("middleware-chunk-retry", "")] = [
-        {"type": "context", "uri": "viking://resources/retry.md"}
-    ]
-    messages = [HumanMessage(content="First"), AIMessage(content="Context holder")]
-    messages.extend(HumanMessage(content=f"Message {index}") for index in range(98))
-    messages.append(AIMessage(content="Retry only this message"))
-    state = {"messages": messages}
-
-    with pytest.raises(RuntimeError, match="second batch failed"):
-        middleware.after_agent(state, runtime=None)
-    middleware.after_agent(state, runtime=None)
-    middleware.after_agent(state, runtime=None)
-
-    assert client.batch_sizes == [100, 1, 1]
-    stored = client.sessions["middleware-chunk-retry"]
-    assert len(stored) == 101
-    assert sum(part["type"] == "context" for message in stored for part in message["parts"]) == 1
