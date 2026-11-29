@@ -51,7 +51,7 @@ from openviking.utils.git_auth import is_git_https_url
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
 from openviking.utils.summarizer import Summarizer
-from openviking_cli.exceptions import OpenVikingError
+from openviking_cli.exceptions import OpenVikingError, ResourceExhaustedError
 from openviking_cli.utils import VikingURI, get_logger
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.storage import StoragePath
@@ -170,9 +170,28 @@ class ResourceProcessor:
                 if not relative
                 else f"{target_root_uri.rstrip('/')}/{relative}"
             )
-            protected = await self._privacy_sanitizer.sanitize_for_write(
-                content, ctx=ctx, uri=uri, settings=settings
-            )
+            try:
+                protected = await self._privacy_sanitizer.sanitize_for_write(
+                    content, ctx=ctx, uri=uri, settings=settings
+                )
+            except ResourceExhaustedError as exc:
+                # Name the artifact that was too large. A MATLAB model page can
+                # exceed the cap on its own, and the import fails before anything
+                # is written, so the message has to say which page to look at.
+                artifact = relative or artifact_path or uri
+                details = dict(exc.details if isinstance(exc.details, dict) else {})
+                details.update(
+                    {
+                        "artifact": artifact,
+                        "size_bytes": len(data),
+                        "max_bytes": self._privacy_sanitizer.max_content_bytes,
+                    }
+                )
+                raise ResourceExhaustedError(
+                    f"{exc.message}: {artifact} "
+                    f"({len(data)} bytes, limit {self._privacy_sanitizer.max_content_bytes} bytes)",
+                    details=details,
+                ) from exc
             if protected == content:
                 return
             final_bytes = protected.encode("utf-8")
