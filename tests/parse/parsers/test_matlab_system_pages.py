@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from openviking.parse.output import LocalParseOutputStore
-from openviking.parse.parsers.matlab import system_pages
+from openviking.parse.parsers.matlab import keydes, system_pages
 from openviking.parse.parsers.matlab.parser import MatlabParser
 
 
@@ -16,6 +16,10 @@ from openviking.parse.parsers.matlab.parser import MatlabParser
 async def test_slx_import_splits_large_system_pages_and_keeps_links(tmp_path, monkeypatch):
     monkeypatch.setattr(system_pages, "MAX_SYSTEM_PAGE_BYTES", 2048)
     monkeypatch.setenv("OPENVIKING_MATLAB_KEYDES_DIR", str(tmp_path / "empty-dictionary"))
+    # The default dictionary is cached per process, so an earlier test that read
+    # the shipped templates would defeat the environment variable above and put
+    # a full description into every block record.
+    monkeypatch.setattr(keydes, "_default_library", None)
     source = tmp_path / "sample.slx"
     block_count = 48
     blocks = "".join(
