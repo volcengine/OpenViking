@@ -10,6 +10,7 @@ import pytest
 from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parsers.matlab import keydes, system_pages
 from openviking.parse.parsers.matlab.parser import MatlabParser
+from openviking.parse.parsers.matlab.stateflow import STATE_FLOW_SCHEMA, chart_json, parse_stateflow
 
 
 @pytest.mark.asyncio
@@ -100,3 +101,74 @@ def test_unsplittable_record_preserves_the_existing_sanitizer_path():
     assert len(pages) == 1
     assert pages[0][0] == "one.slx.json"
     assert json.loads(pages[0][1]) == document
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", [".slx", ".sfx"])
+async def test_large_stateflow_chart_keeps_nested_transition_owners(tmp_path, monkeypatch, suffix):
+    limit = 2048
+    monkeypatch.setattr(system_pages, "MAX_SYSTEM_PAGE_BYTES", limit)
+    source = tmp_path / f"sample{suffix}"
+    transition_count = 110
+    transitions = "".join(
+        f'<transition SSID="{index + 20}"><P Name="labelString">[观测值 == {index}]</P>'
+        '<src><P Name="SSID">2</P></src><dst><P Name="SSID">3</P></dst>'
+        "</transition>"
+        for index in range(transition_count)
+    )
+    with zipfile.ZipFile(source, "w") as archive:
+        if suffix == ".slx":
+            archive.writestr(
+                "simulink/blockdiagram.xml",
+                '<BlockDiagram><Model><System Ref="system_root"/></Model></BlockDiagram>',
+            )
+            archive.writestr("simulink/systems/system_root.xml", "<System/>")
+        archive.writestr(
+            "simulink/stateflow/chart_7.xml",
+            '<chart id="7"><P Name="name">Controller</P><Children>'
+            '<state SSID="1"><P Name="labelString">Group</P><Children>'
+            '<state SSID="2"><P Name="labelString">Ready</P></state>'
+            '<state SSID="3"><P Name="labelString">Run</P></state>'
+            + transitions
+            + "</Children></state></Children></chart>",
+        )
+
+    expected = chart_json(parse_stateflow(source)[0])
+    assert expected["summary"]["transitions"] == transition_count
+    result = await MatlabParser().parse(
+        source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
+    )
+    root = Path(result.artifact_ref.root) / source.name
+    index_path = root / f"{source.name}.json"
+    if suffix == ".slx":
+        model = json.loads(index_path.read_text(encoding="utf-8"))
+        index_path = root / model["stateflow"][0]["path"]
+    else:
+        expected = {"schema": STATE_FLOW_SCHEMA, "file": source.name, "charts": [expected]}
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    assert index["schema"] == "ov.matlab.stateflow-index/1"
+
+    transition_scopes = []
+
+    def restore(node):
+        restored = {key: value for key, value in node.items() if key != "parts"}
+        for part in node.get("parts", []):
+            path = index_path.parent / part["path"]
+            assert path.stat().st_size <= limit
+            content = json.loads(path.read_text(encoding="utf-8"))
+            assert content["chart_page"] == index_path.name
+            section = part["section"]
+            assert len(content[section]) == part["count"]
+            if section == "transitions":
+                transition_scopes.append(content["scope"])
+            restored.setdefault(section, []).extend(content[section])
+        for section in ("charts", "states", "functions"):
+            if section in restored:
+                restored[section] = [restore(item) for item in restored[section]]
+        return restored
+
+    restored = restore(index)
+    restored["schema"] = STATE_FLOW_SCHEMA
+    assert restored == expected
+    assert transition_scopes and all("Group" in scope for scope in transition_scopes)
+    assert all(page.stat().st_size <= limit for page in root.rglob("*.json"))

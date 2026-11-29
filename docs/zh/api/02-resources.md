@@ -58,6 +58,8 @@ MATLAB 支持是显式开关，装好 `openviking[matlab]` 后导入时加 `--ar
 
 Simulink 系统页的 JSON 超过 16 MiB 时，原页面路径保存索引，并在 `parts` 里列出拆分后的块和连线页面。读取相对于索引页的这些路径即可获得完整的块和连线。子系统和 Stateflow 的链接仍在索引页。无法按完整记录拆分的系统仍走现有的导入大小检查。
 
+超大的 Stateflow 图也保留原 JSON 路径。图、状态或函数上的 `parts` 列出拆出的数组名称及同目录的 JSON 页面，按顺序读取即可拿到完整记录。独立的 `.sfx` 文件同样适用。
+
 添加 `matlab-simulink` 示例 Skill 后，可运行 `ov compile --from viking://resources/DRLHevIps5_4 --to viking://resources/DRLHevIps5_4-patterns --skill viking://agent/skills/matlab-simulink`，按滤波、故障编码、模式控制和能量管理等有证据的模式编译。动态仿真结果不在确定性解析的范围内。
 
 **媒体类**

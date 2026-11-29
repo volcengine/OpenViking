@@ -58,6 +58,8 @@ MATLAB support is an explicit switch: install `openviking[matlab]` and pass `--a
 
 For a Simulink system whose JSON would exceed 16 MiB, the original page path holds an index with links to separate block and connection pages in `parts`. Follow those paths relative to the index to read the complete block and connection lists. Child subsystem and Stateflow links stay on the index page. A system that cannot be split at a record boundary follows the existing import size checks.
 
+Oversized Stateflow charts also keep their original JSON path. Read each `parts` list at the chart, state, or function that owns it. Each item gives the array name and a sibling JSON page that holds those records in order. This also applies to standalone `.sfx` files.
+
 After adding the `matlab-simulink` example Skill, run `ov compile --from viking://resources/DRLHevIps5_4 --to viking://resources/DRLHevIps5_4-patterns --skill viking://agent/skills/matlab-simulink` to compile evidence-backed filtering, fault-encoding, mode-control, and energy-management patterns. Deterministic parsing does not claim to reproduce dynamic simulation.
 
 **Media**

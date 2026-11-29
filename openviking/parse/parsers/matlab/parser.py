@@ -606,19 +606,15 @@ class MatlabParser(BaseParser):
                 # A Stateflow chart file is fully parsed, so only that parsed
                 # chart is kept; the ZIP itself would only duplicate it.
                 charts = await asyncio.to_thread(parse_stateflow, path)
-                await writer.write_text(
-                    f"{folder}/{main_page(path, 'json')}",
-                    json.dumps(
-                        {
-                            "schema": STATE_FLOW_SCHEMA,
-                            "file": path.name,
-                            "charts": [chart_json(chart) for chart in charts],
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                    )
-                    + "\n",
-                )
+                documents = {
+                    main_page(path, "json"): {
+                        "schema": STATE_FLOW_SCHEMA,
+                        "file": path.name,
+                        "charts": [chart_json(chart) for chart in charts],
+                    }
+                }
+                for name, content in system_json_pages(documents):
+                    await writer.write_text(f"{folder}/{name}", content)
                 meta = {
                     "matlab_format": "sfx",
                     "original_preserved": False,
