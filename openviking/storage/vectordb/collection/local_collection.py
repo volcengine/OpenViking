@@ -1254,8 +1254,7 @@ class LocalCollection(ICollection):
         index = self.indexes.get(index_name)
         if not index:
             logger.debug("Index '%s' does not exist", short_hash(str(index_name)))
-            agg = {} if field else {AggregateKeys.TOTAL_COUNT_EXTERNAL.value: 0}
-            return AggregateResult(agg=agg, op=op, field=field)
+            return AggregateResult(agg={}, op=op, field=field)
 
         # 2. Call index.aggregate to execute aggregation
         try:
