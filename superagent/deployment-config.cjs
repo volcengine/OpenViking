@@ -92,6 +92,10 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
+  // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
+  // OpenRouter) instead of the Anthropic login: the URL travels with its token.
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_AUTH_TOKEN',
 ]);
 const DAEMON_PROCESS_ENV_FIELDS = Object.freeze([
   ...DAEMON_ENV_FIELDS,
@@ -117,6 +121,7 @@ const AGENT_FIELDS = Object.freeze([
   'ovAutoRecall',
   'soulUri',
   'explicitSilence',
+  'groupAddressedOnly',
   'stagedReplies',
   'scheduler',
   'naturalWriting',
@@ -139,8 +144,10 @@ const ROLE_PRESETS = Object.freeze(['colleague', 'assistant', 'qa']);
 // chats the bot has joined.
 const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
-// absolute local file path), when not
-// at the default viking://~/memories/soul.md.
+// absolute local file path). Setup pins it for each instance; manifests made
+// from before the uppercase default may omit it and use the former
+// viking://~/memories/soul.md. Automatic legacy selection is temporary and
+// will be removed no later than 2027-03-31; explicit soulUri stays configurable.
 const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // How inputs reach the model (agents[].scheduler). legacy: every input goes
 // into the running turn as soon as it arrives. inbox: while the model works,
@@ -455,6 +462,9 @@ function parseAgent(value, index, ignored) {
   if (value.naturalWriting !== undefined && typeof value.naturalWriting !== 'boolean') {
     throw new Error(`${label}.naturalWriting must be a boolean`);
   }
+  if (value.groupAddressedOnly !== undefined && typeof value.groupAddressedOnly !== 'boolean') {
+    throw new Error(`${label}.groupAddressedOnly must be a boolean`);
+  }
   if (value.stagedReplies !== undefined && typeof value.stagedReplies !== 'boolean') {
     throw new Error(`${label}.stagedReplies must be a boolean`);
   }
@@ -514,6 +524,9 @@ function parseAgent(value, index, ignored) {
     stagedReplies: value.stagedReplies ?? false,
     scheduler: value.scheduler ?? 'legacy',
     naturalWriting: value.naturalWriting ?? true,
+    // In groups, speak only when addressed, whatever the Role says. Setup turns
+    // it on for a new instance; a manifest without it keeps the Role's rules.
+    groupAddressedOnly: value.groupAddressedOnly ?? false,
     model,
     primaryRuntime: value.primaryRuntime ?? null,
     fallbackRuntime: value.fallbackRuntime ?? null,
@@ -782,6 +795,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
   env.OV_SUPERAGENT_EXPLICIT_SILENCE = agent.explicitSilence ? 'true' : 'false';
   env.OV_SUPERAGENT_NATURAL_WRITING = agent.naturalWriting ? 'true' : 'false';
+  env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_STAGED_REPLIES = agent.stagedReplies ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';

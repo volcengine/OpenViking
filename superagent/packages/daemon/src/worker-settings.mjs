@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Which runtime, model and effort the workers scheduler's tasks run on, apart
-// from the router's (/workers, worker-commands.mjs). A setting left unset
+// from the router's (/runtime card, worker-settings-actions.mjs). A setting left unset
 // follows the router, as workers did before they had settings of their own.
 //
 // A task takes its runtime, model and effort when it starts, or reopens for a
@@ -92,7 +92,7 @@ export class WorkerSettings {
     return Number.isInteger(value) ? value : fallback;
   }
 
-  // Set by /workers slots. Without `reservedSlots` that count stays as it is
+  // Persisted per-instance slot overrides. Without `reservedSlots` that count stays as it is
   // (the owner's, or the instance's); an invalid value changes nothing.
   setSlots(slots, reservedSlots) {
     if (!Number.isInteger(slots) || slots < 1 || slots > MAX_WORKER_SLOTS) {
@@ -120,7 +120,7 @@ export class WorkerSettings {
     return this.store.transaction ? this.store.transaction(fn) : fn();
   }
 
-  // The runtime set with /workers runtime, or null: workers follow the router.
+  // The explicitly selected worker runtime, or null: workers follow the router.
   configuredRuntime() {
     const value = this.read('runtime');
     return isWorkerRuntime(value) ? value : null;
@@ -138,7 +138,7 @@ export class WorkerSettings {
     if (runtime) this.clearUnavailable(runtime);
   }
 
-  // Where a task goes when its runtime cannot serve: the /workers fallback
+  // Where a task goes when its runtime cannot serve: the saved fallback
   // setting ('off' for none), else the router's backup runtime when workers
   // can run there.
   fallback() {
@@ -163,7 +163,7 @@ export class WorkerSettings {
     if (isWorkerRuntime(value)) this.clearUnavailable(value);
   }
 
-  // The model and effort set with /workers for one runtime ('' when unset).
+  // The model and effort set for one runtime ('' when unset).
   own(runtime) {
     return { model: this.read(`model:${runtime}`), effort: this.read(`effort:${runtime}`) };
   }
@@ -176,7 +176,7 @@ export class WorkerSettings {
     this.write(`effort:${runtime}`, effort ?? '');
   }
 
-  // The model and effort a task starting on `runtime` takes: what /workers
+  // The model and effort a task starting on `runtime` takes: what the owner
   // set for that runtime, else the router's when it runs on the same one,
   // else the CLI's own default (null).
   modelFor(runtime) {
@@ -187,7 +187,7 @@ export class WorkerSettings {
     return {
       model: own.model || routerModel || null,
       effort: own.effort || (same ? router.effort || null : null),
-      // Where each value came from, for /workers.
+      // Where each displayed value came from.
       modelSource: own.model ? 'set' : routerModel ? 'router' : 'default',
       effortSource: own.effort ? 'set' : same && router.effort ? 'router' : 'default',
     };

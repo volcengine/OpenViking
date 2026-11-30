@@ -1,23 +1,23 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// /tasks: the owner's view of the workers scheduler's tasks, answered by the
-// Core without the model, like the other slash commands. Owner and direct chat
-// only: the list carries requests from every chat the agent is in.
+// Task queries answered by the Core. The owner sees all tasks in a direct chat;
+// a group sees its own tasks through the same cards, without callback controls.
 //
 //   /tasks              live tasks, the last few that ended, slots in use
 //   /tasks t12          one task: request, inputs, reports and their delivery
+//   /task t12           one task, also available in a group
 //   /tasks stop t12 …   stop it (and hand back what its worker never saw)
 //
 // The overview is also a card (Card JSON 2.0, a table per group of tasks),
 // sent where the connector takes cards (Lark); elsewhere, and should the card
-// be refused, the text goes. Both cards carry a refresh button that redraws
-// the card in place (daemon.mjs, handleSlashCommand).
+// be refused, the text goes. Direct-chat cards can refresh in place.
 
 import { formatBytes } from './task-dirs.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
 const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务';
+const GROUP_USAGE = '用法：/tasks 查看本群任务；/task <编号> 查看本群任务详情；停止任务请在私聊里用。';
 const RECENT = 5;
 const LIVE_SHOWN = 20;
 
@@ -124,10 +124,10 @@ export function taskStatusLine(tasks) {
 
 // The questions nobody answered for days, in one line at the end: still
 // waiting, but out of the router's task hints.
-function dormantLines(lines, dormant, days, now) {
+function dormantLines(lines, dormant, days, now, { publicView = false } = {}) {
   if (dormant.length === 0) return;
   const shown = dormant.slice(0, LIVE_SHOWN).map((task) => `${task.id} 等 ${task.requester_name ?? '请求人'} ${since(task.updated_at_ms, now)}`);
-  lines.push('', `久未回复（${days} 天以上无动静，router 的任务提示里不再出现；/tasks stop <编号> 可关闭）`,
+  lines.push('', `久未回复（${days} 天以上无动静${publicView ? '' : '，router 的任务提示里不再出现；/tasks stop <编号> 可关闭'}）`,
     `${shown.join('、')}${dormant.length > LIVE_SHOWN ? ` 等 ${dormant.length} 个` : ''}`);
 }
 
@@ -158,13 +158,13 @@ function overviewParts(view) {
   };
 }
 
-function overviewText(view, now) {
+function overviewText(view, now, { publicView = false } = {}) {
   const parts = overviewParts(view);
-  const lines = [`后台任务：${parts.counts.map(([label, n]) => `${label} ${n}`).join(' · ')} · ${parts.slots}`];
+  const lines = [`${publicView ? '本群的' : ''}后台任务：${parts.counts.map(([label, n]) => `${label} ${n}`).join(' · ')} · ${parts.slots}`];
   if (parts.disk) lines.push(parts.disk);
   for (const [title, tasks] of parts.sections) section(lines, title, tasks, now);
-  dormantLines(lines, parts.dormant, view.dormantDays, now);
-  lines.push('', USAGE);
+  dormantLines(lines, parts.dormant, view.dormantDays, now, { publicView });
+  lines.push('', publicView ? GROUP_USAGE : USAGE);
   return lines.join('\n');
 }
 
@@ -245,7 +245,7 @@ function table(tasks, now, { result }) {
   };
 }
 
-function overviewCard(view, now) {
+function overviewCard(view, now, { publicView = false } = {}) {
   const parts = overviewParts(view);
   const grey = { text_size: 'notation', text_color: 'grey' };
   const elements = [{ tag: 'markdown', content: parts.counts.map(([label, n]) => `${label} **${n}**`).join(' · ') }];
@@ -262,17 +262,19 @@ function overviewCard(view, now) {
   }
   // Choosing a task sends its card, as /tasks <id> would (commands.mjs,
   // commandCandidate): every task the card lists, the dormant ones too.
-  const listed = [...parts.sections.flatMap(([, tasks]) => tasks.slice(0, LIVE_SHOWN)), ...parts.dormant.slice(0, LIVE_SHOWN)];
-  const refresh = refreshButton('');
-  elements.push(listed.length ? controls({
-    tag: 'select_static', placeholder: plain('查看任务详情…'), width: 'fill',
-    options: listed.map((task) => ({ text: plain(`${task.id}「${oneLine(task.title, 30)}」`), value: task.id })),
-    behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks' } }],
-  }, refresh) : refresh);
-  elements.push({ tag: 'div', text: plain(`${drawnAt(now)} · /tasks <编号> 查看详情 · /tasks stop <编号> [原因] 停止任务`, grey) });
+  if (!publicView) {
+    const listed = [...parts.sections.flatMap(([, tasks]) => tasks.slice(0, LIVE_SHOWN)), ...parts.dormant.slice(0, LIVE_SHOWN)];
+    const refresh = refreshButton('');
+    elements.push(listed.length ? controls({
+      tag: 'select_static', placeholder: plain('查看任务详情…'), width: 'fill',
+      options: listed.map((task) => ({ text: plain(`${task.id}「${oneLine(task.title, 30)}」`), value: task.id })),
+      behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks' } }],
+    }, refresh) : refresh);
+  }
+  elements.push({ tag: 'div', text: plain(`${drawnAt(now)} · ${publicView ? '/task <编号> 查看本群任务详情' : '/tasks <编号> 查看详情 · /tasks stop <编号> [原因] 停止任务'}`, grey) });
   return {
     schema: '2.0', config: { update_multi: true },
-    header: { template: 'blue', title: plain('后台任务'), subtitle: plain(parts.slots) },
+    header: { template: 'blue', title: plain(`${publicView ? '本群的' : ''}后台任务`), subtitle: plain(parts.slots) },
     body: { elements },
   };
 }
@@ -294,7 +296,7 @@ function detailTable(columns, rows) {
   };
 }
 
-function detailCard(task, parts, now, { live }) {
+function detailCard(task, parts, now, { live, publicView = false }) {
   const facts = [
     ['状态', parts.state],
     ['请求人', task.requester_name ?? '未知'],
@@ -344,8 +346,8 @@ function detailCard(task, parts, now, { live }) {
         parts.handovers.slice(-5).map((handover) => ({ at: clock(handover.at), round: `第 ${handover.round} 轮`, move: `${handover.from} → ${handover.to}`,
           reason: `${handover.reason}${handover.pending ? '；新 worker 还没完成一次运行' : ''}` }))));
   }
-  elements.push(controls(note(`${drawnAt(now)} · ${live ? `/tasks stop ${task.id} [原因] 停止任务 · ` : ''}/tasks 查看全部任务`),
-    refreshButton(task.id)));
+  elements.push(publicView ? note(`${drawnAt(now)} · /tasks 查看本群任务`)
+    : controls(note(`${drawnAt(now)} · ${live ? `/tasks stop ${task.id} [原因] 停止任务 · ` : ''}/tasks 查看全部任务`), refreshButton(task.id)));
   return {
     schema: '2.0', config: { update_multi: true },
     header: { template: HEADER[task.status] ?? 'blue', title: plain(`${task.id}「${oneLine(task.title, 80)}」`), subtitle: plain(state(task, now)) },
@@ -353,10 +355,11 @@ function detailCard(task, parts, now, { live }) {
   };
 }
 
-function overview(tasks, now) {
-  const view = tasks.overview({ recent: RECENT });
-  if (view.total === 0) return { ok: true, text: `还没有后台任务。\n${USAGE}` };
-  return { ok: true, text: overviewText(view, now), card: overviewCard(view, now) };
+function overview(tasks, now, { chatId = null } = {}) {
+  const view = tasks.overview({ recent: RECENT, chatId });
+  const publicView = chatId !== null;
+  if (view.total === 0 && !publicView) return { ok: true, text: `还没有后台任务。\n${USAGE}` };
+  return { ok: true, text: overviewText(view, now, { publicView }), card: overviewCard(view, now, { publicView }) };
 }
 
 const FOLLOW_UPS = '用户追加消息与额外上下文';
@@ -443,19 +446,29 @@ function detailText(task, parts) {
   return lines.join('\n');
 }
 
-function detail(tasks, taskId, now) {
+function detail(tasks, taskId, now, { chatId = null } = {}) {
+  if (chatId && tasks.get(taskId)?.origin_chat !== chatId) return { ok: false, text: `本群没有任务 ${taskId}。` };
   const task = tasks.detail(taskId);
   if (!task) return { ok: false, text: `没有任务 ${taskId}。\n${USAGE}` };
   const parts = detailParts(task, now);
-  return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task) }) };
+  return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
 
-export function executeTasksCommand(command, { event, connectors, tasks, now = Date.now() }) {
+export function executeTasksCommand(command, { event, connectors, tasks, now = Date.now(), publicView = false }) {
+  const arg = String(command.arg ?? '').trim();
+  if (publicView) {
+    if (event?.chatType !== 'group' || !event.chatId) return { ok: false, text: GROUP_USAGE };
+    if (!tasks) return { ok: true, text: '这个实例没有启用后台任务。' };
+    if (command.name === 'task' && TASK_ID.test(arg.toLowerCase())) return detail(tasks, arg.toLowerCase(), now, { chatId: event.chatId });
+    if (command.name === 'tasks' && !arg) return overview(tasks, now, { chatId: event.chatId });
+    return { ok: false, text: GROUP_USAGE };
+  }
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors?.isOwner?.(event)) {
     return { ok: false, text: '仅限已绑定的 owner 在与机器人的私聊中使用 /tasks。' };
   }
   if (!tasks) return { ok: false, text: '这个实例没有启用 workers 调度（agents[].scheduler = "workers"），没有后台任务。' };
-  const [verb = '', ...rest] = String(command.arg ?? '').trim().split(/\s+/).filter(Boolean);
+  if (command.name === 'task') return TASK_ID.test(arg.toLowerCase()) ? detail(tasks, arg.toLowerCase(), now) : { ok: false, text: '用法：/task <编号> 查看任务详情' };
+  const [verb = '', ...rest] = arg.split(/\s+/).filter(Boolean);
   if (!verb) return overview(tasks, now);
   if (TASK_ID.test(verb.toLowerCase()) && rest.length === 0) return detail(tasks, verb.toLowerCase(), now);
   if (verb.toLowerCase() === 'stop' && TASK_ID.test(String(rest[0] ?? '').toLowerCase())) {

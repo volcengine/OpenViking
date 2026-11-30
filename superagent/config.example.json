@@ -53,6 +53,7 @@
       "explicitSilence": true,
       "stagedReplies": false,
       "naturalWriting": true,
+      "groupAddressedOnly": true,
       "larkVoiceExactDuration": false,
       "larkVoiceFileFallback": false,
       "scheduler": "workers",

@@ -468,7 +468,7 @@ describe('release-owned prompts and the instance role', () => {
   it('reads every prompt from the release and has no mutable kernel paths', () => {
     const config = getConfig();
     assert.equal(config.promptDir, path.join(projectDir, 'packages', 'daemon', 'agent'));
-    assert.equal(config.soulUri, 'viking://~/memories/soul.md');
+    assert.equal(config.soulUri, 'viking://~/SOUL.md');
     assert.equal('rolePromptPath' in config, false);
     assert.equal(config.naturalWriting, true);
     assert.equal('kernelInnerPath' in config, false);
@@ -487,6 +487,16 @@ describe('release-owned prompts and the instance role', () => {
       setEnv('OV_SUPERAGENT_SOUL_URI', value);
       assert.throws(() => getConfig(), /OV_SUPERAGENT_SOUL_URI must be a viking:\/\/ address or an absolute file path/);
     }
+  });
+
+  it('replies in groups only when addressed only when the instance asks', () => {
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+    assert.equal(getConfig().groupAddressedOnly, false);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'true');
+    assert.equal(getConfig().groupAddressedOnly, true);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'maybe');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_GROUP_ADDRESSED_ONLY must be a boolean/);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
   });
 
   it('turns natural writing off only when asked', () => {

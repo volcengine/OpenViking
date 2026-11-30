@@ -13,7 +13,7 @@ import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
-import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
+import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
@@ -312,7 +312,7 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     dshProbedHome: null,
     dshHomeMode: current?.dshHomeMode === DSH_HOME_SHARED ? DSH_HOME_SHARED : 'isolated',
     dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode))],
-    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current?.model)])),
+    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current?.model, current)])),
     larkApp: null,
     mail: { kept: current ? mailboxesOf(current) : [], added: [], updated: new Map(), removed: [] },
   };
@@ -685,12 +685,20 @@ async function askMailboxes(ctx, state) {
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
 // owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ stagedReplies: false, naturalWriting: true, explicitSilence: true, meetingNotes: false });
+const SWITCH_DEFAULTS = Object.freeze({
+  stagedReplies: false, naturalWriting: true, explicitSilence: true, groupAddressedOnly: true, meetingNotes: false,
+});
 // Explicit silence is on by default except on Ark, which has no Core tools to
-// offer stay_silent through (as the deployment manifest defaults it).
-const switchDefault = (key, model) => (key === 'explicitSilence' && model === 'ark' ? false : SWITCH_DEFAULTS[key]);
+// offer stay_silent through (as the deployment manifest defaults it). Replying
+// in groups only when addressed is on for a new instance; one saved without
+// the field keeps replying as its Role says (as the manifest defaults it).
+const switchDefault = (key, model, current) => {
+  if (key === 'explicitSilence' && model === 'ark') return false;
+  if (key === 'groupAddressedOnly' && current) return false;
+  return SWITCH_DEFAULTS[key];
+};
 // Switching one of these changes the model's policy: a new session.
-const POLICY_SWITCHES = new Set(['stagedReplies', 'naturalWriting', 'explicitSilence', 'meetingNotes']);
+const POLICY_SWITCHES = new Set(['stagedReplies', 'naturalWriting', 'explicitSilence', 'groupAddressedOnly', 'meetingNotes']);
 
 // Whether the instance's Feishu/Lark bot has no user access: a new app as
 // chosen for it, the app kept as it is.
@@ -730,6 +738,9 @@ const SWITCHES = () => [
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
+  { key: 'groupAddressedOnly', label: t('群里被找才回', 'Group replies when addressed'),
+    hint: t('群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读',
+      'in groups, replies only when @mentioned, quote-replied to or called by name; not to @all or general discussion, which it still reads') },
 ];
 
 const onOff = (value) => (value ? t('开', 'on') : t('关', 'off'));
@@ -1535,9 +1546,12 @@ function greeting({ name, newInstance, primary }) {
 
 const found = (labels) => t(`找到 ${list(labels)}`, `Found ${list(labels)}`);
 
-// What the machine offers, in one line, once the check is done.
+// What the machine offers, in one line, once the check is done. A runtime that
+// is selectable but has nothing to run yet (DSH without a model route: setup
+// asks for one before saving) says so rather than reading as ready.
 function foundLine(runtimes) {
-  const ready = runtimes.filter((runtime) => runtime.available).map((runtime) => runtime.label);
+  const ready = runtimes.filter((runtime) => runtime.available)
+    .map((runtime) => (runtime.needsModel ? `${runtime.label}${t('（需配置模型）', ' (needs model setup)')}` : runtime.label));
   return ready.length ? found(ready) : t('还没有能用的 agent', 'No usable agent yet');
 }
 
@@ -1995,6 +2009,11 @@ async function setupFlow({
       workspace: state.workspace,
       model: manifestModel(state, current),
     };
+    // Setup pins the address: new instances take the uppercase default, while
+    // an old manifest that omitted it keeps the lowercase address it used.
+    // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
+    // explicit soulUri values remain untouched as user configuration.
+    agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
     if (state.runtime?.id === 'dsh') {
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
@@ -2461,7 +2480,7 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       `DSH skill roots: ${beforeRoots.length} → ${afterRoots.length}`));
   }
   for (const { key, label } of SWITCHES()) {
-    const was = before[key] ?? switchDefault(key, before.model);
+    const was = before[key] ?? switchDefault(key, before.model, before);
     if (was === after[key]) continue;
     const arrow = `${onOff(was)} → ${onOff(after[key])}`;
     const policy = POLICY_SWITCHES.has(key);
