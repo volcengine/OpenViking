@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter, once } from 'node:events';
+import http from 'node:http';
 import vikaBridge from '../scripts/omp-vika-bridge.mjs';
 
 const shim = fileURLToPath(new URL('../scripts/omp-pi-shim', import.meta.url));
@@ -86,7 +87,7 @@ describe('OMP compatibility launcher', posix, () => {
     assert.equal(loaded.status, 0, loaded.stderr);
     assert.deepEqual(JSON.parse(loaded.stdout), [
       ['--mode', 'json', '--yolo', '--session-dir', '/sessions', '-r', '-resume.jsonl'],
-      'daemon-id', '/sessions',
+      'daemon-id', '/sessions', false,
     ]);
   });
 
@@ -178,7 +179,7 @@ describe('OMP compatibility launcher', posix, () => {
     assert.equal(loaded.status, 0, loaded.stderr);
     assert.deepEqual(JSON.parse(loaded.stdout), [
       ['--no-extensions', '--extension', mBridge(shim)],
-      null, null,
+      null, null, false,
     ]);
   });
 });
@@ -187,35 +188,129 @@ function mBridge(shim) {
   return path.join(path.dirname(shim), 'omp-vika-bridge.mjs');
 }
 
-function harness({ worker = false, tool = 'task_report', shellDefault = 300, shellMax = 3600, failRegistration = false } = {}) {
+async function coreFixture(t, tools, { onCall = null } = {}) {
+  const socketPath = path.join(temp('superagent-omp-core-'), 'actions.sock');
+  const received = [];
+  const server = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const input = body ? JSON.parse(body) : null;
+    if (request.method === 'GET' && request.url === '/v1/tools') {
+      response.end(JSON.stringify({ tools }));
+      return;
+    }
+    received.push(input);
+    const result = onCall ? await onCall(input) : { text: 'ok', data: {} };
+    response.end(JSON.stringify({ ok: true, result }));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, resolve);
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { socketPath, received };
+}
+
+function coreConfig(socketPath) {
+  return JSON.stringify({ args: ['--socket', socketPath, '--authority', 'a'], timeout: 2 });
+}
+
+function fixtureZod(onEnum = () => {}) {
+  // OMP validates these schemas before execute. In particular, closed object
+  // schemas strip unknown keys while records preserve them.
+  const schema = (parse, optional = false) => ({
+    parse: (value) => {
+      if (optional && value === undefined) return undefined;
+      return parse(value);
+    },
+    optional: () => schema(parse, true),
+  });
+  const z = {
+    any: () => schema((value) => value),
+    string: () => schema((value) => {
+      assert.equal(typeof value, 'string');
+      return value;
+    }),
+    number: () => schema((value) => {
+      assert.equal(typeof value, 'number');
+      return value;
+    }),
+    boolean: () => schema((value) => {
+      assert.equal(typeof value, 'boolean');
+      return value;
+    }),
+    enum: (values) => {
+      onEnum(values);
+      return schema((value) => {
+        assert.equal(values.includes(value), true, `${value} is not an allowed enum value`);
+        return value;
+      });
+    },
+    array: (item) => schema((value) => {
+      assert.equal(Array.isArray(value), true);
+      return value.map((entry) => item.parse(entry));
+    }),
+    object: (shape) => {
+      const node = schema((value) => {
+        assert.equal(typeof value === 'object' && value !== null && !Array.isArray(value), true);
+        const parsed = {};
+        for (const [key, child] of Object.entries(shape)) {
+          const result = child.parse(value[key]);
+          if (result !== undefined) parsed[key] = result;
+        }
+        return parsed;
+      });
+      node.passthrough = () => schema((value) => ({ ...node.parse(value), ...value }));
+      return node;
+    },
+    record: (_key, value) => schema((input) => {
+      assert.equal(typeof input === 'object' && input !== null && !Array.isArray(input), true);
+      return Object.fromEntries(Object.entries(input).map(([key, entry]) => [key, value.parse(entry)]));
+    }),
+  };
+  return z;
+}
+
+function harness({ worker = false, tool = 'task_report', shellDefault = 300, shellMax = 3600, failRegistration = false, modelResult = true, models = {} } = {}) {
   const handlers = new Map();
   const tools = [];
   const toolNames = Array.isArray(tool) ? tool : [tool];
   const calls = [];
   const active = new Set();
   const notifications = [];
+  const modelEnums = [];
   const pi = {
-    zod: {
-      any: () => ({ optional: () => ({}) }),
-      string: () => ({}), number: () => ({}), boolean: () => ({}),
-      enum: () => ({}), array: () => ({}), object: () => ({}),
-    },
+    zod: fixtureZod((values) => modelEnums.push(values)),
     setLabel() {},
     registerTool(tool) {
       if (failRegistration) throw new Error('registration refused');
       tools.push(tool); active.add(tool.name);
     },
-    on(name, handler) { handlers.set(name, handler); },
+    on(name, handler) {
+      const current = handlers.get(name);
+      if (current) current.push(handler);
+      else handlers.set(name, [handler]);
+    },
     getActiveTools: () => [...active],
     getAllTools: () => tools,
     setThinkingLevel: async (level) => calls.push(['thinking', level]),
-    setModel: async (model) => calls.push(['model', model]),
+    setModel: async (model) => { calls.push(['model', model]); return typeof modelResult === 'function' ? modelResult(model) : modelResult; },
+    models: { resolve: (selector) => models[selector] ?? null },
   };
-  return { pi, tools, calls, active, handlers, notifications, worker, toolNames, shellDefault, shellMax };
+  return { pi, tools, calls, active, handlers, notifications, worker, toolNames, shellDefault, shellMax, modelEnums };
+}
+
+async function emit(h, name, event, context) {
+  let result;
+  for (const handler of h.handlers.get(name) ?? []) {
+    const next = await handler(event, context);
+    if (next !== undefined && result === undefined) result = next;
+  }
+  return result;
 }
 
 describe('OMP Vika bridge', () => {
-  it('registers Core tools directly and reports readiness only after they are active', async () => {
+  it('registers Core tools directly and reports readiness only after they are active', async (t) => {
     const f = fixture();
     const env = {
       ...process.env,
@@ -226,25 +321,13 @@ describe('OMP Vika bridge', () => {
     const original = process.env;
     process.env = env;
     const h = harness({ tool: ['task_report', 'openviking_read'] });
-    // Replace only the network boundary with the same /v1/tools contract.
-    const http = await import('node:http');
-    const previousRequest = http.default.request;
-    http.default.request = (_options, callback) => {
-      const req = {
-        on() { return req; }, once() { return req; },
-        end() {
-          const res = new EventEmitter();
-          res.statusCode = 200;
-          res.setEncoding = () => {};
-          callback(res);
-          queueMicrotask(() => {
-            res.emit('data', JSON.stringify({ tools: h.toolNames.map((name) => ({ name, description: 'fixture', inputSchema: { type: 'object' } })) }));
-            res.emit('end');
-          });
-        },
-      };
-      return req;
-    };
+    const image = path.join(f.home, 'image.png');
+    fs.writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=', 'base64'));
+    const tools = h.toolNames.map((name) => ({ name, description: 'fixture', inputSchema: { type: 'object' } }));
+    const core = await coreFixture(t, tools, {
+      onCall: () => ({ text: 'image attached', media: [{ path: image, mime_type: 'image/png', size: fs.statSync(image).size }] }),
+    });
+    process.env.PERSONAL_AGENT_MCP_CONFIG = coreConfig(core.socketPath);
     try {
       const result = await vikaBridge(h.pi);
       assert.deepEqual(result, { registered: 2, total: 2, isWorker: false });
@@ -252,43 +335,34 @@ describe('OMP Vika bridge', () => {
       assert.equal(h.tools[1].name, 'openviking_read');
       assert.equal(h.tools[0].loadMode, 'essential');
       assert.equal(h.tools.some(({ name }) => name.startsWith('vika_')), true, 'the bridge owns runtime model/effort controls');
-      const image = path.join(f.home, 'image.png');
-      fs.writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=', 'base64'));
-      const previous = http.default.request;
-      http.default.request = (_options, callback) => {
-        const req = {
-          on() { return req; }, once() { return req; },
-          end() {
-            const res = new EventEmitter();
-            res.statusCode = 200;
-            res.setEncoding = () => {};
-            callback(res);
-            queueMicrotask(() => {
-              res.emit('data', JSON.stringify({ ok: true, result: { text: 'image attached', media: [{ path: image, mime_type: 'image/png', size: fs.statSync(image).size }] } }));
-              res.emit('end');
-            });
-          },
-        };
-        return req;
-      };
+      const modelTool = h.tools.find(({ name }) => name === 'vika_switch_model');
+      assert.match(modelTool.description, /stepfun\/step-5\b/);
+      assert.doesNotMatch(modelTool.description, /step-5-preview/);
+      assert.equal(h.modelEnums.some((values) => values.includes('stepfun/step-5')), true);
+      assert.equal(h.modelEnums.some((values) => values.includes('stepfun/step-5-preview')), false);
       const media = await h.tools[0].execute('call', {});
-      http.default.request = previous;
       assert.deepEqual(media.content.map(({ type }) => type), ['text', 'image']);
       assert.equal(media.content[1].mimeType, 'image/png');
+      // An OMP tool call's abort signal must cancel the Core request too.
+      const cancelled = new AbortController();
+      const aborted = h.tools[1].execute('call', {}, cancelled.signal);
+      cancelled.abort();
+      await assert.rejects(() => aborted, { name: 'AbortError' });
+      assert.equal(core.received.some((call) => call.tool === 'openviking_read'), false,
+        'an aborted call never reaches Core');
       let notified = false;
-      await h.handlers.get('session_start')({}, { ui: { notify: (text) => { notified = text === 'personal-agent-mcp:ready'; } } });
+      await emit(h, 'session_start', {}, { ui: { notify: (text) => { notified = text === 'personal-agent-mcp:ready'; } } });
       assert.equal(notified, true, 'the bridge does not mistake its own Core tools for foreign OpenViking tools');
       h.tools.push({ name: 'openviking_foreign' });
       const afterForeign = [];
-      await h.handlers.get('session_start')({}, { ui: { notify: (text) => afterForeign.push(text) } });
+      await emit(h, 'session_start', {}, { ui: { notify: (text) => afterForeign.push(text) } });
       assert.deepEqual(afterForeign, ['personal-agent-mcp:failed'], 'a genuinely foreign OpenViking tool still fails closed');
     } finally {
-      http.default.request = previousRequest;
       process.env = original;
     }
   });
 
-  it('reports failed readiness when a Core tool cannot be registered', async () => {
+  it('reports failed readiness when a Core tool cannot be registered', async (t) => {
     const f = fixture();
     const original = process.env;
     process.env = {
@@ -298,32 +372,381 @@ describe('OMP Vika bridge', () => {
       PERSONAL_AGENT_MCP_CONFIG: JSON.stringify({ args: ['--socket', f.root, '--authority', 'a'], timeout: 1 }),
     };
     const h = harness({ failRegistration: true });
-    const http = await import('node:http');
-    const previousRequest = http.default.request;
-    http.default.request = (_options, callback) => {
-      const req = {
-        on() { return req; }, once() { return req; },
-        end() {
-          const res = new EventEmitter();
-          res.statusCode = 200;
-          res.setEncoding = () => {};
-          callback(res);
-          queueMicrotask(() => {
-            res.emit('data', JSON.stringify({ tools: h.toolNames.map((name) => ({ name, description: 'fixture', inputSchema: { type: 'object' } })) }));
-            res.emit('end');
-          });
-        },
-      };
-      return req;
-    };
+    const tools = h.toolNames.map((name) => ({ name, description: 'fixture', inputSchema: { type: 'object' } }));
+    const core = await coreFixture(t, tools);
+    process.env.PERSONAL_AGENT_MCP_CONFIG = coreConfig(core.socketPath);
     try {
       const result = await vikaBridge(h.pi);
       assert.deepEqual(result, { registered: 0, total: 1, isWorker: false });
       const notifications = [];
-      await h.handlers.get('session_start')({}, { ui: { notify: (text) => notifications.push(text) } });
+      await emit(h, 'session_start', {}, { ui: { notify: (text) => notifications.push(text) } });
       assert.deepEqual(notifications, ['personal-agent-mcp:failed']);
     } finally {
-      http.default.request = previousRequest;
+      process.env = original;
+    }
+  });
+
+  it('preserves free-form schedule, delivery, card, and nested input through OMP validation into Core', async (t) => {
+    const f = fixture();
+    const h = harness();
+    const tools = [
+      {
+        name: 'create_timer', description: 'fixture',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            schedule: { type: 'object' },
+            delivery: { type: 'object' },
+          },
+          required: ['title', 'schedule', 'delivery'],
+        },
+      },
+      {
+        name: 'finish_timer_occurrence', description: 'fixture',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            occurrence_id: { type: 'string' },
+            delivery: {
+              type: 'object',
+              properties: {
+                tool: { type: 'string' },
+                input: { type: 'object', additionalProperties: true },
+              },
+              required: ['tool', 'input'],
+            },
+          },
+          required: ['occurrence_id', 'delivery'],
+        },
+      },
+      {
+        name: 'send_message', description: 'fixture',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            text: { type: 'string' },
+            card: { type: 'object' },
+            card_images: { type: 'object' },
+          },
+        },
+      },
+      {
+        name: 'notify_owner', description: 'fixture',
+        inputSchema: {
+          type: 'object',
+          properties: { text: { type: 'string' }, card: { type: 'object' } },
+        },
+      },
+      {
+        name: 'reply_message', description: 'fixture',
+        inputSchema: {
+          type: 'object',
+          properties: { text: { type: 'string' }, card: { type: 'object' } },
+        },
+      },
+    ];
+    const core = await coreFixture(t, tools);
+    const inputs = [
+      {
+        title: 'Reminder',
+        schedule: {
+          type: 'weekly', time: '09:30', timezone: 'Asia/Shanghai',
+          days: ['monday', 'friday'],
+          constraints: { skip_holidays: true, meta: { calendar: { region: 'cn' } } },
+        },
+        delivery: {
+          tool: 'send_message',
+          input: {
+            text: 'Scheduled update', decision_id: 'event-42',
+            card: {
+              schema: 'card.v2', header: { title: 'Scheduled update' },
+              body: { elements: [{ tag: 'markdown', content: '**Hello**' }] },
+            },
+            card_images: { cover: { path: '/tmp/cover.png', mime_type: 'image/png', size: 12 } },
+          },
+        },
+      },
+      {
+        occurrence_id: 'tm_fixture:1',
+        delivery: {
+          tool: 'send_message',
+          input: {
+            text: 'Timer result', decision_id: 'event-42',
+            card: { schema: 'card.v2', body: { elements: [{ tag: 'markdown', content: 'Done' }] } },
+            card_images: { cover: { path: '/tmp/cover.png', size: 12 } },
+          },
+        },
+      },
+      {
+        text: 'Card message',
+        card: { schema: 'card.v2', body: { elements: [{ tag: 'markdown', content: 'Body' }] } },
+        card_images: { cover: { path: '/tmp/cover.png', size: 12 } },
+      },
+      {
+        text: 'Owner card',
+        card: { schema: 'card.v2', body: { elements: [{ tag: 'markdown', content: 'Owner body' }] } },
+      },
+      {
+        text: 'Reply card',
+        card: { schema: 'card.v2', body: { elements: [{ tag: 'markdown', content: 'Reply body' }] } },
+      },
+    ];
+    h.pi.registerTool({
+      name: 'omp_closed_object_probe',
+      description: 'OMP wire-schema behavior probe',
+      parameters: h.pi.zod.object({
+        schedule: h.pi.zod.object({}),
+        delivery: h.pi.zod.object({}),
+        card: h.pi.zod.object({}),
+        input: h.pi.zod.object({ input: h.pi.zod.object({}) }),
+      }),
+      async execute() {},
+    });
+    const closed = h.tools.find(({ name }) => name === 'omp_closed_object_probe');
+    assert.deepEqual(closed.parameters.parse({
+      schedule: inputs[0].schedule,
+      delivery: inputs[0].delivery,
+      card: inputs[2].card,
+      input: { input: inputs[1].delivery.input },
+    }), { schedule: {}, delivery: {}, card: {}, input: { input: {} } }, 'a closed empty schema strips its input');
+    h.tools.length = 0;
+    h.active.clear();
+    const expected = inputs.map((input) => structuredClone(input));
+    const original = process.env;
+    process.env = {
+      ...process.env,
+      HOME: f.home,
+      PERSONAL_AGENT_TASK_INPUTS: '0',
+      PERSONAL_AGENT_MCP_CONFIG: coreConfig(core.socketPath),
+    };
+    try {
+      await vikaBridge(h.pi);
+      for (const [index, input] of inputs.entries()) {
+        const tool = h.tools.find(({ name }) => name === tools[index].name);
+        const parsed = tool.parameters.parse(input);
+        assert.deepEqual(parsed, input, `OMP validation must preserve ${tools[index].name} arguments`);
+        const result = await tool.execute('call', parsed);
+        assert.deepEqual(result.details, { data: {} });
+        assert.deepEqual(core.received.at(-1), { tool: tools[index].name, input: expected[index] });
+      }
+      assert.deepEqual(core.received, tools.map((tool, index) => ({ tool: tool.name, input: expected[index] })));
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it('preserves free-form arrays and propertyless objects through validation into Core', async (t) => {
+    const f = fixture();
+    const h = harness();
+    const declaredOnly = {
+      name: 'schema_declared_only_control', description: 'fixture',
+      inputSchema: {
+        type: 'object', required: ['known'],
+        properties: { known: { type: 'string' } },
+        additionalProperties: false,
+      },
+    };
+    const tools = [
+      {
+        name: 'schema_free_form_array', description: 'fixture',
+        inputSchema: {
+          type: 'object', required: ['entries'],
+          properties: {
+            entries: { type: 'array', items: { type: 'object' } },
+          },
+        },
+      },
+      {
+        name: 'schema_free_form_object', description: 'fixture',
+        inputSchema: {
+          type: 'object', required: ['payload'],
+          properties: { payload: { type: 'object', additionalProperties: true } },
+        },
+      },
+      {
+        name: 'schema_declared_and_free_form', description: 'fixture',
+        inputSchema: {
+          type: 'object', required: ['known'],
+          properties: {
+            known: { type: 'string' },
+            nested: {
+              type: 'object', required: ['label'], additionalProperties: true,
+              properties: { label: { type: 'string' } },
+            },
+          },
+          additionalProperties: true,
+        },
+      },
+    ];
+    const inputs = [
+      { entries: [{ type: 'markdown', content: '**First**', metadata: { order: 1 } }, { custom: 'second', options: { compact: false } }] },
+      { payload: { decision_id: 'event-2', card: { schema: 'card.v2', body: { elements: [{ tag: 'markdown', content: 'Body' }] } } } },
+      { known: 'declared', extra: { retained: true }, numberExtra: 42, nested: { label: 'nested', extra: ['retained'] } },
+    ];
+    const core = await coreFixture(t, [declaredOnly, ...tools]);
+    const original = process.env;
+    process.env = {
+      ...process.env,
+      HOME: f.home,
+      PERSONAL_AGENT_TASK_INPUTS: '0',
+      PERSONAL_AGENT_MCP_CONFIG: coreConfig(core.socketPath),
+    };
+    try {
+      await vikaBridge(h.pi);
+      const control = h.tools.find(({ name }) => name === declaredOnly.name);
+      assert.deepEqual(
+        control.parameters.parse({ known: 'declared', nested: 'must not be accepted' }),
+        { known: 'declared' },
+        'the control proves this Zod approximation still strips keys from closed objects',
+      );
+      for (const [index, input] of inputs.entries()) {
+        const tool = h.tools.find(({ name }) => name === tools[index].name);
+        const parsed = tool.parameters.parse(input);
+        assert.deepEqual(parsed, input, `OMP validation must preserve ${tools[index].name} arguments`);
+        const result = await tool.execute('call', parsed);
+        assert.deepEqual(result.details, { data: {} });
+        assert.deepEqual(core.received.at(-1), { tool: tools[index].name, input });
+      }
+      assert.deepEqual(core.received, tools.map((tool, index) => ({ tool: tool.name, input: inputs[index] })));
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it('counts glob calls against the shared router work budget and blocks the seventh', async (t) => {
+    const f = fixture();
+    const h = harness();
+    const core = await coreFixture(t, [{ name: 'task_report', description: 'fixture', inputSchema: { type: 'object' } }]);
+    const original = process.env;
+    process.env = {
+      ...process.env,
+      HOME: f.home,
+      PERSONAL_AGENT_TASK_INPUTS: '0',
+      PERSONAL_AGENT_WORK_TOOL_BUDGET: '6',
+      PERSONAL_AGENT_SHELL_LIMIT_S: '30',
+      PERSONAL_AGENT_MCP_CONFIG: coreConfig(core.socketPath),
+    };
+    try {
+      await vikaBridge(h.pi);
+      const glob = { toolName: 'glob', input: { pattern: '**/*.mjs', path: '/tmp' } };
+      for (let call = 1; call <= 3; call += 1) {
+        assert.equal(await emit(h, 'tool_call', { toolName: 'bash', input: { command: 'pwd' } }), undefined);
+        assert.equal(await emit(h, 'tool_call', glob), undefined, `glob ${call} shares the budget with shell work`);
+      }
+      const blocked = await emit(h, 'tool_call', glob);
+      assert.equal(blocked.block, true);
+      assert.match(blocked.reason, /used your own tools 6 times/);
+      assert.equal(await emit(h, 'tool_call', { toolName: 'task_report', input: {} }), undefined, 'orchestration stays available at the cap');
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it('resolves models through the ExtensionContext and reports lookup and rejection failures', async (t) => {
+    const f = fixture();
+    const model = { id: 'stepfun/step-5', provider: 'stepfun', api: 'openai-completions' };
+    const h = harness();
+    const core = await coreFixture(t, [{ name: 'task_report', description: 'fixture', inputSchema: { type: 'object' } }]);
+    const original = process.env;
+    process.env = {
+      ...process.env,
+      HOME: f.home,
+      PERSONAL_AGENT_TASK_INPUTS: '0',
+      PERSONAL_AGENT_MCP_CONFIG: coreConfig(core.socketPath),
+    };
+    // RegisteredToolAdapter passes runner.createContext(...) as the fifth
+    // execute argument. Resolution belongs to that context, never pi.models.
+    const resolvedSelectors = [];
+    const context = {
+      cwd: f.root,
+      model: { id: 'stepfun/step-3.7-flash', provider: 'stepfun', api: 'openai-completions' },
+      models: {
+        current: () => context.model,
+        resolve: (selector) => {
+          resolvedSelectors.push(selector);
+          return selector === 'stepfun/step-5' ? model : undefined;
+        },
+      },
+    };
+    try {
+      await vikaBridge(h.pi);
+      const tool = h.tools.find(({ name }) => name === 'vika_switch_model');
+      const result = await tool.execute('call', tool.parameters.parse({ model: 'stepfun/step-5' }), undefined, undefined, context);
+      assert.deepEqual(resolvedSelectors, ['stepfun/step-5']);
+      assert.equal(h.calls.filter(([kind]) => kind === 'model').length, 1);
+      assert.strictEqual(h.calls.find(([kind]) => kind === 'model')[1], model);
+      assert.match(result.content[0].text, /模型已切换为 stepfun\/step-5/);
+
+      await assert.rejects(
+        () => tool.execute('call', tool.parameters.parse({ model: 'stepfun/step-3.7-flash' }), undefined, undefined, context),
+        (error) => {
+          assert.match(error.message, /找不到模型.*stepfun\/step-3\.7-flash/);
+          return true;
+        },
+      );
+      assert.deepEqual(resolvedSelectors, ['stepfun/step-5', 'stepfun/step-3.7-flash']);
+      assert.equal(h.calls.filter(([kind]) => kind === 'model').length, 1, 'a failed lookup must not call setModel');
+
+      await assert.rejects(
+        () => tool.execute('call', tool.parameters.parse({ model: 'stepfun/step-5' }), undefined, undefined, undefined),
+        (error) => {
+          assert.match(error.message, /找不到模型.*stepfun\/step-5/);
+          return true;
+        },
+      );
+      for (const [unavailable, expected] of [
+        [{}, /找不到模型.*stepfun\/step-5/],
+        [{ models: {} }, /resolve is not a function/],
+      ]) {
+        await assert.rejects(
+          () => tool.execute('call', tool.parameters.parse({ model: 'stepfun/step-5' }), undefined, undefined, unavailable),
+          expected,
+        );
+      }
+      assert.equal(h.calls.filter(([kind]) => kind === 'model').length, 1, 'a missing context resolver must not call setModel');
+
+      const rejecting = harness({ modelResult: () => false });
+      await vikaBridge(rejecting.pi);
+      const rejectingTool = rejecting.tools.find(({ name }) => name === 'vika_switch_model');
+      const rejectingContext = { models: { resolve: () => model } };
+      await assert.rejects(
+        () => rejectingTool.execute('call', rejectingTool.parameters.parse({ model: 'stepfun/step-5' }), undefined, undefined, rejectingContext),
+        (error) => {
+          assert.match(error.message, /拒绝切换.*stepfun\/step-5/);
+          return true;
+        },
+      );
+      assert.equal(rejecting.calls.filter(([kind]) => kind === 'model').length, 1);
+      assert.strictEqual(rejecting.calls.find(([kind]) => kind === 'model')[1], model);
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it('exposes every supported thinking level through vika_set_thinking', async (t) => {
+    const f = fixture();
+    const h = harness();
+    const core = await coreFixture(t, [{ name: 'task_report', description: 'fixture', inputSchema: { type: 'object' } }]);
+    const original = process.env;
+    process.env = {
+      ...process.env,
+      HOME: f.home,
+      PERSONAL_AGENT_TASK_INPUTS: '0',
+      PERSONAL_AGENT_MCP_CONFIG: coreConfig(core.socketPath),
+    };
+    try {
+      await vikaBridge(h.pi);
+      const tool = h.tools.find(({ name }) => name === 'vika_set_thinking');
+      const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+      for (const level of levels) {
+        const result = await tool.execute('call', tool.parameters.parse({ level }), undefined, undefined, h.pi);
+        assert.deepEqual(h.calls.at(-1), ['thinking', level]);
+        assert.match(result.content[0].text, new RegExp(`思考档位已切换为 ${level}$`));
+      }
+      assert.deepEqual(h.calls, levels.map((level) => ['thinking', level]));
+      assert.throws(() => tool.parameters.parse({ level: 'extreme' }));
+    } finally {
       process.env = original;
     }
   });

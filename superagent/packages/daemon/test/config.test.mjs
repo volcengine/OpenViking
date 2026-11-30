@@ -436,13 +436,13 @@ describe('configuration safety', { concurrency: false }, () => {
 
   it('accepts an OMP launcher override and OMP as primary or fallback', () => {
     setEnv('OMP_BIN', '/opt/omp/bin/omp-launch');
-    setEnv('OV_SUPERAGENT_OMP_MODEL', 'stepfun/step-5-preview');
+    setEnv('OV_SUPERAGENT_OMP_MODEL', 'stepfun/step-5');
     setEnv('OV_SUPERAGENT_OMP_EFFORT', 'high');
     setEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', 'omp');
     setEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'oh-my-pi');
     const config = getConfig();
     assert.equal(config.ompBin, '/opt/omp/bin/omp-launch');
-    assert.equal(config.ompModel, 'stepfun/step-5-preview');
+    assert.equal(config.ompModel, 'stepfun/step-5');
     assert.equal(config.ompEffort, 'high');
     assert.equal(config.primaryRuntime, 'omp');
     assert.equal(config.fallbackRuntime, 'omp');

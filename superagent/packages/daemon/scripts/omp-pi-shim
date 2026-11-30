@@ -36,8 +36,11 @@ OMP_MAX_FRAME_BYTES = 67_108_864
 MAX_REASSEMBLED_BYTES = min(OMP_MAX_FRAME_BYTES, DAEMON_MAX_LINE_BYTES)
 # 一个 chunkId 最多等这么久凑齐; 超时丢弃并告警 (不泄漏, 不无限等)。
 CHUNK_TIMEOUT_S = 30
-# negotiate_protocol 等响应的上限; 超时显式回退 v1。
-NEGOTIATE_TIMEOUT_S = 2
+# negotiate_protocol 等响应的上限; 实测冷启动响应约 5 秒, 留出余量。
+# 这不是阻塞等待: 转发线程继续工作, 超时后按 v1 处理。
+NEGOTIATE_TIMEOUT_S = 10
+# 自动续接与 fork 使用同一个上限 (worker-executor.mjs: FORK_MAX_BYTES)。
+MAX_RESUME_BYTES = 4 * 1024 * 1024
 # shim 内部查询用的固定 RPC id (向 OMP 问它自己的会话身份)。
 STATE_RPC_ID = 'shim-state'
 
@@ -52,7 +55,9 @@ THINKING_DOWNGRADE = {'auto': 'medium'}
 def log(msg):
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
-        with open(LOG, 'a') as f:
+        fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, 'a') as f:
+            os.chmod(LOG, 0o600)
             f.write(time.strftime('%Y-%m-%dT%H:%M:%S') + ' ' + msg + '\n')
     except Exception:
         pass
@@ -78,7 +83,19 @@ def read_registry(daemon_sid):
         except Exception:
             pass
         return None
-    return {'daemon': daemon_sid, 'omp': None, 'path': raw}
+    return {'daemon': daemon_sid, 'omp': None, 'path': raw, 'ok': True}
+
+
+def clear_registry(daemon_sid):
+    """A failed turn is not a checkpoint. Remove it before the next run."""
+    if not daemon_sid:
+        return
+    try:
+        os.unlink(registry_path(daemon_sid))
+    except FileNotFoundError:
+        pass
+    except Exception:
+        pass
 
 
 def write_registry(daemon_sid, omp_sid, path):
@@ -182,7 +199,7 @@ def terminal_frame(raw):
         reason = 'aborted'
     else:
         reason = 'prompt %s' % (status or 'failed')
-    log('prompt_result status=%s reason=%s' % (status, reason[:200]))
+    log('prompt_result status=%s' % status)
     error_frame = json.dumps({
         'type': 'message_update',
         'assistantMessageEvent': {'type': 'error', 'reason': 'omp prompt %s: %s' % (status, reason)},
@@ -296,10 +313,11 @@ def is_omp_flag(arg):
 
 
 def build_args(argv):
-    """返回 (out_args, session_id, session_dir)"""
+    """返回 (out_args, session_id, session_dir, fresh_session)"""
     out = []
     session_id = None
     session_dir = None
+    fresh_session = False
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -320,6 +338,11 @@ def build_args(argv):
             # Pi's short switch is not an OMP flag. Disable discovery while
             # keeping the explicit --extension bridge passed by the daemon.
             out.append('--no-extensions')
+            i += 1
+        elif a == '--fresh-session':
+            # The daemon cleared a failed checkpoint. Never resurrect it from
+            # the registry or from the newest file in a shared session dir.
+            fresh_session = True
             i += 1
         elif a == '--thinking':
             val = argv[i + 1] if i + 1 < len(argv) else ''
@@ -344,7 +367,7 @@ def build_args(argv):
                 i += 1
         else:
             out.append(a); i += 1
-    return out, session_id, session_dir
+    return out, session_id, session_dir, fresh_session
 
 
 # OMP 写会话文件的命名: <ISO 时间戳>_<omp uuid>.jsonl (实测, workers/*/ 与
@@ -359,26 +382,39 @@ def is_omp_session_file(path):
     return bool(OMP_SESSION_RE.match(os.path.basename(path)))
 
 
-def resolve_resume(session_id, session_dir):
-    """v2-5: 删 .resume-json-ok 门, -r 直通。
+def resumable_file(path):
+    try:
+        return is_omp_session_file(path) and os.path.getsize(path) <= MAX_RESUME_BYTES
+    except Exception:
+        return False
 
-    先按 daemon sid 查两层注册表拿 path; 查不到时用 session_dir 下最新的
-    OMP 会话文件兜底 (只有 OMP 会按它的命名写这里)。
+
+def resolve_resume(session_id, session_dir):
+    """只续接 daemon 已登记的会话。
+
+    session_dir 在 router 下是全实例共享的; 按目录找“最新文件”会把
+    /new、压缩后的新会话接到别人的对话上。目录兜底只用于兼容旧 worker
+    注册表丢失后的同任务恢复, 因此要求该目录不是共享的 pi-sessions。
     """
     if not session_dir:
         return None
     if session_id:
         rec = read_registry(session_id)
-        if rec and rec.get('path') and os.path.isfile(rec['path']):
+        if rec and rec.get('path') and resumable_file(rec['path']):
             return rec['path']
-        if rec and not os.path.isfile(rec.get('path') or ''):
-            log('resume registry entry stale (path gone): %s' % rec.get('path'))
-    try:
-        files = [f for f in glob.glob(os.path.join(session_dir, OMP_SESSION_GLOB)) if is_omp_session_file(f)]
-        files.sort(key=os.path.getmtime)
-    except Exception:
-        files = []
-    return files[-1] if files else None
+        if rec:
+            log('resume registry entry unusable (path=%s)' % rec.get('path'))
+        # Legacy worker sessions predate the registry. Their directory is
+        # private to one task, unlike the router's shared pi-sessions.
+        if os.path.basename(session_dir) != 'pi-sessions' and os.path.basename(os.path.dirname(session_dir)) == 'workers':
+            try:
+                files = [f for f in glob.glob(os.path.join(session_dir, OMP_SESSION_GLOB)) if resumable_file(f)]
+                files.sort(key=os.path.getmtime)
+            except Exception:
+                files = []
+            if files:
+                return files[-1]
+    return None
 
 
 def record_session(session_id, session_dir, baseline, omp_sid=None, omp_file=None):
@@ -402,7 +438,7 @@ def record_session(session_id, session_dir, baseline, omp_sid=None, omp_file=Non
                                        key=os.path.getmtime) if is_omp_session_file(f)]
             fresh = [f for f in files if f not in baseline]
             target = fresh[-1] if fresh else (files[-1] if files else None)
-        if target:
+        if target and resumable_file(target):
             if write_registry(session_id, omp_sid, target):
                 return target
     except Exception:
@@ -454,18 +490,33 @@ def session_from_state_response(raw, want_id):
 
 def main():
     argv = sys.argv[1:]
+    list_models = '--list-models' in argv or (argv[0:2] == ['models', '--json'])
+    if '--version' in argv or list_models or '--help' in argv:
+        # One-shot metadata commands never consume stdin. Closing the inherited
+        # pipe also keeps Python finalization from locking its buffer at exit.
+        try:
+            sys.stdin.close()
+        except Exception:
+            pass
     if '--version' in argv:
         # Preflight must observe the binary it will run, not a pinned string
         # supplied by this launcher.
         try:
-            version = subprocess.run([OMP, '--version'], capture_output=True, text=True, timeout=20)
+            version = subprocess.run([OMP, '--version'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
         except Exception as error:
             print('omp version probe failed: %s' % error, file=sys.stderr)
             return 1
         sys.stdout.write(version.stdout or version.stderr)
         return version.returncode
-    if '--list-models' in argv:
-        r = subprocess.run([OMP, 'models', '--json'], capture_output=True, text=True, timeout=60)
+    if list_models:
+        # Pi's --list-models callers expect a table. OMP's JSON catalogue is
+        # converted to that shape without calling a model. `models --json` is
+        # the daemon's availability probe and must keep the original JSON.
+        raw_json = argv[0:2] == ['models', '--json']
+        r = subprocess.run([OMP, 'models', '--json'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        if raw_json:
+            sys.stdout.write(r.stdout or r.stderr)
+            return r.returncode
         try:
             document = json.loads(r.stdout)
             selectors = [entry['selector'] for entry in document.get('models', []) if entry.get('kind') == 'chat']
@@ -476,10 +527,10 @@ def main():
         except Exception:
             sys.stdout.write(r.stdout or r.stderr)
             return r.returncode
-    out_args, session_id, session_dir = build_args(argv)
+    out_args, session_id, session_dir, fresh_session = build_args(argv)
     if '--help' in out_args:
         try:
-            r = subprocess.run([OMP] + out_args, capture_output=True, text=True, timeout=60)
+            r = subprocess.run([OMP] + out_args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
             sys.stdout.write(r.stdout or r.stderr)
         except Exception as e:
             print('shim help error:', e)
@@ -492,7 +543,9 @@ def main():
     # daemon 显式传了 -r/--resume (omp 任务续接另一个 omp 任务) 时以它为准,
     # 不再查注册表追加第二个 — OMP 只会认一个。
     explicit_resume = any(a in ('-r', '--resume') for a in out_args)
-    resume_path = None if explicit_resume else resolve_resume(session_id, session_dir)
+    resume_path = None if explicit_resume or fresh_session else resolve_resume(session_id, session_dir)
+    if fresh_session:
+        clear_registry(session_id)
     if resume_path:
         out_args += ['-r', resume_path]
 
@@ -508,8 +561,9 @@ def main():
     # baseline: 本次运行前 session_dir 里已有的 OMP 会话文件 (命名同上)。
     baseline = set(glob.glob(os.path.join(session_dir, OMP_SESSION_GLOB))) if session_dir else set()
 
-    log('spawn mode=%s session=%s resume=%s args=%s' % (
-        mode_val, session_id or '-', resume_path or '-', ' '.join(out_args)[:500]))
+    # Never log argv: the worker prompt is positional and may contain secrets.
+    log('spawn mode=%s session=%s resume=%s argc=%d' % (
+        mode_val, session_id or '-', resume_path or '-', len(out_args)))
 
     # json/print 模式 (worker): 提示词是位置参数, stdin 用 DEVNULL —
     # 若给 PIPE, OMP 会优先等 stdin EOF 读提示词, 位置参数被无视 (实测坑)
@@ -529,7 +583,7 @@ def main():
     live_session_recorded = [False]
 
     def persist_live_session():
-        if not is_rpc or live_session_recorded[0] or not omp_session_id[0]:
+        if fresh_session or not is_rpc or live_session_recorded[0] or not omp_session_id[0]:
             return
         target = record_session(session_id, session_dir, baseline,
                                 omp_session_id[0], omp_session_file[0])
@@ -587,7 +641,8 @@ def main():
                 if sid and not omp_session_id[0]:
                     omp_session_id[0] = sid
                     log('session frame omp sid=%s' % sid)
-                    record_session(session_id, session_dir, baseline, omp_session_id[0], omp_session_file[0])
+                    if not fresh_session:
+                        record_session(session_id, session_dir, baseline, omp_session_id[0], omp_session_file[0])
                 if not negotiated[0] and b'"type":"ready"' in raw:
                     negotiated[0] = True
                     try:
@@ -678,9 +733,12 @@ def main():
     finally:
         if t2:
             t2.join(timeout=1)
-        # json 模式(worker): 进程退出后会话文件已落盘, 登记注册表
-        target = record_session(session_id, session_dir, baseline,
-                                omp_session_id[0], omp_session_file[0])
+        # Only a clean exit is a checkpoint. A failed or interrupted turn is
+        # reconstructed from the daemon ledger, never from partial transcript.
+        target = None if fresh_session or rc != 0 else record_session(
+            session_id, session_dir, baseline, omp_session_id[0], omp_session_file[0])
+        if rc != 0:
+            clear_registry(session_id)
         if target:
             log('record %s (omp=%s) -> %s' % (session_id or '?', omp_session_id[0] or '?', target))
         if translated[0]:

@@ -713,6 +713,22 @@ export class PiAgent {
       return;
     }
 
+    if (message.type === 'model_changed' && this.runtime === 'omp') {
+      // OMP's model_changed frame names no model; OmpAgent queries get_state
+      // and persists the live model/effort. Pi keeps its existing RPC path.
+      void this._refreshOmpState?.();
+      return;
+    }
+    if (message.type === 'thinking_level_changed' && this.runtime === 'omp') {
+      const effort = message.thinkingLevel;
+      if (PI_EFFORTS.includes(effort) && this.effort !== effort) {
+        this.effort = effort;
+        this.appliedEffort = effort;
+        this.store.setRuntimeSettings?.(this.runtime, { effort });
+      }
+      return;
+    }
+
     if (message.type === 'agent_start') {
       this.modelWorking = true;
       this.modelStartedAtMs = Date.now();

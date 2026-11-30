@@ -13,8 +13,8 @@ import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
-import { OMP_ISOLATION_ARGS, OMP_LAUNCHER } from './omp.mjs';
-import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
+import { OMP_LAUNCHER } from './omp.mjs';
+import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, ompIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
@@ -94,6 +94,14 @@ function piSessionFile(config, taskId, sessionId) {
   return name ? path.join(config.dataDir, 'workers', taskId, name) : null;
 }
 
+// A native checkpoint may have grown since the task last ran. Explicit OMP
+// resume bypasses the shim's registry size guard, so enforce the same limit
+// before adding -r. Fork eligibility is checked by forkableSession().
+function resumableSessionFile(file) {
+  if (!file) return null;
+  try { return fs.statSync(file).size <= FORK_MAX_BYTES ? file : null; } catch { return null; }
+}
+
 // OMP has no --fork: -r appends to the file it opens. Copy the parent into
 // this task's directory first, so following a task never mutates its session.
 function ompForkFile(config, task, fork) {
@@ -105,7 +113,7 @@ function ompForkFile(config, task, fork) {
   try { fs.copyFileSync(parent, target, fs.constants.COPYFILE_EXCL); } catch (error) {
     if (error?.code !== 'EEXIST') throw error;
   }
-  return target;
+  return resumableSessionFile(target);
 }
 
 // Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
@@ -213,7 +221,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
   pi: {
-    async command({ config, task, prompt, authority, model, effort, policyFile, fork, isolationArgs = piIsolationArgs }) {
+    async command({ config, task, prompt, authority, model, effort, policyFile, fork, ompFreshSession = false, isolationArgs = piIsolationArgs }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
@@ -225,17 +233,13 @@ const RUNTIMES = {
       // a worker is not capped like its router.
       Object.assign(env, piShellTimeoutEnv());
       const isolation = await isolationArgs(env, task.workdir);
-      // The parent file is copied before the runtime opens it; ompForkFile
-      // resolves and bounds it with the same rules as Pi's --fork above.
-      const ompResume = !task.native_session && fork?.runtime === 'omp' ? ompForkFile(config, task, fork) : null;
       const args = [
         '--mode', 'json', '-p',
         '--append-system-prompt', policyFile,
         ...(effort ? ['--thinking', effort] : []),
-        // The first turn of a task that follows another task continues a copy
-        // of that task's session under this task's own id. OMP has no --fork:
-        // its launcher resumes the private copy with -r.
-        ...(ompResume ? ['-r', ompResume] : []),
+        // A retried OMP turn without a native checkpoint must not reopen a
+        // partial transcript through OMP's directory auto-resume.
+        ...(ompFreshSession ? ['--fresh-session'] : []),
         ...(fork?.runtime === 'pi' && !task.native_session && forkableSession(config, fork) ? ['--fork', forkableSession(config, fork)] : []),
         '--session-id', task.session_id,
         '--session-dir', path.join(config.dataDir, 'workers', task.id),
@@ -275,7 +279,18 @@ const RUNTIMES = {
   omp: {
     async command(input) {
       const patchedConfig = { ...input.config, piBin: input.config.ompBin || OMP_LAUNCHER };
-      return RUNTIMES.pi.command({ ...input, config: patchedConfig, isolationArgs: async () => OMP_ISOLATION_ARGS });
+      // A native checkpoint is resumed by its exact path. A failed or lost
+      // session has no eligible file, so do not let the shim infer one from
+      // the private worker directory. An explicit fork remains authoritative.
+      const ompResume = input.task.native_session
+        ? resumableSessionFile(piSessionFile(input.config, input.task.id, input.task.native_session))
+        : input.fork?.runtime === 'omp' ? ompForkFile(input.config, input.task, input.fork) : null;
+      const ompFreshSession = !ompResume;
+      const command = await RUNTIMES.pi.command({ ...input, config: patchedConfig, ompFreshSession, isolationArgs: input.isolationArgs ?? ompIsolationArgs });
+      if (ompResume) {
+        command.args.splice(command.args.indexOf('--mode'), 0, '-r', ompResume);
+      }
+      return command;
     },
     reader() {
       const inner = RUNTIMES.pi.reader();
@@ -340,8 +355,8 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, isolationArgs = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, isolationArgs });
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -406,6 +421,7 @@ export class WorkerExecutor {
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
         config: this.config, task, prompt, authority, model, effort, policy, policyFile, scratch, fork,
+        ...(task.runtime === 'omp' && this.isolationArgs ? { isolationArgs: this.isolationArgs } : {}),
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();

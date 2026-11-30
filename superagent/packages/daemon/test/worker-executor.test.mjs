@@ -196,20 +196,41 @@ describe('WorkerExecutor', () => {
     config.ompBin = fakeCli(dir, 'omp', [
       { type: 'session', version: 3, id: '01a229cf-7ff3-73cf-8504-9bb3938980ac', timestamp: '2026-11-30T00-16-34-291Z' },
       { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }], usage: { input: 10, output: 2 } } },
+      { type: 'agent_settled' },
     ]);
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }) });
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
     const result = await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x' }).done;
     assert.equal(result.nativeSession, '01a229cf-7ff3-73cf-8504-9bb3938980ac');
     const argv = calls(dir, 'omp')[0].argv;
-    assert.deepEqual(argv.flatMap((arg, index) => (arg === '--extension' ? [argv[index + 1]] : [])), [PI_MCP_EXTENSION],
-      'OMP loads the Core bridge, not extensions discovered for Pi');
+    assert.deepEqual(argv.flatMap((arg, index) => (arg === '--extension' ? [argv[index + 1]] : [])),
+      [PI_MCP_EXTENSION],
+      'OMP discovery is off while the daemon bridge stays explicit');
     assert.ok(argv.includes('-ne'), 'OMP disables its own extension discovery');
     const file = path.join(config.dataDir, 'workers', 't1', '2026-11-18T10-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, '{"type":"session"}\n');
     assert.equal(executor.sessionState(task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 1 })), 'kept');
+    await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 1 }), prompt: 'continue', authority: 'x' }).done;
+    assert.equal(calls(dir, 'omp')[1].argv[calls(dir, 'omp')[1].argv.indexOf('-r') + 1], file,
+      'the normal next turn resumes the native checkpoint by path');
     assert.equal(executor.sessionState(task({ runtime: 'omp', native_session: task().session_id, turns: 1 })), 'deleted',
       'the daemon id names no OMP file');
+  });
+
+  it('starts an OMP native checkpoint that is too large fresh, without resuming its path', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    const nativeSession = '01a229cf-7ff3-73cf-8504-9bb3938980ac';
+    const checkpoint = path.join(config.dataDir, 'workers', 't1', `2026-11-30T00-00-00-000Z_${nativeSession}.jsonl`);
+    fs.mkdirSync(path.dirname(checkpoint), { recursive: true });
+    fs.writeFileSync(checkpoint, Buffer.alloc(FORK_MAX_BYTES + 1));
+    await executor.start({ task: task({ runtime: 'omp', native_session: nativeSession, turns: 2 }), prompt: 'retry', authority: 'x' }).done;
+    const [call] = calls(dir, 'omp');
+    assert.ok(call.argv.includes('--fresh-session'), 'an oversized checkpoint cannot be auto-resumed by the private-directory fallback');
+    assert.ok(!call.argv.includes('-r'), 'fresh recovery never passes the oversized checkpoint to OMP');
+    assert.ok(!call.argv.includes('--resume'));
+    assert.equal(call.argv.at(-1), 'retry');
   });
 
   it('says when the session a Claude Code or Codex turn resumed is gone, so the task starts a new one', async (t) => {
@@ -238,17 +259,35 @@ describe('WorkerExecutor', () => {
       commonjs: true,
       body: '#!/usr/bin/env node\nprocess.stderr.write(\'Error: Session "/tmp/gone.jsonl" not found.\\n\');\nprocess.exit(1);\n',
     });
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }) });
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
     const lost = await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 2 }), prompt: 'p', authority: 'x' }).done;
     assert.equal(lost.sessionLost, true);
     const fresh = await executor.start({ task: task({ runtime: 'omp', native_session: null, turns: 0 }), prompt: 'p', authority: 'x' }).done;
     assert.equal(fresh.sessionLost, undefined, 'only a turn that resumed a session lost it');
   });
 
+  it('starts an OMP retry without a native checkpoint fresh, without resuming or forking', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    await executor.start({ task: task({ runtime: 'omp', turns: 2 }), prompt: 'retry', authority: 'x' }).done;
+    const retry = calls(dir, 'omp')[0].argv;
+    assert.ok(retry.includes('--fresh-session'), 'recovery bypasses OMP directory auto-resume');
+    assert.ok(!retry.includes('-r'), 'recovery does not resume a partial or private transcript');
+    assert.ok(!retry.includes('--fork'), 'recovery does not fork another session');
+
+    const checkpoint = path.join(config.dataDir, 'workers', 't1', '2026-11-30T00-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
+    fs.writeFileSync(checkpoint, '{"type":"session"}\n');
+    await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 2 }), prompt: 'continue', authority: 'x' }).done;
+    const continuation = calls(dir, 'omp')[1].argv;
+    assert.ok(!continuation.includes('--fresh-session'), 'normal continuation keeps its native session');
+    assert.equal(continuation[continuation.indexOf('-r') + 1], checkpoint, 'normal continuation resumes its exact native checkpoint');
+  });
+
   it('starts a task that follows another OMP task from a copy of that task\'s session, resumed by path', async (t) => {
     const { dir, config, task } = setup(t);
     config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }) });
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
     const parentDir = path.join(config.dataDir, 'workers', 't3');
     fs.mkdirSync(parentDir, { recursive: true });
     const parentFile = path.join(parentDir, '2026-11-16T09-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
@@ -264,7 +303,9 @@ describe('WorkerExecutor', () => {
     fs.writeFileSync(parentFile, Buffer.alloc(FORK_MAX_BYTES + 1));
     await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork }).done;
     const resumes = calls(dir, 'omp').map((call) => (call.argv.includes('-r') ? call.argv[call.argv.indexOf('-r') + 1] : null));
-    assert.deepEqual(resumes, [childFile, null, null, null], 'first turn only, and only a session that is there and not too large');
+    assert.deepEqual(resumes, [childFile, childFile, null, null], 'first fork and native continuation resume; missing or oversized checkpoints do not');
+    assert.deepEqual(calls(dir, 'omp').map((call) => call.argv.includes('--fresh-session')), [false, false, true, true],
+      'an unusable fork also bypasses private-directory recovery');
   });
 
   it('starts a task that follows a Claude Code or Codex task from a fork of that task\'s session, unless it is gone or too large', async (t) => {

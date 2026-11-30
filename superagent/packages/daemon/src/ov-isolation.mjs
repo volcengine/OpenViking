@@ -6,6 +6,7 @@ import { linkConfig } from './platform/index.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // OpenViking SuperAgent owns OpenViking for the agents it runs (ov-session-context.mjs,
 // ov-recall.mjs, the Core's openviking_* tools). A runtime's own OpenViking
@@ -161,6 +162,160 @@ function piExtensionPackage(file) {
     directory = path.dirname(directory);
   }
   return null;
+}
+
+// OMP 19.1.1's YAML configuration, ambient extension modules, hooks and
+// installed plugins are enumerated by the installed runtime, not by Pi's
+// compatibility resolver. This probe loads no extension code: it only reports
+// paths that OMP would discover, plus the directory roots that supply their
+// sibling skills/hooks/tools/commands/rules/prompts/MCP files. The daemon then
+// launches with --no-extensions and passes the filtered set back explicitly.
+const OMP_ISOLATION_PROBE = fileURLToPath(new URL('../scripts/omp-isolation-probe.mjs', import.meta.url));
+
+function ompProbeCommand(env) {
+  const binary = env.OMP_BINARY?.trim() || 'omp';
+  const paths = String(env.PATH || '').split(path.delimiter).filter(Boolean);
+  const candidates = path.isAbsolute(binary) || binary.includes(path.sep)
+    ? [path.resolve(binary)] : paths.map((entry) => path.join(entry, binary));
+  for (const candidate of candidates) {
+    try {
+      if (!fs.statSync(candidate).isFile()) continue;
+      const script = fs.readFileSync(candidate, 'utf8');
+      const marker = script.match(/(?:^|\n)#!([^\n]*\bbun\b[^\n]*)/);
+      if (marker) {
+        const [command, ...args] = marker[1].trim().split(/\s+/);
+        return { command, args };
+      }
+      const pkg = path.join(path.dirname(candidate), 'package.json');
+      const root = readJson(pkg);
+      if (root?.name === '@oh-my-pi/pi-coding-agent') {
+        const runtime = path.dirname(candidate);
+        return { command: 'bun', args: [path.join(runtime, 'src', 'cli.ts')] };
+      }
+    } catch { /* Try the next PATH entry. */ }
+  }
+  // OMP is normally a Bun script. Let its shebang choose the interpreter for
+  // other launchers, but fail closed when there is no executable to resolve.
+  return { command: binary, args: [] };
+}
+
+function ompPackageRoot(env) {
+  const { file } = ompResolveBinary(env);
+  let directory = fs.realpathSync(file);
+  try {
+    if (fs.statSync(directory).isDirectory()) return directory;
+  } catch { /* It is a launcher script. */ }
+  directory = path.dirname(directory);
+  while (directory !== path.dirname(directory)) {
+    const manifest = readJson(path.join(directory, 'package.json'));
+    if (manifest?.name === '@oh-my-pi/pi-coding-agent') return directory;
+    directory = path.dirname(directory);
+  }
+  throw new Error(`Cannot locate the OMP 19.1.1 package behind ${file}`);
+}
+
+function ompResolveBinary(env) {
+  const binary = env.OMP_BINARY?.trim() || 'omp';
+  const candidates = path.isAbsolute(binary) || binary.includes(path.sep)
+    ? [path.resolve(binary)]
+    : String(env.PATH || '').split(path.delimiter).filter(Boolean).map((entry) => path.join(entry, binary));
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return { file: candidate };
+    } catch { /* Try the next PATH entry. */ }
+  }
+  throw new Error(`OMP launcher not found: ${binary}`);
+}
+
+export async function ompIsolationArgs(env = process.env, workspace = process.cwd()) {
+  const cwd = path.resolve(workspace);
+  const runtime = ompProbeCommand(env);
+  // The probe imports only OMP's path-only discovery APIs and exits before any
+  // extension module can be evaluated. Run it under Bun, as OMP itself is a Bun
+  // program and its YAML/settings providers use Bun APIs.
+  const { execFileSync } = await import('node:child_process');
+  let result;
+  try {
+    const output = execFileSync(runtime.command, [
+      ...runtime.args, OMP_ISOLATION_PROBE, ompPackageRoot(env), cwd,
+    ], { env, encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    result = JSON.parse(output);
+  } catch (error) {
+    throw new Error(`OMP extension isolation discovery failed: ${error.message}`);
+  }
+  if (!result || !Array.isArray(result.extensions) || !Array.isArray(result.roots)) {
+    throw new Error('OMP extension isolation probe returned an invalid result');
+  }
+  const agentDir = result.agentDir;
+  if (typeof agentDir !== 'string' || !agentDir) throw new Error('OMP extension isolation probe omitted the agent directory');
+  const paths = [];
+  for (const file of result.extensions) {
+    if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('OMP extension isolation probe returned a non-absolute extension path');
+    if (!ompOpenVikingEntry(file, null, { agentDir, cwd })) paths.push(file);
+  }
+  for (const root of result.roots) {
+    const file = typeof root === 'string' ? root : root?.path;
+    if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('OMP extension isolation probe returned a non-absolute root path');
+    if (ompOpenVikingEntry(file, true, { agentDir, cwd })) continue;
+    if (ompRootCanReintroduceOpenViking(file)) {
+      throw new Error(`OMP extension root ${file} mixes OpenViking with other extensions; isolate OpenViking in its own directory before retrying`);
+    }
+    paths.push(file);
+  }
+  return ['-ne', ...uniq(paths).flatMap((entry) => ['--extension', entry])];
+}
+
+function ompOpenVikingEntry(file, root, { agentDir, cwd }) {
+  if (!root) {
+    // OMP native discovery covers .omp and .pi. Use the real agent directory
+    // reported by the probe, and check the nearest package manifest as Pi does
+    // so a generically named entrypoint from an OV package is still removed.
+    return piOpenVikingExtension({ path: file, metadata: { scope: 'user' } }, { agentDir, cwd });
+  }
+  // An installed plugin root can expose OpenViking through its manifest or a
+  // symlink even when its directory basename is neutral.
+  const manifest = readJson(path.join(file, 'package.json'));
+  if (isOpenViking(manifest?.name)) return true;
+  try { if (isOpenViking(path.basename(fs.realpathSync(file)))) return true; } catch { /* Missing roots are skipped by OMP. */ }
+  return false;
+}
+
+function ompRootCanReintroduceOpenViking(root) {
+  // A declared manifest or direct index makes OMP load only that entrypoint;
+  // the one-level child scan runs only when neither exists. Passing such a root
+  // back cannot reintroduce a child the path filter removed.
+  const manifest = readJson(path.join(root, 'package.json'));
+  const declared = manifest?.omp?.extensions ?? manifest?.pi?.extensions;
+  if (Array.isArray(declared) && declared.length) return false;
+  if (fs.existsSync(path.join(root, 'index.ts')) || fs.existsSync(path.join(root, 'index.js'))) return false;
+
+  let entries = [];
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return false; }
+  return entries.some((entry) => {
+    if (entry.name.startsWith('.')) return false;
+    const child = path.join(root, entry.name);
+    try {
+      if (isOpenViking(entry.name) || isOpenViking(path.basename(fs.realpathSync(child)))) return true;
+      if (entry.isDirectory()) {
+        const childManifest = readJson(path.join(child, 'package.json'));
+        if (isOpenViking(childManifest?.name)) return true;
+        const extensions = childManifest?.omp?.extensions ?? childManifest?.pi?.extensions;
+        if (Array.isArray(extensions)) {
+          return extensions.some((entry) => {
+            if (typeof entry !== 'string') return false;
+            const target = path.resolve(child, entry);
+            if (fs.statSync(target).isDirectory()) {
+              const index = ['index.ts', 'index.js'].map((name) => path.join(target, name)).find((name) => fs.existsSync(name));
+              return index ? isOpenViking(`${path.basename(path.dirname(index))}/${path.basename(index)}`) : false;
+            }
+            return isOpenViking(`${path.basename(path.dirname(target))}/${path.basename(target)}`);
+          });
+        }
+        return fs.existsSync(path.join(child, 'index.ts')) || fs.existsSync(path.join(child, 'index.js'));
+      }
+      return entry.name.endsWith('.ts') || entry.name.endsWith('.js');
+    } catch { return true; }
+  });
 }
 
 // OpenCode loads every file plugin in its global config folder whatever its

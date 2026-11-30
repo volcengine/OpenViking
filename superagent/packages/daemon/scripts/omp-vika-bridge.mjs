@@ -6,58 +6,31 @@
 // Pi's MCP registration prefixes tool names with mcp__personal_agent__; this
 // host has no MCP server registration API, so the compatibility launcher adds
 // the prefix before exposing these tools to the model.
-import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inlineImageBlocks } from '../src/inline-images.mjs';
+import { listTools as listCoreTools, callTool as callCoreTool } from '../src/actions/client.mjs';
+import { RouterToolBudget } from '../src/router-tool-budget.mjs';
 
-const AUTHORITY_HEADER = 'x-agent-authority';
-const CLIENT_HEADER = 'x-agent-client';
 const PI_MCP_STATUS = 'personal-agent-mcp';
-const WORKER_CWD = 'the task directory your brief names ("Your directory: …"); your shell and file tools start there';
 
 function endpointFromEnv(env = process.env) {
   const raw = env.PERSONAL_AGENT_MCP_CONFIG;
   if (!raw) throw new Error('PERSONAL_AGENT_MCP_CONFIG missing; tools only exist inside a daemon runtime');
   const cfg = JSON.parse(raw);
   const args = cfg.args || [];
-  const s = args.indexOf('--socket');
-  const a = args.indexOf('--authority');
-  if (s === -1 || a === -1) throw new Error('socket/authority not found in PERSONAL_AGENT_MCP_CONFIG');
-  return { socketPath: args[s + 1], authority: args[a + 1], client: 'mcp', timeoutMs: (cfg.timeout ?? 60) * 1000 };
+  const socketIndex = args.indexOf('--socket');
+  const authorityIndex = args.indexOf('--authority');
+  if (socketIndex === -1 || authorityIndex === -1) throw new Error('socket/authority not found in PERSONAL_AGENT_MCP_CONFIG');
+  const timeout = (cfg.timeout ?? 60) * 1000;
+  return { socketPath: args[socketIndex + 1], authority: args[authorityIndex + 1], client: 'mcp', timeout };
 }
 
-function requestAction(ep, method, route, body = null) {
-  return new Promise((resolve, reject) => {
-    const payload = body === null ? '' : JSON.stringify(body);
-    const req = http.request({
-      socketPath: ep.socketPath, path: route, method,
-      headers: {
-        [AUTHORITY_HEADER]: ep.authority,
-        [CLIENT_HEADER]: ep.client,
-        ...(body === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }),
-      },
-      timeout: ep.timeoutMs,
-    }, (res) => {
-      let out = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => { out += c; });
-      res.on('end', () => {
-        try { resolve(JSON.parse(out)); } catch { reject(new Error(`agent tool endpoint returned HTTP ${res.statusCode}`)); }
-      });
-    });
-    req.on('timeout', () => req.destroy(new Error('agent tool request timed out')));
-    req.once('error', reject);
-    req.end(payload);
-  });
-}
-
-async function listTools(ep) { return (await requestAction(ep, 'GET', '/v1/tools')).tools; }
-async function callTool(ep, tool, input) {
-  const resp = await requestAction(ep, 'POST', '/v1/call', { tool, input });
-  if (!resp.ok) throw new Error(resp.error || 'agent tool failed');
-  return resp.result;
+function listTools(ep) { return listCoreTools(ep, { signal: AbortSignal.timeout(ep.timeout) }); }
+function callTool(ep, tool, input, signal) {
+  const timeout = AbortSignal.timeout(ep.timeout);
+  return callCoreTool(ep, tool, input, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 }
 
 function schemaToZod(z, schema, required = true) {
@@ -75,27 +48,25 @@ function schemaToZod(z, schema, required = true) {
     case 'object': {
       const props = schema.properties || {};
       const req = new Set(schema.required || []);
+      const keys = Object.keys(props);
+      if (!keys.length && schema.additionalProperties !== false) {
+        // OMP validates and strips unknown keys before execute. A closed empty
+        // object would erase schedules, cards and delivery inputs here.
+        node = z.record(z.string(), z.any());
+        break;
+      }
       const shape = {};
       for (const [k, v] of Object.entries(props)) shape[k] = schemaToZod(z, v, req.has(k));
       node = z.object(shape);
+      // JSON Schema allows undeclared keys unless additionalProperties is
+      // false. OMP's default object validator strips them, so preserve the
+      // Core schema's free-form extension fields explicitly.
+      if (schema.additionalProperties === true) node = node.passthrough();
       break;
     }
     default: node = z.any();
   }
   return wrap(node);
-}
-
-function makeBudget(limit) {
-  let used = 0;
-  return {
-    reset: () => { used = 0; },
-    check: (name) => {
-      const isWork = name === 'bash' || name === 'powershell' || name === 'read' || name === 'edit' || name === 'write' || name === 'grep' || name === 'find' || name === 'ls' || name === 'eval';
-      if (!isWork) return null;
-      used += 1;
-      return used > limit ? `Your own work-tool budget for this run (${limit}) is spent; hand the rest to a task (task_create).` : null;
-    },
-  };
 }
 
 export default async function vikaBridge(pi) {
@@ -140,8 +111,8 @@ export default async function vikaBridge(pi) {
         description: tool.description,
         loadMode: 'essential',
         parameters: schemaToZod(pi.zod, tool.inputSchema || { type: 'object' }),
-        async execute(_id, params) {
-          const result = await callTool(ep, tool.name, params);
+        async execute(_id, params, signal) {
+          const result = await callTool(ep, tool.name, params, signal);
           const text = typeof result?.text === 'string' ? result.text : JSON.stringify(result?.data ?? result ?? {}, null, 2);
           const images = await inlineImageBlocks(result?.media);
           return { content: [{ type: 'text', text }, ...images], details: { data: result?.data ?? null } };
@@ -156,15 +127,18 @@ export default async function vikaBridge(pi) {
   const total = requiredNames.length;
   pi.logger?.info?.(`vika-bridge: ${registered}/${total} tools (${isWorker ? 'worker' : 'router'}) from ${ep.socketPath}`);
 
+  // OMP's extension model query resolves selectors to real Model objects.
+  // Each handler receives the session context it needs as its fifth argument.
+
   // Model and effort changes stay on the daemon's Core tools, as on Pi.
   if (!isWorker) {
     try {
       pi.registerTool({
         name: 'vika_set_thinking', label: '调整思考档位', loadMode: 'essential',
-        description: 'Adjust reasoning effort: off, low, medium or high. Prefer low or off for simple questions; use high for analysis and planning. Return to the previous level after the task.',
-        parameters: pi.zod.object({ level: pi.zod.enum(['off', 'low', 'medium', 'high']) }),
-        async execute(_id, params) {
-          await pi.setThinkingLevel(params.level);
+        description: 'Adjust reasoning effort: off, minimal, low, medium, high, xhigh or max. Prefer low or off for simple questions; use high for analysis and planning. Return to the previous level after the task.',
+        parameters: pi.zod.object({ level: pi.zod.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']) }),
+        async execute(_id, params, _signal, _onUpdate, ctx) {
+          pi.setThinkingLevel(params.level);
           return { content: [{ type: 'text', text: `思考档位已切换为 ${params.level}` }] };
         },
       });
@@ -172,10 +146,13 @@ export default async function vikaBridge(pi) {
     try {
       pi.registerTool({
         name: 'vika_switch_model', label: '切换模型', loadMode: 'essential',
-        description: 'Switch the current session model: stepfun/step-3.7-flash for lightweight work, stepfun/step-5-preview for deeper reasoning. Use task_create for large multi-step work.',
-        parameters: pi.zod.object({ model: pi.zod.enum(['stepfun/step-3.7-flash', 'stepfun/step-5-preview']) }),
-        async execute(_id, params) {
-          await pi.setModel(params.model);
+        description: 'Switch the current session model: stepfun/step-3.7-flash for lightweight work, stepfun/step-5 for deeper reasoning. Use task_create for large multi-step work.',
+        parameters: pi.zod.object({ model: pi.zod.enum(['stepfun/step-3.7-flash', 'stepfun/step-5']) }),
+        async execute(_id, params, _signal, _onUpdate, ctx) {
+          const model = ctx?.models?.resolve(params.model);
+          if (!model) throw new Error(`OMP 找不到模型 ${params.model}`);
+          const changed = await pi.setModel(model);
+          if (!changed) throw new Error(`OMP 拒绝切换到 ${params.model}`);
           return { content: [{ type: 'text', text: `模型已切换为 ${params.model}` }] };
         },
       });
@@ -190,7 +167,7 @@ export default async function vikaBridge(pi) {
   const shellTool = (name) => name === 'bash' || name === 'powershell';
   if (shellLimit > 0 && !isWorker) {
     // A workers router has a capped shell, cannot sleep, and has a work budget.
-    const budget = makeBudget(Number.isFinite(workBudget) ? workBudget : Infinity);
+    const budget = new RouterToolBudget(Number.isFinite(workBudget) ? workBudget : Infinity);
     pi.on('agent_start', () => budget.reset());
     pi.on('tool_call', (event) => {
       const reason = budget.check(event.toolName);
@@ -225,8 +202,9 @@ export default async function vikaBridge(pi) {
     return undefined;
   });
 
-  // A worker keeps accepting task inputs until no new input remains, with the
-  // same stable cwd marker used for copied Pi sessions.
+  // A worker keeps accepting task inputs until no new input remains. OMP 19.1.1
+  // has no before_agent_start.systemPromptOptions, so there is no Pi-style cwd
+  // override to apply here.
   if (isWorker) {
     const pull = async () => {
       let r;
@@ -244,10 +222,6 @@ export default async function vikaBridge(pi) {
     pi.on('turn_end', async () => {
       const ctxText = await pull();
       if (ctxText) { try { pi.sendUserMessage(ctxText); } catch { /* Non-blocking wake-up. */ } }
-    });
-    // Keep copied sessions' cwd stable for provider prefix caching.
-    pi.on('before_agent_start', (event) => {
-      try { if (event?.systemPromptOptions) event.systemPromptOptions.cwd = WORKER_CWD; } catch { /* OMP 事件形状差异则跳过 */ }
     });
   }
 

@@ -48,14 +48,14 @@ describe('OMP runtime metadata', () => {
   });
 
   it('keeps model and effort settings separate from Pi and persists them under OMP', () => {
-    const settings = { pi_model: 'pi/model', pi_effort: 'low', omp_model: 'stepfun/step-5-preview', omp_effort: 'high' };
+    const settings = { pi_model: 'pi/model', pi_effort: 'low', omp_model: 'stepfun/step-5', omp_effort: 'high' };
     const store = {
       getCognitionState: () => null,
       getSetting: (key) => settings[key] ?? null,
       setSetting: (key, value) => { settings[key] = value; },
     };
     const agent = new OmpAgent({ ...baseConfig, piModel: 'pi/model', piEffort: 'low', ompModel: '', ompEffort: 'medium' }, store, null);
-    assert.equal(agent.model, 'stepfun/step-5-preview');
+    assert.equal(agent.model, 'stepfun/step-5');
     assert.equal(agent.effort, 'high');
     agent.setModel('stepfun/step-3.7-flash');
     agent.setEffort('max');
@@ -63,6 +63,134 @@ describe('OMP runtime metadata', () => {
       pi_model: 'pi/model', pi_effort: 'low',
       omp_model: 'stepfun/step-3.7-flash', omp_effort: 'max',
     });
+  });
+
+  it('refreshes model_changed without a model field and persists OMP live state', async () => {
+    const settings = { pi_model: 'pi/original', pi_effort: 'low', omp_model: 'stepfun/step-3.7-flash', omp_effort: 'high' };
+    const persisted = [];
+    const store = {
+      getCognitionState: () => null,
+      getSetting: (key) => settings[key] ?? null,
+      setSetting: (key, value) => { settings[key] = value; },
+      setRuntimeSettings: (runtime, next) => {
+        persisted.push({ runtime, ...next });
+        settings[`${runtime}_model`] = next.model;
+        if (next.effort !== undefined) settings[`${runtime}_effort`] = next.effort;
+      },
+    };
+    const agent = new OmpAgent(baseConfig, store, null);
+    agent.setModel('stepfun/step-3.7-flash');
+    agent.setEffort('high');
+    agent.connected = true;
+    const calls = [];
+    agent._rpc = async (request) => {
+      calls.push(request);
+      return { data: { model: { provider: 'stepfun', id: 'step-5' }, thinkingLevel: 'max' } };
+    };
+    agent._handleLine(JSON.stringify({ type: 'model_changed' }));
+    await agent._stateRefresh;
+    assert.deepEqual(calls, [{ type: 'get_state' }]);
+    assert.equal(agent.model, 'stepfun/step-5');
+    assert.equal(agent.effort, 'max');
+    assert.equal(agent.appliedModel, 'stepfun/step-5');
+    assert.equal(agent.appliedEffort, 'max');
+    assert.deepEqual(persisted, [{ runtime: 'omp', model: 'stepfun/step-5', effort: 'max' }]);
+    assert.deepEqual(settings, {
+      pi_model: 'pi/original', pi_effort: 'low',
+      omp_model: 'stepfun/step-5', omp_effort: 'max',
+    });
+  });
+
+  it('persists a changed valid OMP thinking level once', () => {
+    const settings = { pi_model: 'pi/original', pi_effort: 'low', omp_model: 'stepfun/step-3.7-flash', omp_effort: 'high' };
+    const persisted = [];
+    const store = {
+      getCognitionState: () => null,
+      getSetting: (key) => settings[key] ?? null,
+      setSetting: (key, value) => { settings[key] = value; },
+      setRuntimeSettings: (runtime, next) => {
+        persisted.push({ runtime, ...next });
+        if (next.effort !== undefined) settings[`${runtime}_effort`] = next.effort;
+      },
+    };
+    const agent = new OmpAgent(baseConfig, store, null);
+    agent.appliedModel = agent.model;
+    agent._handleLine(JSON.stringify({ type: 'thinking_level_changed', thinkingLevel: 'xhigh' }));
+    agent._handleLine(JSON.stringify({ type: 'thinking_level_changed', thinkingLevel: 'xhigh' }));
+    agent._handleLine(JSON.stringify({ type: 'thinking_level_changed', thinkingLevel: 'invalid' }));
+    assert.equal(agent.effort, 'xhigh');
+    assert.equal(agent.appliedEffort, 'xhigh');
+    assert.deepEqual(persisted, [{ runtime: 'omp', effort: 'xhigh' }]);
+    assert.deepEqual(settings, {
+      pi_model: 'pi/original', pi_effort: 'low',
+      omp_model: 'stepfun/step-3.7-flash', omp_effort: 'xhigh',
+    });
+  });
+
+  it('does not refresh or persist Pi model_changed frames', async () => {
+    const persisted = [];
+    const store = {
+      getCognitionState: () => null,
+      getSetting: () => null,
+      setRuntimeSettings: (runtime, next) => persisted.push({ runtime, ...next }),
+    };
+    const agent = new PiAgent(baseConfig, store, null, { model: 'openai/gpt-4o' });
+    agent.model = 'anthropic/claude-sonnet';
+    agent.connected = true;
+    agent.appliedModel = 'openai/gpt-4o';
+    agent.appliedEffort = agent.effort;
+    const calls = [];
+    agent._rpc = async (request) => { calls.push(request); return {}; };
+    agent._refreshOmpState = () => { throw new Error('OMP refresh invoked for Pi'); };
+    agent._handleLine(JSON.stringify({ type: 'model_changed' }));
+    agent._applySettings();
+    await agent.settingsUpdate;
+    assert.deepEqual(calls, [
+      { type: 'set_model', provider: 'anthropic', modelId: 'claude-sonnet' },
+      { type: 'set_thinking_level', level: 'medium' },
+    ]);
+    assert.deepEqual(persisted, []);
+    assert.equal(agent.appliedModel, 'anthropic/claude-sonnet');
+    assert.equal(agent.effort, 'medium');
+    assert.equal(agent.appliedEffort, 'medium');
+  });
+
+  it('contains a failed OMP state refresh and recovers on the next frame', async () => {
+    const settings = { omp_model: 'stepfun/step-3.7-flash', omp_effort: 'high' };
+    const persisted = [];
+    const warnings = [];
+    const store = {
+      getCognitionState: () => null,
+      getSetting: (key) => settings[key] ?? null,
+      setSetting: (key, value) => { settings[key] = value; },
+      setRuntimeSettings: (runtime, next) => {
+        persisted.push({ runtime, ...next });
+        if (next.model !== undefined) settings[`${runtime}_model`] = next.model;
+        if (next.effort !== undefined) settings[`${runtime}_effort`] = next.effort;
+      },
+    };
+    const agent = new OmpAgent(baseConfig, store, {
+      warn: (event, detail) => warnings.push({ event, ...detail }),
+    });
+    agent.connected = true;
+    agent.appliedModel = agent.model;
+    agent.appliedEffort = agent.effort;
+    const before = { model: agent.model, effort: agent.effort, appliedModel: agent.appliedModel, appliedEffort: agent.appliedEffort };
+    agent._rpc = async () => { throw new Error('get_state unavailable'); };
+    agent._handleLine(JSON.stringify({ type: 'model_changed' }));
+    await agent._stateRefresh;
+    assert.deepEqual({ model: agent.model, effort: agent.effort, appliedModel: agent.appliedModel, appliedEffort: agent.appliedEffort }, before);
+    assert.deepEqual(settings, { omp_model: 'stepfun/step-3.7-flash', omp_effort: 'high' });
+    assert.deepEqual(persisted, []);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].event, 'omp_state_sync_failed');
+    assert.match(warnings[0].error, /get_state unavailable/);
+    agent._rpc = async () => ({ data: { model: { provider: 'stepfun', id: 'step-5' }, thinkingLevel: 'low' } });
+    agent._handleLine(JSON.stringify({ type: 'model_changed' }));
+    await agent._stateRefresh;
+    assert.equal(agent.model, 'stepfun/step-5');
+    assert.equal(agent.effort, 'low');
+    assert.deepEqual(persisted, [{ runtime: 'omp', model: 'stepfun/step-5', effort: 'low' }]);
   });
 
   it('records activity under OMP identity and keeps Pi on its own prefix', () => {
@@ -84,9 +212,9 @@ describe('OMP runtime metadata', () => {
     const agent = new OmpAgent({
       ...baseConfig,
       piModel: 'pi/model', piEffort: 'low',
-      ompModel: 'stepfun/step-5-preview', ompEffort: 'high',
+      ompModel: 'stepfun/step-5', ompEffort: 'high',
     }, store, null);
-    assert.equal(agent.model, 'stepfun/step-5-preview');
+    assert.equal(agent.model, 'stepfun/step-5');
     assert.equal(agent.effort, 'high');
   });
 });

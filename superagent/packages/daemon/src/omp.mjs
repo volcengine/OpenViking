@@ -6,8 +6,9 @@
 // owns OMP's identity and checks the version and CLI flags it was verified with.
 
 import { fileURLToPath } from 'node:url';
-import { PiAgent } from './pi.mjs';
+import { formatPiModelId, PiAgent, PI_EFFORTS } from './pi.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
+import { ompIsolationArgs } from './ov-isolation.mjs';
 
 // The installed OMP version this integration was verified against. Updating
 // OMP is a reviewed change: re-run the dialect probes (ready/negotiate_protocol
@@ -24,9 +25,9 @@ export function normalizeOmpVersion(value) {
 // compatible launcher without moving the rest of the integration.
 export const OMP_LAUNCHER = fileURLToPath(new URL('../scripts/omp-launch', import.meta.url));
 export const OMP_BRIDGE = fileURLToPath(new URL('../scripts/omp-vika-bridge.mjs', import.meta.url));
-// Pi's extension resolver discovers Pi-specific packages and paths. OMP loads
-// only the explicit Core bridge; the launcher maps -ne to --no-extensions.
-export const OMP_ISOLATION_ARGS = Object.freeze(['-ne']);
+// ompIsolationArgs resolves the owner's enabled OMP extensions and returns
+// them as explicit paths alongside -ne, which the launcher maps to
+// --no-extensions. Only OpenViking entries are removed.
 
 const OMP_RUNTIME = getRuntimeDefinition('omp');
 
@@ -40,9 +41,10 @@ export class OmpAgent extends PiAgent {
       effortSettingKey: `${OMP_RUNTIME.id}_effort`,
       modelConfigKey: 'ompModel',
       effortConfigKey: 'ompEffort',
-      // Pi's short -ne is not an OMP flag. The shim maps its --no-extensions
-      // to OMP's own discovery switch and retains the explicit Core bridge.
-      isolationArgs: async () => OMP_ISOLATION_ARGS,
+      // Pi's short -ne is not an OMP flag. The shim maps it to OMP's own
+      // discovery switch; ompIsolationArgs retains non-OpenViking extensions
+      // as explicit paths and PiAgent adds the Core bridge separately.
+      isolationArgs: ompIsolationArgs,
       // OMP's bash tool is available on POSIX, where this launcher runs; Pi's
       // Windows powershell selection does not apply to it.
       toolArgs: () => [],
@@ -50,6 +52,58 @@ export class OmpAgent extends PiAgent {
     // Cognition and activity metadata use OMP's id, not the parent Pi id.
     this.runtime = OMP_RUNTIME.id;
     this.capabilities = OMP_RUNTIME.capabilities;
+    // Extension tools can change the live OMP session without going through
+    // AgentRuntime. Query the runtime's own state on model_changed; the event
+    // itself has no model field in OMP 19.1.1.
+    this._stateRefresh = Promise.resolve();
+    this._refreshOmpState = this._refreshOmpState.bind(this);
+  }
+
+  _refreshOmpState() {
+    if (this.stopping || !this.connected) return;
+    this._stateRefresh = this._stateRefresh.then(async () => {
+      if (this.stopping || !this.connected) return;
+      try {
+        const state = await this._rpc({ type: 'get_state' });
+        const model = formatPiModelId(state?.data?.model);
+        const effort = state?.data?.thinkingLevel;
+        const next = {
+          ...(model ? { model } : {}),
+          ...(PI_EFFORTS.includes(effort) ? { effort } : {}),
+        };
+        if (!Object.keys(next).length) return;
+        if (next.model) this.model = next.model;
+        if (next.effort) this.effort = next.effort;
+        this.appliedModel = this.model;
+        this.appliedEffort = this.effort;
+        this.store.setRuntimeSettings?.(this.runtime, next);
+      } catch (error) {
+        this.logger?.warn?.('omp_state_sync_failed', { error: error?.message });
+      }
+    });
+    return this._stateRefresh;
+  }
+
+  async listModels() {
+    const models = await super.listModels();
+    if (models.length || !this.connected) return models;
+    // Model discovery can finish after the initial default-model query. Ask
+    // again only on this refresh path, so an empty first result is not cached.
+    try {
+      const state = await this._rpc({ type: 'get_state' });
+      const model = formatPiModelId(state?.data?.model);
+      const effort = state?.data?.thinkingLevel;
+      if (model) this.resolvedModel = model;
+      if (PI_EFFORTS.includes(effort)) this.effort = effort;
+      const response = await this._rpc({ type: 'get_available_models' });
+      const available = response?.data?.models;
+      return Array.isArray(available) ? available.map((entry) => ({
+        id: formatPiModelId(entry),
+        efforts: entry?.reasoning ? [...PI_EFFORTS] : ['off'],
+      })).filter((entry) => entry.id) : [];
+    } catch {
+      return [];
+    }
   }
 
   // Preflight compares against the tested release. Bump OMP_VERSION only after

@@ -19,7 +19,7 @@ test('OMP: an exact supported version and a non-empty model catalogue make it av
     execFileImpl: async (command, args, options) => {
       calls.push([command, args]);
       if (args[0] === '--version') return { stdout: 'omp/19.1.1\n' };
-      if (args[0] === 'models') return { stdout: '{"models":[{"selector":"stepfun/step-5-preview","kind":"chat"}]}\n' };
+      if (args[0] === 'models') return { stdout: '{"models":[{"selector":"stepfun/step-5","kind":"chat"}]}\n' };
       return { stdout: '' };
     },
   })).find(({ id }) => id === 'omp');
@@ -27,7 +27,7 @@ test('OMP: an exact supported version and a non-empty model catalogue make it av
   assert.equal(runtime.available, true);
   assert.equal(runtime.bin, '/opt/omp/bin/omp-launch');
   assert.equal(runtime.binEnv, 'OMP_BIN');
-  assert.match(runtime.note, /stepfun\/step-5-preview/);
+  assert.match(runtime.note, /stepfun\/step-5/);
   assert.deepEqual(calls.filter(([, args]) => ['--version', 'models'].includes(args[0])), [
     ['/opt/omp/bin/omp-launch', ['--version']],
     ['/opt/omp/bin/omp-launch', ['models', '--json']],
@@ -42,7 +42,7 @@ test('OMP: setup probes see the same OMP_BINARY override as the daemon', async (
     execFileImpl: async (command, args, options) => {
       if (command === '/opt/omp/bin/omp-launch') calls.push({ args, env: options.env });
       if (args[0] === '--version') return { stdout: 'omp/19.1.1\n' };
-      if (args[0] === 'models') return { stdout: '{"models":[{"selector":"stepfun/step-5-preview","kind":"chat"}]}\n' };
+      if (args[0] === 'models') return { stdout: '{"models":[{"selector":"stepfun/step-5","kind":"chat"}]}\n' };
       return { stdout: args.includes('-e') ? '[]' : '' };
     },
   })).find(({ id }) => id === 'omp');

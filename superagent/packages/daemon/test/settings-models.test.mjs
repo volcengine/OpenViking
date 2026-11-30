@@ -15,7 +15,7 @@ describe('OMP settings model catalogue', () => {
       const bin = path.join(root, 'omp-launch');
       fs.writeFileSync(bin, `#!/bin/sh
 if [ "$1" = "models" ] && [ "$2" = "--json" ]; then
-  printf '%s\\n' '{"models":[{"provider":"stepfun","kind":"chat","id":"step-5-preview","selector":"stepfun/step-5-preview","thinking":["low","medium","high"]},{"provider":"stepfun","kind":"chat","id":"step-3.7-flash","selector":"stepfun/step-3.7-flash","thinking":[]}]}'
+  printf '%s\\n' '{"models":[{"provider":"stepfun","kind":"chat","id":"step-5","selector":"stepfun/step-5","thinking":["low","medium","high"]},{"provider":"stepfun","kind":"chat","id":"step-3.7-flash","selector":"stepfun/step-3.7-flash","thinking":[]}]}'
 fi
 `, { mode: 0o755 });
       const result = await settingsModels(
@@ -24,7 +24,7 @@ fi
         { ompBin: bin },
       );
       assert.deepEqual(result.catalogs.omp.map(({ id }) => id), [
-        'stepfun/step-5-preview', 'stepfun/step-3.7-flash',
+        'stepfun/step-5', 'stepfun/step-3.7-flash',
       ]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

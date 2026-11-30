@@ -6,7 +6,7 @@ OMP (`oh-my-pi`) runs as a first-class runtime alongside Pi. The daemon still ow
 
 - OMP **19.1.1** on `PATH`. This integration checks the exact version at startup.
 - POSIX shell and Python 3 on macOS, Linux or WSL2. The launcher uses `flock`; native Windows is not supported by this adapter.
-- An authenticated OMP provider. Run `omp` and `/login`, or configure the provider in `~/.omp/agent/models.json`.
+- An authenticated OMP provider. Run `omp` and `/login`, or configure the provider in `~/.omp/agent/models.yml`.
 
 OMP's configuration and sessions default to `~/.omp/agent`. `PI_CODING_AGENT_DIR` overrides that directory, matching OMP's own environment variable.
 
@@ -22,7 +22,7 @@ Environment overrides:
 |---|---|
 | `OMP_BIN` | Absolute path or command name of a compatible launcher. The default is the bundled `packages/daemon/scripts/omp-launch`. |
 | `OMP_BINARY` | The real OMP executable invoked by the bundled shim. Default: `omp`. |
-| `OV_SUPERAGENT_OMP_MODEL` | Initial OMP model, for example `stepfun/step-5-preview`. |
+| `OV_SUPERAGENT_OMP_MODEL` | Initial OMP model, for example `stepfun/step-5`. |
 | `OV_SUPERAGENT_OMP_EFFORT` | Initial OMP effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. |
 
 An explicit `OMP_BIN` is authoritative. It must accept the Pi-compatible launcher interface, including `--version`, `models --json`, `--mode rpc`, `--mode json`, `--extension`, `--session-dir`, `--thinking`, `-ne` and `-r <session-path>`.
@@ -31,9 +31,17 @@ An explicit `OMP_BIN` is authoritative. It must accept the Pi-compatible launche
 
 OMP reports its own session id in its first session frame. The worker records that id instead of the daemon task uuid, and later rounds resolve the matching file under `<dataDir>/workers/<task-id>/`. A follow-up task starts from a copy of the parent OMP session and resumes it with `-r <path>`; a missing or larger-than-4-MiB parent starts without that history. A reported missing session moves the task to a fresh session rather than failing it.
 
+The bundled shim tracks successful OMP checkpoints in a registry within the private worker directory. Shared `pi-sessions` are never scanned for implicit resume. Failed or interrupted turns clear the registry, so a retry passes `--fresh-session` and starts a new session without `-r`. Native checkpoints and existing fork copies larger than 4 MiB follow the same fresh-start path. The size limit applies to both automatic shim resume and explicit worker resume.
+
+The shim waits up to 10 seconds for OMP's RPC protocol negotiation. A slower or unresponsive startup falls back to protocol v1; prompt forwarding is never blocked by negotiation. Its diagnostic log is created and appended with mode `0600`, and excludes command arguments, prompts and upstream error bodies.
+
 OMP transcripts use the Pi JSONL reader. Handover therefore includes the worker's inputs, replies and tool-call summaries when a task changes runtime.
 
 Worker shell commands receive a 300-second default timeout and a 3600-second maximum, enforced by the OMP extension and stated in worker policy. A workers router retains its shorter scheduler cap.
+
+## Extension isolation
+
+OMP workers pass `-ne` and a path-only discovery probe before extension loading. The probe uses OMP 19.1.1's settings, path-discovery and package-root APIs without importing or evaluating extensions. It preserves configured extensions, ambient user/project extensions and installed plugins while filtering OpenViking-owned extension/plugin names from the OMP tree. The daemon's own bridge and Pi compatibility extension remain explicit `--extension` arguments. Discovery failures stop the launch rather than silently running with every owner extension disabled.
 
 ## Version compatibility
 
@@ -45,9 +53,12 @@ From `packages/daemon`, with the release Node:
 
 ```sh
 node --test test/omp.test.mjs test/omp-bridge.test.mjs \
-  test/settings-models.test.mjs test/worker-executor.test.mjs \
-  test/worker-handover.test.mjs test/pi.test.mjs
+  test/omp-shim-session.test.mjs test/omp-isolation.test.mjs \
+  test/runtime-availability.test.mjs test/settings-models.test.mjs \
+  test/worker-executor.test.mjs test/worker-handover.test.mjs test/pi.test.mjs
 ```
+
+`omp-isolation.test.mjs` exercises the installed OMP 19.1.1 and Bun with isolated temporary configuration. It sends no prompts and calls no model APIs; it skips only when that runtime is not installed. Availability probes run asynchronously: the daemon refreshes them in the background, commands read the last completed result, and shutdown cancels an unfinished probe. Successful probes are cached for 30 seconds and failed probes retry after one second.
 
 The CLI detection cases run with:
 

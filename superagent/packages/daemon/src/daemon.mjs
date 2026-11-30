@@ -13,7 +13,7 @@ import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
-import { runtimeAvailability } from './runtime-availability.mjs';
+import { runtimeAvailability, runtimeAvailabilitySnapshot } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
@@ -664,16 +664,25 @@ export class PersonalAgentDaemon {
   }
 
   // Whether each runtime in the catalogue can start here
-  // (runtime-availability.mjs), asked by /runtime and by the settings card. Kept
-  // for a moment like the model catalogues: a drop-down that re-probes every
-  // draw would still be right, but a runtime installed a second ago should
-  // show up on the next command rather than never.
+  // (runtime-availability.mjs), asked by /runtime and by the settings card.
+  // Probing OMP starts its CLI and takes seconds. Do it in the background;
+  // commands use the last completed answer and never wait on a launcher.
+  // The probe cache refreshes completed results after its own TTL.
   runtimesAvailableHere() {
     const now = Date.now();
-    if (!this._runtimesHere || now - this._runtimesHere.at > 30_000) {
-      this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
+    const current = this._runtimesHere;
+    if (!current || (current.ready && now - current.at >= 30_000)) {
+      const request = { at: now, value: current?.value ?? null, ready: false, controller: new AbortController() };
+      this._runtimesHere = request;
+      const finish = (value, error = null) => {
+        if (this._runtimesHere !== request || this.shuttingDown) return;
+        if (error) this.logger.warn('runtime_availability_failed', { error: safeError(error) });
+        this._runtimesHere = { ...request, value, ready: true, controller: null };
+      };
+      void runtimeAvailability(this.config, { signal: request.controller.signal })
+        .then((value) => finish(value), (error) => finish(request.value, error));
     }
-    return this._runtimesHere.value;
+    return this._runtimesHere.value ?? runtimeAvailabilitySnapshot(this.config);
   }
 
   // A choice on the Runtime and model card, made in the direct chat it was
@@ -778,6 +787,8 @@ export class PersonalAgentDaemon {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
     this.ready = false;
+    this._runtimesHere?.controller?.abort();
+    this._runtimesHere = null;
     this.shutdownPromise = (async () => {
       this.logger.info('daemon_stopping', { reason });
       this.recordSystemActivity('system.stopping', {
