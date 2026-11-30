@@ -117,7 +117,15 @@ Connector requires an exact `to` target and does not support `wait=true`. A `tos
 
 ### Incremental Updates for Resources
 
-Resource incremental updates are implemented via the **Watch Task** mechanism:
+#### Re-import a local directory
+
+Pass the `root_uri` from the initial import as `--to` when you re-import a local directory.
+
+```bash
+ov add-resource ./handbook --to viking://resources/handbook --wait
+```
+
+OpenViking uploads and parses the directory again, then reuses semantic artifacts and vectors for unchanged content. Old files or subdirectories absent from the new parsed output may be removed from the target. With automatic naming, a name collision can create a separate resource with a suffix such as `_1`.
 
 #### Watch Task Creation
 - Set `watch_interval > 0` (in minutes) when calling `add_resource` with a re-readable source, such as a URL, sitemap, or RSS feed, to create a watch task

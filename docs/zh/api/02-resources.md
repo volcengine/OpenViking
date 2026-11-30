@@ -117,7 +117,15 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 
 ### 资源的增量更新
 
-资源增量更新通过**监控任务 (Watch Task)** 机制实现：
+#### 重新导入本地目录
+
+重新导入本地目录时，将首次导入返回的 `root_uri` 用作 `--to`。
+
+```bash
+ov add-resource ./handbook --to viking://resources/handbook --wait
+```
+
+OpenViking 会重新上传和解析目录，然后复用未变化内容的语义产物和向量。本次解析未生成的旧文件或子目录可能会从目标中移除。使用自动命名时，同名冲突可能创建带 `_1` 等后缀的新资源。
 
 #### 监控任务创建
 - 调用 `add_resource` 时，为 URL、sitemap、RSS 等可重新读取的来源设置 `watch_interval > 0`（单位：分钟），即可创建监控任务
