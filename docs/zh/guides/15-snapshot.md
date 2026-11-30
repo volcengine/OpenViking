@@ -92,8 +92,15 @@ memory 仅协调同一个客户端内的操作。租约有效期间，共享同�
 | `git.author_name` | `viking-bot` | 调用方未传 `author_name` 时使用的默认提交者名字 |
 | `git.author_email` | `bot@viking.local` | 默认提交者邮箱 |
 | `git.local.base_dir` | `""` | Git 对象/引用的存放目录。**留空时默认使用 `{storage.workspace}/.ovgit`** |
+| `git.snapshot.gc.enabled` | `true` | 删除快照后在后台回收对象。使用 S3 时，存储桶须从未启用版本控制。只有 `GetBucketVersioning` 确认版本控制从未启用时才会物理回收。查询失败时可查看告警日志，恢复访问后重启实例以重新探测。 |
+| `git.snapshot.gc.grace_seconds` | `3600` | 物理回收的宽限期（秒），最小值为 600。 |
+| `git.snapshot.gc.scheduler` | `local` | 同一账号的两轮扫描间隔至少一小时，从前一轮结束计时。`local` 在实例内合并删除；多实例共享对象库时可选 `expiry`，各实例须使用一致的 GC 宽限期、同步的系统时钟，以及相同的 expiry 命名空间和共享缓存，并运行 publisher 和 queue worker。 |
 | `git.snapshot.log.provider` | `sqlite` | `snapshot/log?paths=...` 的路径历史索引 provider：`sqlite`、`mysql`、`postgres` 或 `none` |
 | `git.snapshot.log.sqlite.path` | `{storage.workspace}/_system/snapshot/log/snapshot_log.db` | 可选 SQLite 数据库绝对路径。留空时每个 workspace 使用自己的索引库 |
+
+多实例部署应在所有 expiry publisher 和 queue worker 升级后，再启用 `git.snapshot.gc.scheduler = "expiry"`。旧 publisher 会清理无法识别的任务类型。
+
+写入节点复用超过 300 秒的旧对象时会刷新其修改时间，使配置滚动更新期间采用最短宽限期的其他节点也能安全回收。已开启版本控制的 S3 存储桶在刷新旧对象时可能产生新版本，即使本节点已停用物理回收。
 
 > 通常把 `git.local.base_dir` 留空即可，让快照数据自动落在工作区下的 `.ovgit` 目录，便于和资源数据一起备份与迁移。
 
@@ -173,17 +180,27 @@ provider 取值：
 | `postgres` | 多实例部署。先建表，再配置 `git.snapshot.log.postgres.dsn_env` |
 | `none` | 关闭索引，保留原有历史扫描逻辑 |
 
-MySQL 部署时，由具备 DDL 权限的部署角色一次性建表：
+首次部署 MySQL，或从只有 `snapshot_log` 表且该表已含 `service_name` 列的版本升级时，请先用迁移账号执行建表脚本，再启动新版服务实例。升级时，脚本会新增 `snapshot_commit` 和 `snapshot_log_generation` 两张表，并在已有的 `snapshot_log` 表上补建 `idx_snapshot_log_commit` 索引。
 
 ```bash
-mysql "$OPENVIKING_SNAPSHOT_LOG_ADMIN_DSN" \
-  < openviking/service/sql/snapshot_log_mysql_init.sql
+mysql -h HOST -u MIGRATION_USER -p openviking < openviking/service/sql/snapshot_log_mysql_init.sql
+```
+
+接着，用具备授权权限的账号为运行账号授予以下表级权限。请将示例中的数据库名以及运行账号的 MySQL 用户名和主机名替换为实际值。
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_log TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_commit TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE ON openviking.snapshot_log_generation TO 'runtime_user'@'app_host';
+```
+
+将 `git.snapshot.log.mysql.dsn_env` 指定的环境变量设为运行账号的 DSN，然后启动服务或滚动升级。服务启动时会检查这三张表。任一表不可读，该实例就会停用索引，按路径查询历史时回退到 Git 扫描，最多检查 1,000 个候选提交。
+
+```bash
 export OPENVIKING_SNAPSHOT_LOG_DSN='mysql://user:password@host:3306/openviking'
 ```
 
-运行时不会创建或迁移 MySQL 表。运行账号只需要 `snapshot_log` 的 `SELECT`、`INSERT`
-权限，DDL 和 DML 权限可以分离。每行都带顶层 `service_name`，唯一键和全部索引都以它为
-前缀，因此多个 OV 部署可以共用同一个数据库而不串扰；每个部署使用独立库也仍然可行。
+索引数据按顶层 `service_name` 隔离，多个部署可以共用同一个数据库。
 
 PostgreSQL（14+）部署时，由管理员或 migration role 一次性建表：
 
@@ -211,9 +228,9 @@ export OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN='postgresql://user:password@host:543
 }
 ```
 
-运行时不会创建或迁移 PostgreSQL 表。运行账号只需 `snapshot_log` 的
-`SELECT`、`INSERT` 权限，以及 identity sequence 的 `USAGE` 权限。
-部署前使用提供的 DDL 建表。
+运行时不会创建或迁移 PostgreSQL 表。运行账号需要 `snapshot_log` 和 `snapshot_commit` 的
+`SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限，`snapshot_log` 的 identity sequence 的 `USAGE` 权限，
+以及 `snapshot_log_generation` 的 `SELECT`、`INSERT`、`UPDATE` 权限。升级时请重新执行建表脚本。
 记录、索引和追加锁都按顶层 `service_name` 隔离，多个部署可以共用数据库或 schema。
 同一部署的副本使用相同名称，不同部署使用不同名称。
 `service_name` 允许 1–64 个 ASCII 字母、数字、`.`、`_` 或 `-`；`account` 上限为 64 字节。

@@ -10,11 +10,11 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Coroutine, TypeVar
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Coroutine, TypeVar
 
 from openviking.pyagfs.protocols import CacheRuntimeHandleProtocol
 
-from .api import ExpiryScheduler
+from .api import SNAPSHOT_GC_ITEM_TYPE, ExpiryScheduler, HandlerOptions
 from .cache_runtime_store import CacheRuntimeExpiryStore
 from .config import ExpiryConfig
 from .consumer import ExpiryConsumer
@@ -26,6 +26,9 @@ from .publisher import ExpiryPublisher
 from .registry import HandlerRegistry
 from .service import ExpiryRuntimeState, _ExpirySchedulerFacade
 from .shard_runner import ShardRunner
+
+if TYPE_CHECKING:
+    from openviking.pyagfs.async_client import AsyncAGFSClient
 
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
@@ -322,6 +325,19 @@ class ExpiryRuntime:
     @property
     def scheduler(self) -> ExpiryScheduler:
         return self._facade
+
+    def install_snapshot_gc(self, agfs: "AsyncAGFSClient") -> Callable[[str, int], Awaitable[None]]:
+        from .snapshot_gc import SnapshotGcExpiry
+
+        handler = SnapshotGcExpiry(self.scheduler, self._store, self._config.shard_count, agfs)
+        self.scheduler.register_handler(
+            SNAPSHOT_GC_ITEM_TYPE,
+            handler,
+            # A timed-out native scan can still be settling. Keep its slot reserved
+            # so this shard owner cannot reclaim the same item in the meantime.
+            options=HandlerOptions(concurrency=1, metadata_enabled=False, max_attempts=None),
+        )
+        return handler.report
 
     async def start_storage(self) -> None:
         if self._storage_started:

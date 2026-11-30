@@ -19,7 +19,7 @@ pub struct MySqlSnapshotLogStore {
 }
 
 impl MySqlSnapshotLogStore {
-    /// Connect to a pre-provisioned MySQL table without creating or migrating it.
+    /// Connect to pre-provisioned MySQL tables without creating or migrating them.
     pub async fn connect(
         service_name: &str,
         dsn: &str,
@@ -38,13 +38,14 @@ impl MySqlSnapshotLogStore {
             .connect(dsn)
             .await?;
         // Fail initialization when deployment DDL/permissions are missing, allowing
-        // the binding's best-effort fallback to the Git scan path. The runtime role
-        // needs only DML (SELECT/INSERT), so the table is provisioned separately.
-        sqlx::query(
+        // the binding's best-effort fallback to the Git scan path.
+        for query in [
             "SELECT id, service_name, account, branch, path, commit_oid FROM snapshot_log LIMIT 0",
-        )
-        .execute(&pool)
-        .await?;
+            "SELECT service_name, account, branch, root FROM snapshot_log_generation LIMIT 0",
+            "SELECT service_name, account, branch, seq, commit_oid, parent_oid, tree_oid, committed_at, deleted_at, integrity FROM snapshot_commit LIMIT 0",
+        ] {
+            sqlx::query(query).execute(&pool).await?;
+        }
         Ok(Self {
             pool,
             limits: SnapshotLogLimits::default(),
@@ -80,16 +81,21 @@ impl SnapshotLogStore for MySqlSnapshotLogStore {
     }
 
     /// Append rows after checking latest under `SELECT ... FOR UPDATE`.
-    async fn append_rows_if_latest(
+    async fn append_rows_at_generation(
         &self,
         account: &str,
         branch: &str,
         parent_commit_oid: Option<&str>,
         rows: &[SnapshotLogRow],
+        generation: Option<&str>,
     ) -> Result<(), SnapshotLogError> {
         validate_append(self.limits, account, branch, rows)?;
 
         let mut tx = self.pool.begin().await?;
+        if let Some(expected) = generation {
+            let actual = self.lock_generation(&mut tx, account, branch).await?;
+            ensure_latest_matches(Some(expected), Some(&actual))?;
+        }
         let latest = sqlx::query_as::<_, (i64, Vec<u8>)>(
             "SELECT id, commit_oid FROM snapshot_log \
              WHERE service_name = ? AND account = ? AND branch = ? ORDER BY id DESC LIMIT 1 FOR UPDATE",
@@ -138,8 +144,7 @@ impl SnapshotLogStore for MySqlSnapshotLogStore {
         if limit == 0 || paths.is_empty() {
             return Ok(Vec::new());
         }
-        let offset =
-            i64::try_from(offset).map_err(|err| sqlx::Error::Encode(Box::new(err)))?;
+        let offset = i64::try_from(offset).map_err(|err| sqlx::Error::Encode(Box::new(err)))?;
         let mut builder = QueryBuilder::<MySql>::new(
             "SELECT commit_oid, MAX(id) AS last_id FROM snapshot_log \
              WHERE service_name = ",
@@ -197,3 +202,14 @@ mod tests {
         assert_eq!(decoded, "0123456789abcdef0123456789abcdef01234567");
     }
 }
+
+super::commit_index::impl_commit_index!(
+    MySqlSnapshotLogStore,
+    "SELECT CONVERT(branch USING utf8mb4) AS branch, seq, commit_oid, parent_oid, tree_oid, committed_at, deleted_at, integrity FROM snapshot_commit",
+    "START TRANSACTION",
+    " FOR UPDATE", "?", "?", "?", "?", "(?,?,?,?,?,?,?,?,?)"
+);
+
+super::repair::impl_path_history_repair!(MySqlSnapshotLogStore, MySql, "START TRANSACTION",
+    "INSERT INTO snapshot_log_generation(service_name,account,branch,root) VALUES(?,?,?,'') ON DUPLICATE KEY UPDATE root=root", " FOR UPDATE", "path", "?", "?", "?", "?"
+);
