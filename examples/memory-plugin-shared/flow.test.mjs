@@ -224,6 +224,21 @@ test("an unreachable server queues the turns, and the next session start replays
   });
 });
 
+test("a session end commits turns that were only queued, after replaying all of them", async (t) => {
+  await withFlow(t, {}, async ({ run, say, seen, calls }) => {
+    for (const text of ["one", "two", "three"]) say("user", text);
+    const online = process.env.OPENVIKING_URL;
+    process.env.OPENVIKING_URL = "http://127.0.0.1:9";
+    await run("stop");
+
+    process.env.OPENVIKING_URL = online;
+    await run("end");
+    assert.equal(calls("/messages").length, 3, "the commit does not stop at the replay limit");
+    assert.equal(seen.at(-1).call, `POST ${SESSION}/commit`);
+    assert.equal(calls("/commit").length, 1);
+  }, { env: { OPENVIKING_PENDING_REPLAY_LIMIT: "2" } });
+});
+
 test("refused credentials hold the cursor; refused content does not block what follows", async (t) => {
   let status = 401;
   await withFlow(t, { "/messages/batch": () => status }, async ({ run, say, calls }) => {

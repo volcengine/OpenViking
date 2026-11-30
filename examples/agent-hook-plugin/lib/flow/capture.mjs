@@ -131,7 +131,8 @@ async function captureTurns(ctx, state, stateFile) {
   if (settled > 0 || legacy !== undefined) next = { ...next, cursor: decoded.cursorAfter(settled) };
   // Every turn the notes could add to is settled, so they have served.
   if (notes.length > 0 && settled > 0 && settled === decoded.turns.length) await clearNotes(stateFile);
-  if (boundary || sent > 0) {
+  // A queued message counts: it reaches the session before the commit does.
+  if (boundary || captured > 0) {
     const commit = await commitWhenDue(ctx, next, { boundary, sent, captured });
     if (Object.keys(commit).some((key) => commit[key] !== next[key])) next = { ...next, ...commit };
   }

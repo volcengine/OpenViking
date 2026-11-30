@@ -526,11 +526,16 @@ export async function enqueueCommitAfterWrites(sessionId, payload = {}) {
  *   now, otherwise the result of queueing it.
  */
 export async function deferCommitBehindPendingWrites(fetchJSON, sessionId, payload = {}, log = () => {}) {
-  if (!(await hasPendingWrites(sessionId))) return null;
-  try {
-    await replayPending(fetchJSON, log, { consumeRetries: false });
-  } catch {
-    // Whatever is left queued is handled below.
+  // One replay stops at the replay limit; the commit keeps going while the
+  // queue moves, so a long queued capture is not left for later session starts.
+  while (await hasPendingWrites(sessionId)) {
+    let round;
+    try {
+      round = await replayPending(fetchJSON, log, { consumeRetries: false });
+    } catch {
+      break;
+    }
+    if (!(round.replayed > 0) || round.failed > 0) break;
   }
   if (!(await hasPendingWrites(sessionId))) return null;
   return enqueueCommitAfterWrites(sessionId, payload);
