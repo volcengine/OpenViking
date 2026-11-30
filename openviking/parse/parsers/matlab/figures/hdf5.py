@@ -21,6 +21,12 @@ from pathlib import Path
 from typing import Any
 
 from openviking.parse.parsers.matlab.figures.nodes import FigureNode, number, text
+from openviking.parse.parsers.matlab.hdf5_limits import (
+    MAX_HDF5_DATA_BYTES,
+    MAX_LINK_DEPTH,
+    dataset_bytes,
+    external_links,
+)
 
 _EMPTY_CLASSES = {"canonical empty"}
 
@@ -50,8 +56,7 @@ def _fields(obj: Any) -> list[str]:
     return names
 
 
-def _decode_char(dataset: Any) -> str:
-    codes = dataset[()]
+def _decode_char(dataset: Any, codes: Any) -> str:
     if hasattr(codes, "ravel"):
         codes = codes.ravel()
     data = b"".join(struct.pack("<H", int(code) & 0xFFFF) for code in codes)
@@ -60,8 +65,34 @@ def _decode_char(dataset: Any) -> str:
     return data.decode("latin-1", errors="replace").rstrip("\x00")
 
 
-def _decode(handle: Any, owner: Any) -> Any:
-    """One stored value as a Python object."""
+def _decode(handle: Any, owner: Any, state: dict[str, Any] | None = None) -> Any:
+    """One stored value as a Python object, within the read budget.
+
+    ``state`` carries what one file may still read and which fields were left out:
+    an external link is another file on disk, so it is never followed, and a file
+    that keeps pointing at more data stops at ``MAX_HDF5_DATA_BYTES``.
+    """
+    state = {"budget": MAX_HDF5_DATA_BYTES, "skipped": [], "depth": 0} if state is None else state
+    if state["depth"] > MAX_LINK_DEPTH or state["budget"] < 0:
+        return None
+    state["depth"] += 1
+    try:
+        return _decode_one(handle, owner, state)
+    finally:
+        state["depth"] -= 1
+
+
+def _read_dataset(dataset: Any, state: dict[str, Any]) -> Any:
+    """Read a dataset if the remaining budget allows it, else stop reading."""
+    size = dataset_bytes(dataset)
+    if state["budget"] < 0 or size > state["budget"]:
+        state["budget"] = -1
+        return None
+    state["budget"] -= size
+    return dataset[()]
+
+
+def _decode_one(handle: Any, owner: Any, state: dict[str, Any]) -> Any:
     import h5py
     import numpy as np
 
@@ -72,15 +103,18 @@ def _decode(handle: Any, owner: Any) -> Any:
     matlab_class = _matlab_class(handle)
     if isinstance(handle, h5py.Dataset):
         if matlab_class == "char":
-            return _decode_char(handle)
+            codes = _read_dataset(handle, state)
+            return None if codes is None else _decode_char(handle, codes)
         if handle.attrs.get("MATLAB_empty") or matlab_class in _EMPTY_CLASSES:
             return []
         if handle.dtype == object:  # a cell or a struct array: stored as references
-            references = handle[()]
+            references = _read_dataset(handle, state)
+            if references is None:
+                return None
             if hasattr(references, "ravel"):
-                return [_decode(ref, handle.file) for ref in references.ravel()]
-            return _decode(references, handle.file)
-        data = handle[()]
+                return [_decode(ref, handle.file, state) for ref in references.ravel()]
+            return _decode(references, handle.file, state)
+        data = _read_dataset(handle, state)
         if isinstance(data, np.ndarray) and data.dtype.kind in {"i", "u", "f", "b"}:
             return data
         return data
@@ -88,7 +122,15 @@ def _decode(handle: Any, owner: Any) -> Any:
         fields = _fields(handle)
         if not fields:
             return {}
-        values = {field: handle[field] for field in fields}
+        values = {}
+        for field in fields:
+            if isinstance(handle.get(field, getlink=True), h5py.ExternalLink):
+                state["skipped"].append(field)
+                continue
+            try:
+                values[field] = handle[field]
+            except (KeyError, OSError, ValueError):
+                continue
         reference_fields = [
             value
             for value in values.values()
@@ -102,12 +144,12 @@ def _decode(handle: Any, owner: Any) -> Any:
                     row, column = divmod(index, shape[1])
                     elements.append(
                         {
-                            field: _decode(values[field][row, column], handle.file)
-                            for field in fields
+                            field: _decode(values[field][row, column], handle.file, state)
+                            for field in values
                         }
                     )
                 return elements
-        return {field: _decode(value, handle.file) for field, value in values.items()}
+        return {field: _decode(value, handle.file, state) for field, value in values.items()}
     return None
 
 
@@ -153,8 +195,14 @@ def load_handle_tree(path: str | Path) -> tuple[list[FigureNode], dict[str, Any]
         "handle_tree_empty": False,
     }
     with h5py.File(source, "r") as archive:
+        # An external link names another file on disk; it is named as skipped and
+        # never followed.
+        blocked = {link_path for link_path, _ in external_links(archive)}
         for name in archive.keys():
             if name.startswith("#"):
+                continue
+            if name in blocked:
+                report["skipped_variables"].append(name)
                 continue
             report["variables"].append(name)
             if name.startswith("hgS_"):
@@ -162,8 +210,12 @@ def load_handle_tree(path: str | Path) -> tuple[list[FigureNode], dict[str, Any]
             if name.startswith("hgM_"):
                 report["mcos_containers"].append(name)
         tree_name = report["handle_tree"] or "hgS_070000"
-        if tree_name in archive:
-            decoded = _decode(archive[tree_name], archive)
+        if tree_name in archive and tree_name not in blocked:
+            state: dict[str, Any] = {"budget": MAX_HDF5_DATA_BYTES, "skipped": [], "depth": 0}
+            decoded = _decode(archive[tree_name], archive, state)
+            report["skipped_variables"].extend(
+                field for field in state["skipped"] if field not in report["skipped_variables"]
+            )
             items = decoded if isinstance(decoded, list) else [decoded]
             for item in items:
                 node = _node(item)

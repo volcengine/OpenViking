@@ -11,6 +11,15 @@ import re
 from pathlib import Path
 from typing import Any, Iterator
 
+from openviking.parse.parsers.matlab.hdf5_limits import (
+    MAX_HDF5_DATA_BYTES,
+    MAX_MAT_FILE_BYTES,
+    PREVIEW_SLICE_BYTES,
+    dataset_bytes,
+    external_links,
+    skipped_warning,
+    walk_datasets,
+)
 from openviking.parse.parsers.matlab.naming import main_page, stamped
 
 
@@ -69,6 +78,15 @@ def _walk_arrays(value: Any, path: str, depth: int = 0) -> Iterator[tuple[str, A
             except (AttributeError, ValueError):
                 continue
             yield from _walk_arrays(item, f"{path}.{field}", depth + 1)
+
+
+def _bounded_preview(dataset: Any) -> str:
+    """Preview text without reading a large dataset into memory first."""
+    shape = getattr(dataset, "shape", None)
+    if shape and dataset_bytes(dataset) > PREVIEW_SLICE_BYTES:
+        window = tuple(slice(0, min(4, int(dim))) for dim in shape)
+        return _preview(dataset[window])
+    return _preview(dataset[()])
 
 
 def _npy_document(array: Any) -> bytes:
@@ -153,6 +171,13 @@ def parse_mat_documents(path: str | Path) -> tuple[dict[str, str | bytes], list[
             is_hdf5 = stream.read(8) == b"\x89HDF\r\n\x1a\n"
         if is_hdf5:
             raise NotImplementedError("MAT v7.3 uses HDF5")
+        # SciPy loads a v5/v7 file whole, so the file size is what bounds memory.
+        # Above the limit the import keeps the source bytes and says why.
+        size = path.stat().st_size
+        if size > MAX_MAT_FILE_BYTES:
+            raise ValueError(
+                f"{path.name} 是 {size} 字节，超过 MAT 解析的 {MAX_MAT_FILE_BYTES} 字节上限"
+            )
         values = loadmat(path, squeeze_me=False, struct_as_record=True)
         fmt = "MAT v5/v7 (SciPy)"
     except NotImplementedError:
@@ -167,16 +192,35 @@ def parse_mat_documents(path: str | Path) -> tuple[dict[str, str | bytes], list[
         hdf_dtypes: dict[str, str] = {}
         hdf_previews: dict[str, str] = {}
         with h5py.File(path, "r") as handle:
-            values = {name: handle[name] for name in handle.keys() if name != "#refs#"}
+            # An external link names another file on disk; following it would read
+            # a path the import never asked for. Name it, then leave it alone.
+            links = external_links(handle)
+            blocked = {link_path for link_path, _ in links}
+            for link_path, target in links:
+                warnings.append(
+                    f"{path.name}: `{link_path}` 是 HDF5 外部链接（指向 {target}），未跟随，内容未读取"
+                )
+            values = {
+                name: handle[name]
+                for name in handle.keys()
+                if name != "#refs#" and name not in blocked
+            }
             for name, dataset in values.items():
                 hdf_shapes[name] = getattr(dataset, "shape", None)
                 hdf_dtypes[name] = str(getattr(dataset, "dtype", "group"))
                 if isinstance(dataset, h5py.Group):
                     hdf_previews[name] = "group fields: " + ", ".join(dataset.keys())
                 else:
-                    hdf_previews[name] = _preview(dataset[()])
+                    hdf_previews[name] = _bounded_preview(dataset)
+
+            # The datasets are read one by one under a cumulative cap: a v7.3 file
+            # is the format meant for arrays over 2 GB, so reading all of them
+            # whole is not something a parse may do.
+            read_bytes = 0
+            skipped: list[tuple[str, int]] = []
 
             def collect_dataset(name: str, dataset: Any) -> None:
+                nonlocal read_bytes
                 if name.startswith("#refs#") or "/#refs#/" in name:
                     return
                 if isinstance(dataset, h5py.Dataset):
@@ -191,9 +235,17 @@ def parse_mat_documents(path: str | Path) -> tuple[dict[str, str | bytes], list[
                             "引用目标未作为数组展开，只保留引用数组的形状"
                         )
                         return
+                    size = dataset_bytes(dataset)
+                    if size > MAX_HDF5_DATA_BYTES - read_bytes:
+                        skipped.append((name, size))
+                        return
+                    read_bytes += size
                     arrays.append((name, dataset[()]))
 
-            handle.visititems(collect_dataset)
+            for name, dataset in walk_datasets(handle):
+                collect_dataset(name, dataset)
+            if skipped:
+                warnings.append(skipped_warning(path.name, skipped, MAX_HDF5_DATA_BYTES))
         fmt = "MAT v7.3 (HDF5)"
     else:
         hdf_shapes = {}
