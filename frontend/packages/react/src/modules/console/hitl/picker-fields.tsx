@@ -1,15 +1,9 @@
 import { useRef, useState } from 'react';
 import type { ContextPickerEntry } from '../../../components/context-picker/index.js';
 import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
-import type { VikingBotInteractionSingleRequest } from '../../../components/viking-bot/interaction/types.js';
-import { ChoiceInput } from '../../../components/viking-bot/interaction/choice-input.js';
-import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
-import {
-  CheckIcon,
-  ChevronRightIcon,
-  FolderIcon,
-} from '../../../icons/index.js';
+import { ChevronRightIcon, FolderIcon } from '../../../icons/index.js';
 import { Button } from '../../../shared/primitives/button/button.js';
+import { ResourceLink } from '../../../shared/resource-link/resource-link.js';
 import { useLocale } from '../../../shared/locale-context.js';
 import { nameFromUri } from '../../../shared/directory-tree/rows.js';
 import { CompilePicker, type PickerScope } from './picker.js';
@@ -18,10 +12,10 @@ import { useSuggestedSources } from './directory-validation.js';
 import { parseCompileUri, parseSourceUris } from './uris.js';
 
 export type CompilePickerScope = PickerScope & {
-  onOpenUri?: (uri: string) => void;
+  onOpenUri?: (_uri: string) => void;
 };
 
-function entries(
+export function entries(
   value: string,
   mode: 'source' | 'skill',
 ): ContextPickerEntry[] {
@@ -48,7 +42,7 @@ export function SourceField({
   const selected = entries(field.value, 'source');
   const markEdited = useSuggestedSources(
     field,
-    suggested,
+    suggested.length ? suggested : ['viking://resources'],
     scope.client,
     scope.requestOptions,
   );
@@ -61,14 +55,14 @@ export function SourceField({
           {selected.map(({ uri }) => (
             <span className="ov-viking-bot__compile-source-tag" key={uri}>
               {scope.onOpenUri ? (
-                <Button
-                  type="text"
+                <ResourceLink
                   title={uri}
                   disabled={field.disabled}
-                  onClick={() => scope.onOpenUri?.(uri)}
+                  uri={uri}
+                  onOpenUri={scope.onOpenUri}
                 >
                   {uri}
-                </Button>
+                </ResourceLink>
               ) : (
                 <span title={uri}>{uri}</span>
               )}
@@ -76,14 +70,15 @@ export function SourceField({
                 type="text"
                 disabled={field.disabled}
                 aria-label={labels.removeDirectory(uri)}
-                onClick={() =>
+                onClick={() => {
+                  markEdited();
                   field.onChange(
                     selected
                       .filter((entry) => entry.uri !== uri)
                       .map((entry) => entry.uri)
                       .join('\n'),
-                  )
-                }
+                  );
+                }}
               >
                 ×
               </Button>
@@ -108,9 +103,10 @@ export function SourceField({
         <span>{labels.directory}</span>
         <ChevronRightIcon width={12} height={12} />
       </Button>
-      {open && !field.disabled ? (
+      {!field.disabled ? (
         <CompilePicker
           mode="source"
+          open={open}
           initial={selected}
           scope={scope}
           triggerRef={trigger}
@@ -118,80 +114,6 @@ export function SourceField({
           onCancel={() => setOpen(false)}
           onConfirm={(items) => {
             field.onChange(items.map((entry) => entry.uri).join('\n'));
-            setOpen(false);
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-type Choice = Extract<VikingBotInteractionSingleRequest, { kind: 'choice' }>;
-
-export function SkillField({
-  field,
-  request,
-  scope,
-}: {
-  field: VikingBotInteractionFieldContext<string>;
-  request: Choice;
-  scope: CompilePickerScope;
-}) {
-  const locale = useLocale();
-  const labels = hitlLabels(locale);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const showCandidates =
-    request.options.length > 1 ||
-    (request.options.length === 1 && field.value !== request.options[0]?.value);
-  return (
-    <div className="ov-viking-bot__compile-skill">
-      <Button
-        {...field.controlProps}
-        ref={trigger}
-        type="outline"
-        className="ov-viking-bot__directory-trigger ov-viking-bot__compile-source-trigger"
-        aria-haspopup="dialog"
-        aria-expanded={open && !field.disabled}
-        disabled={field.disabled}
-        onClick={() => setOpen(true)}
-      >
-        <FolderIcon width={14} height={14} />
-        <span title={field.value || undefined}>
-          {field.value || labels.chooseSkill}
-        </span>
-        <ChevronRightIcon width={12} height={12} />
-      </Button>
-      {showCandidates ? (
-        <ChoiceInput
-          request={{
-            ...request,
-            options: request.options.map((option) => ({
-              ...option,
-              description: option.description ?? option.value,
-            })),
-            allowCustomInput: false,
-          }}
-          selectedIcon={<CheckIcon width={14} height={14} />}
-          value={field.value}
-          labels={resolveInteractionLabels(locale)}
-          locale={locale}
-          disabled={field.disabled}
-          invalid={Boolean(field.error)}
-          errorId={field.controlProps['aria-describedby'] ?? ''}
-          onChange={field.onChange}
-        />
-      ) : null}
-      {open && !field.disabled ? (
-        <CompilePicker
-          mode="skill"
-          initial={entries(field.value, 'skill')}
-          scope={scope}
-          triggerRef={trigger}
-          onOpenUri={scope.onOpenUri}
-          onCancel={() => setOpen(false)}
-          onConfirm={(items) => {
-            if (items[0]) field.onChange(items[0].uri);
             setOpen(false);
           }}
         />

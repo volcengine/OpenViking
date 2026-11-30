@@ -14,28 +14,101 @@ export function createPersistence(
     persist?: boolean;
     signal: () => AbortSignal;
     current: (sessionId: string) => boolean;
-    failed: (error: unknown) => void;
+    failed: (error?: Error) => void;
     monitoring?: MonitoringBinding;
   },
 ) {
   let pending = Promise.resolve();
+  const failedWrites = new Map<
+    string,
+    { messages: VikingBotMessage[]; error: Error }
+  >();
+  const enabled = options.persist !== false && Boolean(service.saveMessage);
+
+  function enqueue(
+    id: string,
+    messages: VikingBotMessage[],
+    parent?: MonitoringSpan,
+  ) {
+    const signal = options.signal();
+    pending = pending.then(async () => {
+      if (signal.aborted) {
+        return;
+      }
+      const unsaved = [...(failedWrites.get(id)?.messages ?? []), ...messages];
+      if (!unsaved.length) {
+        return;
+      }
+      const span = persistenceSpan(options.monitoring, parent);
+      const scoped = scopeService(service, span);
+      let saved = 0;
+      try {
+        for (const message of unsaved) {
+          signal.throwIfAborted();
+          if (!message.clientError) {
+            await scoped.saveMessage!(id, message, signal);
+          }
+          saved++;
+        }
+        span?.finish();
+        if (failedWrites.delete(id) && options.current(id)) {
+          options.failed();
+        }
+      } catch (error) {
+        span?.fail(
+          'console_chat_history_save_fail',
+          error,
+          {},
+          isNativeService(service) ? 'storage' : 'host-service',
+          signal,
+        );
+        const failure =
+          error instanceof Error ? error : new Error(String(error));
+        failedWrites.set(id, {
+          messages: unsaved.slice(saved),
+          error: failure,
+        });
+        if (options.current(id) && !signal.aborted) {
+          options.failed(failure);
+        }
+      }
+    });
+    return pending;
+  }
+
+  async function waitForWrites(id: string) {
+    await pending;
+    if (failedWrites.has(id)) {
+      await enqueue(id, []);
+      const failure = failedWrites.get(id);
+      if (failure) {
+        throw failure.error;
+      }
+    }
+  }
+
   return {
+    enabled,
     get pending() {
       return pending;
     },
+    waitForWrites,
     commit(
       submit: VikingBotChatService['commitSession'],
       getState: () => VikingBotChatState | undefined,
     ): VikingBotChatService['commitSession'] {
-      if (!submit) return;
+      if (!submit) {
+        return;
+      }
       return async (id, callerSignal) => {
         const signal = AbortSignal.any([callerSignal, options.signal()]);
-        await pending;
+        signal.throwIfAborted();
+        await waitForWrites(id);
         signal.throwIfAborted();
         const state = getState();
-        if (state?.sessionId !== id || state.status !== 'idle')
+        if (state?.sessionId !== id || state.status !== 'idle') {
           throw new DOMException('The session changed', 'AbortError');
-        if (state.persistenceError) throw state.persistenceError;
+        }
         return submit(id, signal);
       };
     },
@@ -44,32 +117,9 @@ export function createPersistence(
       messages: VikingBotMessage[],
       parent?: MonitoringSpan,
     ) {
-      if (options.persist === false || !service.saveMessage) return;
-      const signal = options.signal();
-      pending = pending.then(async () => {
-        const span = signal.aborted
-          ? undefined
-          : persistenceSpan(options.monitoring, parent);
-        const scoped = scopeService(service, span);
-        try {
-          for (const message of messages) {
-            if (message.clientError) continue;
-            signal.throwIfAborted();
-            await scoped.saveMessage!(sessionId, message, signal);
-          }
-          span?.finish();
-        } catch (error) {
-          span?.fail(
-            'console_chat_history_save_fail',
-            error,
-            {},
-            isNativeService(service) ? 'storage' : 'host-service',
-            signal,
-          );
-          if (options.current(sessionId) && !signal.aborted)
-            options.failed(error);
-        }
-      });
+      if (enabled) {
+        enqueue(sessionId, messages, parent);
+      }
     },
   };
 }

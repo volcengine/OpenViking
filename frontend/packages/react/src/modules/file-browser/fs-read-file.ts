@@ -5,7 +5,10 @@ import { isBinaryFile, mimeTypeOf, toBinaryTab } from './fs-file-kind.js';
 import { fileTypeIcon } from './fs-icon.js';
 import { readFileContent } from './fs-read-content.js';
 import { createPreviewImageResolver } from './fs-preview-images.js';
-import { createFileEditing, type WikiSaveStatus } from './fs-file-editing.js';
+import {
+  createFileEditing,
+  type WikiSaveStatusHandler,
+} from './fs-file-editing.js';
 import { nameFromUri } from '../../shared/directory-tree/rows.js';
 import { toFileTab } from './fs-model.js';
 import type { ReadDashboardHint } from './dashboard-resource.js';
@@ -29,7 +32,7 @@ export async function readFile(
   options: OvRequestOptions,
   openParent?: (uri: string) => Promise<void>,
   onSave?: () => void,
-  onWikiSaveStatus?: (status?: WikiSaveStatus) => void,
+  onWikiSaveStatus?: WikiSaveStatusHandler,
   readHint?: ReadDashboardHint,
   cache?: CachedPreviewBody,
 ): Promise<{

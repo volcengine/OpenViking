@@ -69,11 +69,28 @@ export const VikingBotComposerView = forwardRef<
     isSubmitting ||
     (isSending && !canSendWhileStreaming),
   );
-  const canSubmit =
-    (value.trim() || attachments.length || references?.selected.length) &&
-    attachmentsAreReady(attachments);
+  const hasContent = Boolean(
+    value.trim() || attachments.length || references?.selected.length,
+  );
+  const canSubmit = hasContent && attachmentsAreReady(attachments);
   const isSubmitMode = !isSending || canSendWhileStreaming;
   const remaining = Math.max(0, maxAttachments - attachments.length);
+  // Name the step that blocks sending, so a disabled send button explains itself instead
+  // of leaving the person to guess. A failed attachment and an in-flight upload are
+  // different problems with different fixes.
+  //
+  // 说清是卡在哪一步，而不是让按钮只是变灰。上传失败与上传中处理方式不同。
+  const blockedAttachment = attachments.find(
+    ({ status = 'ready' }) => status === 'error',
+  );
+  const uploadingAttachment = attachments.find(
+    ({ status = 'ready' }) => status === 'pending' || status === 'uploading',
+  );
+  const sendTip = blockedAttachment
+    ? labels.sendBlockedByAttachment
+    : uploadingAttachment
+      ? labels.sendBlockedByUpload
+      : undefined;
 
   const setText = useCallback(
     (text: string) => {
@@ -154,6 +171,7 @@ export const VikingBotComposerView = forwardRef<
           defaultContent={toRichText(value)}
           sending={isSending && !canSendWhileStreaming}
           sendDisabled={isSubmitMode ? locked || !canSubmit || !onSend : false}
+          sendTip={sendTip}
           onContentChange={(content) => {
             if (!onValueChange || writing.current) return;
             const next = toPlainText(content);

@@ -23,3 +23,18 @@ export const isUserResourceUri = (uri: string) =>
 export const needsHomeIdentity = (left: string, right: string) =>
   (isHomeResourceUri(left) && isUserResourceUri(right)) ||
   (isHomeResourceUri(right) && isUserResourceUri(left));
+
+/** Resource targets permit only explicit resource or web navigation schemes. */
+export function getResourceLinkHref(uri?: string): string | undefined {
+  const href = uri?.trim();
+  if (href === 'viking://') {
+    return href;
+  }
+  if (
+    href &&
+    /^viking:\/\/[^\s\p{Cc}][^\p{Cc}\r\n\u2028\u2029]*$/iu.test(href)
+  ) {
+    return href;
+  }
+  return href && /^https?:\/\/[^\s]+$/i.test(href) ? href : undefined;
+}

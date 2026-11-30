@@ -99,7 +99,16 @@ test('native draft preserves references and image payload; transient reasoning i
     new AbortController().signal,
   ))
     assert.equal(event.type, 'complete');
-  assert.equal(calls[0].body.message, 'question\n\nviking://resources/demo.md');
+  // The reference is sent inside the same prompt the bubble shows, not appended raw.
+  assert.match(
+    calls[0].body.message,
+    /### 引用资料\n- 文件：` viking:\/\/resources\/demo\.md `/,
+  );
+  assert.match(calls[0].body.message, /### 用户问题\nquestion$/);
+  assert.equal(
+    calls[0].body.message.startsWith('请按“用户问题”处理本轮请求。'),
+    true,
+  );
   assert.equal(
     calls[0].body.images[0].image_url.url,
     'https://example.com/image.png',

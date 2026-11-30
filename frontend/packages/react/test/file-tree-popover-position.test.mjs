@@ -125,6 +125,45 @@ test('a wide tree row anchors its popover to the visible scrollport', async () =
   }
 });
 
+test('a directory popover shows a description label only when supplied', async () => {
+  const rows = [
+    {
+      kind: 'entry',
+      id: 'resources',
+      uri: 'viking://resources',
+      name: 'resources',
+      type: 'directory',
+      depth: 0,
+    },
+  ];
+  const tree = await mount(createElement(FileTree, { rows, locale: 'zh-CN' }));
+  const description = () =>
+    document.querySelector('.ov-popover .ov-file-tree__info-description')
+      ?.textContent;
+  try {
+    const row = tree.container.querySelector('[role="treeitem"]');
+    await act(async () => {
+      row.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 330));
+    });
+    assert.equal(description(), '团队成员共享的知识资料');
+
+    await tree.render(
+      createElement(FileTree, {
+        rows,
+        locale: 'zh-CN',
+        labels: { info: { field: { description: '目录用途' } } },
+      }),
+    );
+    assert.equal(description(), '目录用途 团队成员共享的知识资料');
+
+    await tree.render(createElement(FileTree, { rows, locale: 'en-US' }));
+    assert.equal(description(), 'Knowledge shared by team members');
+  } finally {
+    await tree.unmount();
+  }
+});
+
 test('other popovers and tooltips retain the full trigger geometry', async () => {
   const tree = await mount(
     createElement(

@@ -8,6 +8,7 @@ import {
   type TaskReference,
   type TaskOrigin,
   type TaskService,
+  type TaskSnapshot,
   type TaskSource,
   type TrackedTask,
   type TaskTrackerEntry,
@@ -21,6 +22,15 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
   let snapshot: readonly TrackedTask[] = [];
   let active = false;
   const running = new Set<AbortController>();
+  // 宿主自己维护进度的任务（`host`）不轮询：状态由 `update` 推入，轮询只会拿到空结果。
+  // Tasks whose progress the host owns (`host`) are not polled: their state arrives through
+  // `update`, and polling them would only produce empty results.
+  const canPoll = (entry: TaskTrackerEntry) =>
+    !entry.request &&
+    !entry.snapshot.origins.includes('host') &&
+    !isTaskTerminal(entry.snapshot.status) &&
+    (entry.snapshot.kind !== 'memory' ||
+      entry.snapshot.queryError?.code !== 'not-found');
   let timer: ReturnType<typeof setTimeout> | undefined;
   const publish = () => {
     snapshot = [...entries.values()].map((entry) => entry.snapshot);
@@ -29,15 +39,16 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
   const schedule = () => {
     clearTimeout(timer);
     timer = undefined;
-    if (!active || running.size >= concurrency) return;
-    const next = [...entries.values()].filter(
-      (entry) => !entry.request && !isTaskTerminal(entry.snapshot.status),
-    );
-    if (next.length)
+    if (!active || running.size >= concurrency) {
+      return;
+    }
+    const next = [...entries.values()].filter(canPoll);
+    if (next.length) {
       timer = setTimeout(
         tick,
         Math.max(0, Math.min(...next.map((e) => e.due)) - Date.now()),
       );
+    }
   };
   const query = async (entry: TaskTrackerEntry) => {
     const request = new AbortController();
@@ -65,12 +76,16 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       const result = await (
         monitoring?.service ?? entry.source.service
       ).getTask(entry.snapshot.id, request.signal);
-      if (!current()) return;
+      if (!current()) {
+        return;
+      }
       entry.snapshot = mergeTaskResponse(entry.snapshot, result);
       entry.failures = 0;
       monitoring?.success();
     } catch (error) {
-      if (!current()) return;
+      if (!current()) {
+        return;
+      }
       const queryError = taskQueryError(error);
       monitoring?.fail(error, queryError.code === 'invalid-response');
       entry.failures++;
@@ -90,20 +105,18 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
   function tick() {
     timer = undefined;
     const due = [...entries.values()]
-      .filter(
-        (e) =>
-          !e.request &&
-          !isTaskTerminal(e.snapshot.status) &&
-          e.due <= Date.now(),
-      )
+      .filter((entry) => canPoll(entry) && entry.due <= Date.now())
       .sort((a, b) => a.due - b.due);
     for (const entry of due) {
-      if (running.size >= concurrency) break;
+      if (running.size >= concurrency) {
+        break;
+      }
       void query(entry);
     }
     schedule();
   }
   return {
+    // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- React receives this as a standalone callback.
     subscribe(this: void, listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -136,9 +149,13 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
     retain(source: TaskSource) {
       source.owners++;
       return () => {
-        if (--source.owners) return;
+        if (--source.owners) {
+          return;
+        }
         for (const [key, entry] of entries) {
-          if (entry.source !== source) continue;
+          if (entry.source !== source) {
+            continue;
+          }
           entry.request?.abort();
           entry.monitoringRelease?.();
           entries.delete(key);
@@ -154,7 +171,9 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       taskOrigin: TaskOrigin = 'tool',
     ) {
       const key = `${source.key}:${reference.id}`;
-      if (!reference.id.trim()) return key;
+      if (!reference.id.trim()) {
+        return key;
+      }
       const existing = entries.get(key);
       if (!existing) {
         const { uri: submittedUri, ...task } = reference;
@@ -186,13 +205,78 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       }
       return key;
     },
+    /**
+     * 用宿主算好的快照更新一条任务。用于进度在宿主侧维护、不走轮询的任务（例如批量上传），
+     * 让它们和轮询任务共用同一套通知渲染与去重。终态不会被后到的非终态覆盖。
+     *
+     * Updates one task with a snapshot the host computed. For tasks whose progress the host
+     * owns and which are not polled, such as batch uploads, so they share the notice
+     * rendering and de-duplication with polled tasks. A late non-terminal snapshot never
+     * overwrites a terminal one.
+     */
+    update(key: string, snapshot: Partial<TaskSnapshot>) {
+      const entry = entries.get(key);
+      if (!entry) {
+        return;
+      }
+      if (
+        isTaskTerminal(entry.snapshot.status) &&
+        !isTaskTerminal(snapshot.status)
+      ) {
+        return;
+      }
+      entry.snapshot = {
+        ...entry.snapshot,
+        ...snapshot,
+        key,
+        origins: entry.snapshot.origins,
+      };
+      entry.failures = 0;
+      publish();
+    },
+    /** 移除一条已登记的任务，例如宿主不再提供它。 Removes one tracked task, e.g. when the host stops listing it. */
+    untrack(key: string) {
+      const entry = entries.get(key);
+      if (!entry) {
+        return;
+      }
+      entry.request?.abort();
+      entry.monitoringRelease?.();
+      entries.delete(key);
+      publish();
+      schedule();
+    },
+    /**
+     * 立即重新查询一个任务，用于查询失败后用户手动重试。清掉失败计数与查询错误，
+     * 让调度重新接纳这条任务；终态任务的业务状态不受影响。
+     *
+     * Re-queries one task immediately, for a manual retry after a failed query. Clears the
+     * failure count and the query error so the scheduler accepts the task again; a terminal
+     * task keeps its business status.
+     */
+    requery(key: string) {
+      const entry = entries.get(key);
+      if (!entry) {
+        return;
+      }
+      entry.failures = 0;
+      entry.due = Date.now();
+      if (entry.snapshot.queryError) {
+        const { queryError: _discarded, ...rest } = entry.snapshot;
+        entry.snapshot = rest;
+      }
+      publish();
+      schedule();
+    },
     start() {
       active = true;
       schedule();
       return () => {
         active = false;
         clearTimeout(timer);
-        for (const entry of entries.values()) entry.request?.abort();
+        for (const entry of entries.values()) {
+          entry.request?.abort();
+        }
       };
     },
   };

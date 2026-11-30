@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { click } from './helpers/command-console-dom.mjs';
 import { mount, ok } from './helpers/console-dom.mjs';
 
 test('the five quick commands use scoped native requests and command-specific result cards', async () => {
@@ -187,7 +188,11 @@ test('Console passes live availability and session controls to the VikingBot vie
       id,
     );
     await host.press('Copy');
-    await host.press('Locate session in the file browser');
+    await click(
+      host.container.querySelector(
+        'a[aria-label="Locate session in the file browser"]',
+      ),
+    );
     assert.deepEqual(copied, [id]);
     assert.deepEqual(opened, [uri]);
     await host.render({

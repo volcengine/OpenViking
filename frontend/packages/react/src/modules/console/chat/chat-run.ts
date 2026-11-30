@@ -44,10 +44,11 @@ export async function runChat({
   save: (sessionId: string, messages: VikingBotMessage[]) => void;
 }) {
   const operation = analytics?.current && startOperation();
-  if (operation)
+  if (operation) {
     analytics?.current?.emit('viking_bot_message_submit', () => ({
       operation_id: operation.operation_id,
     }));
+  }
   const timeline = createChatTimeline(state.messages, draft, current, update);
   attach(timeline.append);
   update({
@@ -58,7 +59,7 @@ export async function runChat({
     isSubmitting: false,
   });
   timeline.publish();
-  let sessionId = state.sessionId;
+  let { sessionId } = state;
   const recoveredDraft = recoverDraft(undelivered, draft);
   const recovered = sessionId
     ? []
@@ -68,10 +69,14 @@ export async function runChat({
   let interrupted = false;
   let delivered = false;
   const accept = () => {
-    if (delivered || !current()) return;
+    if (delivered || !current()) {
+      return;
+    }
     delivered = true;
     undelivered.length = 0;
-    if (!signal.aborted) onDelivered?.();
+    if (!signal.aborted) {
+      onDelivered?.();
+    }
   };
   let renderer = false;
   let stage:
@@ -81,7 +86,9 @@ export async function runChat({
     signal.throwIfAborted();
     if (!sessionId) {
       const session = await service.createSession(signal);
-      if (!current()) return false;
+      if (!current()) {
+        return false;
+      }
       sessionId = session.id;
       update({ sessionId });
       save(sessionId, recovered);
@@ -91,7 +98,9 @@ export async function runChat({
       signal,
       accept,
     )) {
-      if (!current()) return false;
+      if (!current()) {
+        return false;
+      }
       // A stream event acknowledges delivery; creating a session does not.
       accept();
       signal.throwIfAborted();
@@ -103,14 +112,16 @@ export async function runChat({
       ) {
         started = true;
         monitoring?.first(event);
-        if (operation)
+        if (operation) {
           analytics?.current?.emit('viking_bot_reply_start', operation.finish);
+        }
       }
       if (!started && event.type === 'complete' && event.text) {
         started = true;
         monitoring?.first(event);
-        if (operation)
+        if (operation) {
           analytics?.current?.emit('viking_bot_reply_start', operation.finish);
+        }
       }
       renderer = true;
       stage = monitoring?.span.child('normalize-response');
@@ -124,17 +135,23 @@ export async function runChat({
         break;
       }
     }
-    if (!current()) return false;
+    if (!current()) {
+      return false;
+    }
     signal.throwIfAborted();
-    if (!complete)
+    if (!complete) {
       throw new OvClientError({
         code: 'BOT_STREAM_TRUNCATED',
         message: 'VikingBot stream ended before a terminal event',
       });
+    }
     renderer = true;
     stage = monitoring?.span.child('view-commit');
     const finished = await timeline.finish({ interrupted });
-    if (!current()) return false;
+    if (!current()) {
+      return false;
+    }
+    save(sessionId, finished.added);
     update({
       messages: finished.messages,
       streaming: undefined,
@@ -144,32 +161,39 @@ export async function runChat({
     });
     stage?.finish();
     monitoring?.finish(interrupted);
-    if (operation)
+    if (operation) {
       analytics?.current?.emit(
         interrupted ? 'viking_bot_reply_cancel' : 'viking_bot_reply_success',
         operation.finish,
       );
-    save(sessionId, finished.added);
+    }
     return !interrupted;
   } catch (error) {
     stage?.finish(signal.aborted ? 'cancelled' : 'failed');
     monitoring?.fail(error, renderer);
-    if (!current()) return false;
+    if (!current()) {
+      return false;
+    }
     if (operation) {
-      if (signal.aborted)
+      if (signal.aborted) {
         analytics?.current?.emit('viking_bot_reply_cancel', operation.finish);
-      else
+      } else {
         analytics?.current?.emit('viking_bot_reply_fail', () => ({
           ...operation.finish(),
           error_kind: errorKind(error),
         }));
+      }
     }
-    if (!delivered) undelivered.push(draft);
+    if (!delivered) {
+      undelivered.push(draft);
+    }
     const finished = await timeline.finish({
       persistPartial: signal.aborted,
       interrupted: signal.aborted,
     });
-    if (!current()) return false;
+    if (!current()) {
+      return false;
+    }
     const failure = error instanceof Error ? error : new Error(String(error));
     const messages = signal.aborted
       ? finished.messages
@@ -184,6 +208,10 @@ export async function runChat({
             clientError: failure,
           },
         ];
+    // Queue persisted history before announcing that the reply is idle.
+    if (sessionId) {
+      save(sessionId, finished.added);
+    }
     update({
       messages,
       streaming: undefined,
@@ -191,8 +219,6 @@ export async function runChat({
       isSubmitting: false,
       ...(!signal.aborted ? { error: failure } : {}),
     });
-    // Preserve completed segments, accepted inputs without presenting an unfinished reply as complete history.
-    if (sessionId) save(sessionId, finished.added);
     return false;
   }
 }

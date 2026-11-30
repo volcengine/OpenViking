@@ -16,6 +16,8 @@ export interface FsTreeState extends ReturnType<typeof useTreeMetadata> {
   openPath: (uri: string) => Promise<void>;
   reveal: (uri: string, preserveExpansion?: boolean) => Promise<boolean>;
   cancelReveal: () => void;
+  /** 解析 `viking://~` 别名；未解析时 home 形式无法与具体根比较。 */
+  resolveHome: (signal: AbortSignal) => Promise<string | undefined>;
   loadMore: (parentId: string) => Promise<void>;
   retry: (parentId: string) => Promise<void>;
   refresh: () => Promise<void>;

@@ -10,6 +10,9 @@ import './helpers/console-dom.mjs';
 const { ReferenceTags } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'reference-tags.js'))
 );
+const { ResourceLink } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'resource-link.js'))
+);
 const labels = {
   reference: 'References',
   openReference: 'Open {uri}',
@@ -77,11 +80,11 @@ test('references show five full paths and keep identically named files independe
         .textContent,
       '+2',
     );
-    await click(
-      host.container.querySelector(
-        `button[aria-label="Open ${source[1].uri}"]`,
-      ),
+    const link = host.container.querySelector(
+      `a[aria-label="Open ${source[1].uri}"]`,
     );
+    assert.equal(link.getAttribute('href'), source[1].uri);
+    await click(link);
     assert.equal(host.opened, source[1].uri);
     await click(
       host.container.querySelector(
@@ -93,6 +96,42 @@ test('references show five full paths and keep identically named files independe
     assert.equal(source.length, 7);
   } finally {
     await host.dispose();
+  }
+});
+
+test('resource links require an available destination and preserve the URI', async () => {
+  const reference = 'viking://resources/目录 含空格';
+  const opened = [];
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const open = (uri) => opened.push(uri);
+  const render = (props = {}) =>
+    act(() =>
+      root.render(h(ResourceLink, { uri: reference, ...props }, 'Folder')),
+    );
+  const link = () => container.querySelector('a[href]');
+  try {
+    await render({ onOpenUri: open });
+    assert.equal(link()?.getAttribute('href'), reference);
+    await click(link());
+    assert.deepEqual(opened, [reference]);
+
+    await render({ uri: 'viking://', onOpenUri: open });
+    assert.equal(link()?.getAttribute('href'), 'viking://');
+    await click(link());
+    assert.deepEqual(opened, [reference, 'viking://']);
+
+    await render({ onOpenUri: open, disabled: true });
+    assert.equal(link(), null);
+    await render({ onOpenUri: open, uri: undefined });
+    assert.equal(link(), null);
+    await render();
+    assert.equal(link(), null);
+    assert.equal(container.textContent, 'Folder');
+  } finally {
+    await act(() => root.unmount());
+    container.remove();
   }
 });
 
@@ -115,7 +154,7 @@ test('overflow controls support focus, Escape, and removal down to the visible l
       more,
       'opening on focus must not move focus',
     );
-    const open = dialog.querySelector('button');
+    const open = dialog.querySelector('a[href]');
     await key(more, 'Tab');
     assert.equal(
       document.activeElement?.getAttribute('aria-label'),

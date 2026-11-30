@@ -12,6 +12,7 @@ import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters
 import type { DirectoryLinkMode } from './file-preview-adapters.js';
 
 import { createFilePreviewAdapters } from './file-preview-handle-adapters.js';
+import { useMarkdownImageGallery } from './file-preview-markdown-gallery.js';
 import { FilePreviewLoadingReporter } from './file-preview-loading-reporter.js';
 import { imagePreviewTarget } from './file-preview-markdown-images.js';
 import { sourceDeps, toFileSource } from './file-preview-source.js';
@@ -32,22 +33,22 @@ export interface FilePreviewViewerProps {
   text: Required<FilePreviewLabels>;
   locale?: Locale;
   viewMode: FilePreviewViewMode;
-  onViewModeChange: (mode: FilePreviewViewMode) => void;
-  onHandleChange: (handle: ViewerHandle | null) => void;
-  onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
+  onViewModeChange: (_mode: FilePreviewViewMode) => void;
+  onHandleChange: (_handle: ViewerHandle | null) => void;
+  onViewModesChange: (_modes: readonly ViewerViewModeOption[]) => void;
   /** Markdown 正文链接的点击回调；目录策略可限定接管范围。 */
   onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
   directoryLinks?: DirectoryLinkMode;
   /** 底座加载状态变化时调用；过渡层用它判断新内容何时就绪。 */
   /** Called when the base's load state changes; the transition uses it as the ready signal. */
-  onStateChange?: (state: FileViewerState) => void;
+  onStateChange?: (_state: FileViewerState) => void;
   /**
    * 是否向外上报句柄与视图模式。过渡期间后台那一层传 `false`。
    * Whether handles and view modes are reported outward; `false` for a background layer.
    */
   reports?: boolean;
   /** 这一层自己的加载态开始与结束时调用。 Called when this layer's own loading starts and ends. */
-  onLoadingChange?: (loading: boolean) => void;
+  onLoadingChange?: (_loading: boolean) => void;
 }
 
 /**
@@ -98,9 +99,9 @@ export function FilePreviewViewer({
     // List the fields instead of passing the object: the host rebuilds its tabs on
     // every render, so `tab.source`'s identity changes each frame and passing it
     // would make the base treat it as a new file and remount the renderer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     sourceDeps(tab.source),
   );
+  const { openImage, gallery } = useMarkdownImageGallery(text, locale);
   const imageInput = useRef(tab.source);
   imageInput.current = tab.source;
   const imageResolver = tab.resolveImage;
@@ -165,13 +166,18 @@ export function FilePreviewViewer({
       createFilePreviewAdapters({
         directoryLinks,
         sessionMessages,
+        onImageClick: openImage,
         onHandleChange: (handle) => {
           suppressed.current.handle = handle;
-          if (reportsRef.current) callbacks.current.onHandleChange(handle);
+          if (reportsRef.current) {
+            callbacks.current.onHandleChange(handle);
+          }
         },
         onViewModesChange: (modes) => {
           suppressed.current.modes = modes;
-          if (reportsRef.current) callbacks.current.onViewModesChange(modes);
+          if (reportsRef.current) {
+            callbacks.current.onViewModesChange(modes);
+          }
         },
         // 宿主没给 `onLinkClick` 时必须保持 `undefined`：底座只要看到回调存在就把
         // Markdown 的 `linkPolicy.navigation` 设成 `'callback'` 并停掉默认导航，此
@@ -189,8 +195,7 @@ export function FilePreviewViewer({
       }),
     // 只在能力出现或消失时重建；回调身份每帧都可能是新的。
     // Rebuilt only when the capability appears or goes away.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [Boolean(onLinkClick), directoryLinks, sessionMessages],
+    [Boolean(onLinkClick), directoryLinks, sessionMessages, openImage],
   );
   // useEffect 必要性：补发要在 `reports` 变 true 的那次提交之后进行，此时句柄
   // 早已存在；渲染期间调用会更新父组件的 state，触发渲染阶段的状态更新警告。
@@ -199,10 +204,15 @@ export function FilePreviewViewer({
   // The replay must run after the commit that flips `reports`; calling it during
   // render would update the parent's state mid-render. Nothing to clean up.
   useEffect(() => {
-    if (!reports) return;
-    if ('handle' in suppressed.current)
+    if (!reports) {
+      return;
+    }
+    if ('handle' in suppressed.current) {
       onHandleChange(suppressed.current.handle ?? null);
-    if (suppressed.current.modes) onViewModesChange(suppressed.current.modes);
+    }
+    if (suppressed.current.modes) {
+      onViewModesChange(suppressed.current.modes);
+    }
   }, [reports, onHandleChange, onViewModesChange]);
 
   // 底座把 `slots` 里的函数当依赖，换新函数会重建渲染器。而这三个来源在宿主
@@ -255,8 +265,12 @@ export function FilePreviewViewer({
       retry,
     }) => {
       const own = latest.current.tabSlots?.errorFallback;
-      if (typeof own === 'function') return <>{own(retry)}</>;
-      if (own) return <>{own}</>;
+      if (typeof own === 'function') {
+        return <>{own(retry)}</>;
+      }
+      if (own) {
+        return <>{own}</>;
+      }
       return <LoadFailedState text={latest.current.text} onRetry={retry} />;
     };
     // 只传宿主提供的插槽；优先级由底座决定。
@@ -277,9 +291,11 @@ export function FilePreviewViewer({
     const downloadSlot: NonNullable<
       FileViewerCoreProps['slots']
     >['downloadFallback'] = (props) => {
-      const tabSlots = latest.current.tabSlots;
+      const { tabSlots } = latest.current;
       const Host = tabSlots?.downloadFallback;
-      if (Host) return <Host {...props} />;
+      if (Host) {
+        return <Host {...props} />;
+      }
       return null;
     };
     return {
@@ -293,7 +309,6 @@ export function FilePreviewViewer({
     //
     // Key on which slots exist, not object identity: the host rebuilds `slots` every
     // render, and keying on it would remount the base renderer on every click.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.key, slotPresence]);
 
   if (!source) {
@@ -302,36 +317,54 @@ export function FilePreviewViewer({
   }
 
   return (
-    <FileViewerCore
-      key={tab.key}
-      adapters={adapters}
-      className={
-        viewMode === 'source'
-          ? 'ov-file-preview__viewer ov-file-preview__viewer--source'
-          : 'ov-file-preview__viewer'
-      }
-      locale={locale}
-      resources={resources}
-      slots={slots}
-      source={source}
-      toolbar={false}
-      capabilities={{ download: false }}
-      // 格式是否可预览由底座判定，宿主的兜底内容因此交给它，而不是在组件
-      // 这边提前判断。底座的选择顺序是 `slots.downloadFallback` →
-      // `unsupportedFallback` → 内置兜底，所以传这个 prop 前必须先收掉
-      // 自己的 `downloadFallback`，否则永远命中前者。
-      //
-      // Whether a format can be previewed is the base's call, so the host's
-      // fallback goes to it rather than being decided here. The base tries
-      // `slots.downloadFallback` first, then `unsupportedFallback`, then its own
-      // message — so our own `downloadFallback` has to step aside for this prop to
-      // ever be reached.
-      unsupportedFallback={tab.slots?.unsupportedFallback}
-      onStateChange={onStateChange}
-      viewMode={viewMode}
-      onViewModeChange={(mode) => {
-        if (mode === 'preview' || mode === 'source') onViewModeChange(mode);
-      }}
-    />
+    <>
+      <FileViewerCore
+        key={tab.key}
+        adapters={adapters}
+        className={
+          viewMode === 'source'
+            ? 'ov-file-preview__viewer ov-file-preview__viewer--source'
+            : 'ov-file-preview__viewer'
+        }
+        locale={locale}
+        resources={resources}
+        slots={slots}
+        source={source}
+        toolbar={false}
+        capabilities={{ download: false }}
+        // 格式是否可预览由底座判定，宿主的兜底内容因此交给它，而不是在组件
+        // 这边提前判断。底座的选择顺序是 `slots.downloadFallback` →
+        // `unsupportedFallback` → 内置兜底，所以传这个 prop 前必须先收掉
+        // 自己的 `downloadFallback`，否则永远命中前者。
+        //
+        // Whether a format can be previewed is the base's call, so the host's
+        // fallback goes to it rather than being decided here. The base tries
+        // `slots.downloadFallback` first, then `unsupportedFallback`, then its own
+        // message — so our own `downloadFallback` has to step aside for this prop to
+        // ever be reached.
+        unsupportedFallback={tab.slots?.unsupportedFallback}
+        onStateChange={(state) => {
+          if (
+            !suppressed.current.modes &&
+            (state === 'unsupported' ||
+              state === 'confirm' ||
+              state === 'error')
+          ) {
+            suppressed.current.modes = [];
+            if (reports) {
+              onViewModesChange([]);
+            }
+          }
+          onStateChange?.(state);
+        }}
+        viewMode={viewMode}
+        onViewModeChange={(mode) => {
+          if (mode === 'preview' || mode === 'source') {
+            onViewModeChange(mode);
+          }
+        }}
+      />
+      {gallery}
+    </>
   );
 }

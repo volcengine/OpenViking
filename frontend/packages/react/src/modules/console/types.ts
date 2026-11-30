@@ -1,6 +1,29 @@
-import type { TaskService } from '../../shared/task-tracking/types.js';
+import type {
+  TaskReference,
+  TaskService,
+  TaskSnapshot,
+  TrackedTask,
+} from '../../shared/task-tracking/types.js';
+/** 宿主登记的一条任务，字段与调度器的任务引用一致。 One host-tracked task, matching the scheduler reference. */
+export type ConsoleTrackedTaskReference = TaskReference;
+
+/**
+ * 通知调度的操作句柄。宿主用它登记自己维护进度的任务并推送快照。
+ * Handle on the notice scheduler, so a host can register its own tasks and push snapshots.
+ */
+export interface ConsoleTaskTrackingHandle {
+  /** 登记一条任务，返回后续 update/untrack 用的 key。 Registers a task and returns its key. */
+  track: (reference: ConsoleTrackedTaskReference) => string;
+  /** 用宿主算好的快照更新任务。 Updates the task with a host-computed snapshot. */
+  update: (key: string, snapshot: Partial<TaskSnapshot>) => void;
+  /** 移除任务。 Removes the task. */
+  untrack: (key: string) => void;
+}
 export type ConsoleTaskService = TaskService;
-export type { TaskSnapshot as ConsoleTaskSnapshot } from '../../shared/task-tracking/types.js';
+export type {
+  TaskSnapshot as ConsoleTaskSnapshot,
+  TrackedTask as ConsoleTrackedTask,
+} from '../../shared/task-tracking/types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
 import type { Locale } from '../../shared/locale.js';
 import type { HTMLAttributes, ReactNode, Ref, SetStateAction } from 'react';
@@ -38,11 +61,11 @@ export interface ConsoleBotActivation {
    * Confirm whether the current scope allows Bot use. The tab stays visible while
    * checking or on failure; false hides it, while true proceeds to runtime readiness.
    */
-  isEligible(signal: AbortSignal): Promise<boolean>;
+  isEligible: (signal: AbortSignal) => Promise<boolean>;
   /** Read runtime readiness after the library has allowed access. */
-  getStatus(signal: AbortSignal): Promise<ConsoleBotActivationStatus>;
+  getStatus: (signal: AbortSignal) => Promise<ConsoleBotActivationStatus>;
   /** Start the Bot after the user selects Enable. Console checks status again after it resolves. */
-  start(signal: AbortSignal): Promise<void>;
+  start: (signal: AbortSignal) => Promise<void>;
   /** Optional introduction media. Console renders an illustration by default. */
   media?: ReactNode;
 }
@@ -61,6 +84,87 @@ export interface ConsoleSlots {
   activationIntro?: ReactNode;
   conversationContext?: ReactNode;
   commandHelp?: ReactNode;
+}
+
+/**
+ * 任务通知上的一个操作。宿主提供按钮的含义，组件库只负责摆放与点击。
+ *
+ * One action on a task notice. The host owns what the button means; the library only
+ * places it and forwards the click.
+ */
+export interface ConsoleTaskNoticeAction {
+  /** 同一任务内唯一。Unique within one task. */
+  id: string;
+  label: string;
+  /** 主要操作用主色按钮。Primary actions use the filled button. */
+  primary?: boolean;
+}
+
+/**
+ * 任务通知的渲染覆盖项。省略时按任务状态使用默认标题、说明和按钮。
+ *
+ * 宿主可用它替换任意一项；返回 `undefined` 的字段沿用默认值。
+ *
+ * Per-task overrides for a task notice. Omit to use the defaults derived from the task
+ * status; a field resolved to `undefined` keeps the default.
+ */
+export interface ConsoleTaskNoticeContent {
+  title?: ReactNode;
+  /** 说明文字，显示在标题下方。Description shown under the title. */
+  description?: ReactNode;
+  /** 操作按钮；返回空数组时不显示操作区。Actions; an empty array hides the action area. */
+  actions?: readonly ConsoleTaskNoticeAction[];
+}
+
+export interface ConsoleTaskNoticeContext {
+  /** 当前语言，宿主据此给出与界面一致的文案。 Current locale, so host copy matches the UI. */
+  locale: Locale;
+  /** 任务快照，含状态、阶段、错误与产物 URI。 Task snapshot with status, stage, error and result URI. */
+  task: TrackedTask;
+  /** 默认文案，便于宿主在自定义标题里复用。 Default copy, so custom titles can reuse it. */
+  defaults: {
+    title: string;
+    description: string;
+    actions: readonly ConsoleTaskNoticeAction[];
+  };
+}
+
+/**
+ * 任务通知定制。`content` 按任务返回覆盖项；`onAction` 接收宿主自己声明的操作。
+ *
+ * Task notice customization. `content` returns overrides per task; `onAction` receives the
+ * actions the host declared.
+ */
+export interface ConsoleTaskNoticeOptions {
+  content?: (
+    context: ConsoleTaskNoticeContext,
+  ) => ConsoleTaskNoticeContent | undefined;
+  onAction?: (actionId: string, task: TrackedTask) => void;
+}
+
+/**
+ * 宿主自己维护进度的通知，例如批量上传：进度和明细都在宿主侧计算，调度器只负责展示。
+ * 这类通知不进入任务轮询，状态由宿主随数据更新；同 `id` 原地更新。
+ *
+ * A notice whose progress the host owns, such as a batch upload: progress and detail are
+ * computed host-side and the scheduler only renders them. These notices are not polled;
+ * the host updates them as its data changes, and the same `id` updates in place.
+ */
+export interface ConsoleExternalTaskNotice {
+  id: string;
+  state: 'loading' | 'success' | 'error' | 'info' | 'warning';
+  title: ReactNode;
+  description?: ReactNode;
+  /** 明细内容，例如每个文件的状态行。Detail content, such as one row per file. */
+  detail?: ReactNode;
+  /** 明细是否展开；省略时不提供展开入口。 Whether the detail is expanded; omit to hide the toggle. */
+  detailExpanded?: boolean;
+  /** 展开文案，例如「展开」/「收起」。 Toggle label, e.g. expand or collapse. */
+  detailToggleLabel?: string;
+  onDetailToggle?: () => void;
+  actions?: readonly ConsoleTaskNoticeAction[];
+  onAction?: (actionId: string) => void;
+  onClose?: () => void;
 }
 
 export interface ConsoleLabels {
@@ -115,12 +219,12 @@ export interface ConsoleCommandProps {
 }
 
 export interface ConsoleCommandFiles {
-  pickFile(options: {
+  pickFile: (options: {
     name: string;
     accept?: string;
     signal?: AbortSignal;
-  }): Promise<File | undefined>;
-  download(blob: Blob, filename: string): void | Promise<void>;
+  }) => Promise<File | undefined>;
+  download: (blob: Blob, filename: string) => void | Promise<void>;
 }
 
 export interface ConsoleCommandOptions {
@@ -182,6 +286,8 @@ export interface ConsoleProps
    * an empty array hides the shortcuts and the built-in empty state.
    */
   quickCommands?: readonly CommandConsoleQuickCommand[];
+  /** Suppress notifications for tasks first registered by a CLI command. */
+  hideCommandTaskNotifications?: boolean;
   /** Native chat by default. Supply a stable service to adapt a non-native backend. */
   chatOptions?: ConsoleChatOptions;
   /** Host-owned conversation state/capabilities. Omit draft callbacks to use Console's local draft. */
@@ -190,6 +296,27 @@ export interface ConsoleProps
   command?: ConsoleCommandProps;
   /** 上报导航意图，由宿主打开资源；对话和命令模式各自可用 `conversation.onOpenUri`、`command.onOpenUri` 覆盖。 */
   onOpenUri?: (uri: string) => void;
+  /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */
+  taskNotices?: ConsoleTaskNoticeOptions;
+  /**
+   * 拿到通知调度的操作句柄，用于宿主自己维护进度的任务（例如批量上传）：
+   * 登记后用 `update` 推送快照，用 `untrack` 移除。
+   *
+   * Receives the notice scheduler's handle for tasks whose progress the host owns, such as
+   * batch uploads: register with `track`, push snapshots with `update`, remove with
+   * `untrack`.
+   */
+  onTaskTrackingChange?: (
+    handle: ConsoleTaskTrackingHandle | undefined,
+  ) => void;
+  /**
+   * 宿主自己发起的任务，Console 会把它们登记进通知调度并按状态轮询。
+   * 与命令、工具调用产生的任务共用同一套去重与生命周期。
+   *
+   * Tasks the host starts itself. Console registers them with the notice scheduler and
+   * polls them by status, sharing de-duplication and lifecycle with command and tool tasks.
+   */
+  trackedTasks?: readonly ConsoleTrackedTaskReference[];
   slots?: ConsoleSlots;
   labels?: ConsoleLabels;
 }

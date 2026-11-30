@@ -4,14 +4,17 @@ import type {
   ViewerHandle,
   ViewerViewModeOption,
 } from '@ark-design/ui/file-viewer/core';
-import type { HTMLAttributes } from 'react';
+import { useContext, type HTMLAttributes } from 'react';
 
 import { FilePreviewBody } from './file-preview-body.js';
 import { FilePreviewDirectoryBody } from './file-preview-directory.js';
 import {
+  FilePreviewEditContext,
   useFilePreviewReadyRef,
   type FilePreviewPanelActions,
 } from './file-preview-edit-context.js';
+import { hasPreviewSource } from './file-preview-source.js';
+import { mediaKind } from './media-kind.js';
 import { FilePreviewHeader } from './file-preview-header.js';
 import {
   FilePreviewTransition,
@@ -62,6 +65,7 @@ export interface FilePreviewPanelsProps {
   actionContext: FilePreviewPanelActions;
   editing: ReturnType<typeof useFilePreviewEditing>;
   viewMode: FilePreviewViewMode;
+  viewModesPending: boolean;
   setViewMode: (mode: FilePreviewViewMode) => void;
   onHandleChange: (handle: ViewerHandle | null) => void;
   onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
@@ -84,12 +88,16 @@ export function FilePreviewPanels({
   actionContext,
   editing,
   viewMode,
+  viewModesPending,
   setViewMode,
   onHandleChange,
   onViewModesChange,
   linkClickHandler,
   activeTab,
 }: FilePreviewPanelsProps) {
+  const resourceFileLinks = useContext(
+    FilePreviewEditContext,
+  )?.resourceFileLinks;
   const toolbarOptions = {
     viewSwitch:
       toolbar?.viewSwitch !== false && activeTab.toolbar?.viewSwitch !== false,
@@ -126,6 +134,7 @@ export function FilePreviewPanels({
           actions={actionContext}
           editing={editing}
           viewMode={viewMode}
+          viewModesPending={viewModesPending}
           onViewModeChange={setViewMode}
           onHandleChange={onHandleChange}
           onViewModesChange={onViewModesChange}
@@ -147,6 +156,17 @@ export function FilePreviewPanels({
         path={fileTab.source.path}
         fileName={fileTab.source.fileName}
         canOpenParent={Boolean(fileTab.operations?.openParent)}
+        breadcrumbPending={Boolean(
+          fileTab.loading ||
+          fileTab.slots?.breadcrumbPending ||
+          (viewModesPending &&
+            toolbarOptions.viewSwitch &&
+            fileTab.slots?.actions === undefined &&
+            !editing.showEditor &&
+            hasPreviewSource(fileTab.source) &&
+            !mediaKind(fileTab.source)),
+        )}
+        hiddenPathMenu={fileTab.slots?.hiddenPathMenu}
         titleExtra={fileTab.slots?.titleExtra}
         slotActions={fileTab.slots?.actions}
         extraActions={fileTab.slots?.extraActions}
@@ -173,10 +193,28 @@ export function FilePreviewPanels({
               editing={editing}
               onViewModeChange={setViewMode}
               onHandleChange={onHandleChange}
-              onViewModesChange={onViewModesChange}
+              onViewModesChange={(modes) => {
+                if (layerTab === fileTab) onViewModesChange(modes);
+              }}
               onLinkClick={linkClickHandler}
+              directoryLinks={
+                resourceFileLinks
+                  ? layerTab.operations?.openUri
+                    ? 'resources'
+                    : 'anchors'
+                  : undefined
+              }
               onCancelEditing={actionContext.cancelEditing}
-              onStateChange={(state) => onProbeStatus(probeStatusOf(state))}
+              onStateChange={(state) => {
+                const status = probeStatusOf(state);
+                onProbeStatus(status);
+                if (
+                  (status === 'failed' || status === 'confirm') &&
+                  layerTab === fileTab &&
+                  viewModesPending
+                )
+                  onViewModesChange([]);
+              }}
               reports={reports}
             />
           )}

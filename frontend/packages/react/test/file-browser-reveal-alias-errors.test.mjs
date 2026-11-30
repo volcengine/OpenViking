@@ -131,6 +131,55 @@ test('same-spelling home paths reveal without requesting home identity', async (
   }
 });
 
+// The alias is unknown on the first click, and the predicate that decides whether a target
+// is inside the root captured its home before awaiting. The value the lookup returns has to
+// take part in that same comparison, otherwise the first click is rejected as out-of-root.
+//
+// 首次点击时别名尚未解析，而判断目标是否在根内的谓词在 await 之前就捕获了 home。查询
+// 返回的值必须参与同一次比较，否则首次点击会被判成根外。
+test('the first mixed-spelling click resolves the alias and succeeds once', async () => {
+  const { view, handle, lookups } = await browser(home);
+  try {
+    assert.deepEqual(await openCanonical(handle), { result: true });
+    assert.equal(lookups(), 1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a concrete user root accepts the alias form on the first click', async () => {
+  const concreteRoot = 'viking://user/default/resources';
+  // The target must be the alias spelling: a concrete target under a concrete root never
+  // needs the home lookup, so it would not exercise the reverse direction at all.
+  //
+  // 目标必须是别名写法：具体 URI 对具体根永远不需要 home 查询，覆盖不到反向解析。
+  const fetch = recordingFetch((call) => {
+    if (isHomeLookup(call)) return home();
+    if (call.path === '/api/v1/fs/ls') return ok([{ uri: alias }]);
+    if (call.path === '/api/v1/fs/stat')
+      return ok({ uri: call.uri, isDir: false });
+    return ok('');
+  });
+  const handle = createRef();
+  const view = await mount(
+    h(
+      OpenVikingProvider,
+      { fetch },
+      h(FileBrowser, {
+        ref: handle,
+        rootUri: concreteRoot,
+        dashboardKinds: [],
+      }),
+    ),
+  );
+  try {
+    assert.equal(await command(handle, alias), true);
+    assert.equal(fetch.calls.filter(isHomeLookup).length, 1);
+  } finally {
+    await view.unmount();
+  }
+});
+
 test('a malformed stat does not count as an unsupported lookup', async () => {
   const { view, handle } = await browser(() => ok({ isDir: true }));
   try {

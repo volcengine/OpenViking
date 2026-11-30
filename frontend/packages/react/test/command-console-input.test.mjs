@@ -96,7 +96,10 @@ test('confirmed commands use inline hints without opening the full parameter pan
   assert.ok(html.includes('&lt;uri&gt;'));
   assert.ok(!html.includes('class="ov-command-console__hint"'));
   assert.ok(!html.includes('role="listbox"'));
-  assert.match(html, /<textarea[^>]*>host read <\/textarea>/);
+  assert.match(
+    html,
+    /<textarea(?:[^>"']|"[^"]*"|'[^']*')*>host read <\/textarea>/,
+  );
 });
 
 test('inline placeholders disappear once real arguments are typed and never enter the value', () => {
@@ -109,7 +112,10 @@ test('inline placeholders disappear once real arguments are typed and never ente
   assert.ok(!html.includes('class="ov-command-console__input-arguments"'));
   assert.ok(!html.includes('class="ov-command-console__hint"'));
   assert.ok(html.includes(commandText));
-  assert.match(html, /<textarea[^>]*>host read viking:\/\/demo<\/textarea>/);
+  assert.match(
+    html,
+    /<textarea(?:[^>"']|"[^"]*"|'[^']*')*>host read viking:\/\/demo<\/textarea>/,
+  );
 });
 
 test('slash discovery opens an unselected list without unsolicited details', () => {

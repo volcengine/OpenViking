@@ -1,7 +1,11 @@
 import { usePreviewActionExposure } from '../../shared/analytics/preview-actions.js';
 import { Button } from '../../shared/primitives/button/button.js';
 import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { CheckIcon } from '../../icons/index.js';
+import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
 import { FilePreviewMenu } from './file-preview-menu.js';
+import { useFilePreviewCommands } from './file-preview-command-state.js';
 import { normalizeFilePreviewActions } from './normalize-file-preview-actions.js';
 import type {
   FilePreviewAction,
@@ -20,13 +24,57 @@ export function FilePreviewActionList({
   disabled: boolean;
   text: Required<FilePreviewLabels>;
   pending: boolean;
-  execute: (action: FilePreviewAction) => Promise<void>;
+  execute: (action: FilePreviewAction) => Promise<boolean>;
 }) {
   const exposure = usePreviewActionExposure(items);
   const groups = normalizeFilePreviewActions(items);
   const count = groups.reduce((total, group) => total + group.length, 0);
   const action = groups[0]?.[0];
+  const { scope } = useFilePreviewCommands();
+  // Same-name tabs without a path share no visible identity; the command scope
+  // is what tells their pending writes and results apart.
+  const identity = action?.copyFeedback
+    ? JSON.stringify([scope, action.key, action.copyFeedback.identity])
+    : undefined;
+  const { status, copy } = useCopyFeedback(identity);
   if (!action) return null;
+  const copyAction = action.copyFeedback;
+  const copied = status === 'copied';
+  if (count === 1 && copyAction) {
+    return (
+      <CopyFeedbackPopover
+        label={action.label}
+        feedback={
+          copied
+            ? copyAction.successLabel
+            : status === 'failed'
+              ? text.copyFailed
+              : undefined
+        }
+        disabled={disabled || action.disabled}
+      >
+        <Button
+          ref={exposure}
+          size="small"
+          type="default"
+          iconOnly
+          className={['ov-file-preview__toolbar-button', action.className]
+            .filter(Boolean)
+            .join(' ')}
+          aria-label={action.label}
+          disabled={disabled || action.disabled}
+          aria-busy={pending}
+          aria-disabled={pending}
+          onClick={() => void copy(() => execute(action))}
+          icon={
+            <span className="ov-file-preview__action-icon" aria-hidden="true">
+              {copied ? <CheckIcon /> : action.icon}
+            </span>
+          }
+        />
+      </CopyFeedbackPopover>
+    );
+  }
   return (
     <>
       {count === 1 ? (
@@ -56,7 +104,7 @@ export function FilePreviewActionList({
           disabled={disabled}
           pending={pending}
           text={text}
-          onSelect={(selected) => void execute(selected)}
+          onSelect={execute}
         />
       )}
     </>

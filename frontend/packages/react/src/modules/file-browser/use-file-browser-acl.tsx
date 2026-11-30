@@ -158,6 +158,7 @@ export function useFileBrowserAcl({
   }
   return {
     checkWrite,
+    pending: Boolean(enabled && uri && access?.key !== key),
     canDelete: !enabled || level === 'manage',
     canEdit: !enabled || level === 'write' || level === 'manage',
     titleExtra:

@@ -9,13 +9,22 @@ import { dashboardKey, mergeDashboardTab } from './dashboard-model.js';
 import { useBrowserDashboards } from './use-browser-dashboards.js';
 import { useFsTree } from './use-fs-tree.js';
 import { useFileBrowserTreeActions } from './use-file-browser-tree-actions.js';
+import { useFileBrowserResourceActions } from './use-file-browser-resource-actions.js';
 import { useStableCallback } from './use-stable-callback.js';
 import { findSelectedRowId } from './fs-uri.js';
+import { useWikiSaveIndexRefresh } from './use-wiki-save-index-refresh.js';
+import { resolveIdentityLayer } from '../../client/options.js';
+import {
+  needsHomeIdentity,
+  resourceUriIdentity,
+} from '../../shared/resource-uri.js';
 import type {
-  FileBrowserActions,
   FileBrowserApi,
   UseFileBrowserOptions,
 } from './file-browser-state-types.js';
+import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
+
+const allowLeave = () => true;
 
 /**
  * 文件浏览模块的目录与预览联动：目录行展开树，文件行打开预览。
@@ -41,6 +50,7 @@ export function useFileBrowser({
   currentUri,
   requestOptions,
   onUriChange,
+  confirmLeave = allowLeave,
   onSelect,
   ...expansionOptions
 }: UseFileBrowserOptions): FileBrowserApi {
@@ -91,7 +101,8 @@ export function useFileBrowser({
   // preview stuck on the initial resource. `pendingUri` is seeded from `currentUri`
   // anyway, so using it alone is correct.
   const activeUri = controlled ? currentUri : pendingUri;
-  const { requestUri, previewLevel } = useDirectoryPreviewLevels(activeUri);
+  const { requestUri, previewLevel, previewAnchor, setAnchor, consumeAnchor } =
+    useDirectoryPreviewLevels(activeUri);
   const { identifyUri } = tree;
   const blocked = tree.accessOf(activeUri);
   // 三态而不是布尔：不在已知目录集合里既可能是文件，也可能是还没加载过的目录，
@@ -119,31 +130,156 @@ export function useFileBrowser({
   // commit would re-run the effect and cancel the previous request, turning one
   // selection into an endless reload. Refs carry the latest notification and tree
   // operations while the callback identity stays fixed.
-  const { open: openTree, toggleExpand, cancelReveal } = tree;
+  const { open: openTree, cancelReveal } = tree;
   const notifyUriChange = useRef(onUriChange);
   notifyUriChange.current = onUriChange;
-  const notifySelect = useRef(onSelect);
-  notifySelect.current = onSelect;
+  const confirmNavigation = useStableCallback((target: string) =>
+    target === activeUri ? true : confirmLeave(),
+  );
+  const { rows, openPath } = tree;
+  // Every navigation — link, tree row, breadcrumb, dashboard — advances this. A root check
+  // may await a home lookup, and whatever the user does next must win over that pending
+  // navigation instead of being overwritten when it resolves.
+  //
+  // 每次导航（链接、树行、面包屑、仪表盘）都推进它。根校验可能等待 home 查询，用户随后
+  // 的操作必须优先于那次挂起的导航，而不是在它解析后被覆盖。
+  const navigationSequence = useRef(0);
   const openParent = useStableCallback(async (uri: string) => {
+    const leave = confirmNavigation(uri);
+    if (leave !== true && !(await leave)) return;
+    // The preview's breadcrumb reaches here, not the actions object, so it has to
+    // invalidate a pending link navigation itself.
+    //
+    // 预览面包屑走的是这里而不是 actions 对象，因此需要自己作废挂起的链接导航。
+    navigationSequence.current += 1;
     cancelReveal();
     setPendingUri(uri);
     notifyUriChange.current(uri);
     await openTree(uri);
   });
-
-  const { rows, openPath, reveal } = tree;
   const openResource = useMemo(
-    () => async (resource: string) => {
-      const uri = requestUri(resource);
-      cancelReveal();
-      setPendingUri(uri);
-      notifyUriChange.current(uri);
-      const directory = tree.directoryUris.has(identifyUri(uri))
-        ? uri
-        : uri.slice(0, uri.lastIndexOf('/'));
-      await openPath(directory);
+    () =>
+      async (resource: string, options?: FileBrowserOpenResourceOptions) => {
+        const uri = requestUri(resource);
+        // The breadcrumb and the preview pane reach here directly, so this is where their
+        // navigation has to invalidate a pending link navigation.
+        //
+        // 面包屑与预览面板直接走这里，因此它们的导航也要在这里作废挂起的链接导航。
+        navigationSequence.current += 1;
+        setAnchor(uri, options?.anchor);
+        cancelReveal();
+        setPendingUri(uri);
+        notifyUriChange.current(uri);
+        const directory = tree.directoryUris.has(identifyUri(uri))
+          ? uri
+          : uri.slice(0, uri.lastIndexOf('/'));
+        await openPath(directory);
+      },
+    [
+      cancelReveal,
+      openPath,
+      setAnchor,
+      tree.directoryUris,
+      identifyUri,
+      requestUri,
+    ],
+  );
+  // The actions object is what the preview pane actually calls, so the anchor must be
+  // recorded there too; `openResource` above serves the host-facing handle.
+  //
+  // 预览面板实际调用的是 actions 对象，锚点也要在那里记录；上面的 `openResource`
+  // 服务的是宿主句柄。
+  const recordAnchor = useStableCallback((uri: string, anchor?: string) => {
+    setAnchor(uri, anchor);
+  });
+  // Same boundary the tree uses when revealing a row: the root itself, or anything under it.
+  // `identifyUri` applies the `viking://~` home alias, but that alias is only known after the
+  // home lookup resolves — and a closure captured before then keeps reading the old value.
+  // The comparison therefore normalizes both sides with the home this call just resolved
+  // instead of going back through `identifyUri`.
+  //
+  // 与目录树定位行时相同的边界：根本身，或根之下的资源。`identifyUri` 会应用 `viking://~`
+  // 别名，但该别名要等 home 查询返回，而在此之前捕获的闭包会一直读到旧值。因此这里用本次
+  // 调用刚解析出的 home 同时规范化两侧，不再回走 `identifyUri`。
+  const { resolveHome } = tree;
+  // The root can change while a home lookup is in flight (a host may switch scope). The
+  // comparison after the await must use the root in effect now, not the one captured when
+  // the lookup started — otherwise an old target passes and gets selected.
+  //
+  // 宿主可能切换作用域，home 查询在途时根会变化。await 之后的比较必须用当前生效的根，
+  // 而不是查询发起时捕获的根，否则旧目标会被放行并选中。
+  const currentRoot = useRef(rootUri);
+  currentRoot.current = rootUri;
+  // A host can switch account or gateway while keeping the same rootUri, so the root alone
+  // does not identify the scope a lookup was started in.
+  //
+  // 宿主可能在保持同一 rootUri 的情况下切换账号或网关，因此单靠根无法标识查询发起时
+  // 所处的数据作用域。
+  // Evaluate the identity fields the way the client will, so a resolver that returns a
+  // different account between two calls produces a different snapshot.
+  //
+  // 按客户端的方式求值身份字段，让两次调用之间返回不同账号的解析器得到不同的快照。
+  const resolvedIdentity = useStableCallback(async (): Promise<string> => {
+    const layer = await resolveIdentityLayer(requestOptions);
+    return JSON.stringify(layer);
+  });
+  const inRoot = useStableCallback(
+    async (uri: string, signal?: AbortSignal): Promise<boolean> => {
+      const inside = (root: string, identify: (value: string) => string) => {
+        const target = identify(uri);
+        const base = identify(root);
+        if (target === base) return true;
+        const prefix = base.endsWith('/') ? base : `${base}/`;
+        return target.startsWith(prefix);
+      };
+      const startedRoot = rootUri;
+      // Snapshot the identity the lookup starts under; a resolver can return a different
+      // value by the time it finishes.
+      //
+      // 记录查询发起时的实际身份；解析器可能在结束前返回不同的值。
+      let startedIdentity: string;
+      try {
+        startedIdentity = await resolvedIdentity();
+      } catch {
+        return false;
+      }
+      // The fast path uses `identifyUri`, which already carries a configured userId or a
+      // previously resolved home — an already-known alias must not cost another request.
+      //
+      // 快路径用 `identifyUri`：它已包含配置的 userId 或此前解析出的 home，已知别名不应
+      // 再发一次请求。
+      if (inside(startedRoot, identifyUri)) return true;
+      if (!needsHomeIdentity(uri, startedRoot)) return false;
+      // Only a mixed alias/user spelling can flip the verdict. The home this call resolves
+      // must take part in the comparison: `identifyUri` was captured by the render that
+      // started this call, so awaiting does not update it.
+      //
+      // 只有别名与 user 混写才可能改变结论。本次调用解析出的 home 必须参与比较：
+      // `identifyUri` 由发起本次调用的那次渲染捕获，await 不会更新它。
+      const controller = new AbortController();
+      let home: string | undefined;
+      try {
+        home = await resolveHome(signal ?? controller.signal);
+      } catch {
+        return false;
+      }
+      const rootNow = currentRoot.current;
+      if (rootNow !== startedRoot) return false;
+      // `scopeKeyOf` identifies a function-valued field by the function itself, so a
+      // resolver that returns A and later B keeps the same key. Comparing the evaluated
+      // identity instead is what catches that switch.
+      //
+      // `scopeKeyOf` 用函数本身标识函数形式的字段，因此先返回 A 后返回 B 的解析器键不变。
+      // 改为比较求值后的实际身份，才能发现这种切换。
+      let identityNow: string;
+      try {
+        identityNow = await resolvedIdentity();
+      } catch {
+        return false;
+      }
+      if (identityNow !== startedIdentity) return false;
+      return inside(rootNow, (value) => resourceUriIdentity(value, home));
     },
-    [cancelReveal, openPath, tree.directoryUris, identifyUri, requestUri],
   );
 
   const resourceType = tree.resourceTypeOf(activeUri);
@@ -163,6 +299,15 @@ export function useFileBrowser({
     experienceDashboardSlots,
     renderDashboard,
     dashboardLabels,
+  });
+  const onWikiIndexingTask = useWikiSaveIndexRefresh({
+    rootUri,
+    requestOptions,
+    onIndexed: () => {
+      void tree
+        .refresh()
+        .then(boards.refreshConflicts, boards.refreshConflicts);
+    },
   });
 
   const { setActiveKey, ...preview } = useFsPreview({
@@ -185,91 +330,36 @@ export function useFileBrowser({
     formatCharacterCount: formatCharacterCount ?? text.formatCharacterCount,
     openParent,
     generation: refreshGeneration,
+    onWikiIndexingTask,
     requestOptions,
     ...boards.previewOptions,
   });
 
-  const { open: openDashboard, close: closeDashboard } = boards;
-  const navigateResource = useMemo<FileBrowserActions['openResource']>(
-    () => async (resource, options) => {
-      const uri = requestUri(resource);
-      cancelReveal();
-      closeDashboard();
+  const actions = useFileBrowserResourceActions({
+    activeUri,
+    boards,
+    tree,
+    treeActions,
+    requestUri,
+    openResource,
+    navigationSequenceRef: navigationSequence,
+    onAnchorChange: recordAnchor,
+    inRoot,
+    confirmLeave,
+    setActiveKey,
+    selectUri: (uri) => {
       setPendingUri(uri);
       notifyUriChange.current(uri);
-      return options?.reveal === false ? true : reveal(uri);
     },
-    [cancelReveal, closeDashboard, reveal, requestUri],
-  );
-  const actions = useMemo<FileBrowserActions>(
-    () => ({
-      // 目录与文件都上报当前资源：控制台里点目录既展开也选中，右侧显示该目录的
-      // 摘要。只展开不上报会让树上看不出选中了哪一行。
-      //
-      // 先选中再等子节点：首次展开要发请求，若等它回来才上报，用户在此期间点了
-      // 别的资源，这个旧回调会把选中改回目录。选中属于点击那一刻的意图，不该被
-      // 一次迟到的列表请求覆盖。
-      //
-      // Both directories and files report the current resource: in the console a
-      // directory click expands it and selects it, with its summary on the right.
-      // Expanding without reporting would leave no visible selection in the tree.
-      //
-      // Select first, then wait for the children: a first expansion issues a request,
-      // and reporting only after it returns would let this late callback overwrite a
-      // resource the user picked in the meantime. The selection belongs to the moment
-      // of the click, not to a listing that arrives afterwards.
-      select: (row) => {
-        if (row.disabled || row.selectable === false) return Promise.resolve();
-        cancelReveal();
-        closeDashboard();
-        setPendingUri(row.uri);
-        notifyUriChange.current(row.uri);
-        notifySelect.current?.(row);
-        if (row.type === 'directory') void openTree(row.uri);
-        return Promise.resolve();
-      },
-      toggleExpand,
-      ...treeActions,
-      openUri: openResource,
-      openResource: navigateResource,
-      reveal,
-      cancelReveal,
-      openDashboard,
-      setPreviewKey: (key: string) => {
-        if (activeUri && key === dashboardKey(activeUri))
-          openDashboard(activeUri);
-        else {
-          closeDashboard();
-          setActiveKey(key);
-        }
-      },
-    }),
-    // 依赖收窄到具体的操作函数，不依赖整个 `tree`：后者每次展开都换新引用，
-    // 会让 `actions` 跟着变，进而把 `FileTree` 的 `operations` 也换掉。
-    //
-    // Narrow the dependencies to the operations themselves rather than the whole
-    // `tree`: the latter gets a new identity on every expansion, which would
-    // replace `actions` and with it the `operations` handed to `FileTree`.
-    [
-      setActiveKey,
-      navigateResource,
-      cancelReveal,
-      openTree,
-      toggleExpand,
-      treeActions,
-      openDashboard,
-      closeDashboard,
-      openResource,
-      reveal,
-      activeUri,
-    ],
-  );
+    onSelect,
+  });
 
   const previewError = blocked
     ? new Error(text[blocked === 'denied' ? 'accessDenied' : 'traverseOnly'])
     : preview.error;
   return {
     rows,
+    confirmNavigation,
     selectedId: useMemo(
       () => findSelectedRowId(rows, activeUri, identifyUri),
       [rows, activeUri, identifyUri],
@@ -300,6 +390,9 @@ export function useFileBrowser({
     previewTabs: mergeDashboardTab(preview.tabs, boards.tab, Boolean(blocked)),
     previewKey:
       boards.isOpen && activeUri ? dashboardKey(activeUri) : preview.activeKey,
+    previewAnchor,
+    previewLevelKey: previewLevel.activeLevelKey,
+    consumeAnchor,
     previewFooter: preview.footer,
     previewUpdatedAt: preview.updatedAt,
     refreshing,

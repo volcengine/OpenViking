@@ -93,9 +93,11 @@ export function overlapsSource(
 ) {
   const home = `${scheme}~`;
   const identity = (uri: string) =>
-    userId && (uri === home || uri.startsWith(home + '/'))
-      ? `${scheme}user/${userId}${uri.slice(home.length)}`
-      : uri;
+    formatCompileUriLabel(
+      userId && (uri === home || uri.startsWith(home + '/'))
+        ? `${scheme}user/${userId}${uri.slice(home.length)}`
+        : uri,
+    );
   const destination = identity(target);
   return sources.some((source) => {
     const candidate = identity(source);
@@ -105,4 +107,14 @@ export function overlapsSource(
       destination.startsWith(candidate + '/')
     );
   });
+}
+
+export function validCompileName(name: string) {
+  if (name !== name.trim()) return false;
+  return (
+    /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name) ||
+    /^[A-Za-z0-9_〇\p{Unified_Ideograph}][A-Za-z0-9_〇\p{Unified_Ideograph}-]{0,31}$/u.test(
+      name,
+    )
+  );
 }

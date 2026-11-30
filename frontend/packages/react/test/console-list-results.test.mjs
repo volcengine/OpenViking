@@ -8,6 +8,7 @@ function rows(record) {
 }
 
 test('task list renders each task and a localized empty result', async () => {
+  const taskId = '12345678-90ab-4cde-8f12-34567890abcd';
   const host = await mount(
     async (url) =>
       ok(
@@ -15,10 +16,10 @@ test('task list renders each task and a localized empty result', async () => {
           ? []
           : [
               {
-                task_id: 'failed-task',
+                task_id: taskId,
                 task_type: 'compile',
                 status: 'failed',
-                updated_at_iso: '2026-11-20T07:32:00+00:00',
+                updated_at_iso: '2026-11-20T12:32:00.588367+00:00',
                 error: 'Source is missing',
               },
               {
@@ -34,15 +35,23 @@ test('task list renders each task and a localized empty result', async () => {
     await host.execute('ov task list');
     const items = rows(host.records.at(-1));
     assert.equal(items.length, 2);
-    for (const value of [
-      'failed-task',
-      'compile',
+    assert.equal(items[0].parentElement.dataset.compact, 'true');
+    const heading = items[0].querySelector('.ov-command-console__search-main');
+    const title = heading.querySelector('.ov-command-console__search-title');
+    assert.equal(title.textContent, taskId);
+    assert.equal(title.title, taskId);
+    assert.equal(
+      heading.querySelector('.ov-command-console__search-type').textContent,
       'failed',
-      '2026-11-20',
+    );
+    assert.match(
+      items[0].querySelector('.ov-command-console__search-meta').textContent,
+      /^compile · \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+    );
+    assert.equal(
+      items[0].querySelector('.ov-command-console__search-content').textContent,
       'Source is missing',
-    ]) {
-      assert.ok(items[0].textContent.includes(value));
-    }
+    );
     assert.match(items[1].textContent, /finished-task/);
     assert.match(items[1].textContent, /add_resource/);
     assert.match(items[1].textContent, /completed/);
@@ -88,6 +97,7 @@ test('grep renders linked hits with line context and reports result limits', asy
     const record = host.records.at(-1);
     const items = rows(record);
     assert.equal(items.length, 2);
+    assert.equal(items[0].parentElement.dataset.compact, undefined);
     assert.match(record.textContent, /More matches may exist/);
     assert.equal(
       items[0].querySelector('.ov-command-console__search-content').textContent,

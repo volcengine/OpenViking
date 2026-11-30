@@ -89,6 +89,7 @@ const HOME = 'viking://~';
 const ALL_SCOPES: readonly ScopeOption[] = [
   { uri: `${HOME}/resources` },
   { uri: 'viking://resources' },
+  { uri: `${HOME}/memories` },
   { uri: `${HOME}/skills` },
   { uri: 'viking://agent/skills' },
 ];
@@ -117,7 +118,7 @@ export function isSearchScopeAllowed(
 /**
  * 按当前根算出可勾选的目录。
  *
- * `rootUri` 是 `viking://` 时给出全部四项。
+ * `rootUri` 是 `viking://` 时给出全部可检索目录。
  *
  * 更窄的根给出**它自己**，而不是覆盖它的祖先：宿主把浏览范围收敛到
  * `viking://resources/project-a` 时，候选若是祖先 `viking://resources`，勾选后
@@ -127,7 +128,7 @@ export function isSearchScopeAllowed(
  *
  * Resolves the selectable scopes for the current root.
  *
- * A `viking://` root yields all four.
+ * A `viking://` root yields all searchable scopes.
  *
  * A narrower root yields **itself** rather than the scope that covers it: when a host
  * narrows browsing to `viking://resources/project-a`, offering the ancestor
@@ -137,7 +138,9 @@ export function isSearchScopeAllowed(
  * `viking://agent` but outside `skills`) falls back to the scope covering it.
  */
 export function buildScopeOptions(rootUri: string): ScopeOption[] {
-  if (!rootUri || rootUri === 'viking://') return [...ALL_SCOPES];
+  if (!rootUri || rootUri === 'viking://') {
+    return [...ALL_SCOPES];
+  }
   rootUri = rootUri.replace(/\/+$/, '');
   if (ALL_SCOPES.some((option) => covers(option.uri, rootUri))) {
     return [{ uri: rootUri }];
@@ -171,7 +174,11 @@ function withFilters(
     };
   }
   return {
-    uri: filters.scopes[0] ?? rootUri,
+    uri:
+      filters.scopes[0] ??
+      (mode === 'grep' && (!rootUri || rootUri === 'viking://')
+        ? [...ALL_SCOPES.map(({ uri }) => uri), `${HOME}/peers`]
+        : rootUri),
     ...(availability.caseInsensitive
       ? { case_insensitive: filters.caseInsensitive }
       : {}),
@@ -242,8 +249,10 @@ const asHit = (
   raw: RawHit,
   fallback: SearchHit['contextType'],
 ): SearchHit | null => {
-  const uri = raw.uri;
-  if (!uri) return null;
+  const { uri } = raw;
+  if (!uri) {
+    return null;
+  }
   const type = raw.context_type;
   return {
     uri,

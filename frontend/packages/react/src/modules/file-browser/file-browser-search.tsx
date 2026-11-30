@@ -192,6 +192,10 @@ export function FileBrowserSearch({
           },
         }}
         onChange={setDraft}
+        onSelectMode={(next) => {
+          setMode(next);
+          setFilters((current) => normalizeFilters(current, next));
+        }}
         onToggleAdvanced={() => onToggleAdvanced(!advancedOpen)}
       />
       <div ref={exposure} className="ov-file-browser-search__content">
@@ -205,15 +209,13 @@ export function FileBrowserSearch({
               message={useRenderErrors(locale).search}
               resetKeys={[rootUri, query, mode]}
             >
-              <FileBrowserSearchModeRow
-                mode={mode}
-                count={search.result === null ? null : hits.length}
-                text={text}
-                onSelectMode={(next) => {
-                  setMode(next);
-                  setFilters((current) => normalizeFilters(current, next));
-                }}
-              />
+              {draft.trim() ? (
+                <FileBrowserSearchModeRow
+                  mode={mode}
+                  count={search.result === null ? null : hits.length}
+                  text={text}
+                />
+              ) : null}
               <FileBrowserSearchResults
                 open={open}
                 hits={hits}

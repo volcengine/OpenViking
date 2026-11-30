@@ -1,40 +1,92 @@
-import { useLocale } from '../../../shared/locale-context.js';
+import { useRef, useState } from 'react';
 import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
-import { ChoiceInput } from '../../../components/viking-bot/interaction/choice-input.js';
-import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
+import { ChevronRightIcon, FolderIcon } from '../../../icons/index.js';
+import { useLocale } from '../../../shared/locale-context.js';
+import { Button } from '../../../shared/primitives/button/button.js';
+import { Input } from '../../../shared/primitives/input/input.js';
 import { hitlLabels } from './locales.js';
-import { formatCompileUriLabel } from './uris.js';
+import { CompilePicker, type PickerScope } from './picker.js';
+import { formatCompileUriLabel, parseCompileUri } from './uris.js';
 
+/**
+ * Recommendations stay one-click, and the picker is the other way in: it browses, creates a
+ * child directory and checks the write permission. Typing a URI stays available so a host
+ * without a filesystem client can still answer.
+ */
 export function TargetField({
   field,
-  question,
-  recommendations,
+  scope,
 }: {
   field: VikingBotInteractionFieldContext<string>;
-  question: string;
-  recommendations: readonly string[];
+  scope: PickerScope;
 }) {
-  const locale = useLocale();
-  const placeholder = hitlLabels(locale).customDirectory;
+  const labels = hitlLabels(useLocale());
+  const trigger = useRef<HTMLButtonElement>(null);
+  const manualInput = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [manual, setManual] = useState(false);
+  const uri = parseCompileUri(field.value);
+  const label = field.value
+    ? formatCompileUriLabel(field.value)
+    : labels.chooseDirectory;
+  const choose = (value: string) => {
+    field.onChange(value);
+    setManual(false);
+    setOpen(false);
+  };
+
   return (
-    <ChoiceInput
-      controlProps={field.controlProps}
-      request={{
-        kind: 'choice',
-        question,
-        options: recommendations.map((uri) => ({
-          value: uri,
-          label: formatCompileUriLabel(uri),
-        })),
-        allowCustomInput: { placeholder },
-      }}
-      value={field.value}
-      labels={{ ...resolveInteractionLabels(locale), other: placeholder }}
-      locale={locale}
-      disabled={field.disabled}
-      invalid={Boolean(field.error)}
-      errorId={field.controlProps['aria-describedby'] ?? ''}
-      onChange={field.onChange}
-    />
+    <div className="ov-viking-bot__compile-target">
+      <Button
+        {...(!manual ? field.controlProps : {})}
+        ref={trigger}
+        type="outline"
+        className="ov-viking-bot__directory-trigger"
+        aria-label={labels.titles.compile_target}
+        aria-haspopup={scope.client ? 'dialog' : undefined}
+        aria-expanded={scope.client ? open && !field.disabled : undefined}
+        disabled={field.disabled}
+        onClick={() => {
+          if (scope.client) {
+            setOpen(true);
+          } else if (manual) {
+            manualInput.current?.focus();
+          } else {
+            setManual(true);
+          }
+        }}
+      >
+        <FolderIcon width={14} height={14} aria-hidden="true" />
+        <span title={field.value || undefined}>{label}</span>
+        <ChevronRightIcon width={18} height={18} aria-hidden="true" />
+      </Button>
+      {manual && (
+        <Input
+          {...field.controlProps}
+          ref={manualInput}
+          autoFocus
+          name="custom-answer"
+          aria-label={labels.customDirectory}
+          placeholder={labels.customDirectory}
+          disabled={field.disabled}
+          value={field.value}
+          onChange={(event) => field.onChange(event.currentTarget.value)}
+        />
+      )}
+      {open && !field.disabled && (
+        <CompilePicker
+          mode="target"
+          initial={uri ? [{ uri, name: label, type: 'directory' }] : []}
+          scope={scope}
+          triggerRef={trigger}
+          onCancel={() => setOpen(false)}
+          onConfirm={([entry]) => {
+            if (entry) {
+              choose(entry.uri);
+            }
+          }}
+        />
+      )}
+    </div>
   );
 }

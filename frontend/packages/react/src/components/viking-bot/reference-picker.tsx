@@ -45,7 +45,7 @@ export function ReferencePicker({
   locale: Locale;
   query?: string;
   editor?: MentionEditor;
-  onSelect: (reference: VikingBotReference) => void;
+  onSelect: (_reference: VikingBotReference) => void;
   labels?: VikingBotLabels;
 }) {
   const labels = resolveVikingBotLabels(locale, overrides);
@@ -75,7 +75,9 @@ export function ReferencePicker({
   const remoteSearch = Boolean(onQueryChange);
   const id = useId();
   const rows = useMemo(() => {
-    if (!query) return orderContextRoots(config.rows);
+    if (!query) {
+      return orderContextRoots(config.rows);
+    }
     return remoteSearch
       ? config.rows
       : config.rows.filter(
@@ -145,6 +147,7 @@ export function ReferencePicker({
           locale={locale}
           aria-label={labels.reference}
           rows={rows}
+          expandOnUnselectableClick
           operations={{
             loadMore: loadMore && ((row) => loadMore(row.parentId)),
             retry: retry && ((row) => retry(row.parentId)),
@@ -182,11 +185,13 @@ export function ReferencePicker({
 
 // The editor and search field handle Enter outside FileTree. Share the pending
 // actions with its buttons so either input path can only start one request.
-function useReferenceAction<T>(action?: (id: T) => unknown) {
+function useReferenceAction<T>(action?: (_id: T) => unknown) {
   const pending = useRef(new Set<T>());
   const run = useCallback(
     async (id: T) => {
-      if (!action || pending.current.has(id)) return;
+      if (!action || pending.current.has(id)) {
+        return;
+      }
       pending.current.add(id);
       try {
         await action(id);

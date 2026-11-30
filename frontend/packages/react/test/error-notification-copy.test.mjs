@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { OvClientError } from '@openviking/react/client';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { mount } from './helpers/module-dom.mjs';
@@ -88,7 +90,7 @@ test('copy includes the full message and existing diagnostics, without response 
   }
 });
 
-test('denied clipboard access reports a local Toast and permits another copy', async () => {
+test('denied clipboard access reports an in-place failure and permits another copy', async () => {
   let fail = true;
   let copied;
   clipboard(async (value) => {
@@ -100,7 +102,7 @@ test('denied clipboard access reports a local Toast and permits another copy', a
     await click(button('Export'));
     await click(button('Copy error details'));
     assert.match(
-      document.querySelector('.ov-toast--error').textContent,
+      notificationError().querySelector('[role="status"]').textContent,
       /Could not copy/,
     );
     assert.match(notificationError().textContent, /Server reason/);
@@ -113,6 +115,70 @@ test('denied clipboard access reports a local Toast and permits another copy', a
       'Copied',
     );
     assert.doesNotMatch(copied, /Could not copy|Copy error details/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('copy error details ignores a second click while a clipboard write is pending', async () => {
+  let complete;
+  let count = 0;
+  clipboard(() => {
+    count += 1;
+    return new Promise((resolve) => {
+      complete = resolve;
+    });
+  });
+  const view = await mount(tree(new Error('Server reason')));
+  try {
+    await click(button('Export'));
+    await click(button('Copy error details'));
+    await click(button('Copy error details'));
+    assert.equal(count, 1);
+    await act(async () => complete());
+    assert.equal(
+      notificationError().querySelector('[role="status"]').textContent,
+      'Copied',
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('replacing the error lets the same button copy new details while an old write is pending', async () => {
+  const { ErrorNotification } = await import(
+    pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'error-feedback.js'))
+  );
+  const notice = (message) =>
+    h(ErrorNotification, {
+      title: 'Operation failed',
+      identity: 'same-request',
+      error: new Error(message),
+      children: message,
+    });
+  const writes = [];
+  clipboard(
+    (value) =>
+      new Promise((resolve, reject) => writes.push({ value, resolve, reject })),
+  );
+  const view = await mount(notice('First reason'));
+  const status = () =>
+    notificationError().querySelector('[role="status"]').textContent;
+  try {
+    const copy = button('Copy error details');
+    await click(copy);
+    await view.render(notice('Second reason'));
+    assert.equal(status(), 'Copy error details');
+    assert.equal(button('Copy error details'), copy);
+    await click(copy);
+    assert.deepEqual(
+      writes.map(({ value }) => value),
+      ['Operation failed\nFirst reason', 'Operation failed\nSecond reason'],
+    );
+    await act(async () => writes[1].resolve());
+    assert.equal(status(), 'Copied');
+    await act(async () => writes[0].reject(new Error('Denied')));
+    assert.equal(status(), 'Copied');
   } finally {
     await view.unmount();
   }

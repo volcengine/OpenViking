@@ -37,6 +37,7 @@ export function FileTreeRowView({
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    expandOnUnselectableClick,
     onSelect,
     onToggleExpand,
     onOpenRetentionSettings,
@@ -58,8 +59,19 @@ export function FileTreeRowView({
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     // 点展开箭头时不再冒泡触发选中。The chevron handles its own click.
-    if ((event.target as HTMLElement).closest('[data-role="toggle"]')) return;
-    if (row.disabled || row.selectable === false) return;
+    if ((event.target as HTMLElement).closest('[data-role="toggle"]')) {
+      return;
+    }
+    if (row.disabled) {
+      return;
+    }
+    // 不可选行默认忽略点击；引用面板等开启开关的场景切换展开，给出反馈。
+    if (row.selectable === false) {
+      if (expandOnUnselectableClick && canExpand) {
+        onToggleExpand?.(row);
+      }
+      return;
+    }
     onSelect?.(row);
   };
 
@@ -132,6 +144,7 @@ export function FileTreeRowView({
         row={row}
         infoLabels={ctx.infoLabels}
         sharedLabel={text.shared}
+        systemLabel={text.system}
       />
 
       {row.busy && !canExpand ? (
@@ -189,7 +202,9 @@ export function FileTreeRowView({
   const hasContent = renderRowTooltip
     ? custom !== null && custom !== undefined && custom !== false
     : resolveFileTreeInfoCopy(row, ctx.infoLabels) !== null;
-  if (!hasContent) return rowNode;
+  if (!hasContent) {
+    return rowNode;
+  }
 
   const tooltipContent = (
     <FileTreeTooltipContent
@@ -203,6 +218,7 @@ export function FileTreeRowView({
   // `overflow` 裁掉；方位固定在右侧，与设计稿一致。
   return (
     <Popover
+      className={renderRowTooltip ? undefined : 'ov-file-tree__info-popover'}
       content={tooltipContent}
       placement="right"
       anchorRef={anchorRef}

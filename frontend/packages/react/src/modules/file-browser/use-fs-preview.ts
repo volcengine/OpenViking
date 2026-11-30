@@ -47,6 +47,7 @@ export function useFsPreview({
   formatCharacterCount = resolveLabels(undefined, 'en-US').formatCharacterCount,
   openParent,
   generation = 0,
+  onWikiIndexingTask,
   requestOptions,
 }: UseFsPreviewOptions) {
   const [monitoring, setMonitoring] =
@@ -67,6 +68,7 @@ export function useFsPreview({
     client,
     uri,
     requestOptions,
+    onWikiIndexingTask,
   );
   const lookup = usePreviewLookup({
     client,
@@ -77,6 +79,7 @@ export function useFsPreview({
     wikiSave,
     listedUpdatedAt,
   });
+  const [resultLookup, setResultLookup] = useState(lookup);
   const [statType, setStatType] = useState<{
     lookup: typeof lookup;
     type: 'directory' | 'file';
@@ -93,6 +96,7 @@ export function useFsPreview({
   // 依赖变化与卸载中止请求并忽略过期结果。
   useEffect(() => {
     const { client, uri, wikiSave } = lookup;
+    setResultLookup(lookup);
     if (resourceType !== 'unknown') setStatType(undefined);
     setDirectory(null);
     setStat(undefined);
@@ -216,15 +220,20 @@ export function useFsPreview({
     return () => controller.abort();
   }, [lookup, resourceType, readDashboardHint, openParent]);
 
+  // The selection can change a render before its loading effect starts. Give
+  // that render the new URI rather than exposing the outgoing tab or error.
+  const switching = resultLookup !== lookup;
+  const pendingTabs =
+    switching && client && uri ? [loadingTab(uri, treeType)] : null;
   const directoryTab =
-    directory?.uri === uri
+    !switching && directory?.uri === uri
       ? toDirectoryTab(directory.uri, directory.summary, labels, openParent, {
           resolveImage: directory.resolveImage,
           activeLevelKey,
           onActiveLevelChange,
         })
       : undefined;
-  const current = tabs?.[0];
+  const current = switching ? undefined : tabs?.[0];
   const level = directoryTab?.levels.find(
     (item) => item.key === activeLevelKey,
   );
@@ -235,9 +244,9 @@ export function useFsPreview({
       : undefined;
   return {
     monitoring,
-    tabs: directoryTab ? [directoryTab] : tabs,
-    activeKey,
-    error,
+    tabs: directoryTab ? [directoryTab] : switching ? pendingTabs : tabs,
+    activeKey: switching ? (client ? uri : null) : activeKey,
+    error: switching ? null : error,
     wikiSaveFeedback,
     hasDirectorySummary: Boolean(level?.hasSummary),
     isCompileOutput: current?.key === uri && Boolean(current.compileOutput),

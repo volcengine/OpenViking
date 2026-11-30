@@ -11,9 +11,19 @@ import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { startTests } from './test-process.mjs';
-import { createRslib } from '@rslib/core';
-import { pluginReact } from '@rsbuild/plugin-react';
-import { pluginSvgr } from '@rsbuild/plugin-svgr';
+
+// The build toolchain is declared by packages/react. Resolve it from there so the
+// script also runs under pnpm's strict node_modules, where nothing is hoisted.
+const requireFromReact = createRequire(
+  fileURLToPath(new URL('../packages/react/package.json', import.meta.url)),
+);
+const { createRslib } = await import(requireFromReact.resolve('@rslib/core'));
+const { pluginReact } = await import(
+  requireFromReact.resolve('@rsbuild/plugin-react')
+);
+const { pluginSvgr } = await import(
+  requireFromReact.resolve('@rsbuild/plugin-svgr')
+);
 
 // Test private orchestration without adding exports to the published package.
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -90,8 +100,19 @@ try {
               'bot-composer-events':
                 './src/components/viking-bot/composer-events.ts',
               'bot-message-debug': './test/fixtures/viking-bot-debug.ts',
+              'bot-markdown-links':
+                './src/components/viking-bot/markdown-links.ts',
               'console-hitl-protocol': './src/modules/console/hitl/protocol.ts',
               'console-hitl-summary': './src/modules/console/hitl/summary.ts',
+              'console-hitl-fields': './src/modules/console/hitl/fields.tsx',
+              'viking-bot-interaction':
+                './src/components/viking-bot/interaction/index.ts',
+              'console-native-input':
+                './src/modules/console/chat/native-input.ts',
+              'console-draft-parts':
+                './src/modules/console/chat/draft-parts.ts',
+              'console-mention-search':
+                './src/modules/console/mention-search.ts',
               'console-conversation':
                 './src/modules/console/use-conversation.tsx',
               'console-bot-activation':
@@ -107,6 +128,7 @@ try {
                 './src/components/viking-bot/reference-picker.tsx',
               'reference-tags':
                 './src/components/viking-bot/composer-reference-tags.tsx',
+              'resource-link': './src/shared/resource-link/resource-link.tsx',
               'wiki-pane': './src/modules/file-browser/wiki-dashboard-pane.tsx',
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
               'experience-pane':
@@ -138,18 +160,32 @@ try {
   const modules = join(output, 'node_modules');
   await mkdir(join(modules, '@tanstack'), { recursive: true });
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  for (const entry of await readdir(join(root, 'node_modules'), {
-    withFileTypes: true,
-  })) {
-    if (
-      entry.name !== '@tanstack' &&
-      (entry.isDirectory() || entry.isSymbolicLink())
-    )
-      await symlink(
-        join(root, 'node_modules', entry.name),
-        join(modules, entry.name),
-        linkType,
-      );
+  // The built output is packages/react's code, so its dependencies must resolve
+  // too. Link every package from both locations; under pnpm neither is hoisted
+  // into the other. packages/react wins a name clash, as it owns the runtime.
+  const linked = new Set();
+  for (const dir of ['packages/react/node_modules', 'node_modules']) {
+    for (const entry of await readdir(join(root, dir), {
+      withFileTypes: true,
+    })) {
+      if (entry.name === '@tanstack' || entry.name === '.bin') continue;
+      if (entry.name.startsWith('@')) {
+        for (const scoped of await readdir(join(root, dir, entry.name))) {
+          const name = `${entry.name}/${scoped}`;
+          if (linked.has(name)) continue;
+          linked.add(name);
+          await mkdir(dirname(join(modules, name)), { recursive: true });
+          await symlink(join(root, dir, name), join(modules, name), linkType);
+        }
+      } else if (!linked.has(entry.name)) {
+        linked.add(entry.name);
+        await symlink(
+          join(root, dir, entry.name),
+          join(modules, entry.name),
+          linkType,
+        );
+      }
+    }
   }
   const fromSDK = createRequire(join(root, 'packages/react/package.json'));
   await symlink(

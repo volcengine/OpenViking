@@ -6,8 +6,52 @@ import {
   click,
   input,
   mountHitl,
+  customizeHitl,
+  openManualTarget,
+  settle,
   submit,
 } from './helpers/console-hitl.mjs';
+
+test('Wiki confirmation checks that a skill path has the expected entry type', async () => {
+  for (const expectedDirectory of [true, false]) {
+    const skill = `viking://agent/skills/llm-wiki${expectedDirectory ? '' : '/SKILL.md'}`;
+    let isDirectory = !expectedDirectory;
+    const fetch = recordingFetch(({ uri }) =>
+      ok({ uri, isDir: uri === skill ? isDirectory : true }),
+    );
+    const view = await mountHitl(
+      [
+        card('compile_name', 'Name', { suggested_value: 'notes' }),
+        card('compile_source', 'Source', {
+          suggested_values: ['viking://resources/source'],
+        }),
+        card('compile_skill', 'Skill', {
+          candidates: [{ uri: skill, label: 'Wiki' }],
+        }),
+        card('compile_target', 'Target', {
+          suggested_value: 'viking://resources/notes_wiki',
+        }),
+      ],
+      { fetch, locale: 'en-US' },
+    );
+    try {
+      await view.start();
+      await submit(view);
+      await settle();
+      assert.match(
+        document.body.textContent,
+        /Could not verify the compile skill/,
+      );
+      assert.equal(view.requests.length, 1);
+      isDirectory = expectedDirectory;
+      await submit(view);
+      await settle();
+      assert.equal(view.requests.length, 2);
+    } finally {
+      await view.unmount();
+    }
+  }
+});
 
 test('userId alone scopes same-origin output validation without a Provider', async () => {
   const fetch = recordingFetch(({ path, uri, init }) => {
@@ -32,7 +76,12 @@ test('userId alone scopes same-origin output validation without a Provider', asy
   try {
     await view.start();
     await submit(view);
-    assert.match(view.container.textContent, /already exists as a file/);
+    // A single destination card goes straight to confirmation, so a failed check
+    // surfaces as a notification rather than an inline form error.
+    assert.match(
+      document.querySelector('.ov-notification--error').textContent,
+      /already exists as a file/,
+    );
     assert.equal(fetch.calls.length, 1);
     assert.equal(view.requests.length, 1);
   } finally {
@@ -42,12 +91,15 @@ test('userId alone scopes same-origin output validation without a Provider', asy
 });
 
 test('custom chat keeps manual source URIs and blocks output overlap in both directions', async () => {
-  const view = await mountHitl([
-    card('compile_target', 'Target', {
-      suggested_value: 'viking://resources/docs/manual/wiki',
-    }),
-    card('compile_source', 'Sources'),
-  ]);
+  const view = await mountHitl(
+    [
+      card('compile_target', 'Target', {
+        suggested_value: 'viking://resources/docs/manual/wiki',
+      }),
+      card('compile_source', 'Sources'),
+    ],
+    { locale: 'en-US' },
+  );
   try {
     await view.start();
     const source = view.container.querySelector('textarea[name=answer]');
@@ -60,17 +112,20 @@ test('custom chat keeps manual source URIs and blocks output overlap in both dir
       ' viking://resources/docs/manual/ \r\n\r\nviking://resources/docs/manual',
     );
     await submit(view);
-    await submit(view);
-    assert.match(view.container.textContent, /separate from every source/);
-    assert.equal(view.requests.length, 1);
-
-    await click(
+    assert.equal(view.props.interaction.request.initialValue, undefined);
+    assert.equal(
       view.container.querySelector(
-        '.ov-viking-bot__interaction-custom-choice input',
+        'input[value="viking://resources/docs/manual/wiki"]',
       ),
+      null,
     );
+
+    await openManualTarget(view);
     const enterDestination = (value) =>
       input(view.container.querySelector('input[name=custom-answer]'), value);
+    await enterDestination('viking://resources/docs/manual/wiki');
+    await submit(view);
+    assert.match(view.container.textContent, /separate from every source/);
     await enterDestination('viking://resources/docs');
     await submit(view);
     assert.match(view.container.textContent, /separate from every source/);
@@ -93,10 +148,9 @@ test('custom chat keeps manual source URIs and blocks output overlap in both dir
 
 test('built-in targets leave missing or namespace-root suggestions blank and accept a nested directory', async () => {
   for (const suggested of [undefined, ' viking://resources/ ']) {
-    const fetch = recordingFetch(({ uri }) => ok({ uri, isDir: true }));
     const view = await mountHitl(
       [card('compile_target', 'Target', { suggested_value: suggested })],
-      { fetch, locale: 'en-US' },
+      { locale: 'en-US' },
     );
     try {
       await view.start();
@@ -105,11 +159,7 @@ test('built-in targets leave missing or namespace-root suggestions blank and acc
         view.container.querySelector('button[type=submit]').disabled,
         true,
       );
-      await click(
-        view.container.querySelector(
-          '.ov-viking-bot__interaction-custom-choice input',
-        ),
-      );
+      await openManualTarget(view);
       for (const root of [
         'viking://resources',
         'viking://~/resources',
@@ -127,14 +177,12 @@ test('built-in targets leave missing or namespace-root suggestions blank and acc
           /inside the resource or memory namespace/,
         );
         assert.equal(view.requests.length, 1);
-        assert.equal(fetch.calls.length, 0);
       }
       await input(
         view.container.querySelector('input[name=custom-answer]'),
         'viking://resources/wiki',
       );
       await submit(view);
-      assert.equal(fetch.calls[0].uri, 'viking://resources/wiki');
       assert.equal(
         JSON.parse(view.requests[1].text).answers[0].value,
         'viking://resources/wiki',
@@ -142,5 +190,76 @@ test('built-in targets leave missing or namespace-root suggestions blank and acc
     } finally {
       await view.unmount();
     }
+  }
+});
+
+test('the full-width target field opens the directory picker and can create and submit a subdirectory', async () => {
+  const suggested = 'viking://resources/suggested';
+  const destination = 'viking://resources/selected';
+  const child = destination + '/new';
+  let created;
+  const fetch = recordingFetch(({ path, uri, init }) => {
+    if (path === '/api/v1/fs/mkdir') {
+      created = JSON.parse(init.body).uri;
+      return ok({ uri: created });
+    }
+    if (path === '/api/v1/fs/ls') {
+      return ok([
+        { uri: uri === destination ? child : destination, isDir: true },
+      ]);
+    }
+    return ok({ uri, isDir: true });
+  });
+  const view = await mountHitl(
+    [card('compile_target', 'Target', { suggested_value: suggested })],
+    { fetch, locale: 'en-US' },
+  );
+  try {
+    await view.start();
+    await customizeHitl(view);
+    const trigger = view.container.querySelector(
+      '.ov-viking-bot__compile-target button',
+    );
+    assert.match(trigger.textContent, /viking:\/\/resources\/suggested/);
+    await click(trigger);
+    await settle();
+    const picker = document.querySelector('.ov-context-picker');
+    assert.ok(picker);
+    assert.ok(
+      ![...picker.querySelectorAll('button')].some(
+        (button) => button.textContent === 'Enter a directory URI',
+      ),
+    );
+    await click(
+      picker.querySelector('[role="treeitem"][aria-label="selected"]'),
+    );
+    await click(
+      [...picker.querySelectorAll('button')].find(({ textContent }) =>
+        textContent.includes('New subdirectory'),
+      ),
+    );
+    const create = document.querySelector('.ov-viking-bot__create-directory');
+    await input(create.querySelector('input[name="directory-name"]'), 'new');
+    await click(create.querySelector('button[type="submit"]'));
+    await settle();
+    assert.equal(created, child);
+    const returned = document.querySelector('.ov-context-picker');
+    assert.ok(
+      returned
+        .querySelector('.ov-context-picker__selection')
+        .textContent.includes(child),
+    );
+    await click(
+      returned.querySelector('.ov-context-picker__actions button:last-child'),
+    );
+    assert.equal(trigger.textContent, child);
+    await submit(view);
+    assert.equal(
+      fetch.calls.find(({ path }) => path === '/api/v1/fs/stat').uri,
+      child,
+    );
+    assert.equal(JSON.parse(view.requests[1].text).answers[0].value, child);
+  } finally {
+    await view.unmount();
   }
 });

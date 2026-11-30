@@ -7,7 +7,12 @@ import { pluginReact } from '@rsbuild/plugin-react';
 import { JSDOM, ResourceLoader } from 'jsdom';
 
 /** Exercise lazy browser renderers through the bundled public preview entry. */
-export async function withBundledPreview(fixture, run, search = '') {
+export async function withBundledPreview(
+  fixture,
+  run,
+  search = '',
+  { holdViewer = false } = {},
+) {
   const output = await mkdtemp(join(tmpdir(), 'ov-preview-'));
   let dom;
   try {
@@ -31,6 +36,11 @@ export async function withBundledPreview(fixture, run, search = '') {
       resources: new (class extends ResourceLoader {
         fetch(url) {
           const { origin, pathname } = new URL(url);
+          if (holdViewer && pathname.startsWith('/static/js/async/')) {
+            const pending = new Promise(() => {});
+            pending.abort = () => {};
+            return pending;
+          }
           return origin === 'https://preview.test' &&
             pathname.startsWith('/static/js/')
             ? super.fetch(pathToFileURL(join(output, pathname)).href)

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   version,
+  type MutableRefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -33,13 +34,14 @@ export type {
  */
 function useMergedRef(
   ref: React.Ref<HTMLElement> | undefined,
-  target: React.RefObject<HTMLElement | null>,
+  target: MutableRefObject<HTMLElement | null>,
 ) {
   return useCallback(
     (node: HTMLElement | null) => {
       target.current = node;
       if (typeof ref === 'function') ref(node);
-      else if (ref) ref.current = node;
+      else if (ref)
+        (ref as MutableRefObject<HTMLElement | null>).current = node;
     },
     [ref, target],
   );
@@ -269,8 +271,9 @@ export function Popover({
         >
           {content}
         </div>,
-        // Use the owning Modal's layer, outside its clipping, transformed panel.
-        (portalWithinModal && triggerRef.current?.closest('.ov-modal')) ||
+        // Use the owning overlay layer, outside its scrollable or transformed panel.
+        (portalWithinModal &&
+          triggerRef.current?.closest('.ov-modal, [data-ov-popover-layer]')) ||
           document.body,
       )
     : null;

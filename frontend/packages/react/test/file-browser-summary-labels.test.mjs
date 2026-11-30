@@ -7,10 +7,55 @@ import {
   useFileBrowser,
 } from './helpers/internal-hooks.mjs';
 import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
-import { click, fixture, tree } from './helpers/preview-native-dom.mjs';
+import {
+  click,
+  fixture,
+  openAction,
+  tree,
+} from './helpers/preview-native-dom.mjs';
 
 const ROOT = 'viking://';
 const DIR = 'viking://dir';
+
+test('directory copy feedback does not follow a clipboard write to another level of the same URI', async () => {
+  const fetch = fixture(DIR, true, ({ path }) => {
+    if (path.endsWith('/content/abstract')) return ok('Abstract');
+    if (path.endsWith('/content/overview')) return ok('Overview');
+  });
+  const writes = [];
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: (value) =>
+        new Promise((resolve) => writes.push({ value, resolve })),
+    },
+  });
+  const view = await mount(tree(fetch, DIR, { rootUri: ROOT }));
+  try {
+    await openAction('Copy content');
+    const overview = view.container.querySelectorAll(
+      '.ov-file-preview__level',
+    )[1];
+    await click(overview);
+    await act(async () => writes[0].resolve());
+    assert.doesNotMatch(document.body.textContent, /Content copied/);
+
+    const current = document.querySelector('[role="menuitem"]');
+    if (current) await click(current);
+    else await openAction('Copy content');
+    assert.deepEqual(
+      writes.map(({ value }) => value),
+      ['Abstract', 'Overview'],
+    );
+    await act(async () => writes[1].resolve());
+    assert.match(document.body.textContent, /Content copied/);
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else delete navigator.clipboard;
+    await view.unmount();
+  }
+});
 
 /**
  * 宿主传入的中文摘要文案。一个真实的宿主会把它们映射到自己的 i18n。
@@ -140,11 +185,11 @@ test('native directory summary placeholders show level-specific Chinese empty st
     ];
     assert.deepEqual(
       levels.map((level) => level.textContent),
-      ['L0 摘要', 'L1 总览'],
+      ['L0 摘要', 'L1 概览'],
     );
     for (const [index, emptyTitle] of [
       '暂无 L0 摘要',
-      '暂无 L1 总览',
+      '暂无 L1 概览',
     ].entries()) {
       await click(levels[index]);
       const panel = view.container.querySelector(

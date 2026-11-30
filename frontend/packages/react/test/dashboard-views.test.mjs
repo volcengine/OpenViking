@@ -20,6 +20,12 @@ test('dashboard views render supplied states without a Provider or requests', as
       'true',
     );
     assert.match(view.container.textContent, /Pending conflicts/);
+    assert.deepEqual(
+      [...view.container.querySelectorAll('h2, h3')].map(
+        (heading) => heading.textContent,
+      ),
+      ['All conflicts'],
+    );
     assert.ok(view.container.querySelector('[aria-haspopup="listbox"]'));
     await view.render(
       h(WikiDashboard, {
@@ -71,15 +77,30 @@ test('dashboard labels inherit undefined defaults and preserve explicit empty st
       }),
     );
     assert.equal(
-      view.container.querySelector('h2').textContent,
-      'Generation results',
+      view.container
+        .querySelector('.ov-wiki-dashboard[role="region"]')
+        .getAttribute('aria-label'),
+      'Wiki dashboard',
     );
-    assert.equal(view.container.querySelector('h3').textContent, '');
+    assert.equal(view.container.querySelector('h2').textContent, '');
     assert.match(
       view.container
         .querySelector('[aria-haspopup="listbox"]')
         .getAttribute('aria-label'),
       /Severity/,
+    );
+    await view.render(
+      h(WikiDashboard, {
+        kind: 'directory',
+        locale: 'zh-CN',
+        labels: { title: '' },
+      }),
+    );
+    assert.equal(
+      view.container
+        .querySelector('.ov-wiki-dashboard')
+        .getAttribute('aria-label'),
+      'Wiki 看板',
     );
   } finally {
     await view.unmount();

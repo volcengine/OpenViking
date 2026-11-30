@@ -10,10 +10,11 @@ import type {
   VikingBotStreamingState,
   VikingBotDraft,
 } from '../../../components/viking-bot/model.js';
+import type { CommitResult } from './memory-commit-recovery.js';
 import type { VikingBotSession } from '../../../components/viking-bot/capabilities.js';
 
 /** Normalized protocol events. Host adapters keep TOP/MA details outside the UI package. */
-export type VikingBotChatEvent =
+export type VikingBotChatEvent = { sourceEventId?: string } & (
   | { type: 'reasoning'; text: string; delta: boolean; id?: string }
   | { type: 'text'; text: string; delta: boolean }
   | { type: 'iteration'; iteration: number }
@@ -23,10 +24,12 @@ export type VikingBotChatEvent =
       id: string;
       output: string;
       isError?: boolean;
+      memoryWritten?: boolean;
       tasks?: readonly TaskReference[];
     }
   | { type: 'complete'; text?: string }
-  | { type: 'interrupted' };
+  | { type: 'interrupted' }
+);
 
 export interface VikingBotChatInput extends VikingBotDraft {
   sessionId: string;
@@ -114,6 +117,8 @@ export interface UseVikingBotChatOptions extends VikingBotHookOptions {
   /** Defaults to true. Native session persistence does not store reasoning. */
   persist?: boolean;
   service?: VikingBotChatService;
+  /** Opt in to session lifecycle commits with a stable, credential-free scope for page-exit recovery. */
+  autoMemoryCommit?: { recoveryKey: string };
 }
 
 export interface VikingBotChatState {
@@ -130,6 +135,7 @@ export interface VikingBotChatState {
   error?: Error;
   /** Persistence failure never changes a completed response into a failed send. */
   persistenceError?: Error;
+  memoryCommit?: { result?: CommitResult };
 }
 
 export interface VikingBotChatResult extends VikingBotChatState {
@@ -140,6 +146,7 @@ export interface VikingBotChatResult extends VikingBotChatState {
   canSteer: boolean;
   /** Commits the current session after its pending message writes finish. */
   commitSession?: NonNullable<VikingBotChatService['commitSession']>;
+  retryMemoryCommit?: (taskId: string, taskMissing?: boolean) => Promise<void>;
   getSessionCommitTask?: VikingBotChatService['getSessionCommitTask'];
   /** For a new turn, the optional callback runs once the stream acknowledges the input. */
   send: (
@@ -147,7 +154,9 @@ export interface VikingBotChatResult extends VikingBotChatState {
     onDelivered?: () => void,
   ) => Promise<boolean>;
   abort: () => Promise<void>;
-  reset: () => void;
+  reset: (options?: { skipAutoCommit?: boolean }) => void;
+  /** Submits the current session when leaving the conversation panel. */
+  leaveConversation?: () => void;
   selectSession: (sessionId: string) => void;
   reload: () => Promise<void>;
   setMessages: (messages: readonly VikingBotMessage[]) => void;

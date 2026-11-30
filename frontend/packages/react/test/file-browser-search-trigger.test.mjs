@@ -29,9 +29,7 @@ const trigger = () =>
 const dialog = () => document.querySelector('.ov-file-browser-search');
 const input = () => dialog().querySelector('.ov-file-browser-search__input');
 const modeSwitch = () =>
-  dialog().querySelector(
-    '.ov-file-browser-search__summary button[role="combobox"]',
-  );
+  dialog().querySelector('.ov-file-browser-search__switch');
 const calls = (fetch) => fetch.calls.filter((call) => call.path === find);
 async function open() {
   await act(async () => {
@@ -73,7 +71,11 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
       'Search files and content',
     );
     assert.equal(document.activeElement, input());
-    assert.match(modeSwitch().getAttribute('aria-label'), /find/);
+    assert.ok(modeSwitch());
+    assert.equal(
+      dialog().querySelector('.ov-file-browser-search__summary'),
+      null,
+    );
 
     await type('  profile  ');
     assert.equal(calls(fetch).length, 0);
@@ -121,10 +123,19 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
     await view.render(render(fetch, 'zh-CN'));
     assert.equal(input().value, '  profile  ');
     assert.equal(calls(fetch).length, 1);
+    assert.equal(modeSwitch().getAttribute('aria-label'), '切换 (find)');
+    assert.match(
+      dialog().querySelector('.ov-file-browser-search__summary').textContent,
+      /向量检索方式/,
+    );
 
     await type('');
     await waitForDebounce();
-    assert.equal(modeSwitch().getAttribute('aria-label'), '切换 (find)');
+    assert.ok(modeSwitch());
+    assert.equal(
+      dialog().querySelector('.ov-file-browser-search__summary'),
+      null,
+    );
     assert.equal(calls(fetch).length, 1);
   } finally {
     await view.unmount();

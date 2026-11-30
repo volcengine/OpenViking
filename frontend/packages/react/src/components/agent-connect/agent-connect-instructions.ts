@@ -1,3 +1,4 @@
+import { maskApiKeyForDisplay } from './agent-connect-mask.js';
 import { resolveLocale } from '../../shared/locale.js';
 import { resolveAgentConnectLabels } from './agent-connect-copy.js';
 import contentZh from './content-zh.js';
@@ -34,6 +35,7 @@ export function getAgentConnectInstructions(
   const text = resolveAgentConnectLabels(locale);
   const content = getAgentConnectContent(locale)[id];
   const harness = INSTALLER_HARNESSES[id];
+  const maskedKey = maskApiKeyForDisplay(apiKey);
   if (harness) {
     const instructions = (key: string) =>
       getInstallerInstructions(
@@ -46,10 +48,10 @@ export function getAgentConnectInstructions(
       );
     return {
       fixed: true,
-      display: instructions('********'),
+      display: instructions(maskedKey),
       copy: instructions(apiKey),
       command: {
-        display: getInstallerCommand(harness, locale, '********', baseUrl),
+        display: getInstallerCommand(harness, locale, maskedKey, baseUrl),
         copy: getInstallerCommand(harness, locale, apiKey, baseUrl),
       },
     };
@@ -88,7 +90,9 @@ export function getAgentConnectInstructions(
           const value = id === 'deerflow' ? `OPENVIKING_API_KEY=${key}` : key;
           return `\`\`\`text\n${value}\n\`\`\``;
         }
-        if (token.includes('API_KEY')) return key;
+        if (token.includes('API_KEY')) {
+          return key;
+        }
         // API 先赋值 url 再拼接路径；其余指南只在占位符后跟 / 时归一化。
         return id === 'api' || template[offset + token.length] === '/'
           ? pathBaseUrl
@@ -98,7 +102,7 @@ export function getAgentConnectInstructions(
   }
   return {
     fixed: false,
-    display: hydrate('********'),
+    display: hydrate(maskedKey),
     copy: hydrate(apiKey),
     markdown: hydrate(keyToken),
     keyToken,
