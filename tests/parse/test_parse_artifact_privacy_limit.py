@@ -106,6 +106,11 @@ def _ctx() -> RequestContext:
 @pytest.mark.asyncio
 async def test_matlab_pages_over_the_cap_are_sanitized_and_kept(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENVIKING_MATLAB_KEYDES_DIR", str(tmp_path / "no-dictionary"))
+    # The shipped dictionary is cached per process, so drop it or the pages of
+    # other tests keep whatever this one loaded first.
+    from openviking.parse.parsers.matlab import keydes
+
+    monkeypatch.setattr(keydes, "_default_library", None)
     source = _write_large_slx(tmp_path / "big.slx")
     store = LocalParseOutputStore(tmp_path / "artifacts")
     parsed = await MatlabParser().parse(source, parse_output_store=store)
@@ -215,6 +220,11 @@ async def test_a_big_matlab_page_reaches_the_resource_tree(tmp_path, monkeypatch
     from openviking.utils.content_hash import content_md5
 
     monkeypatch.setenv("OPENVIKING_MATLAB_KEYDES_DIR", str(tmp_path / "no-dictionary"))
+    # The shipped dictionary is cached per process, so drop it or the pages of
+    # other tests keep whatever this one loaded first.
+    from openviking.parse.parsers.matlab import keydes
+
+    monkeypatch.setattr(keydes, "_default_library", None)
     source = _write_large_slx(tmp_path / "big.slx")
     store = LocalParseOutputStore(tmp_path / "artifacts")
     parsed = await MatlabParser().parse(source, parse_output_store=store)
