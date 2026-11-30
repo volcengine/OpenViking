@@ -102,10 +102,8 @@ export function useFileBrowserHandle(
       reportedUri.current = undefined;
       pendingUri.current = undefined;
       if (fromBrowser) return;
-      if (!controlledUri || !isReady) {
-        cancelReveal();
-        cancelScroll();
-      }
+      cancelReveal();
+      cancelScroll();
       pendingUri.current = controlledUri || undefined;
     }
     const target = pendingUri.current;

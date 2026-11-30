@@ -65,7 +65,12 @@ export function latestCommitTurn(
       message.role === 'assistant' &&
       !message.streaming &&
       !message.clientError &&
-      message.parts.some((part) => part.type === 'text' && part.text.trim())
+      message.parts.some(
+        (part) =>
+          (part.type === 'text' && part.text.trim()) ||
+          part.type === 'tool' ||
+          part.type === 'tool_result',
+      )
     ) {
       latest = message.id;
     }

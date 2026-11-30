@@ -88,6 +88,8 @@ try {
               'bot-chat-hook':
                 './src/modules/console/chat/use-viking-bot-chat.ts',
               'bot-chat': './src/modules/console/chat/chat-controller.ts',
+              'latest-memory-commit-turn':
+                './src/modules/console/chat/latest-memory-commit-turn.ts',
               'bot-sessions':
                 './src/modules/console/chat/sessions-controller.ts',
               'bot-aggregate': './src/modules/console/chat/aggregate.ts',

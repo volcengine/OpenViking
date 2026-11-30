@@ -7,10 +7,19 @@ import './helpers/module-dom.mjs';
 const { createChatController } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-chat.js'))
 );
+const { latestCommitTurn } = await import(
+  pathToFileURL(
+    join(process.env.OV_UI_TEST_HOOKS, 'latest-memory-commit-turn.js'),
+  )
+);
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-for (const taskFound of [true, false]) {
-  test(`a confirmed retry ${taskFound ? 'reuses an accepted task' : 'retries a missing submission'}`, async (t) => {
+for (const [taskFound, toolOnly] of [
+  [true, false],
+  [false, false],
+  [false, true],
+]) {
+  test(`a confirmed retry ${taskFound ? 'reuses an accepted task' : 'retries a missing submission'}${toolOnly ? ' for a tool-only reply' : ''}`, async (t) => {
     Object.defineProperty(window.navigator, 'locks', {
       configurable: true,
       value: { request: async (_name, _options, run) => run() },
@@ -42,7 +51,16 @@ for (const taskFound of [true, false]) {
       {
         id: 'answer',
         role: 'assistant',
-        parts: [{ type: 'text', text: 'Ready' }],
+        parts: toolOnly
+          ? [
+              {
+                type: 'tool',
+                id: 'read',
+                name: 'read_file',
+                status: 'completed',
+              },
+            ]
+          : [{ type: 'text', text: 'Ready' }],
       },
     ];
     const service = {
@@ -87,6 +105,7 @@ for (const taskFound of [true, false]) {
         reason: 'submission_unconfirmed',
       });
       assert.equal(posts, 1);
+      assert.equal(latestCommitTurn(initialMessages).id, 'answer');
       if (taskFound) {
         availableTask = {
           id: 'already-accepted',

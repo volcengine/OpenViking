@@ -128,7 +128,7 @@ test('time validation, keyboard panel selection, no-schedule answers and cancell
     });
     await click(
       [...view.container.querySelectorAll('button')].find(
-        (node) => node.textContent === '取消',
+        (node) => node.getAttribute('aria-label') === '取消',
       ),
     );
     assert.equal(time(view).value, '10:30');

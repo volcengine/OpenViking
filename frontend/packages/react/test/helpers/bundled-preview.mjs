@@ -57,6 +57,8 @@ export async function withBundledPreview(
         window.structuredClone = structuredClone;
         window.Blob = Blob;
         window.Response = Response;
+        window.fetch = (input) =>
+          Promise.reject(new Error(`Unexpected browser fetch: ${input}`));
         window.CSS = { escape: (value) => value };
         window.HTMLElement.prototype.scrollIntoView = () => {};
         window.ResizeObserver = class {

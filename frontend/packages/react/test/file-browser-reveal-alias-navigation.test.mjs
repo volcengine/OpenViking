@@ -164,3 +164,50 @@ for (const mode of ['superseded', 'caller cancelled', 'caller timeout']) {
     }
   });
 }
+
+test('a new controlled URI cancels the outstanding home alias navigation', async () => {
+  const next = `${root}/next.png`;
+  const seen = [];
+  let finishLookup;
+  const fetch = recordingFetch((call) => {
+    if (isHomeLookup(call)) {
+      return new Promise((resolve) => {
+        finishLookup = resolve;
+      });
+    }
+    if (call.path === '/api/v1/fs/ls')
+      return ok([{ uri: alias }, { uri: next }]);
+    if (call.path === '/api/v1/fs/stat')
+      return ok({ uri: call.uri, isDir: false });
+    return ok('');
+  });
+  const handle = createRef();
+  const render = (uri) =>
+    h(
+      OpenVikingProvider,
+      { fetch },
+      h(FileBrowser, {
+        ref: handle,
+        rootUri: root,
+        uri,
+        dashboardKinds: [],
+        onUriChange: (value) => seen.push(value),
+      }),
+    );
+  const view = await mount(render(alias));
+  try {
+    let pending;
+    await act(async () => {
+      pending = capture(handle);
+    });
+    await settle();
+    assert.ok(finishLookup);
+    await view.render(render(next));
+    await act(async () => finishLookup(home()));
+    await settle();
+    assert.deepEqual(await pending, { result: false });
+    assert.deepEqual(seen, []);
+  } finally {
+    await view.unmount();
+  }
+});

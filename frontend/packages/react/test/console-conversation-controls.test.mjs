@@ -41,7 +41,7 @@ test('Console passes live availability and session controls to the VikingBot vie
       host.container.querySelector('.ov-viking-bot__session-meta code').title,
       id,
     );
-    await host.press('Copy');
+    await host.press('Copy session ID');
     await click(
       host.container.querySelector(
         'a[aria-label="Locate session in the file browser"]',

@@ -74,7 +74,10 @@ test('references show five full paths and keep identically named files independe
       paths.map((x) => x.textContent),
       source.slice(0, 5).map((x) => x.uri),
     );
-    assert.ok(paths.every((x) => x.title === x.textContent));
+    assert.deepEqual(
+      paths.map((node) => node.closest('a')?.getAttribute('aria-label')),
+      source.slice(0, 5).map((item) => `Open ${item.uri}`),
+    );
     assert.equal(
       host.container.querySelector('.ov-viking-bot__reference-more')
         .textContent,
