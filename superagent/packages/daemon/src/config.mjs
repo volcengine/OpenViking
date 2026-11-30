@@ -439,7 +439,7 @@ export function getConfig() {
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs
-    // MAX_WORKER_SLOTS bounds both). /workers slots overrides them for one
+    // MAX_WORKER_SLOTS bounds both). Persisted slot settings override them for one
     // instance.
     workerSlots: intEnv('OV_SUPERAGENT_WORKER_SLOTS', 3, { min: 1, max: 64 }),
     workerReservedSlots: intEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', 1, { min: 0, max: 64 }),

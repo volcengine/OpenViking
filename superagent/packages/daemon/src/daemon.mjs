@@ -19,7 +19,7 @@ import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
-import { executeWorkersCommand } from './worker-commands.mjs';
+import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
@@ -363,7 +363,7 @@ export class PersonalAgentDaemon {
           settings: router,
           preferences: (task) => this.workerPreferences(task),
         });
-        // What workers run on, apart from the router (/workers).
+        // What workers run on, apart from the router.
         this.workerSettings = new WorkerSettings({
           store: this.store, config: this.config, router, logger: this.logger.child({ component: 'worker-settings' }),
         });
@@ -556,19 +556,18 @@ export class PersonalAgentDaemon {
 
   async runCommand(command, event, inbound, label) {
     let outcome;
+    // Group task cards are scoped to this chat and have no callback controls.
+    const publicView = event.chatType === 'group';
     try {
       outcome = await executeCommand(command, this.agentRuntime, {
+        publicView,
         primary: (parsed) => executePrimaryCommand(parsed, {
           event, config: this.config, connectors: this.connectors,
         }),
-        tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks }),
-        workers: (parsed) => executeWorkersCommand(parsed, {
-          event, connectors: this.connectors, settings: this.workerSettings ?? null, tasks: this.tasks, router: this.agentRuntime,
-        }),
+        tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n'),
-        // On Lark /runtime and /status answer with a card too (settings-card.mjs).
-        // The workers' settings are the owner's to change, as with /workers.
-        runtimeCard: async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
+        // The status card is shared by groups and direct chats; settings stay private.
+        runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
           saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
         statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
           tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null }),
@@ -696,8 +695,8 @@ export class PersonalAgentDaemon {
     }
     else if (action === 'apply') {
       const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
-      const runWorkers = (arg) => executeWorkersCommand({ name: 'workers', arg }, {
-        event, connectors: this.connectors, settings: this.workerSettings ?? null, tasks: this.tasks, router: this.agentRuntime,
+      const runWorkers = (name, value) => applyWorkerSetting(name, value, {
+        settings, tasks: this.tasks, router: this.agentRuntime,
       });
       const result = await applySettings({ interaction, snapshot, settings, run, runWorkers });
       snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });

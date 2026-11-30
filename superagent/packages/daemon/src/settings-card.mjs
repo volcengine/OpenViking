@@ -11,12 +11,12 @@
 // at once, and the card is redrawn with the models and efforts of that runtime.
 // The models and efforts are chosen in the form and submitted together. A
 // submission is applied as the commands it stands for, in order (/runtime,
-// /model, /effort, then /workers runtime, model, effort), so it goes through
+// /model, /effort, then worker settings), so it goes through
 // their checks and says what they say. Only what changed is applied, and
 // nothing is when the settings changed since the card was drawn.
 //
 // The router's part follows /runtime (whoever may use it in the direct chat);
-// the workers' part follows /workers (the owner only).
+// the workers' part is available to the owner only.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -214,7 +214,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
       [2, [select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
         { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) })]]]));
     if (!runs) notes.push(`worker 不能运行在 ${runtime} 上：请为 worker 另选一个 Runtime`);
-    else if (!workerModels.length) notes.push(`${runtime} 未找到可选模型：可用 /workers model <名称> 设置`);
+    else if (!workerModels.length) notes.push(`${runtime} 未找到可选模型，请检查该 Runtime 的模型配置后重试`);
   }
 
   const elements = [
@@ -256,7 +256,7 @@ function firstLine(text) {
 }
 
 // A submission, applied as the commands it stands for. `run(name, arg)` runs a
-// router command, `runWorkers(arg)` a /workers one; each returns { ok, text }.
+// router command, `runWorkers(name, value)` applies a worker setting.
 export async function applySettings({ interaction, snapshot, settings, run, runWorkers }) {
   const { draft, seen } = interaction.value ?? {};
   const form = interaction.form ?? {};
@@ -273,14 +273,14 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
   if (routerEffort !== DEFAULT && !(stays && routerEffort === snapshot.effort)) await step('router 推理档位', await run('effort', routerEffort));
 
   if (settings && [FOLLOW, ...WORKER_RUNTIMES].includes(draft.worker)) {
-    if (draft.worker !== (settings.configuredRuntime() ?? FOLLOW)) await step('worker Runtime', await runWorkers(`runtime ${draft.worker}`));
+    if (draft.worker !== (settings.configuredRuntime() ?? FOLLOW)) await step('worker Runtime', await runWorkers('runtime', draft.worker));
     const runtime = settings.preferred();
     if (isWorkerRuntime(runtime)) {
       const own = settings.own(runtime);
       const model = typeof form.worker_model === 'string' ? form.worker_model : null;
-      if (model && model !== (own.model || DEFAULT)) await step('worker 模型', await runWorkers(`model ${model}`));
+      if (model && model !== (own.model || DEFAULT)) await step('worker 模型', await runWorkers('model', model));
       const effort = typeof form.worker_effort === 'string' ? form.worker_effort : null;
-      if (effort && effort !== (own.effort || DEFAULT)) await step('worker 推理档位', await runWorkers(`effort ${effort}`));
+      if (effort && effort !== (own.effort || DEFAULT)) await step('worker 推理档位', await runWorkers('effort', effort));
     }
   }
   return { stale: false, steps };

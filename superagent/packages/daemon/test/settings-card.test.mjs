@@ -135,7 +135,7 @@ describe('runtime settings card', () => {
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
     // Runtimes that disappeared from PATH after the daemon started are still where
-    // the agent runs and where /workers points: the card has to name them rather
+    // the agent and its workers run: the card has to name them rather
     // than draw a dropdown that omits them.
     const values = new Map([['worker_runtime', 'codex']]);
     const settings = new WorkerSettings({ router: () => ({ runtime: 'claude', model: 'sonnet', effort: '' }),
@@ -156,7 +156,7 @@ describe('runtime settings card', () => {
     const value = { draft: { router: 'pi', worker: 'router' }, seen: JSON.stringify(currentSettings(snapshot, settings)) };
     const ran = [];
     const run = async (name, arg) => { ran.push(['router', name, arg]); return { ok: true, text: 'ok' }; };
-    const runWorkers = async (arg) => { ran.push(['workers', arg]); return { ok: true, text: 'ok' }; };
+    const runWorkers = async (name, value) => { ran.push(['workers', name, value]); return { ok: true, text: 'ok' }; };
 
     const unchanged = await applySettings({ interaction: { value, form: {} }, snapshot, settings, run, runWorkers });
     assert.equal(unchanged.stale, false);

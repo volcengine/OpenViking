@@ -148,9 +148,11 @@ export class Harness {
       return;
     }
     const filterReason = deterministicFilter(event, this.config);
-    // Only eligible, replyable P2P messages can invoke local slash commands.
+    const mention = this.mentionTarget(event);
+    // Only eligible, replyable messages can invoke local slash commands: a
+    // direct chat as before, a group line only when it @mentions the bot itself.
     // A slash in any other event body remains ordinary model input.
-    const commandText = filterReason ? null : commandCandidate(event);
+    const commandText = filterReason ? null : commandCandidate(event, { mention });
     const command = commandText === null ? null : parseCommand(commandText);
     // The owner answering a numbered draft (发送 N ...) is the Core's to
     // carry out, like a slash command; it never reaches the model as such.
@@ -186,7 +188,13 @@ export class Harness {
         command: command.name ?? 'unknown',
       });
       this.enqueueIngress(async () => {
-        this.groupBurst.flushAll();
+        // A group line never changes the session — the command layer refuses
+        // every command there that is not one of the read-only views, before it
+        // touches the runtime — so no group command has to overtake a buffered
+        // batch: it answers from local state and the batch keeps its window.
+        // A control action in a direct chat still goes after the batches that
+        // already arrived.
+        if (event.chatType !== 'group') this.groupBurst.flushAll();
         await this.onSlashCommand(command, event, result.inbound);
       });
       return;
@@ -214,7 +222,6 @@ export class Harness {
       return this.enqueueIngress(() => handler(event));
     }
     const owner = this.isOwner(event);
-    const mention = this.mentionTarget(event);
     this.logger.info('event_delivered', {
       seq: result.inbound.seq,
       messageRef: opaqueRef(event.messageId),
