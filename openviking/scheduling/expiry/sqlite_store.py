@@ -4,19 +4,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from functools import wraps
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar, cast
+from typing import Any, Literal, ParamSpec, TypeVar, cast
 
 from sqlalchemy import event, text
 from sqlalchemy.engine import URL
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from .api import ExpiryRegistration, ExpiryRegistrationResult, ItemIdentity
+from .api import (
+    SNAPSHOT_GC_ITEM_TYPE,
+    ExpiryRegistration,
+    ExpiryRegistrationResult,
+    ItemIdentity,
+)
 from .keys import ExpiryKeys
 from .models import (
     MAX_EXACT_INTEGER,
@@ -90,6 +96,17 @@ _SCHEMA = (
     """
     CREATE INDEX IF NOT EXISTS ov_expiry_source_page
     ON ov_expiry_source (service_key, shard_id, due_at_ms, item_id)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ov_expiry_snapshot_gc (
+        service_key TEXT NOT NULL,
+        shard_id INTEGER NOT NULL,
+        item_id TEXT NOT NULL,
+        first_due_ms INTEGER,
+        last_due_ms INTEGER,
+        cooldown_until_ms INTEGER NOT NULL,
+        PRIMARY KEY (service_key, shard_id, item_id)
+    )
     """,
     """
     CREATE TABLE IF NOT EXISTS ov_expiry_progress (
@@ -203,20 +220,28 @@ class SQLiteExpiryStore:
         def configure_connection(connection: Any, _record: Any) -> None:
             connection.isolation_level = None
 
+        deadline = time.monotonic() + self._busy_timeout_ms / 1000
         try:
-            async with engine.connect() as connection:
-                mode = await connection.scalar(text("PRAGMA journal_mode=WAL"))
-                if str(mode).lower() != "wal":
-                    raise RuntimeError("SQLite expiry store could not enable WAL")
-                await connection.commit()
-                await connection.execute(text("BEGIN IMMEDIATE"))
+            while True:
                 try:
-                    for statement in _SCHEMA:
-                        await connection.execute(text(statement))
-                except BaseException:
-                    await connection.rollback()
-                    raise
-                await connection.commit()
+                    async with engine.connect() as connection:
+                        mode = await connection.scalar(text("PRAGMA journal_mode=WAL"))
+                        if str(mode).lower() != "wal":
+                            raise RuntimeError("SQLite expiry store could not enable WAL")
+                        await connection.commit()
+                        await connection.execute(text("BEGIN IMMEDIATE"))
+                        try:
+                            for statement in _SCHEMA:
+                                await connection.execute(text(statement))
+                        except BaseException:
+                            await connection.rollback()
+                            raise
+                        await connection.commit()
+                    break
+                except OperationalError as exc:
+                    if "locked" not in str(exc).lower() or time.monotonic() >= deadline:
+                        raise
+                    await asyncio.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
         except BaseException:
             await engine.dispose()
             raise
@@ -412,6 +437,9 @@ class SQLiteExpiryStore:
     async def upsert_resource(
         self, shard_id: int, item_id: str, task: ExpiryRegistration
     ) -> ExpiryRegistrationResult:
+        if task.identity.item_type == SNAPSHOT_GC_ITEM_TYPE:
+            due = await self.snapshot_gc(shard_id, item_id, "report", task.due_at_ms)
+            return ExpiryRegistrationResult(due)
         if not item_id:
             raise StoreOperationError("invalid_identity", "Timer item identifier is empty")
         accepted = max(task.due_at_ms, self._now_ms() + 1)
@@ -435,6 +463,180 @@ class SQLiteExpiryStore:
                 },
             )
         return ExpiryRegistrationResult(accepted)
+
+    @_on_expiry_loop
+    async def snapshot_gc(
+        self,
+        shard_id: int,
+        item_id: str,
+        operation: Literal["report", "begin", "complete", "failed"],
+        value: int = 0,
+    ) -> int:
+        """Coalesce account GC reports and cooldown changes in one transaction."""
+        if not item_id:
+            raise StoreOperationError("invalid_identity", "Timer item identifier is empty")
+        if type(value) is not int or not 0 <= value <= _MAX_SUPPORTED_DUE:
+            raise StoreOperationError("invalid_integer", "Snapshot GC time is invalid")
+        if operation not in {"report", "begin", "complete", "failed"}:
+            raise StoreOperationError("invalid_report", "Snapshot GC operation is invalid")
+
+        now_ms = self._now_ms()
+        values = {
+            "service_key": self._service_key,
+            "shard_id": shard_id,
+            "item_id": item_id,
+        }
+        async with self._write() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        """
+                        SELECT first_due_ms, last_due_ms, cooldown_until_ms
+                        FROM ov_expiry_snapshot_gc
+                        WHERE service_key = :service_key AND shard_id = :shard_id
+                          AND item_id = :item_id
+                        """
+                    ),
+                    values,
+                )
+            ).mappings().one_or_none()
+            if (
+                row is not None
+                and row["first_due_ms"] is None
+                and row["cooldown_until_ms"] <= now_ms
+            ):
+                await connection.execute(
+                    text(
+                        """
+                        DELETE FROM ov_expiry_snapshot_gc
+                        WHERE service_key = :service_key AND shard_id = :shard_id
+                          AND item_id = :item_id
+                        """
+                    ),
+                    values,
+                )
+                row = None
+
+            first = None if row is None else row["first_due_ms"]
+            last = None if row is None else row["last_due_ms"]
+            cooldown = 0 if row is None else int(row["cooldown_until_ms"])
+
+            async def schedule(due_at_ms: int) -> int:
+                accepted = max(due_at_ms, now_ms + 1)
+                await connection.execute(
+                    text(
+                        """
+                        INSERT INTO ov_expiry_source
+                            (service_key, shard_id, item_id, due_at_ms)
+                        VALUES (:service_key, :shard_id, :item_id, :due_at_ms)
+                        ON CONFLICT (service_key, shard_id, item_id) DO UPDATE
+                        SET due_at_ms = excluded.due_at_ms
+                        """
+                    ),
+                    {**values, "due_at_ms": accepted},
+                )
+                return accepted
+
+            if operation == "report":
+                reported = max(value, now_ms + 1)
+                earliest = min(first if first is not None else reported, reported)
+                latest = max(last if last is not None else reported, reported)
+                await connection.execute(
+                    text(
+                        """
+                        INSERT INTO ov_expiry_snapshot_gc
+                            (service_key, shard_id, item_id, first_due_ms, last_due_ms,
+                             cooldown_until_ms)
+                        VALUES
+                            (:service_key, :shard_id, :item_id, :first_due_ms, :last_due_ms,
+                             :cooldown_until_ms)
+                        ON CONFLICT (service_key, shard_id, item_id) DO UPDATE
+                        SET first_due_ms = excluded.first_due_ms,
+                            last_due_ms = excluded.last_due_ms,
+                            cooldown_until_ms = excluded.cooldown_until_ms
+                        """
+                    ),
+                    {
+                        **values,
+                        "first_due_ms": earliest,
+                        "last_due_ms": latest,
+                        "cooldown_until_ms": cooldown,
+                    },
+                )
+                due = max(earliest, cooldown)
+                previous_due = None if first is None else max(first, cooldown)
+                if previous_due is None or due < previous_due:
+                    return await schedule(due)
+                current = await connection.scalar(
+                    text(
+                        """
+                        SELECT due_at_ms FROM ov_expiry_source
+                        WHERE service_key = :service_key AND shard_id = :shard_id
+                          AND item_id = :item_id
+                        """
+                    ),
+                    values,
+                )
+                return due if current is None else int(current)
+
+            if first is None:
+                return 0
+            if operation == "begin":
+                due = max(first, cooldown)
+                if due > now_ms:
+                    await schedule(due)
+                    return 0
+                return now_ms
+
+            cooldown = now_ms + 3_600_000
+            await connection.execute(
+                text(
+                    """
+                    UPDATE ov_expiry_snapshot_gc
+                    SET cooldown_until_ms = :cooldown_until_ms
+                    WHERE service_key = :service_key AND shard_id = :shard_id
+                      AND item_id = :item_id
+                    """
+                ),
+                {**values, "cooldown_until_ms": cooldown},
+            )
+            if operation == "failed":
+                return await schedule(max(first, cooldown))
+            if last is not None and last > value:
+                await connection.execute(
+                    text(
+                        """
+                        UPDATE ov_expiry_snapshot_gc SET first_due_ms = :first_due_ms
+                        WHERE service_key = :service_key AND shard_id = :shard_id
+                          AND item_id = :item_id
+                        """
+                    ),
+                    {**values, "first_due_ms": last},
+                )
+                return await schedule(max(last, cooldown))
+
+            await connection.execute(
+                text(
+                    """
+                    UPDATE ov_expiry_snapshot_gc
+                    SET first_due_ms = NULL, last_due_ms = NULL
+                    WHERE service_key = :service_key AND shard_id = :shard_id
+                      AND item_id = :item_id
+                    """
+                ),
+                values,
+            )
+            await connection.execute(
+                text(
+                    """
+                    DELETE FROM ov_expiry_source
+                    WHERE service_key = :service_key AND shard_id = :shard_id
+                      AND item_id = :item_id
+                    """
+                ),
+                values,
+            )
+            return 0
 
     @_on_expiry_loop
     async def unregister_resource(

@@ -633,9 +633,13 @@ class OpenVikingConfig(BaseModel):
             and self.compile_api.scheduler_backend == "redis"
         )
 
+    def uses_snapshot_gc_expiry(self) -> bool:
+        gc = self.git.snapshot.gc
+        return self.git.enabled and gc.enabled and gc.scheduler == "expiry"
+
     def uses_redis_expiry(self) -> bool:
         """Whether any feature selects Redis expiry scheduling."""
-        return self.uses_redis_session_expiry() or self.uses_redis_compile_schedule()
+        return self.uses_expiry() and self.expiry.storage_backend() == "redis"
 
     def expiry_backends(self) -> set[Literal["redis", "sqlite"]]:
         backends: set[Literal["redis", "sqlite"]] = set()
@@ -647,8 +651,8 @@ class OpenVikingConfig(BaseModel):
         return backends
 
     def uses_expiry(self) -> bool:
-        """Whether Session or Compile needs the shared ExpiryScheduler."""
-        return bool(self.expiry_backends())
+        """Whether any configured feature needs the shared ExpiryScheduler."""
+        return bool(self.expiry_backends()) or self.uses_snapshot_gc_expiry()
 
     agent_evolution: AgentEvolutionConfig = RuntimeField(
         default_factory=AgentEvolutionConfig,

@@ -496,12 +496,9 @@ def _main(recovery):
     restart_requested = False
     try:
         with _sigterm_runs_finally():
-            idle = getattr(getattr(ov_config, "memory", None), "session_auto_commit", None)
-            compile_api = getattr(ov_config, "compile_api", None)
             expiry = getattr(ov_config, "expiry", None)
             uses_expiry = (
-                (idle is not None and idle.enabled and idle.idle_backend != "local")
-                or (compile_api is not None and compile_api.scheduler_enabled)
+                (ov_config is not None and ov_config.uses_expiry())
                 or (config.ttl_adapter is not None and config.ttl_adapter.writer_enabled)
             )
             if (

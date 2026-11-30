@@ -4,19 +4,26 @@
 
 import asyncio
 import sys
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from functools import partial
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.reporting.facts import report_restored_files
 from openviking.pyagfs.exceptions import (
     AGFSInvalidOperationError,
+    AGFSNotADirectoryError,
     AGFSNotFoundError,
     AGFSPathNotFoundError,
     AGFSResourceExhaustedError,
+    GitConcurrentCommitError,
 )
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
+from openviking.server.skill_history import reject_generic_skill_mutation
 from openviking.service.task_domain import TaskPatch
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import detach_task_context
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._base import (
@@ -40,6 +47,13 @@ _DERIVED_FILE_NAMES = frozenset({".abstract.md", ".overview.md", ".relations.jso
 
 class _SnapshotMixin:
     """Snapshot/git-like version control (commit/restore/show/diff/log)."""
+
+    _snapshot_gc_reporter: Optional[Callable[[str, int], Awaitable[None]]] = None
+
+    def set_snapshot_gc_reporter(
+        self, reporter: Optional[Callable[[str, int], Awaitable[None]]]
+    ) -> None:
+        self._snapshot_gc_reporter = reporter
 
     def _snapshot_read_check_uris(self, uris: List[str], ctx: RequestContext) -> List[str]:
         """Return commit/diff-paths targets that require ordinary read authorization."""
@@ -344,6 +358,110 @@ class _SnapshotMixin:
             return None
         raise ValueError(f"Unknown PathLock handle mode: {mode!r}")
 
+    async def _ensure_delete_plan_access(self, plan: List[dict], ctx: RequestContext) -> None:
+        paths = {path for entry in plan for path in entry["changed_paths"]}
+        if ctx.role == Role.USER:
+            for path in paths:
+                parts = path.split("/", 2)
+                if len(parts) >= 2 and parts[0] == "user" and parts[1] != ctx.user.user_id:
+                    raise PermissionDeniedError(
+                        "Snapshot contains changes the current user cannot delete",
+                        resource="viking://",
+                    )
+
+        for path in paths:
+            reject_generic_skill_mutation(self._tree_path_to_uri(path), "snapshot delete")
+        if ctx.role != Role.USER:
+            return
+
+        write_targets = set()
+        for path in paths:
+            candidate = path
+            while candidate:
+                uri = self._tree_path_to_uri(candidate)
+                try:
+                    stat = await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx))
+                except (AGFSNotADirectoryError, NotADirectoryError):
+                    pass  # A directory in the historical path has become a file.
+                except Exception as exc:
+                    if not is_not_found_error(exc):
+                        raise
+                else:
+                    if candidate == path or stat.get("isDir"):
+                        write_targets.add(uri)
+                        break
+                candidate = candidate.rpartition("/")[0]
+            else:
+                write_targets.add("viking://")
+        await self._ensure_access_many(sorted(write_targets), ctx, action=AclAction.WRITE)
+
+    async def delete_snapshots(
+        self, *, commit_ids: List[str], dry_run: bool = False, ctx: Optional[RequestContext] = None
+    ) -> Dict[str, Any]:
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role not in {Role.ROOT, Role.ADMIN, Role.USER}:
+            raise PermissionDeniedError("This role cannot delete snapshots", resource="viking://")
+        kwargs = {"account": real_ctx.account_id, "commit_ids": commit_ids}
+        reporter = self._snapshot_gc_reporter
+        for attempt in range(3):
+            result = await self._async_agfs.run("git_delete", **kwargs, dry_run=True)
+            await self._ensure_delete_plan_access(result["plan"], real_ctx)
+            if dry_run:
+                break
+            try:
+                apply_args = {
+                    **kwargs,
+                    "dry_run": False,
+                    "expected_overlay_root": result["overlay_root"],
+                }
+                if reporter is None:
+                    result = await self._async_agfs.run("git_delete", **apply_args)
+                else:
+                    # A cancelled request can still commit inside the native binding.
+                    # Finish the registration before propagating that cancellation.
+                    result = await run_to_completion(
+                        partial(self._delete_and_report_snapshot_gc, apply_args, reporter)
+                    )
+                break
+            except GitConcurrentCommitError:
+                if attempt == 2:
+                    raise
+        response = {
+            "result": result["result"],
+            "deleted": result["deleted"],
+            "reparented": result["reparented"],
+            "reclaim_after": result["reclaim_after"],
+        }
+        if dry_run:
+            response["changed_paths"] = {
+                entry["commit"]: len(entry["changed_paths"]) for entry in result["plan"]
+            }
+        return response
+
+    async def _delete_and_report_snapshot_gc(
+        self, apply_args: Dict[str, Any], reporter: Callable[[str, int], Awaitable[None]]
+    ) -> Dict[str, Any]:
+        result = await self._async_agfs.run("git_delete", **apply_args, external_gc=True)
+        if result["gc_enabled"]:
+            # The overlay is already committed. Retry only the scheduling write.
+            for attempt in range(3):
+                try:
+                    await reporter(apply_args["account"], result["reclaim_after"])
+                    break
+                except Exception as exc:
+                    if attempt == 2:
+                        logger.error(
+                            "Failed to schedule snapshot GC after committed delete",
+                            extra={
+                                "account_hash": short_hash(apply_args["account"]),
+                                "reclaim_after": result["reclaim_after"],
+                                "error_type": type(exc).__name__,
+                            },
+                        )
+                    else:
+                        await asyncio.sleep(0.05 * (2**attempt))
+        return result
+
     async def restore(
         self,
         *,
@@ -564,6 +682,7 @@ class _SnapshotMixin:
             return None
         tasks = self._collect_restore_vector_tasks(written_paths, deleted_paths)
         if not tasks:
+            report_restored_files(written_paths, deleted_paths, self._tree_path_to_uri, real_ctx)
             return None
 
         from openviking.service.task_tracker import get_task_tracker
@@ -587,6 +706,7 @@ class _SnapshotMixin:
         )
         self._background_tasks.add(background)
         background.add_done_callback(self._background_tasks.discard)
+        report_restored_files(written_paths, deleted_paths, self._tree_path_to_uri, real_ctx, task)
         return task.task_id
 
     async def show(

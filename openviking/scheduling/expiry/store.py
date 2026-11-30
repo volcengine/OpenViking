@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol, Sequence
+from typing import Literal, Protocol, Sequence
 
 from .api import ExpiryRegistration, ExpiryRegistrationResult
 from .models import (
@@ -52,6 +52,14 @@ class ExpiryStore(Protocol):
     async def upsert_resource(
         self, shard_id: int, item_id: str, task: ExpiryRegistration
     ) -> ExpiryRegistrationResult: ...
+
+    async def snapshot_gc(
+        self,
+        shard_id: int,
+        item_id: str,
+        operation: Literal["report", "begin", "complete", "failed"],
+        value: int = 0,
+    ) -> int: ...
 
     async def unregister_resource(
         self,

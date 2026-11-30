@@ -7,9 +7,19 @@ import time
 
 import pytest
 
-from openviking.scheduling.expiry.api import ExpiryRegistration, ItemIdentity
+from openviking.scheduling.expiry.api import (
+    SNAPSHOT_GC_ITEM_TYPE,
+    ExpiryRegistration,
+    ItemIdentity,
+)
 from openviking.scheduling.expiry.config import ExpiryConfig
-from openviking.scheduling.expiry.keys import HASH_NAME, HASH_SEED, IDENTITY_ENCODING, ExpiryKeys
+from openviking.scheduling.expiry.keys import (
+    HASH_NAME,
+    HASH_SEED,
+    IDENTITY_ENCODING,
+    ExpiryKeys,
+    encode_item_id,
+)
 from openviking.scheduling.expiry.models import (
     BucketRef,
     NamespaceSpec,
@@ -241,6 +251,55 @@ async def test_runtime_uses_sqlite_on_dedicated_expiry_loop(tmp_path):
         assert result.accepted_due_at_ms >= registration.due_at_ms
     finally:
         await runtime.close()
+
+
+async def test_sqlite_store_coalesces_snapshot_gc_reports(tmp_path):
+    store = _store(tmp_path / "expiry.db")
+    identity = ItemIdentity(SNAPSHOT_GC_ITEM_TYPE, "account", "system", "gc")
+    item = encode_item_id(identity)
+
+    async def report(due_at_ms):
+        result = await store.upsert_resource(
+            0,
+            item,
+            ExpiryRegistration(identity, due_at_ms, 3600),
+        )
+        return result.accepted_due_at_ms
+
+    await store.open()
+    try:
+        await store.ensure_namespace(NamespaceSpec(1, HASH_NAME, HASH_SEED, IDENTITY_ENCODING))
+        now_ms = await store.read_time_ms()
+        earliest = now_ms + 60_000
+        latest = now_ms + 120_000
+        assert await report(earliest + 1) == earliest + 1
+        assert await report(earliest) == earliest
+        await asyncio.gather(
+            report(earliest + 5),
+            report(latest),
+            report(earliest + 10),
+        )
+        source = await store.read_source_page(
+            0,
+            lower_exclusive_ms=0,
+            upper_inclusive_ms=latest,
+            after=None,
+            limit=10,
+        )
+        assert source.items[0].due_at_ms == earliest
+        assert await store.snapshot_gc(0, item, "begin") == 0
+
+        await report(0)
+        await asyncio.sleep(0.005)
+        started = await store.snapshot_gc(0, item, "begin")
+        assert started > 0
+        later = latest + 100
+        await report(later)
+        next_due = await store.snapshot_gc(0, item, "complete", started)
+        assert next_due >= started + 3_600_000
+        assert await store.snapshot_gc(0, item, "begin") == 0
+    finally:
+        await store.close()
 
 
 def test_sqlite_store_first_open_and_owner_acquisition_are_multiprocess_safe(tmp_path):

@@ -33,7 +33,7 @@ def load_expiry_config(path: Path):
     if not (config.uses_expiry() or ttl.writer_enabled):
         raise ValueError(
             "expiry publisher requires an expiry-backed Session or Compile scheduler "
-            "or an enabled TTL writer"
+            "or git.snapshot.gc.scheduler='expiry' or an enabled TTL writer"
         )
     config.expiry.validate_for_runtime()
     if not config.expiry.publisher_separate_process:

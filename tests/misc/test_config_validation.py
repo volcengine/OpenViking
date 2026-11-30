@@ -1958,6 +1958,30 @@ def test_compile_and_ttl_only_sqlite_expiry_defaults_are_resolved(tmp_path):
     )
 
 
+def test_snapshot_gc_can_use_sqlite_expiry_defaults(tmp_path):
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "snapshot",
+            "storage": {"workspace": str(tmp_path)},
+            "git": {
+                "snapshot": {
+                    "gc": {
+                        "scheduler": "expiry",
+                    }
+                }
+            },
+            "expiry": {"sqlite": {}},
+        }
+    )
+
+    assert config.uses_snapshot_gc_expiry()
+    assert config.uses_expiry()
+    assert not config.uses_redis_expiry()
+    assert config.expiry.sqlite.path == str(
+        tmp_path / "_system" / "expiry" / "expiry.db"
+    )
+
+
 def test_expiry_sqlite_optional_overrides(tmp_path):
     config = OpenVikingConfig.from_dict(
         {

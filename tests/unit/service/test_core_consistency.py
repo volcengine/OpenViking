@@ -96,6 +96,7 @@ async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
         memory=SimpleNamespace(
             session_auto_commit=SimpleNamespace(enabled=True, idle_backend="sqlite")
         ),
+        uses_snapshot_gc_expiry=lambda: False,
     )
     service = OpenVikingService.__new__(OpenVikingService)
     service._background_prepared = False
@@ -250,7 +251,9 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
     service._queue_manager = QueueManager()
     service._vikingdb_manager = None
     service._agfs_client = RagfsClient()
-    service._viking_fs = SimpleNamespace(set_post_write_hook=Mock())
+    service._viking_fs = SimpleNamespace(
+        set_post_write_hook=Mock(), set_snapshot_gc_reporter=Mock()
+    )
     service._resource_processor = object()
     service._skill_processor = object()
     service._session_compressor = object()

@@ -11,6 +11,8 @@ import pytest
 import pytest_asyncio
 
 import openviking.service.reindex_executor as reindex_mod
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.app import create_app
 from openviking.server.auth import get_request_context
@@ -766,7 +768,7 @@ async def test_restore_without_project_dir_restores_full_account_tree(
     assert missing_resp.status_code == 404
 
 
-async def test_restore_delete_removes_orphaned_vectors(client, service):
+async def test_restore_delete_removes_orphaned_vectors(client, service, monkeypatch):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     root = "viking://resources/snapshot-vectors"
     restored_uri = f"{root}/restored.md"
@@ -802,12 +804,28 @@ async def test_restore_delete_removes_orphaned_vectors(client, service):
     assert set(later_vectors) == {restored_uri, deleted_uri}
     assert later_vectors[restored_uri]["md5"] != initial_vectors[restored_uri]["md5"]
 
-    response = await client.post(
-        "/api/v1/snapshot/restore", json={"project_dir": root, "source_commit": oid}
-    )
+    monkeypatch.setattr(runtime, "is_reporting_enabled", lambda: True)
+    events = []
+    register_event_subscriber("snapshot-restoration", events.append)
+    try:
+        response = await client.post(
+            "/api/v1/snapshot/restore", json={"project_dir": root, "source_commit": oid}
+        )
+    finally:
+        unregister_event_subscriber("snapshot-restoration")
     assert response.status_code == 200, response.text
     result = response.json()["result"]
     assert result["result"] == "applied"
+    assert {
+        (event.payload["uri"], event.payload["change_type"], event.payload["task_id"])
+        for event in events
+        if event.event_name == "file_mutation"
+        and event.payload.get("operation") == "snapshot_restore"
+        and event.payload["uri"] in {restored_uri, deleted_uri}
+    } == {
+        (restored_uri, "modified", result["task_id"]),
+        (deleted_uri, "deleted", result["task_id"]),
+    }
     task = await _wait_task_terminal(client, result["task_id"])
     assert task["status"] == "completed", task
     assert task["resource_id"] == root
@@ -920,3 +938,45 @@ async def test_restore_rejects_unknown_field_per_pydantic_forbid(client_with_res
     assert body["error"]["code"] == "INVALID_ARGUMENT"
     # The offending field name must surface in the error so the user can fix it.
     assert "dryRun" in body["error"]["message"]
+
+
+async def test_snapshot_delete_is_internal(snapshot_router_client):
+    response = await snapshot_router_client.post(
+        "/api/v1/snapshot/delete", json={"commit_ids": ["a" * 40]}
+    )
+    assert response.status_code == 404
+
+
+async def test_delete_snapshots_checks_write_permission_on_committed_file(
+    client_with_resource_and_blob, service, monkeypatch
+):
+    from openviking.storage.acl import DirectAcl, EffectiveAcl
+
+    _, _, uri, _ = client_with_resource_and_blob
+    admin = RequestContext(user=service.user, role=Role.ADMIN)
+    account = admin.account_id
+    await service.runtime_config_manager.patch_account(account, {"acl": {"enabled": True}})
+    writer = RequestContext(user=UserIdentifier(account, "writer"), role=Role.USER)
+    reader = RequestContext(user=UserIdentifier(account, "reader"), role=Role.USER)
+    permissions = DirectAcl.from_entries(
+        [
+            {"principal": "user:writer", "level": "write"},
+            {"principal": "user:reader", "level": "read"},
+        ]
+    )
+    acl = EffectiveAcl(AclMode.RESTRICTED, permissions, DirectAcl())
+    monkeypatch.setattr(
+        service.viking_fs.acl_manager, "resolve_many", AsyncMock(return_value={uri: acl})
+    )
+    snapshots = []
+    for version in ("middle", "tip"):
+        await service.viking_fs.write_file(uri, version.encode(), ctx=admin)
+        snapshot = await service.fs.commit(message=version, paths=[uri], ctx=admin)
+        snapshots.append(snapshot["commit_oid"])
+    ids = snapshots[:1]
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.delete_snapshots(commit_ids=ids, ctx=reader)
+    preview = await service.fs.delete_snapshots(commit_ids=ids, dry_run=True, ctx=writer)
+    assert preview["changed_paths"] == {ids[0]: 1}
+    assert "plan" not in preview
+    assert (await service.fs.delete_snapshots(commit_ids=ids, ctx=writer))["deleted"] == ids
