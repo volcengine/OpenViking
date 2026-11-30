@@ -89,7 +89,7 @@ async def export_ovpack(
     # Resolve path variables
     uri = validate_request_viking_uri(resolve_path_variables(body.uri), ctx)
     if not body.wait:
-        result = await service.pack.tasks.submit(
+        result = await service.pack_tasks.submit(
             "export", {"uri": uri, "include_vectors": body.include_vectors}, ctx
         )
         return Response(status="ok", result=result)
@@ -145,7 +145,7 @@ async def backup_ovpack(
     """Back up the current account as a restore-only .ovpack file."""
     service = get_service()
     if body is not None and not body.wait:
-        result = await service.pack.tasks.submit(
+        result = await service.pack_tasks.submit(
             "backup", {"include_vectors": body.include_vectors}, ctx
         )
         return Response(status="ok", result=result)
@@ -198,7 +198,7 @@ async def import_ovpack(
     if not body.wait:
         args = body.model_dump(exclude={"wait"})
         args["parent"] = parent
-        result = await service.pack.tasks.submit("import", args, ctx)
+        result = await service.pack_tasks.submit("import", args, ctx)
         return Response(status="ok", result=result)
 
     resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
@@ -226,7 +226,7 @@ async def restore_ovpack(
     """Restore a backup .ovpack file."""
     service = get_service()
     if not body.wait:
-        result = await service.pack.tasks.submit("restore", body.model_dump(exclude={"wait"}), ctx)
+        result = await service.pack_tasks.submit("restore", body.model_dump(exclude={"wait"}), ctx)
         return Response(status="ok", result=result)
     store = TempUploadStore.build(request.app.state.config)
     resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
@@ -251,7 +251,7 @@ async def restore_ovpack(
 async def download_ovpack(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
-    filename, size, stream = await get_service().pack.tasks.download(task_id, ctx)
+    filename, size, stream = await get_service().pack_tasks.download(task_id, ctx)
     return StreamingResponse(
         stream,
         media_type="application/zip",

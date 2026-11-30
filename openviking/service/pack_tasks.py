@@ -14,10 +14,8 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Itera
 from zipfile import BadZipFile
 
 from openviking.pyagfs.exceptions import AGFSNotFoundError
-from openviking.server.dependencies import get_server_config
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
-from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.task_domain import DeletedTask, TaskPatch, TaskStatus
 from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_tracker_concurrency import run_to_completion
@@ -31,6 +29,7 @@ from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
+    NotInitializedError,
     PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
@@ -48,6 +47,7 @@ _UPLOAD_OPERATIONS = {"import", "restore"}
 class PackTasks(DequeueHandlerBase):
     def __init__(self, pack: PackService) -> None:
         self._pack = pack
+        self.upload_store: Any = None
         self.resolve_role: Callable[[str, str], Awaitable[Role | None]] | None = None
         self.resolve_groups: Callable[[str, str], Awaitable[Iterable[str]]] | None = None
 
@@ -90,7 +90,9 @@ class PackTasks(DequeueHandlerBase):
             return {"task_id": task.task_id, "status": "accepted"}
 
         if operation in _UPLOAD_OPERATIONS:
-            store = TempUploadStore.build(get_server_config())
+            store = self.upload_store
+            if store is None:
+                raise NotInitializedError("OVPack upload storage")
             async with store.hold_pack_upload(args["temp_file_id"], ctx) as upload_dir:
                 return await run_to_completion(lambda: dispatch(upload_dir))
         return await run_to_completion(lambda: dispatch(args.get("uri")))
@@ -146,15 +148,16 @@ class PackTasks(DequeueHandlerBase):
             operation = payload["operation"]
             args = dict(payload["args"])
             if operation in _UPLOAD_OPERATIONS:
+                store = self.upload_store
+                if store is None:
+                    raise NotInitializedError("OVPack upload storage")
                 vfs = self._pack._ensure_initialized()
                 agfs = vfs._async_agfs
                 lock_path = vfs._uri_to_path("viking://temp/.ovpack-write", ctx=ctx)
                 guard = PathLockGuard(agfs)
                 try:
                     await guard.acquire(lambda: agfs.pathlock_acquire_exact(lock_path))
-                    source = await TempUploadStore.build(get_server_config()).resolve_for_consume(
-                        args.pop("temp_file_id"), ctx
-                    )
+                    source = await store.resolve_for_consume(args.pop("temp_file_id"), ctx)
                     try:
                         apply_pack = (
                             self._pack.import_ovpack

@@ -9,7 +9,6 @@ Provides ovpack export/import and backup/restore operations.
 from typing import Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.pack_tasks import PackTasks
 from openviking.storage.ovpack.operations import backup_ovpack as local_backup_ovpack
 from openviking.storage.ovpack.operations import export_ovpack as local_export_ovpack
 from openviking.storage.ovpack.operations import import_ovpack as local_import_ovpack
@@ -33,7 +32,6 @@ class PackService:
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
-        self.tasks = PackTasks(self)
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
