@@ -19,7 +19,14 @@ from openviking.core.namespace import (
     uri_parts,
 )
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
-from openviking.observability.reporting.facts import emit_file_change, file_exists_before
+from openviking.observability.reporting.facts import (
+    emit_file_change,
+    file_exists_before,
+    observe_copy_targets,
+    record_existing_copy_target,
+    report_copied_files,
+    report_indexed_descendant_moves,
+)
 from openviking.pyagfs.exceptions import (
     AGFSClientError,
     AGFSDirectoryNotEmptyError,
@@ -287,11 +294,14 @@ class _OpsMixin:
         """
         from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 
-        guard_ctx = replace(self._ctx_or_default(ctx), bypass_acl=True)
+        ctx = self._ctx_or_default(ctx)
+        guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(uri, guard_ctx, action=AclAction.MANAGE)
+        ctx.frozen_files = guard_ctx.frozen_files
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
         path = self._uri_to_path(uri, ctx=ctx)
         target_uri = self._path_to_uri(path, ctx=ctx)
+        await self._ensure_file_changes_allowed([target_uri], ctx, recursive=recursive)
 
         async def _delete_vectors() -> int:
             """Delete the target scope without enumerating filesystem entries."""
@@ -470,6 +480,7 @@ class _OpsMixin:
             )
 
         await self._ensure_transfer_parent_directory(new_path, new_uri, operation="cp")
+        await self._ensure_file_changes_allowed([new_uri], ctx, recursive=is_dir)
         await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
         lock_requests = (
             self._directory_transfer_lock_requests(old_path, new_path)
@@ -487,9 +498,10 @@ class _OpsMixin:
         try:
             if is_dir:
                 await self._ensure_descendant_access(old_uri, ctx, action=AclAction.READ)
-            manifest = await self._prepare_transfer_entries(
-                old_uri, new_uri, is_dir=is_dir, move=False, ctx=ctx
-            )
+            with observe_copy_targets() as observed_targets:
+                manifest = await self._prepare_transfer_entries(
+                    old_uri, new_uri, is_dir=is_dir, move=False, ctx=ctx
+                )
             prepared_vectors = None
             if maintain_vectors:
                 prepared_vectors = await self._prepare_vector_store_uris(
@@ -556,6 +568,9 @@ class _OpsMixin:
                     "restored": vector_result.restored,
                     "batches": vector_result.batches,
                 }
+            report_copied_files(
+                manifest, observed_targets, ctx, copy_semantic_sidecars=copy_semantic_sidecars
+            )
             logger.debug(
                 "Filesystem transfer completed: operation_id=%s operation=copy object_type=%s recursive=%s result=success",
                 short_hash(str(operation_id)),
@@ -579,6 +594,7 @@ class _OpsMixin:
             raise
         if bool(stat.get("isDir", False)) != is_dir:
             raise InvalidArgumentError(f"transfer source and target types differ: {uri}")
+        record_existing_copy_target(uri)
 
     async def _prepare_transfer_entries(
         self,
@@ -774,8 +790,10 @@ class _OpsMixin:
 
         old_uri = self._normalize_transfer_uri(old_uri)
         new_uri = self._normalize_transfer_uri(new_uri)
-        guard_ctx = replace(self._ctx_or_default(ctx), bypass_acl=True)
+        ctx = self._ctx_or_default(ctx)
+        guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(old_uri, guard_ctx, action=AclAction.MANAGE)
+        ctx.frozen_files = guard_ctx.frozen_files
         await self._ensure_access(old_uri, ctx, action=AclAction.WRITE)
         await self._ensure_access(new_uri, ctx, action=AclAction.WRITE)
         old_scope = old_uri.rstrip("/")
@@ -802,6 +820,7 @@ class _OpsMixin:
 
         if is_dir:
             await self._ensure_access(old_uri, ctx, action=AclAction.MANAGE)
+        await self._ensure_file_changes_allowed([old_uri, new_uri], ctx, recursive=is_dir)
         await self._ensure_transfer_parent_directory(new_path, new_uri, operation="mv")
         await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
 
@@ -962,6 +981,8 @@ class _OpsMixin:
             emit_file_change(
                 new_uri, ctx, "modified", old_uri=old_uri, is_dir=is_dir, operation="move"
             )
+            if is_dir and vector_result is not None:
+                report_indexed_descendant_moves(manifest, old_uri, ctx)
             return result
         finally:
             await self._async_agfs.pathlock_release(lease)
@@ -1266,6 +1287,16 @@ class _OpsMixin:
             return False
         return await self._agfs_path_exists(self._uri_to_path(uri, ctx=ctx))
 
+    async def _validate_glob_scope(
+        self, uri: str, ctx: Optional[RequestContext]
+    ) -> tuple[RequestContext, str]:
+        ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
+        await self._ensure_traversable(uri, ctx)
+        path = self._uri_to_path(uri, ctx=ctx)
+        if not await self._agfs_path_exists(path):
+            raise NotFoundError(uri, "directory")
+        return ctx, path
+
     async def glob(
         self,
         pattern: str,
@@ -1284,14 +1315,9 @@ class _OpsMixin:
         (with name/uri/size/mode/mtime/isDir populated from stat) for CLI table rendering.
         """
         _ensure_non_empty_search_query(pattern)
-        ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
-        await self._ensure_traversable(uri, ctx)
-        real_ctx = self._ctx_or_default(ctx)
+        ctx, path = await self._validate_glob_scope(uri, ctx)
         return_entries = extra_fields is not None
         aug_fields = list(extra_fields) if extra_fields else []
-        path = self._uri_to_path(uri, ctx=ctx)
-        if not await self._agfs_path_exists(path):
-            raise NotFoundError(uri, "directory")
 
         if not force_fs:
             remote_result = await self._try_glob_vikingdb(
@@ -1301,7 +1327,7 @@ class _OpsMixin:
                 return_entries=return_entries,
                 extra_fields=aug_fields,
                 tag_filter=tag_filter,
-                ctx=real_ctx,
+                ctx=ctx,
             )
             if remote_result is not None:
                 return remote_result
@@ -1309,7 +1335,7 @@ class _OpsMixin:
         # Tag filtering happens in FSService on the local fallback path. Fetch
         # all matches so an early filesystem limit cannot discard later tagged
         # entries. The remote path applies the same filter before its limit.
-        acl_enabled = await self._acl_enabled(real_ctx)
+        acl_enabled = await self._acl_enabled(ctx)
         fs_node_limit = None if tag_filter else node_limit
         page_size = self._glob_page_size(fs_node_limit)
         continuation_token: Optional[str] = None
@@ -1332,7 +1358,7 @@ class _OpsMixin:
                     entry["path"],
                     entry.get("name") or entry["path"].rsplit("/", 1)[-1],
                     path,
-                    real_ctx,
+                    ctx,
                     acl_enabled=acl_enabled,
                 ):
                     continue
@@ -1346,7 +1372,7 @@ class _OpsMixin:
                 page_matches.append((entry_uri, match_uri, entry))
 
             access = await self._can_access_many(
-                [entry_uri for entry_uri, _, _ in page_matches], real_ctx
+                [entry_uri for entry_uri, _, _ in page_matches], ctx
             )
             for entry_uri, match_uri, entry in page_matches:
                 if not access.get(entry_uri, False):
