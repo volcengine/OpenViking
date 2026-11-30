@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink 
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { directoryLinkType } from '../../daemon/src/platform/index.mjs';
 import {
   assertSha256, assertVersion, download, downloadBase, fetchText, hostPlatform, releaseUrls,
 } from './artifacts.mjs';
@@ -57,18 +58,17 @@ export async function readReleaseMetadata(release) {
   return null;
 }
 
-// A directory link needs a type on Windows: a junction, which is what the
-// PowerShell installer writes and what needs no privilege to create. POSIX takes
-// no type at all.
-const DIRECTORY_LINK = process.platform === 'win32' ? 'junction' : undefined;
+// The platform adapter names the link type: a junction on Windows, which is
+// what the PowerShell installer writes and what needs no privilege to create.
+const JUNCTION = directoryLinkType === 'junction';
 
 async function atomicSymlink(target, linkPath) {
   const temporary = `${linkPath}.pending-${process.pid}-${Date.now()}`;
-  await symlink(target, temporary, DIRECTORY_LINK);
+  await symlink(target, temporary, directoryLinkType);
   try {
     // Windows cannot rename a directory link over an existing one, so the old
     // link goes first - the same two steps the PowerShell installer takes.
-    if (DIRECTORY_LINK) await rm(linkPath, { force: true });
+    if (JUNCTION) await rm(linkPath, { force: true });
     await rename(temporary, linkPath);
   } catch (error) {
     await rm(temporary, { force: true });
