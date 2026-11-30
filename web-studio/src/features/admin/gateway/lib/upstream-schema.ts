@@ -36,6 +36,8 @@ export const UPSTREAM_DEFAULTS: UpstreamInput = {
   allow_coding_plan: false,
   cache_min_tokens: 1024,
   context_windows: {},
+  prices: {},
+  currency: '',
 }
 
 export const PROTOCOLS: Protocol[] = ['anthropic', 'chat', 'responses']
@@ -446,6 +448,29 @@ export function validateUpstream(
         values: { name, min: UPSTREAM_LIMITS.context_window.min },
       })
     }
+  }
+  for (const [name, price] of Object.entries(input.prices ?? {})) {
+    if (!name.trim()) {
+      collect(errors, 'prices', { key: 'validation.priceModel' })
+    }
+    const required = [price.input, price.output]
+    const optional = [price.cache_read, price.cache_write].filter(
+      (value) => value !== null && value !== undefined,
+    )
+    if (
+      [...required, ...optional].some(
+        (value) =>
+          typeof value !== 'number' || !Number.isFinite(value) || value < 0,
+      )
+    ) {
+      collect(errors, 'prices', {
+        key: 'validation.priceValue',
+        values: { name },
+      })
+    }
+  }
+  if ((input.currency ?? '').length > 16) {
+    collect(errors, 'currency', { key: 'validation.currencyLength' })
   }
   collect(
     errors,

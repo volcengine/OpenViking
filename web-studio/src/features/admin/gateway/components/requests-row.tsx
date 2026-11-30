@@ -11,6 +11,7 @@ import {
   MemoryCell,
 } from '#/features/admin/gateway/components/memory-cell'
 import type { ResyncRequest } from '#/features/admin/gateway/components/request-details'
+import { RequestCost } from '#/features/admin/gateway/components/request-cost'
 import {
   RequestDetails,
   tokenLine,
@@ -176,6 +177,7 @@ export function RequestRow({
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
           <TokensCell record={record} />
+          <RequestCost record={record} />
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
           <MemoryCell record={record} />
