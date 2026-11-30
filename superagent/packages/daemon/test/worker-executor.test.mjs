@@ -9,7 +9,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { FORK_MAX_BYTES, WorkerExecutor } from '../src/worker-executor.mjs';
-import { PI_MCP_EXTENSION } from '../src/pi-runtime.mjs';
+import { PI_MCP_EXTENSION, PI_TEAM_EXTENSION } from '../src/pi-runtime.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { installNodeCommand } from './fake-executable.mjs';
 
@@ -21,7 +21,7 @@ const fs = require('node:fs');
 fs.appendFileSync(${JSON.stringify(path.join(dir, `${name}.calls`))}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(),
   mcp: process.env.PERSONAL_AGENT_MCP_CONFIG ?? null, authority: process.env.PERSONAL_AGENT_AUTHORITY ?? null,
   shellLimit: process.env.PERSONAL_AGENT_SHELL_LIMIT_S ?? null, shellDefault: process.env.PERSONAL_AGENT_SHELL_DEFAULT_S ?? null,
-  shellMax: process.env.PERSONAL_AGENT_SHELL_MAX_S ?? null }) + '\\n');
+  shellMax: process.env.PERSONAL_AGENT_SHELL_MAX_S ?? null, team: process.env.PERSONAL_AGENT_TEAM_CONFIG ?? null }) + '\\n');
 for (const line of ${JSON.stringify(lines)}) process.stdout.write(JSON.stringify(line) + '\\n');
 ${code ? `process.stderr.write('upstream said HTTP 429'); process.exit(${code});` : ''}
 ` });
@@ -114,6 +114,35 @@ describe('WorkerExecutor', () => {
     const policy = fs.readFileSync(arg('--append-system-prompt'), 'utf8');
     assert.match(policy, /\n## Shell\n\n- Search file contents with .*rg.* rather than `grep -r`/);
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
+  });
+
+  it('gives a Pi worker the Agent Teams extension and its team config, and no other runtime any of it', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'pi', model: 'ark/deepseek', effort: 'medium' }) });
+    await executor.start({ task: task(), prompt: 'p', authority: 'worker-token' }).done;
+    const [call] = calls(dir, 'pi');
+    assert.ok(call.argv.includes(PI_TEAM_EXTENSION));
+    assert.equal(call.argv[call.argv.indexOf(PI_TEAM_EXTENSION) - 1], '--extension');
+    assert.equal(call.argv[call.argv.indexOf(PI_MCP_EXTENSION) - 1], '--extension');
+    const team = JSON.parse(call.team);
+    assert.equal(team.authority, 'worker-token');
+    assert.equal(team.workdir, task().workdir);
+    assert.equal(team.sessionRoot, path.join(config.dataDir, 'workers', 't1', 'team'));
+    assert.equal(team.maxMembers, 6);
+    assert.equal(team.socketPath, config.actionSocketPath);
+    // What a teammate runs: the same extensions, its own session, no prompt.
+    assert.ok(team.args.includes('--extension') && team.args.includes(PI_TEAM_EXTENSION));
+    assert.ok(!team.args.includes('--session-dir'));
+    assert.deepEqual(team.args.slice(-2), ['--model', 'ark/deepseek']);
+    assert.equal(team.piBin, config.piBin, 'an explicit PI_BIN runs as given (a managed Pi runs under the daemon Node)');
+
+    // Codex workers have no team.
+    config.codexBin = fakeCli(dir, 'codex', [{ type: 'thread.started', thread_id: 'th_1' }, { type: 'turn.completed' }]);
+    config.piBin = undefined;
+    const codex = new WorkerExecutor({ config, settings: () => ({ runtime: 'codex', model: null, effort: null }) });
+    await codex.start({ task: task({ runtime: 'codex' }), prompt: 'p', authority: 'worker-token' }).done;
+    assert.equal(calls(dir, 'codex')[0].team, null);
   });
 
   it('reads the owner\'s and the requester\'s preferences for every turn into its policy, and runs on without them', async (t) => {

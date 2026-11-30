@@ -11,7 +11,13 @@ import { codingShell } from './platform/index.mjs';
 const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 export const PI_VERSION = manifest.dependencies['@earendil-works/pi-coding-agent'];
 export const PI_MCP_EXTENSION = fileURLToPath(new URL('./pi-mcp-extension.mjs', import.meta.url));
+export const PI_TEAM_EXTENSION = fileURLToPath(new URL('./pi-team-extension.mjs', import.meta.url));
 export const PI_MCP_STATUS = 'personal-agent-mcp';
+
+// How long one teammate of a Pi worker may run before it is stopped: long
+// enough for a real piece of work, short enough that a hung process does not
+// hold the task's turn for the rest of the day.
+export const PI_TEAM_MEMBER_TIMEOUT_MS = 30 * 60_000;
 
 // Pi's bash has no default timeout: a command that never ends (a search over
 // a whole home directory, a server started in the foreground) holds the turn,

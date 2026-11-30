@@ -56,6 +56,10 @@ import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 // disk budget.
 
 export const WORKER_SLOTS = 3;
+// Teammates one task's Lead may run at once (Agent Teams, team-board.mjs):
+// every teammate is a Pi process of its own, so this is what keeps one task
+// from turning the machine into a cluster.
+export const TEAM_MAX_MEMBERS = 6;
 // A slot only a follow-up to an existing task may take, so new work cannot
 // keep a person waiting on the task they are already in.
 export const RESERVED_SLOTS = 1;
@@ -357,6 +361,9 @@ export class TaskManager {
       FROM tasks WHERE round = 1 AND id NOT IN (SELECT task_id FROM task_rounds)`);
     // Worker authority tokens: token -> task id, for the turn that holds it.
     this.tokens = new Map();
+    // Teammate authority tokens: token -> { taskId, name }, for the turn of
+    // the Lead that spawned them (Agent Teams, team-board.mjs).
+    this.members = new Map();
     // Tasks with a turn to run, in the order they asked for it.
     this.pending = [];
     this.running = new Map();
@@ -483,6 +490,34 @@ export class TaskManager {
 
   workerFor(token) {
     return typeof token === 'string' && this.tokens.has(token) ? this.tokens.get(token) : null;
+  }
+
+  teamMemberFor(token) {
+    return typeof token === 'string' && this.members.has(token) ? this.members.get(token) : null;
+  }
+
+  // One teammate's token, minted under the Lead's while its turn runs: the
+  // teammate can reach the Core (its board tools and reads) for exactly that
+  // turn, and its name is what the board shows it owned.
+  mintMember(authority, name) {
+    const taskId = this.workerFor(authority);
+    if (!taskId) throw Object.assign(new Error('this authority does not hold a task turn'), { code: 'authority_revoked' });
+    const value = String(name ?? '').trim();
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(value)) throw Object.assign(new Error('a teammate name is lower-case letters, digits and dashes'), { code: 'TEAM_MEMBER_INVALID' });
+    const live = [...this.members.values()].filter((member) => member.taskId === taskId);
+    if (live.length >= TEAM_MAX_MEMBERS) throw Object.assign(new Error(`a team holds at most ${TEAM_MAX_MEMBERS} teammates at once`), { code: 'TEAM_MEMBER_LIMIT' });
+    if (live.some((member) => member.name === value)) throw Object.assign(new Error(`${value} is already working on this team`), { code: 'TEAM_MEMBER_EXISTS' });
+    const token = randomUUID();
+    this.members.set(token, { taskId, name: value });
+    return { token, name: value };
+  }
+
+  // A turn's teammates end with it: nothing of a team outlives the Lead turn
+  // that spawned it, and the next turn mints its own names and tokens.
+  dropMembers(taskId) {
+    for (const [token, member] of this.members) {
+      if (member.taskId === taskId) this.members.delete(token);
+    }
   }
 
   card(task, { detail = false } = {}) {
@@ -1326,6 +1361,7 @@ export class TaskManager {
       result = { text: '', error: safeError(error) };
     } finally {
       this.tokens.delete(token);
+      this.dropMembers(task.id);
       this.running.delete(task.id);
     }
     // Shutting down: the task stays `running`, and restore() resumes it.
