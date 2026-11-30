@@ -46,29 +46,123 @@ function setup(t) {
   return { dir, config, task };
 }
 
+const ndjson = (event) => JSON.stringify(event) + '\n';
+const OVERSIZED_PAYLOAD_MARKER = '[oversized payload]';
+const piResult = (text) => ({ type: 'message_end', message: {
+  role: 'assistant', content: [{ type: 'text', text }], usage: { input: 3, output: 2 },
+} });
+const claudeResult = (text) => ({ type: 'result', result: text, usage: { input_tokens: 3, output_tokens: 2 } });
+const appServerResult = (text) => ({ type: 'item.completed', item: { type: 'agent_message', text } });
+
+function spawnWithStdout(chunks) {
+  return () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    setImmediate(() => {
+      // Node may observe exit before the stdout pipe has drained.
+      child.emit('exit', 0, null);
+      for (const chunk of chunks) child.stdout.write(chunk);
+      child.stdout.end();
+      child.stderr.end();
+      child.emit('close', 0, null);
+    });
+    return child;
+  };
+}
+
+function* verbosePiStdout(finalMessage) {
+  yield ndjson({ type: 'message_end', message: {
+    role: 'assistant', content: [{ type: 'text', text: 'working' }], usage: { input: 10, cacheRead: 3, output: 2 },
+  } });
+  const log = ndjson({ type: 'tool_execution_update', partialResult: 'x'.repeat(1_000_000) });
+  for (let i = 0; i < 21; i++) yield log;
+  yield ndjson({ type: 'message_end', message: { role: 'assistant', ...finalMessage } });
+}
+
+function* oversizedStdout(event, nextEvent) {
+  const [prefix, suffix] = JSON.stringify(event).split(OVERSIZED_PAYLOAD_MARKER);
+  yield prefix;
+  // This crosses 20 MB in bytes while remaining well below it in characters.
+  const chunk = '测'.repeat(333_334);
+  for (let i = 0; i < 20; i++) yield chunk;
+  // The oversized frame's newline and the next frame arrive together.
+  yield suffix + '\n' + ndjson(nextEvent);
+}
+
 describe('WorkerExecutor', () => {
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';
-    const spawn = () => {
-      const child = new EventEmitter();
-      child.stdout = new PassThrough();
-      child.stderr = new PassThrough();
-      setImmediate(() => {
-        child.emit('exit', 0, null);
-        // Node may observe exit before the stdout pipe has drained.
-        child.stdout.end(JSON.stringify({ type: 'message_end', message: {
-          role: 'assistant', content: [], stopReason: 'error', errorMessage: 'HTTP 429',
-        } }) + '\n');
-        child.stderr.end();
-        child.emit('close', 0, null);
-      });
-      return child;
-    };
+    const spawn = spawnWithStdout([ndjson({ type: 'message_end', message: {
+      role: 'assistant', content: [], stopReason: 'error', errorMessage: 'HTTP 429',
+    } })]);
     const result = await new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
     assert.equal(result.error, 'HTTP 429');
     assert.equal(result.transient, true);
   });
+
+  it('returns the final Pi rate limit and cumulative usage after more than 20 MB of stdout', async (t) => {
+    const { config, task } = setup(t);
+    config.piBin = 'fake-pi';
+    const error = '429: {"code":"ModelAccountTpmRateLimitExceeded"}';
+    const spawn = spawnWithStdout(verbosePiStdout({
+      content: [], stopReason: 'error', errorMessage: error, usage: { input: 7, cacheRead: 4, output: 1 },
+    }));
+    const result = await new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
+    assert.equal(result.error, error);
+    assert.equal(result.transient, true);
+    assert.deepEqual(result.usage, { inputTokens: 17, cachedInputTokens: 7, outputTokens: 3 });
+  });
+
+  it('returns the final Pi text and cumulative usage after more than 20 MB of stdout', async (t) => {
+    const { config, task } = setup(t);
+    config.piBin = 'fake-pi';
+    const spawn = spawnWithStdout(verbosePiStdout({
+      content: [{ type: 'text', text: 'finished' }], stopReason: 'stop', usage: { input: 5, cacheRead: 2, output: 4 },
+    }));
+    const result = await new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
+    assert.deepEqual(result, {
+      text: 'finished', error: null, transient: false, usage: { inputTokens: 15, cachedInputTokens: 5, outputTokens: 6 },
+    });
+  });
+
+  for (const [runtime, type, resultEvent] of [
+    ['pi', 'tool_execution_update', piResult],
+    ['pi', 'agent_end', piResult],
+    ['claude', 'user', claudeResult],
+  ]) {
+    it(`skips an oversized ${runtime} ${type} and reads the terminal frame in the same chunk as its newline`, async (t) => {
+      const { config, task } = setup(t);
+      config[`${runtime}Bin`] = `fake-${runtime}`;
+      const spawn = spawnWithStdout(oversizedStdout({ type, log: OVERSIZED_PAYLOAD_MARKER }, resultEvent('finished')));
+      const result = await new WorkerExecutor({ config, spawn }).start({ task: task({ runtime }), prompt: 'p', authority: 'x' }).done;
+      assert.deepEqual(result, {
+        text: 'finished', error: null, transient: false, usage: { inputTokens: 3, cachedInputTokens: 0, outputTokens: 2 },
+      });
+    });
+  }
+
+  for (const [runtime, resultEvent, oversized] of [
+    ['pi', piResult, piResult(OVERSIZED_PAYLOAD_MARKER)],
+    ['claude', claudeResult, claudeResult(OVERSIZED_PAYLOAD_MARKER)],
+    ['codex', appServerResult, appServerResult(OVERSIZED_PAYLOAD_MARKER)],
+    ['traex', appServerResult, appServerResult(OVERSIZED_PAYLOAD_MARKER)],
+    ['pi', piResult, { metadata: { type: 'agent_end' }, ...piResult(OVERSIZED_PAYLOAD_MARKER) }],
+  ]) {
+    const type = oversized.metadata ? 'unconfirmed type' : oversized.type;
+    it(`fails a ${runtime} turn on an oversized stdout frame (${type}) despite exit zero and earlier text`, async (t) => {
+      const { config, task } = setup(t);
+      config[`${runtime}Bin`] = `fake-${runtime}`;
+      const spawn = spawnWithStdout([
+        ndjson(resultEvent('working')),
+        ...oversizedStdout(oversized, resultEvent('finished')),
+      ]);
+      const result = await new WorkerExecutor({ config, spawn }).start({ task: task({ runtime }), prompt: 'p', authority: 'x' }).done;
+      assert.match(result.error, /worker stdout line exceeded local limit \(20000000 bytes\)/);
+      assert.equal(result.transient, false);
+    });
+  }
 
   it('selects the platform shell tool in a Pi worker argv', async (t) => {
     const { dir, config, task } = setup(t);

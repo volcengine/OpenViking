@@ -14,6 +14,7 @@ import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
+import { BoundedLineReader, lineTypeFromPrefix } from './line-reader.mjs';
 import { safeError } from './logger.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
@@ -41,7 +42,12 @@ function codexTaskInputHookArgs() {
 // tools and reads (ActionService.workerTools).
 
 export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude']);
-const MAX_OUTPUT_BYTES = 20_000_000;
+const MAX_STDOUT_LINE_BYTES = 20_000_000;
+// These events carry no worker result, usage, or session checkpoint.
+const SKIPPABLE_OVERSIZED_EVENTS = {
+  pi: new Set(['message_start', 'tool_execution_update', 'tool_execution_end', 'turn_end', 'agent_end']),
+  claude: new Set(['user']),
+};
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code and Codex say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`): the task starts a new session
@@ -51,25 +57,6 @@ const SESSION_LOST = /No conversation found with session ID|no rollout found for
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
   return value.length > chars ? value.slice(-chars) : value;
-}
-
-// Read a CLI's JSON-lines stdout as it arrives.
-function jsonLines(stream, onLine) {
-  let buffer = '';
-  let bytes = 0;
-  stream.setEncoding('utf8');
-  stream.on('data', (chunk) => {
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > MAX_OUTPUT_BYTES) return;
-    buffer += chunk;
-    let index;
-    while ((index = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, index).trim();
-      buffer = buffer.slice(index + 1);
-      if (!line.startsWith('{')) continue;
-      try { onLine(JSON.parse(line)); } catch { /* not ours */ }
-    }
-  });
 }
 
 // A task that follows another starts from a copy of that task's own session
@@ -370,21 +357,43 @@ export class WorkerExecutor {
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();
+      let executionError = null;
       let stderr = '';
+      const stdout = new BoundedLineReader({
+        maxLineBytes: MAX_STDOUT_LINE_BYTES,
+        label: 'worker stdout line',
+        onOversized: (prefix) => SKIPPABLE_OVERSIZED_EVENTS[task.runtime]?.has(lineTypeFromPrefix(prefix)),
+        onLine: (line) => {
+          const json = line.trim();
+          if (!json.startsWith('{')) return;
+          try { reader.line(JSON.parse(json)); } catch { /* not ours */ }
+        },
+      });
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        jsonLines(child.stdout, (event) => reader.line(event));
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk) => {
+          // Drain the pipe after a fatal frame so the child can close.
+          if (executionError !== null) return;
+          try { stdout.push(chunk); } catch (error) {
+            executionError = `${safeError(error)} (${MAX_STDOUT_LINE_BYTES} bytes)`;
+          }
+        });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
-        child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
+        child.once('error', (error) => { executionError ??= safeError(error); });
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
-          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
-          const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
+          if (stopped || executionError !== null) {
+            resolve({ ...reader.state, error: stopped ? 'stopped' : executionError, transient: false });
+            return;
+          }
+          const failed = reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
+          const sessionLost = Boolean(failed && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
+          resolve({ ...reader.state, error: failed, transient: Boolean(failed && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
         });
       });
     })();
