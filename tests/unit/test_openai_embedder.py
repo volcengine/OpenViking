@@ -5,6 +5,7 @@
 from unittest.mock import MagicMock, patch
 
 from openviking.models.embedder import OpenAIDenseEmbedder
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
 
 
 class TestOpenAIDenseEmbedder:
@@ -211,16 +212,20 @@ class TestOpenAIDenseEmbedder:
             api_key="test-api-key",
             dimension=1536,
         )
-        with patch("openviking.observability.events.try_publish_event") as publish:
+        events = []
+        register_event_subscriber("openai-embedding", events.append)
+        try:
             result = embedder.embed("Hello world")
+        finally:
+            unregister_event_subscriber("openai-embedding")
 
         assert result.dense_vector == mock_embedding.embedding
-        publish.assert_called_once()
-        event_name, payload = publish.call_args.args
-        assert event_name == "embedding.call"
-        assert payload["error_code"] == "OK"
-        assert payload["prompt_tokens"] is None
-        assert payload["completion_tokens"] is None
+        (call,) = [event.payload for event in events if event.event_name == "embedding.call"]
+        assert (call["error_code"], call["prompt_tokens"], call["completion_tokens"]) == (
+            "OK",
+            None,
+            None,
+        )
 
     @patch("openviking.models.embedder.openai_embedders.openai.OpenAI")
     def test_telemetry_skipped_when_module_missing(self, mock_openai_class):
