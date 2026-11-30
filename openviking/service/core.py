@@ -989,11 +989,16 @@ class OpenVikingService:
             raise RuntimeError("Shared services must be initialized before roles")
         config = get_openviking_config()
         expiry_config = config.expiry
-        idle = config.memory.session_auto_commit
-        session_expiry_enabled = idle.enabled and idle.idle_backend == "redis"
+        session_expiry_enabled = config.uses_redis_session_expiry()
+        snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
         ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
-        if session_expiry_enabled or compile_expiry_enabled or ttl_expiry_enabled:
+        if (
+            session_expiry_enabled
+            or compile_expiry_enabled
+            or ttl_expiry_enabled
+            or snapshot_expiry_enabled
+        ):
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
@@ -1018,6 +1023,11 @@ class OpenVikingService:
                     self._compile_scheduler.install_expiry(self._expiry_runtime.scheduler)
                 if ttl_expiry_enabled:
                     self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
+                if snapshot_expiry_enabled:
+                    if self._viking_fs is None:
+                        raise RuntimeError("Snapshot GC requires an initialized VikingFS")
+                    reporter = self._expiry_runtime.install_snapshot_gc(self._viking_fs._async_agfs)
+                    self._viking_fs.set_snapshot_gc_reporter(reporter)
                 await self._expiry_runtime.start_storage()
             except Exception:
                 await self._stop_expiry()
@@ -1131,6 +1141,8 @@ class OpenVikingService:
                 raise
         else:
             self._session_service.set_session_expiry_adapter(None)
+            if self._viking_fs is not None:
+                self._viking_fs.set_snapshot_gc_reporter(None)
             self._expiry_runtime = None
             logger.info("Expiry stopped")
 
