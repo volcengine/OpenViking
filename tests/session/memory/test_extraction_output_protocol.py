@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from openviking.message import Message, TextPart
+from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.account_templates import memory_template_data
 from openviking.session.memory.dataclass import (
     MemoryField,
@@ -20,14 +22,17 @@ from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputContext,
     create_extraction_output_protocol,
 )
-from openviking.session.memory.memory_isolation_handler import RoleScope
+from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler, RoleScope
 from openviking.session.memory.memory_type_registry import (
     MemoryTypeRegistry,
     resolve_memory_templates_dir,
 )
+from openviking.session.memory.memory_updater import ExtractContext
 from openviking.session.memory.merge_op import FieldType, MergeOp
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
+from openviking.system_assets import builtin_memory_templates_dir
+from openviking_cli.session.user_id import UserIdentifier
 
 
 def _preference_schema(*, operation_mode: str = "upsert") -> MemoryTypeSchema:
@@ -970,6 +975,79 @@ def test_memory_schema_identity_fields_ignore_jinja_token_collisions():
     )
 
     assert events.identity_fields() == ("peer_id", "event_name", "ranges")
+
+
+@pytest.mark.parametrize("output_format", ["python", "json"])
+async def test_historical_event_does_not_route_by_current_peer_range(output_format):
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "events.yaml"))
+    schema = registry.get("events")
+    assert schema is not None
+    ctx = RequestContext(user=UserIdentifier.the_default_user("u"), role=Role.ROOT)
+    extract_context = ExtractContext(
+        [Message(id="m1", role="user", peer_id="peer-a", parts=[TextPart("The piano arrived.")])]
+    )
+    handler = MemoryIsolationHandler(ctx, extract_context, allowed_peer_ids={"peer-a"})
+    profile = MemoryFile(
+        uri="viking://user/u/memories/profile.md",
+        memory_type="profile",
+        content="Avery completed the pottery class.",
+    )
+    context = _context([schema], files=[profile], role_scope=handler.get_read_scope())
+    extract_context.page_id_map = context.page_id_map
+    items = [
+        {
+            "event_name": "class_completed",
+            "goal": "Finish class",
+            "summary": profile.content,
+            "ranges": "" if output_format == "python" else "0",
+            "no_conversation_source": True,
+        },
+        {
+            "event_name": "piano_arrived",
+            "goal": "Deliver piano",
+            "summary": "The piano arrived.",
+            "ranges": "0",
+        },
+    ]
+    if output_format == "python":
+        payload = "\n".join(
+            "sdk.create_events("
+            + ", ".join(f"{key}={value!r}" for key, value in item.items())
+            + ")"
+            for item in items
+        )
+    else:
+        payload = json.dumps(
+            {"events": [dict(item, page_id=i) for i, item in enumerate(items, 100)]}
+        )
+    parsed, error = create_extraction_output_protocol(output_format).parse(payload, context)
+    assert error is None
+
+    loop = ExtractLoop(
+        vlm=SimpleNamespace(model="test-model"),
+        viking_fs=MagicMock(),
+        ctx=ctx,
+        context_provider=SimpleNamespace(
+            get_memory_schemas=lambda _: [schema],
+            read_file_contents=context.read_file_contents,
+        ),
+        isolation_handler=handler,
+    )
+    loop._extract_context = extract_context
+    resolved, _ = await loop.resolve_operations(parsed)
+    historical, current = resolved.upsert_operations
+    assert historical.uris[0].startswith("viking://user/u/memories/events/")
+    assert not historical.memory_fields["ranges"]
+    assert current.uris[0].startswith("viking://user/u/peers/peer-a/memories/events/")
+    assert current.memory_fields["ranges"] == "0"
+
+    handler.allow_self = False
+    resolved, _ = await loop.resolve_operations(parsed)
+    historical, current = resolved.upsert_operations
+    assert historical.uris == []
+    assert historical.resolution_skip.reason_code.value == "self_memory_disabled"
+    assert current.uris[0].startswith("viking://user/u/peers/peer-a/memories/events/")
 
 
 @pytest.mark.parametrize(

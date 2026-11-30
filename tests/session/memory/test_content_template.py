@@ -89,7 +89,7 @@ def test_events_default_and_custom_render_real_context(resource_event):
 
 @pytest.mark.parametrize("memory_type", ["events"])
 @pytest.mark.parametrize("edit", ["exact", "rstrip", "newline", "crlf", "heading"])
-@pytest.mark.parametrize("message_kind", ["ordinary", "resource", "empty"])
+@pytest.mark.parametrize("message_kind", ["ordinary", "resource", "empty", "historical"])
 def test_builtin_body_edits_publish_and_render(memory_type, edit, message_kind):
     defaults = memory_template_data(MemoryTypeRegistry().get(memory_type))
     original = defaults["content_template"]
@@ -120,9 +120,12 @@ def test_builtin_body_edits_publish_and_render(memory_type, edit, message_kind):
         ]
     )
     values = {field.name: "Business fact" for field in schema.fields}
-    values["ranges"] = "" if message_kind == "empty" else "0"
+    values["no_conversation_source"] = message_kind == "historical"
+    values["ranges"] = "" if message_kind in {"empty", "historical"} else "0"
     expected = TemplateUtils.render(template, values, context)
     assert render_content_template(template, memory_type, values, context) == expected
+    if message_kind == "historical":
+        assert expected.endswith("# Summary\nBusiness fact")
     rendered = MemoryFileUtils.write(
         MemoryFile(memory_type=memory_type, extra_fields=values),
         content_template=schema.content_template,

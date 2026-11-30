@@ -1748,6 +1748,9 @@ class MemoryUpdater:
 
             metadata["version"] = next_memory_version(old_content)
             metadata["memory_type"] = memory_type
+            if memory_type == "events" and metadata.get("no_conversation_source") is True:
+                # Replayed operations can bypass URI resolution; never render or store their ranges.
+                metadata["ranges"] = ""
 
             # Handle links/backlinks fields: merge with existing
             incoming_links_by_uri = getattr(resolved_op, "_incoming_links_by_uri", {})

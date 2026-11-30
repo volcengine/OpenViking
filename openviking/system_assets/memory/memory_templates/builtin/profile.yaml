@@ -59,6 +59,8 @@ description: |
      - Preserve the durable current-state result of a historical event when appropriate:
        marriage -> current relationship status; graduation -> current education state;
        relocation -> current residence. Do not preserve the event narrative itself.
+     - When moving an event found only in the existing self profile to EVENTS, set
+       no_conversation_source to true and ranges to "". Never cite unrelated current messages.
      - It is valid and expected for a normalized profile to become much shorter.
 
   2. Incorporate current durable states from the conversation.
