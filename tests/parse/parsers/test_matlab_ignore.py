@@ -15,17 +15,7 @@ from openviking.parse.parsers.matlab.ignore import (
     project_resources_index,
 )
 
-# Only the tests that read the official example corpus need it; it is not
-# distributed with this repository, so point OPENVIKING_MATLAB_FIXTURES at a
-# checkout of it to run them and they skip otherwise.
-CORPUS = Path(
-    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).parents[2] / "matlab_repos")
-)
-SAMPLE = CORPUS / "matlab-ingest-fixture"
-needs_sample = pytest.mark.skipif(
-    not SAMPLE.is_dir(),
-    reason="official MATLAB example corpus is not in the repository",
-)
+from tests.parse.parsers._matlab_fixtures import SAMPLE, needs_sample
 
 DEFAULT_SCRIPT = """
 cfg = Simulink.fileGenControl('getConfig');

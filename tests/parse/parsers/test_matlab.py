@@ -42,17 +42,7 @@ from openviking.parse.parsers.matlab.structured import (
 )
 from openviking.parse.registry import ParserRegistry
 
-# The official MATLAB example corpus is not distributed with this repository; it
-# is only needed by the tests that read real models, figures and packages. Point
-# OPENVIKING_MATLAB_FIXTURES at a checkout of it to run those, otherwise they skip.
-CORPUS = Path(
-    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).parents[2] / "matlab_repos")
-)
-SAMPLE = CORPUS / "matlab-ingest-fixture"
-needs_sample = pytest.mark.skipif(
-    not SAMPLE.is_dir(),
-    reason="official MATLAB example corpus is not in the repository",
-)
+from tests.parse.parsers._matlab_fixtures import SAMPLE, needs_sample
 CONTROLLER = (
     SAMPLE
     / "model"
@@ -1304,6 +1294,69 @@ async def test_mat_that_cannot_be_read_keeps_its_bytes(tmp_path, monkeypatch):
     assert result.meta["original_preserved"] is True
     assert result.meta["parse_status"] == "original-only"
     assert "h5py" in result.meta["parse_error"]
+    assert any("MAT 解析失败" in warning for warning in result.warnings)
+
+
+def test_hdf5_external_link_is_named_and_never_followed(tmp_path):
+    """An external link points at another file on disk; the parse must not read it."""
+    h5py = pytest.importorskip("h5py")
+    outside = tmp_path / "outside.mat"
+    with h5py.File(outside, "w") as handle:
+        handle.create_dataset("secret", data=[42.0, 43.0])
+    source = tmp_path / "linked.mat"
+    with h5py.File(source, "w") as handle:
+        handle.create_dataset("inside", data=[1.0, 2.0])
+        handle["leak"] = h5py.ExternalLink(outside.name, "/secret")
+        group = handle.create_group("nested")
+        group["leak_too"] = h5py.ExternalLink(str(outside), "/secret")
+
+    documents, warnings = parse_mat_documents(source)
+    entries = [json.loads(line) for line in documents[main_page(source, "jsonl")].splitlines()]
+    names = {entry.get("name") for entry in entries if entry.get("kind") == "value"}
+    assert names == {"inside"}
+    assert any("外部链接" in warning and "outside.mat" in warning for warning in warnings)
+    assert len([warning for warning in warnings if "外部链接" in warning]) == 2
+    # Nothing out of the other file reached the page or the exported arrays.
+    assert not any("secret" in name for name in documents)
+    assert all(b"42.0" not in content for content in documents.values() if isinstance(content, bytes))
+
+
+def test_hdf5_datasets_are_read_under_a_cumulative_cap(tmp_path, monkeypatch):
+    """A v7.3 file meant for gigabytes stops at the byte cap instead of the heap."""
+    h5py = pytest.importorskip("h5py")
+    import openviking.parse.parsers.matlab.mat as mat_module
+
+    monkeypatch.setattr(mat_module, "MAX_HDF5_DATA_BYTES", 2048)
+    source = tmp_path / "wide.mat"
+    with h5py.File(source, "w") as handle:
+        for index in range(4):
+            handle.create_dataset(f"block{index}", data=[float(index)] * 256)  # 2 KiB each
+
+    documents, warnings = parse_mat_documents(source)
+    entries = [json.loads(line) for line in documents[main_page(source, "jsonl")].splitlines()]
+    names = {entry.get("name") for entry in entries if entry.get("kind") == "value"}
+    assert names == {"block0"}
+    assert any("累计" in warning and "3 个数据集" in warning for warning in warnings)
+
+
+@pytest.mark.asyncio
+async def test_mat_above_the_file_size_limit_keeps_its_bytes(tmp_path, monkeypatch):
+    """SciPy loads a v5/v7 file whole, so an oversized one is refused, not parsed."""
+    savemat = pytest.importorskip("scipy.io").savemat
+    import openviking.parse.parsers.matlab.mat as mat_module
+
+    monkeypatch.setattr(mat_module, "MAX_MAT_FILE_BYTES", 32)
+    source = tmp_path / "big.mat"
+    savemat(source, {"x": [[1.0, 2.0], [3.0, 4.0]]})
+    assert source.stat().st_size > 32
+
+    result = await MatlabParser().parse(
+        source, parse_output_store=LocalParseOutputStore(tmp_path / "artifacts")
+    )
+    root = Path(result.artifact_ref.root) / "big.mat"
+    assert (root / "big.mat").read_bytes() == source.read_bytes()
+    assert result.meta["original_preserved"] is True
+    assert "上限" in result.meta["parse_error"]
     assert any("MAT 解析失败" in warning for warning in result.warnings)
 
 

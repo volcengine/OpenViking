@@ -31,18 +31,13 @@ from openviking.parse.parsers.matlab.parser import MatlabParser
 # in that shape so the reader is exercised the way a saved figure exercises it.
 _NODE = np.dtype([("type", "O"), ("handle", "O"), ("properties", "O"), ("children", "O")])
 
-# Only the tests that read the official R2025b figure gallery need the corpus; it
-# is not distributed with this repository, so point OPENVIKING_MATLAB_FIXTURES at
-# a checkout of it to run them and they skip otherwise.
-CORPUS = Path(
-    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).parents[2] / "matlab_repos")
+from tests.parse.parsers._matlab_fixtures import (
+    GT_FIXTURES,
+    SAMPLE,
+    needs_figure_corpus as needs_sample,
 )
-GALLERY_FIXTURES = CORPUS / "matlab-ingest-fixture"
-GT_FIXTURES = CORPUS / "fig_gt"
-needs_sample = pytest.mark.skipif(
-    not GALLERY_FIXTURES.is_dir() or not GT_FIXTURES.is_dir(),
-    reason="official MATLAB example corpus is not in the repository",
-)
+
+GALLERY_FIXTURES = SAMPLE
 
 
 def _node(object_type: str, properties: dict | None = None, children=()) -> np.ndarray:
@@ -515,7 +510,7 @@ def test_classify_reads_properties_not_only_class_names():
     assert classify(bar).subtype == "水平"
 
 
-# --- the R2025b corpus in tests/matlab_repos/matlab-ingest-fixture/fig --------------
+# --- the R2025b gallery under the corpus's matlab-ingest-fixture/fig/ ---------------
 
 
 def test_legacy_hg2_class_names_are_read(tmp_path):
