@@ -403,22 +403,7 @@ async def test_search_returns_scoped_hits_until_min_score_excludes_them(client_w
     assert filtered == "No matching context found."
 
 
-async def test_search_tools_expose_context_type_and_item_filter():
-    tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-
-    for tool_name in ("find", "search"):
-        properties = tools[tool_name].inputSchema["properties"]
-        assert "context_type" in properties
-        assert properties["context_type"]["description"] == (
-            "Filter results to one or more context types: memory, resource, or skill."
-        )
-        assert properties["tags"]["type"] == "array"
-        assert "include_tags" not in properties
-        assert "filter" in properties
-        assert "search_as_item" in properties
-
-
-async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
+async def test_retrieval_tools_expose_filters_with_compatible_defaults():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
     for tool_name in ("find", "search", "list", "tree", "grep"):
@@ -429,6 +414,15 @@ async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
             "(for example, team=search)."
         )
         assert "tags" not in tools[tool_name].inputSchema.get("required", [])
+        assert "k=v" not in tools[tool_name].description
+
+    for tool_name in ("find", "search"):
+        properties = tools[tool_name].inputSchema["properties"]
+        assert properties["context_type"]["description"] == (
+            "Filter results to one or more context types: memory, resource, or skill."
+        )
+        assert "include_tags" not in properties
+        assert {"filter", "search_as_item"} <= properties.keys()
 
     for tool_name in ("list", "tree", "grep"):
         properties = tools[tool_name].inputSchema["properties"]
@@ -437,10 +431,6 @@ async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
         assert properties["include_tags"]["description"] == (
             "Include each result's tags in the output; this does not filter results."
         )
-
-    for tool_name in ("find", "search", "list", "tree", "grep"):
-        assert "k=v" not in tools[tool_name].description
-    for tool_name in ("list", "tree", "grep"):
         assert "include_tags" not in tools[tool_name].description
 
 

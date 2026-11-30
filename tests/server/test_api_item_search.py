@@ -40,9 +40,10 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
     ordinary = await post(client, "search/find", **query)
     assert {hit["uri"] for hit in ordinary["resources"]} == set(members)
     assert all("item_uuid" not in hit for hit in ordinary["resources"])
+    scores = [hit["score"] for hit in ordinary["resources"]]
 
     predicate = {"op": "must", "field": "item_attrs", "conds": ["asset_id=V1"]}
-    for aggregation in ("max", "sum"):
+    for aggregation, score in {"max": max(scores), "sum": sum(scores)}.items():
         result = await post(
             client,
             "search/search",
@@ -57,17 +58,7 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
             receipt["item_uuid"],
             attrs,
         )
-        scores = [hit["score"] for hit in ordinary["resources"]]
-        assert item["score"] == pytest.approx(max(scores) if aggregation == "max" else sum(scores))
-    result = await post(
-        client,
-        "search/find",
-        query="",
-        target_uri=root,
-        search_as_item={},
-        filter=predicate,
-    )
-    assert [(hit["uri"], hit["score"]) for hit in result["resources"]] == [(root, 0.0)]
+        assert item["score"] == pytest.approx(score)
 
     result = await post(
         client,
@@ -85,5 +76,6 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
         },
     )
     assert {
-        hit["uri"]: hit["item_extra_info"]["candidate_members_count"] for hit in result["resources"]
-    } == {root: 2, child: 1}
+        hit["uri"]: (hit["score"], hit["item_extra_info"]["candidate_members_count"])
+        for hit in result["resources"]
+    } == {root: (0.0, 2), child: (0.0, 1)}

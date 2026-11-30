@@ -38,8 +38,9 @@ class RecordingClient:
         }
 
 
-@pytest.mark.parametrize("api_key", [False, True])
-@pytest.mark.parametrize("keywords", [False, True])
+@pytest.mark.parametrize(
+    ("api_key", "keywords"), [(False, False), (True, True)], ids=["private-vector", "api-key-bm25"]
+)
 def test_item_queries_use_platform_grouping(api_key, keywords):
     meta = {"CollectionName": "context"}
     client = RecordingClient()

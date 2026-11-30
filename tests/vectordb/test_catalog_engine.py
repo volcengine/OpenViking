@@ -4,48 +4,31 @@
 from openviking.storage.vectordb.engine import CatalogEngine
 
 
-def test_native_catalog_reopens_with_scoped_identity(tmp_path):
-    root = "/resources/A"
+def test_native_catalog_subtree_lifecycle_after_reopen(tmp_path):
     directory = str(tmp_path / "catalog")
+    engine = CatalogEngine(directory)
 
-    def execute(engine, op, scope="a", **values):
+    def execute(op, scope="a", **values):
         return engine.execute({"op": op, "scope": scope, **values})
 
-    engine = CatalogEngine(directory)
-    execute(engine, "declare_item", uri=root, item_uuids=["parent"], item_attrs=["asset_id=V1"])
-    execute(engine, "declare_item", uri=f"{root}/child", item_uuids=["child"])
+    execute("declare_item", uri="/A", item_uuids=["/A"], item_attrs=["asset_id=V1"])
+    for uri in ("/A/child", "/A-other", "/B-other"):
+        execute("declare_item", uri=uri, item_uuids=[uri])
     del engine
     engine = CatalogEngine(directory)
 
-    assert execute(engine, "declare_item", uri=root)["item_uuid"] == "parent"
-    uri = f"{root}/child/file.md"
-    assert execute(engine, "resolve", uris=[uri])["data"][0]["item_uuids"] == ["child", "parent"]
-    assert execute(engine, "resolve", "b", uris=[uri])["data"][0]["item_uuids"] == []
+    item = execute("declare_item", uri="/A")
+    assert (item["item_uuid"], item["item_attrs"]) == ("/A", ["asset_id=V1"])
+    member = "/A/child/file.md"
+    assert execute("resolve", uris=[member])["data"][0]["item_uuids"] == ["/A/child", "/A"]
+    assert execute("resolve", scope="b", uris=[member])["data"][0]["item_uuids"] == []
 
+    uris = ["/A", "/A/child", "/B", "/B/child", "/A-other", "/B-other"]
 
-def test_native_catalog_move_and_delete_use_subtree_boundaries():
-    engine = CatalogEngine()
-
-    def execute(op, **values):
-        return engine.execute({"op": op, "scope": "a", **values})
-
-    for uri in ("/A", "/A/child", "/A-other", "/B-other"):
-        execute("declare_item", uri=uri, item_uuids=[uri])
+    def item_ids():
+        return [row.get("item_uuid") for row in execute("resolve", uris=uris)["data"]]
 
     assert execute("move_subtree", from_uri="/A", to_uri="/B")["moved_nodes"] == 2
-    uris = ["/A", "/B", "/B/child", "/A-other", "/B-other"]
-    assert [row.get("item_uuid") for row in execute("resolve", uris=uris)["data"]] == [
-        None,
-        "/A",
-        "/A/child",
-        "/A-other",
-        "/B-other",
-    ]
+    assert item_ids() == [None, None, "/A", "/A/child", "/A-other", "/B-other"]
     execute("delete_subtree", uri="/B")
-    assert [row.get("item_uuid") for row in execute("resolve", uris=uris)["data"]] == [
-        None,
-        None,
-        None,
-        "/A-other",
-        "/B-other",
-    ]
+    assert item_ids() == [None, None, None, None, "/A-other", "/B-other"]
