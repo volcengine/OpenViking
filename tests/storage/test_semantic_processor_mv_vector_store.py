@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,7 +15,7 @@ async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
     fs.acl_manager = None
     fs._async_agfs = AsyncMock()
 
-    async def stat(path):
+    async def stat(path, **kwargs):
         if path.endswith("/peers/vaka/memories/profile.md"):
             return {"isDir": False}
         if path.endswith("/user/default/memories"):
@@ -29,7 +30,7 @@ async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
         "owned": True,
     }
     fs._copy_for_mv = AsyncMock()
-    fs._prepare_vector_store_uris = AsyncMock(return_value=object())
+    fs._prepare_vector_store_uris = AsyncMock(return_value=SimpleNamespace(has_changes=True))
     fs._update_vector_store_uris = AsyncMock()
 
     await fs.mv(

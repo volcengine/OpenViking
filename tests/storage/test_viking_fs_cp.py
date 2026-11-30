@@ -58,7 +58,7 @@ class _CopyAGFS:
             "owned": True,
         }
 
-    async def stat(self, path, fs_ctx=None):
+    async def stat(self, path, fs_ctx=None, *, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
         if path.endswith("/source") or path.endswith("/source.md"):
             return {"isDir": self.source_is_dir}
@@ -102,7 +102,7 @@ class _DirectoryCopyAGFS(_CopyAGFS):
         }
         self.exact_leases: list[tuple[str, dict]] = []
 
-    async def stat(self, path, fs_ctx=None):
+    async def stat(self, path, fs_ctx=None, *, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
         if path in self.directories:
             return {"isDir": True}
@@ -201,7 +201,7 @@ class _MoveRollbackAGFS(_CopyAGFS):
         self.paths = {"/local/acct/resources/source.md"}
         self.fail_source_delete = True
 
-    async def stat(self, path, fs_ctx=None):
+    async def stat(self, path, fs_ctx=None, *, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
         if path == "/local/acct/resources":
             return {"isDir": True}
@@ -228,7 +228,9 @@ def _viking_fs(monkeypatch, agfs: _CopyAGFS) -> VikingFS:
     fs._async_agfs = agfs
     fs.vector_store = None
     fs.acl_manager = None
-    monkeypatch.setattr(fs, "_prepare_vector_store_uris", AsyncMock(return_value=object()))
+    monkeypatch.setattr(
+        fs, "_prepare_vector_store_uris", AsyncMock(return_value=SimpleNamespace(has_changes=True))
+    )
     monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(
         fs,
@@ -554,8 +556,8 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     vector_write = AsyncMock(side_effect=vector_error)
     vector_method = "_copy_vector_store_uris" if operation == "cp" else "_update_vector_store_uris"
     monkeypatch.setattr(fs, vector_method, vector_write)
-    warn = Mock()
-    monkeypatch.setattr(viking_fs_ops.logger, "warning", warn)
+    log_error = Mock()
+    monkeypatch.setattr(viking_fs_ops.logger, "error", log_error)
     cp, rm = agfs.cp, agfs.rm
 
     async def copy_file(src, dst, **kwargs):
@@ -563,7 +565,7 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
         if (
             failure == "backup"
             and dst.startswith(backup_parent + "/")
-            and dst.endswith("/data.bin")
+            and src.endswith("/data.bin")
         ):
             raise storage_error
         if (
@@ -610,13 +612,15 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     assert agfs.files[f"{target_path}/data.bin"] == b"old data"
     assert f"{target_path}/added.bin" not in agfs.files
     assert f"{target_path}/empty" not in agfs.directories
-    warnings = [call.args[0] % call.args[1:] for call in warn.call_args_list]
+    (event,) = log_error.call_args_list
+    message = event.args[0] % event.args[1:]
     if failure == "restore":
         assert agfs.files[f"{target_path}/.hidden"] == b"damaged during restore"
-        assert [content for path, content in backups.items() if path.endswith("/.hidden")] == [
-            b"old hidden"
-        ]
-        assert any(message.startswith("Failed to restore transfer target") for message in warnings)
+        assert set(backups.values()) == {b"old hidden", b"old data"}
+        (backup_root,) = {path.rsplit("/", 1)[0] for path in backups}
+        assert f"operation_id={backup_root.rsplit('/', 1)[-1]}" in message
+        assert f"retained_backup={viking_fs_ops.safe_path_for_log(backup_root)}" in message
+        assert message.startswith("transfer target rollback was incomplete")
     else:
         assert agfs.files[f"{target_path}/.hidden"] == b"old hidden"
     if failure == "remove-new":
@@ -628,10 +632,11 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
             fs._pathlock_fs_ctx(_ctx(), agfs.operation_lease),
         ) in agfs.events
         assert not backups
-        assert any(message.startswith("Failed to remove transfer target") for message in warnings)
+        assert message.startswith("transfer target rollback was incomplete")
+        assert event.kwargs["extra"]["failed"] == 2
     if failure == "discard-backup":
         assert set(backups.values()) == {b"old hidden", b"old data"}
-        assert any(message.startswith("Failed to discard transfer backup") for message in warnings)
+        assert message.startswith("failed to discard transfer backup")
 
 
 @pytest.mark.asyncio

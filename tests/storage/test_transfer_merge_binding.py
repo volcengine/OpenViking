@@ -565,6 +565,7 @@ async def test_transfer_protects_chunk_shaped_target_file(
         ("cp", "vector_write_failure", True),
         ("mv", "vector_write_failure", True),
         ("mv", "source_vector_delete_failure", True),
+        ("mv", "delete_only_failure", True),
         ("cp", "vector_write_failure", False),
         ("mv", "vector_write_failure", False),
     ],
@@ -595,12 +596,35 @@ async def test_directory_merge_rolls_back_only_transferred_entries(
         await fs.mkdir(f"{base}/existing-empty", ctx=ctx)
     await fs.mkdir(f"{source}/new-empty", ctx=ctx)
     await fs.mkdir(f"{target}/only-empty", ctx=ctx)
-    await seed_vector(backend, f"{source}/shared.bin", "new")
-    await seed_vector(backend, f"{target}/shared.bin", "old")
+    source_id = await seed_vector(backend, f"{source}/shared.bin", "new")
+    target_uri = f"{target}/shared.bin"
+    target_id = vector_record_id(ctx.account_id, target_uri, 2)
+    await backend._upsert_many_raw(
+        [
+            {
+                "id": target_id,
+                "uri": target_uri,
+                "account_id": ctx.account_id,
+                "level": 2,
+                "abstract": "old",
+                "vector": [0.1] * 4,
+                "acl_mode": "restricted",
+                "acl_direct_grants": [f"7:user:{ctx.user.user_id}"],
+                "acl_inherited_grants": [],
+            }
+        ],
+        ctx=ctx,
+    )
+    original_target = await backend.get([target_id], ctx=ctx)
+    acl = AclManager(backend, _EnabledAclConfig())
+    fs.acl_manager = backend.acl_manager = acl
+    outsider = RequestContext(user=UserIdentifier(ctx.account_id, "outsider"), role=Role.USER)
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(target_uri, ctx=outsider)
 
     kwargs = {"recursive": True} if operation == "cp" else {}
     kwargs["copy_semantic_sidecars"] = copy_sidecars
-    if outcome == "source_vector_delete_failure":
+    if outcome == "delete_only_failure":
         kwargs["vector_mode"] = "delete_source"
         vector_method = "delete_uris"
     else:
@@ -621,13 +645,38 @@ async def test_directory_merge_rolls_back_only_transferred_entries(
         (operation_backup,) = await fs.ls(backup_parent, ctx=ctx)
         backup = f"{backup_parent}/{operation_backup['name']}"
         saved = await fs.ls(backup, ctx=ctx, show_all_hidden=True)
-        assert {entry["name"] for entry in saved} == target_files.keys() & copied_files.keys()
-        for entry in saved:
-            name = entry["name"]
-            assert await fs.read_file_bytes(f"{backup}/{name}", ctx=ctx) == target_files[name]
-        if outcome != "success":
+        saved_bytes = {
+            await fs.read_file_bytes(f"{backup}/{entry['name']}", ctx=ctx) for entry in saved
+        }
+        assert saved_bytes == {
+            target_files[name] for name in target_files.keys() & copied_files.keys()
+        }
+        if outcome == "delete_only_failure":
             raise error
         return await apply_vectors(*args, **kwargs)
+
+    if outcome == "vector_write_failure":
+        upsert = backend._upsert_many_raw
+
+        async def fail_write_after_mutation(records, *, ctx):
+            if records[0]["abstract"] == "new":
+                assert not await backend.get([target_id], ctx=ctx)
+                await upsert(records, ctx=ctx)
+                raise error
+            return await upsert(records, ctx=ctx)
+
+        monkeypatch.setattr(backend, "_upsert_many_raw", fail_write_after_mutation)
+    if outcome == "source_vector_delete_failure":
+        delete = backend._strict_transfer_delete
+
+        async def fail_source_delete_after_mutation(ctx, ids):
+            removed = await delete(ctx, ids)
+            if source_id in ids:
+                assert removed == 1
+                raise error
+            return removed
+
+        monkeypatch.setattr(backend, "_strict_transfer_delete", fail_source_delete_after_mutation)
 
     monkeypatch.setattr(backend, vector_method, finish_vector_phase)
     transfer = getattr(fs, operation)
@@ -645,6 +694,10 @@ async def test_directory_merge_rolls_back_only_transferred_entries(
             assert await fs.read_file_bytes(f"{target}/{name}", ctx=ctx) == content
         for name in ("added.bin", "new", "new-empty"):
             assert not await fs.exists(f"{target}/{name}", ctx=ctx)
+        assert await backend.get([target_id], ctx=ctx) == original_target
+        assert await backend.get([source_id], ctx=ctx)
+        with pytest.raises(PermissionDeniedError):
+            await fs.read_file_bytes(target_uri, ctx=outsider)
 
     for name in ("existing-empty", "only-empty"):
         assert (await fs.stat(f"{target}/{name}", ctx=ctx))["isDir"]
@@ -660,6 +713,107 @@ async def test_directory_merge_rolls_back_only_transferred_entries(
     for uri in (source, target):
         lease = await fs._async_agfs.pathlock_acquire_tree(fs._uri_to_path(uri, ctx=ctx))
         await fs._async_agfs.pathlock_release(lease)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+async def test_file_overwrite_rolls_back_bytes_with_vector_record(
+    indexed_fs, monkeypatch, operation
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source.bin", "viking://resources/target.bin"
+    await fs.write_file_bytes(source, b"new", ctx=ctx)
+    await fs.write_file_bytes(target, b"old", ctx=ctx)
+    await seed_vector(backend, source, "new")
+    target_id = await seed_vector(backend, target, "old")
+    previous_records = await backend.get([target_id], ctx=ctx)
+    error = RuntimeError("injected vector failure")
+    monkeypatch.setattr(backend, "upsert_many", AsyncMock(side_effect=error))
+
+    with pytest.raises(RuntimeError) as exc_info:
+        await getattr(fs, operation)(source, target, ctx=ctx)
+
+    assert exc_info.value is error
+    assert await fs.read_file_bytes(source, ctx=ctx) == b"new"
+    assert await fs.read_file_bytes(target, ctx=ctx) == b"old"
+    assert await backend.get([target_id], ctx=ctx) == previous_records
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+async def test_directory_merge_with_empty_vector_plan_skips_backups(
+    indexed_fs, monkeypatch, operation
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    await fs.write_file_bytes(f"{source}/shared.bin", b"new", ctx=ctx)
+    await fs.write_file_bytes(f"{target}/shared.bin", b"old" * 4096, ctx=ctx)
+    old_id = await seed_vector(backend, f"{target}/shared.bin", "old index")
+    monkeypatch.setattr(fs._async_agfs, "cp", AsyncMock(side_effect=OSError("no space for backup")))
+
+    kwargs = {"recursive": True} if operation == "cp" else {}
+    result = await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+
+    assert result["vectors"]["written"] == result["vectors"]["deleted"] == 0
+    assert await fs.read_file_bytes(f"{target}/shared.bin", ctx=ctx) == b"new"
+    assert (await backend.get([old_id], ctx=ctx))[0]["abstract"] == "old index"
+    assert not await fs.exists("viking://_system/transfer-backups", ctx=ctx)
+    assert await fs.exists(source, ctx=ctx) == (operation == "cp")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize(
+    ("source", "target", "backup_scope"),
+    [
+        ("viking://resources/input", "viking://_system", "_ov_bak"),
+        ("viking://_system", "viking://resources/input", "_ov_bak"),
+        ("viking://_system", "viking://_ov_bak", "_ov_bak2"),
+    ],
+)
+@pytest.mark.parametrize("fail_vectors", [True, False])
+async def test_root_directory_merge_backs_up_outside_locked_trees(
+    binding_fs, monkeypatch, operation, source, target, backup_scope, fail_vectors
+):
+    fs = binding_fs
+    ctx = root_ctx()
+    await fs.write_file_bytes(f"{source}/shared.bin", b"new", ctx=ctx)
+    await fs.write_file_bytes(f"{target}/shared.bin", b"old", ctx=ctx)
+    monkeypatch.setattr(
+        fs, "_prepare_vector_store_uris", AsyncMock(return_value=SimpleNamespace(has_changes=True))
+    )
+    vector_error = RuntimeError("injected vector failure")
+    method = "_copy_vector_store_uris" if operation == "cp" else "_update_vector_store_uris"
+    backup_parent = f"viking://{backup_scope}/transfer-backups"
+
+    async def apply_vectors(*args, **kwargs):
+        (operation_backup,) = await fs.ls(backup_parent, ctx=ctx)
+        (file,) = await fs.ls(operation_backup["uri"], ctx=ctx)
+        assert await fs.read_file_bytes(file["uri"], ctx=ctx) == b"old"
+        outsider = RequestContext(user=UserIdentifier(ctx.account_id, "outsider"), role=Role.USER)
+        with pytest.raises(PermissionDeniedError):
+            await fs.read_file_bytes(file["uri"], ctx=outsider)
+        if fail_vectors:
+            raise vector_error
+
+    monkeypatch.setattr(fs, method, apply_vectors)
+
+    kwargs = {"recursive": True} if operation == "cp" else {}
+    transfer = getattr(fs, operation)
+    if fail_vectors:
+        with pytest.raises(RuntimeError) as exc_info:
+            await transfer(source, target, ctx=ctx, **kwargs)
+        assert exc_info.value is vector_error
+    else:
+        await transfer(source, target, ctx=ctx, **kwargs)
+
+    assert await fs.read_file_bytes(f"{target}/shared.bin", ctx=ctx) == (
+        b"old" if fail_vectors else b"new"
+    )
+    assert not await fs.exists("viking://_system/transfer-backups", ctx=ctx)
+    assert await fs.ls(backup_parent, ctx=ctx) == []
 
 
 @pytest.mark.asyncio
@@ -885,7 +1039,7 @@ async def test_directory_transfer_holds_both_subtrees_through_vector_phase(bindi
     class VectorBoundary:
         async def _prepare_uri_transfer(self, *args, **kwargs):
             await self.check_locks()
-            return object()
+            return SimpleNamespace(has_changes=True)
 
         async def _copy_prepared_uri_mapping(self, *args, **kwargs):
             await self.check_locks()

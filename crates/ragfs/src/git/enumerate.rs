@@ -7,7 +7,7 @@
 //!
 //! | Skip if account-relative path matches | Reason |
 //! |---|---|
-//! | First path segment ∈ {`_system`, `tasks`, `temp`, `queue`, `upload`} | Internal scopes + runtime locks |
+//! | First path segment is an internal scope | Internal state and transfer backups |
 //! | Any segment equals `.path.ovlock` OR starts with `.path.ovlock` | Runtime lock |
 //! | File extension is `.faiss` or `.index`, OR path contains an `embedding_cache/` segment | Vector index — derived data |
 //! | File name ends with `.abstract.md` or `.overview.md` | L0/L1 summaries — derived data |
@@ -21,9 +21,10 @@ use crate::git::error::GitError;
 
 /// First-segment internal scope names that are pruned.
 ///
-/// Combines `INTERNAL_SCOPES` (system/tasks/temp/queue/upload) and
-/// `VikingFS._INTERNAL_NAMES` from the design.
-const INTERNAL_FIRST_SEGMENTS: &[&str] = &["_system", "tasks", "temp", "queue", "upload"];
+/// Mirrors VikingFS's snapshot namespace guard, including transfer backups.
+const INTERNAL_FIRST_SEGMENTS: &[&str] = &[
+    "_system", "tasks", "temp", "queue", "upload", "_ov_bak", "_ov_bak2",
+];
 
 /// Returns true if this account-relative path must be excluded from commits.
 ///
@@ -395,6 +396,8 @@ mod tests {
         assert!(prune_path("temp/x"));
         assert!(prune_path("queue/x"));
         assert!(prune_path("upload/x"));
+        assert!(prune_path("_ov_bak/transfer-backups/id/record"));
+        assert!(prune_path("_ov_bak2/transfer-backups/id/record"));
         assert!(prune_path("resources/.path.ovlock"));
         assert!(prune_path(".path.ovlock"));
         assert!(prune_path(

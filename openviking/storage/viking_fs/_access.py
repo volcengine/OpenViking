@@ -43,7 +43,7 @@ from openviking.storage.acl import (
     normalize_acl_level,
     normalize_acl_principal,
 )
-from openviking.storage.internal_names import is_storage_internal_name
+from openviking.storage.internal_names import TRANSFER_BACKUP_SCOPES, is_storage_internal_name
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -77,6 +77,7 @@ class _AccessMixin:
             "queue",
             "upload",
             ".path.ovlock",
+            *TRANSFER_BACKUP_SCOPES,
         }
     )
 
@@ -1090,7 +1091,7 @@ class _AccessMixin:
             return self._is_legacy_temp_uri_parts(parts)
         if scope == "upload":
             return ctx.role == Role.ROOT
-        if scope == "_system":
+        if scope.rstrip(" .").casefold() in ("_system", *TRANSFER_BACKUP_SCOPES):
             return False
         return namespace_is_accessible(uri, ctx)
 

@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -84,7 +85,7 @@ class _AsyncMoveAGFS:
         self.rm_calls = []
         self.source_is_dir = source_is_dir
 
-    async def stat(self, path):
+    async def stat(self, path, **kwargs):
         """Return the configured source kind and a missing destination."""
         if path.endswith("/source.md") or path.endswith("/source"):
             return {"isDir": self.source_is_dir}
@@ -359,12 +360,14 @@ async def test_directory_mv_reuses_target_tree_for_vector_failure_cleanup(monkey
     fake = _AsyncMoveAGFS(source_is_dir=True)
     fs = VikingFS(agfs=_FakeAGFS())
     fs._async_agfs = fake  # type: ignore[assignment]
-    monkeypatch.setattr(fs, "_prepare_vector_store_uris", AsyncMock(return_value=object()))
+    monkeypatch.setattr(
+        fs, "_prepare_vector_store_uris", AsyncMock(return_value=SimpleNamespace(has_changes=True))
+    )
 
     monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     stat = fake.stat
 
-    async def stat_with_source_file(path):
+    async def stat_with_source_file(path, **kwargs):
         if path == "/local/default/temp/source/added.md":
             return {"isDir": False}
         return await stat(path)

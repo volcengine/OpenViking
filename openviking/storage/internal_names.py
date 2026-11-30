@@ -7,6 +7,9 @@ MULTIWRITE_EXACT_LOCK_FILE_PREFIX = ".exact.ovlock."
 MULTIWRITE_REDIRECT_FILE = ".redirect.json"
 MULTIWRITE_SYNC_LOG_FILE = ".sync_log.json"
 
+# Same-account fallback roots when the normal _system backup path is locked.
+TRANSFER_BACKUP_SCOPES = ("_ov_bak", "_ov_bak2")
+
 MULTIWRITE_INTERNAL_FILE_NAMES = frozenset(
     {
         MULTIWRITE_PATH_LOCK_FILE,

@@ -1452,8 +1452,9 @@ async def test_uri_mapping_empty_source_file_preserves_old_target_vectors(transf
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
-async def test_uri_mapping_write_failure_keeps_source_without_restoring_old_target(
-    transfer_method,
+@pytest.mark.parametrize("failed_mutation", ["target_delete", "target_write"])
+async def test_uri_mapping_failure_restores_previous_target_records(
+    transfer_method, failed_mutation
 ):
     source = "viking://resources/src.md"
     target = "viking://resources/dst.md"
@@ -1461,17 +1462,21 @@ async def test_uri_mapping_write_failure_keeps_source_without_restoring_old_targ
         [
             _record("source-file", source),
             _record("source-l0", source, level=0),
-            _record("old-target-file", target, content="do-not-restore"),
-            _record("old-target-l0", target, level=0, content="do-not-restore"),
+            _record("old-target-file", target, content="old file"),
+            _record("old-target-l0", target, level=0, content="old summary"),
         ]
     )
-    backend.fail_upsert_at = 2
+    if failed_mutation == "target_delete":
+        backend.fail_delete_at = 1
+        backend.partial_delete_count = 1
+    else:
+        backend.fail_upsert_at = 2
+    original_records = dict(backend.records)
 
-    with pytest.raises(RuntimeError, match="injected vector write failure"):
+    with pytest.raises(RuntimeError, match="injected vector (delete|write) failure"):
         await getattr(backend, transfer_method)(_ctx(), source, target, recursive=False)
 
-    assert len(_records_under(backend, source, recursive=False)) == 2
-    assert _records_under(backend, target, recursive=False) == []
+    assert backend.records == original_records
 
 
 @pytest.mark.asyncio

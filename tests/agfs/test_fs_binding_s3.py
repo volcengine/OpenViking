@@ -10,10 +10,15 @@ import json
 import os
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.server.identity import RequestContext, Role
 from openviking.storage.viking_fs import VikingFS
+from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.config.agfs_config import AGFSConfig
 
@@ -53,14 +58,30 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(scope="module")
 def viking_fs_binding_s3_instance(tmp_path_factory):
     """Initialize VikingFS with binding mode for S3 backend."""
-    from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
-
     config = AGFS_CONF.model_copy(update={"path": str(tmp_path_factory.mktemp("agfs-s3"))})
     client = create_agfs_client(RagfsBindingConfig(agfs=config))
     try:
         yield VikingFS(agfs=client)
     finally:
         client.close()
+
+
+@pytest.fixture
+def s3_writer(tmp_path):
+    config = AGFS_CONF.model_copy(update={"path": str(tmp_path)})
+    client = create_agfs_client(RagfsBindingConfig(agfs=config))
+    try:
+        yield VikingFS(agfs=client)
+    finally:
+        client.close()
+
+
+def prepare_vector_phase(fs, monkeypatch, operation, error=None):
+    monkeypatch.setattr(
+        fs, "_prepare_vector_store_uris", AsyncMock(return_value=SimpleNamespace(has_changes=True))
+    )
+    method = "_copy_vector_store_uris" if operation == "cp" else "_update_vector_store_uris"
+    monkeypatch.setattr(fs, method, AsyncMock(return_value=None, side_effect=error))
 
 
 @pytest.mark.asyncio
@@ -102,3 +123,79 @@ class TestVikingFSBindingS3:
             await vfs.rm(root, recursive=True)
 
         assert all(e["name"] != root_name for e in await vfs.ls("viking://temp/"))
+
+    @pytest.mark.parametrize("operation", ["cp", "mv"])
+    @pytest.mark.parametrize("cached_exists", [False, True])
+    async def test_merge_uses_fresh_target_stat(
+        self, viking_fs_binding_s3_instance, s3_writer, monkeypatch, operation, cached_exists
+    ):
+        fs = viking_fs_binding_s3_instance
+        ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+        root = f"viking://resources/transfer-{uuid.uuid4().hex}"
+        source, target = f"{root}/source", f"{root}/target"
+        source_file, target_file = f"{source}/shared.bin", f"{target}/shared.bin"
+        error = RuntimeError("vector write failed")
+        prepare_vector_phase(fs, monkeypatch, operation, None if cached_exists else error)
+        kwargs = {"recursive": True} if operation == "cp" else {}
+        try:
+            await fs.write_file_bytes(source_file, b"new", ctx=ctx)
+            await fs.mkdir(target, ctx=ctx)
+            if cached_exists:
+                await fs.write_file_bytes(target_file, b"old", ctx=ctx)
+                assert await fs.exists(target_file, ctx=ctx)
+                await s3_writer.rm(target_file, ctx=ctx)
+            else:
+                assert not await fs.exists(target_file, ctx=ctx)
+                await s3_writer.write_file_bytes(target_file, b"old", ctx=ctx)
+            assert await fs.exists(target_file, ctx=ctx) is cached_exists
+
+            if cached_exists:
+                await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+                assert await fs.read_file_bytes(target_file, ctx=ctx) == b"new"
+            else:
+                with pytest.raises(RuntimeError) as exc_info:
+                    await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+                assert exc_info.value is error
+                assert await fs.read_file_bytes(target_file, ctx=ctx) == b"old"
+        finally:
+            await fs.rm(root, recursive=True, ctx=ctx)
+
+    @pytest.mark.parametrize("operation", ["cp", "mv"])
+    @pytest.mark.parametrize("fail_vectors", [False, True])
+    async def test_merge_backs_up_near_limit_keys(
+        self, viking_fs_binding_s3_instance, monkeypatch, operation, fail_vectors
+    ):
+        fs = viking_fs_binding_s3_instance
+        ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+        name = uuid.uuid4().hex[:12]
+        source, target = f"viking://resources/{name}-src", f"viking://resources/{name}-dst"
+        prefix = (AGFS_CONF.s3.prefix or "").strip("/")
+        target_key = fs._uri_to_path(target, ctx=ctx).removeprefix("/local/")
+        key_prefix = "/".join(part for part in (prefix, target_key) if part) + "/"
+        available = 1024 - len(key_prefix.encode("utf-8"))
+        if available < 256:
+            pytest.skip("configured S3 prefix leaves too little room for the test fixture")
+        # Leave room for the exact-lock sidecar, which truncates the filename it embeds.
+        directories, leaf_padding = divmod(available - 128, 128)
+        suffix = "/".join(["a" * 127] * directories + ["b" * (128 + leaf_padding)])
+        assert len((key_prefix + suffix).encode("utf-8")) == 1024
+        source_file, target_file = f"{source}/{suffix}", f"{target}/{suffix}"
+        error = RuntimeError("vector write failed")
+        prepare_vector_phase(fs, monkeypatch, operation, error if fail_vectors else None)
+        kwargs = {"recursive": True} if operation == "cp" else {}
+        try:
+            await fs.write_file_bytes(source_file, b"new", ctx=ctx)
+            await fs.write_file_bytes(target_file, b"old", ctx=ctx)
+            if fail_vectors:
+                with pytest.raises(RuntimeError) as exc_info:
+                    await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+                assert exc_info.value is error
+            else:
+                await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+            assert await fs.read_file_bytes(target_file, ctx=ctx) == (
+                b"old" if fail_vectors else b"new"
+            )
+        finally:
+            for uri in (source, target):
+                if await fs.exists(uri, ctx=ctx):
+                    await fs.rm(uri, recursive=True, ctx=ctx)

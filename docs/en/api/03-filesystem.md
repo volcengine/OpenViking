@@ -771,9 +771,9 @@ Copy a file or directory to a new Viking URI. The source remains unchanged. Exis
 
 The destination parent directory must already exist. Existing files are overwritten; existing directories are merged recursively, preserving destination-only files. `to_uri` is the exact destination, without appending the source directory name. File/directory type conflicts are rejected. Copying a directory requires `recursive=true` (or `-r` in the CLI). Source and destination must be distinct and neither may contain the other. Overwrite preserves the destination ACL; new entries inherit permissions from their destination parent.
 
-Files use Exact Locks on both paths. Directories use Tree Locks on both subtrees, without locking their parent trees. A vector pre-read or backup failure occurs before destination content is written. A content-copy failure can leave a partial destination. For a single file, a synchronous vector-copy failure triggers an attempt to remove the destination file.
+Files use Exact Locks on both paths. Directories use Tree Locks on both subtrees, without locking their parent trees. When the vector phase has changes to apply, the transfer backs up overwritten files before writing destination content. A vector pre-read or backup failure occurs before destination content is written. A content-copy failure can leave a partial destination.
 
-For a directory, a synchronous vector-copy failure after the content copy triggers a best-effort rollback under the destination Tree Lock. It restores the original bytes of overwritten files, including any copied `.abstract.md` and `.overview.md`, and removes newly added files and empty subdirectories. Destination-only content and existing empty directories are preserved. A destination root created to hold the lock may remain empty. If any rollback step fails, the operation still returns the original vector error, logs the failed entries, and keeps the backup if a restore fails. The vector layer handles index compensation.
+After a synchronous vector-copy failure, the transfer attempts to restore the original bytes of overwritten files, including any copied `.abstract.md` and `.overview.md`. It removes newly added files and empty subdirectories under the destination lock. Destination-only content and existing empty directories are preserved. A destination root created to hold the lock may remain empty. The vector layer restores the previous destination records and their ACLs. If filesystem rollback is incomplete, the operation returns the vector error and logs one error for the rollback. A failed file restore leaves its backup available for recovery.
 
 **Parameters**
 
@@ -861,7 +861,7 @@ Move a file or directory. Existing files are overwritten; existing directories a
 
 Files use Exact Locks on both paths. Directories use Tree Locks on both subtrees, without locking their parent trees. The operation copies destination data, updates vector records, then deletes source data. As with `cp`, a vector pre-read or backup failure occurs before destination content is written, and a content-copy failure can leave a partial destination.
 
-If a synchronous vector update or source-vector deletion fails, the source directory stays in place, and the destination gets the same best-effort rollback as `cp`, with the same handling for rollback failures and a potentially empty destination root. For a single file, the operation attempts to remove the destination file on a vector failure. A final source-data deletion failure leaves the destination and any remaining source data in place.
+If a synchronous vector update or source-vector deletion fails, the source data stays in place and the destination gets the same best-effort rollback as `cp`. A final source-data deletion failure leaves the destination and any remaining source data in place.
 
 **Parameters**
 
