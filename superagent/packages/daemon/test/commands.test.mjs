@@ -310,14 +310,11 @@ describe('executeCommand', () => {
     // Already named by the default, so it is not repeated as 实际模型.
     assert.doesNotMatch(model.text, /实际模型/);
     assert.doesNotMatch(model.text, /当前模型：pi/);
-  });
 
-  it('falls back to 默认 when a runtime default selector has no session model to name', async () => {
-    const pi = fakeCodex({ runtime: 'pi', model: 'pi', listModels: async () => [] });
-    const help = await executeCommand({ name: 'help', arg: '' }, pi);
-    assert.match(help.text, /模型：默认\n/);
-    const model = await executeCommand({ name: 'model', arg: '' }, pi);
-    assert.match(model.text, /当前模型：默认\n/);
+    // Without a session model to name, it is just 默认.
+    const bare = fakeCodex({ runtime: 'pi', model: 'pi', listModels: async () => [] });
+    assert.match((await executeCommand({ name: 'help', arg: '' }, bare)).text, /模型：默认\n/);
+    assert.match((await executeCommand({ name: 'model', arg: '' }, bare)).text, /当前模型：默认\n/);
   });
 
   it('model resolves prefixes against the live list and rejects unknown or ambiguous names', async () => {

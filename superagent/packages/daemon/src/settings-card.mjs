@@ -129,6 +129,16 @@ function row(columns) {
 
 const label = (text) => ({ tag: 'div', text: plain(text, NOTE) });
 
+// A model dropdown's options, led by "no model chosen" (DEFAULT, labelled
+// `unset`) when given one. Claude's own catalogue lists a model whose id is
+// `default` as well: the same choice under the same value, so it is folded into
+// that leading option instead of appearing twice.
+function modelOptions(models, unset = null) {
+  const ids = models.map(({ id }) => id);
+  return unset === null ? ids.map((id) => [id, id])
+    : [[DEFAULT, unset], ...ids.filter((id) => id !== DEFAULT).map((id) => [id, id])];
+}
+
 // What a dropdown may offer: the runtimes this machine can start, plus the ones
 // already chosen. A runtime in use stays listed even when the probe no longer finds
 // it, because the card has to be able to name where the agent actually runs.
@@ -192,7 +202,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   // for the router's and the workers' model and effort.
   const routerRuntime = select(routerIds.map((id) => [id, id]), draft.router,
     { name: 'router_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'router' }) }] });
-  const routerModel_ = select([...(kept.model ? [] : [[DEFAULT, 'Runtime 默认']]), ...routerModels.map(({ id }) => [id, id])], routerModel,
+  const routerModel_ = select(modelOptions(routerModels, kept.model ? null : 'Runtime 默认'), routerModel,
     { name: 'router_model', placeholder: plain('模型') });
   const routerEffort_ = select(routerEfforts.map((level) => [level, level]), routerEffort,
     { name: 'router_effort', placeholder: plain('推理档位'), ...(routerEfforts.length ? {} : { disabled: true }) });
@@ -214,7 +224,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     runtimes.push([1, [label('worker')]], [3, [select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
       { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] })]]);
     rows.push(row([[1, [label('worker')]],
-      [4, [select([[DEFAULT, unset(kept.model)], ...workerModels.map(({ id }) => [id, id])], own.model || DEFAULT,
+      [4, [select(modelOptions(workerModels, unset(kept.model)), own.model || DEFAULT,
         { name: 'worker_model', placeholder: plain('模型'), ...(runs ? {} : { disabled: true }) })]],
       [2, [select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
         { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) })]]]));

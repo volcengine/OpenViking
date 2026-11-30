@@ -3,9 +3,11 @@
 
 import { execFile as execFileCallback } from '../../daemon/src/platform/index.mjs';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { cleanPm2ControlEnv } from '../../updater/src/pm2.mjs';
 import { safeError } from '../../daemon/src/logger.mjs';
 import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
@@ -18,6 +20,8 @@ import { probeAcp, probeAgyAcp, probeAppServer, probeDsh } from './runtime-probe
 // the user's business. Pi ships with OpenViking SuperAgent and reuses the user's ~/.pi/agent.
 
 const execFile = promisify(execFileCallback);
+const require = createRequire(import.meta.url);
+const { DAEMON_SECRET_ENV_FIELDS, loadSecretsFile } = require('../../../deployment-config.cjs');
 
 export { findExecutable as which } from '../../daemon/src/platform/index.mjs';
 import { findExecutable as which } from '../../daemon/src/platform/index.mjs';
@@ -42,44 +46,112 @@ async function run(execFileImpl, command, args, env) {
   }
 }
 
-// Codex can serve turns without an OpenAI login: a config that names a custom
-// model provider (`model_provider = "ollama-cloud"` plus its
-// `[model_providers.ollama-cloud]` table) makes `codex login status` answer
-// "not logged in" while the CLI is perfectly usable, as with an Ollama,
-// OpenRouter or self-hosted endpoint. Setup must not refuse that install just
-// because the OpenAI login check failed. The provider is returned for the note;
-// the one it does not trust is a provider that insists on OpenAI auth.
+// What ~/.ov-superagent/secrets.env gives the daemon (deployment-config.cjs), so
+// the probes see the keys the daemon will have. A file that cannot be read gives
+// nothing here; the daemon reports it when it starts.
+function daemonSecrets(env) {
+  try { return loadSecretsFile(env); } catch { return {}; }
+}
+
+// The environment the daemon starts a runtime in: what pm2 forwards from this
+// shell (cleanPm2ControlEnv, an allowlist) plus the secrets file. A login, an
+// endpoint or a config home that only this shell has never reaches the daemon,
+// so it cannot make a runtime usable there.
+function daemonEnv(env) {
+  return { ...daemonSecrets(env), ...cleanPm2ControlEnv(env) };
+}
+
+// config.toml as { 'table.name': { key: value } }, the top level under ''. Only
+// one-line string and boolean values are read, which is all the checks below
+// need; anything else is skipped rather than misread.
+function tomlTables(text) {
+  const tables = { '': {} };
+  let table = tables[''];
+  for (const line of text.split(/\r?\n/).map((entry) => entry.trim())) {
+    if (line.startsWith('[[')) { table = {}; continue; }
+    const header = /^\[([^\]]+)\]\s*(?:#.*)?$/.exec(line);
+    if (header) {
+      const name = header[1].split('.').map((part) => part.trim().replace(/^"(.*)"$/, '$1')).join('.');
+      table = tables[name] ??= {};
+      continue;
+    }
+    const pair = /^([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(true|false))\s*(?:#.*)?$/.exec(line);
+    if (pair) table[pair[1]] = pair[4] ? pair[4] === 'true' : pair[2] ?? pair[3];
+  }
+  return tables;
+}
+
+// `codex login status` answers the OpenAI login only, but Codex also runs on a
+// custom model provider (Ollama, OpenRouter, a self-hosted endpoint): the one
+// config.toml selects at its top level and defines under
+// [model_providers.<id>]. A provider set in a [profiles.<name>] table applies
+// only under `--profile`, which the daemon never passes (and Codex 0.166 refuses
+// to start on a top-level `profile = "<name>"`), so it does not count. Returns
+// { id, missingKey } for such a provider, missingKey naming the variable it
+// reads its key from (env_key) when `env` lacks it; null when Codex needs the
+// OpenAI login.
 function codexCustomProvider(env) {
-  const home = env.HOME || os.homedir();
-  const file = path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml');
-  let text = '';
-  try { text = fs.readFileSync(file, 'utf8'); } catch { return ''; }
-  const provider = /^[ \t]*model_provider[ \t]*=[ \t]*["']([^"']+)["'][ \t]*$/m.exec(text)?.[1] ?? '';
-  if (!provider || provider === 'openai') return '';
-  // The table that defines it: a provider named but not defined is a broken
-  // config, and Codex would not start on it either.
-  const escaped = provider.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const table = new RegExp(`^[ \\t]*\\[model_providers\\."?${escaped}"?\\][ \\t]*$`, 'm').exec(text);
-  if (!table) return '';
-  // Everything after the header, up to the next table header.
-  const body = text.slice(table.index + table[0].length).split(/^[ \t]*\[/m)[0];
-  if (/^[ \t]*requires_openai_auth[ \t]*=[ \t]*true[ \t]*$/m.test(body)) return '';
-  return provider;
+  let text;
+  try {
+    text = fs.readFileSync(path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex'), 'config.toml'), 'utf8');
+  } catch { return null; }
+  const tables = tomlTables(text);
+  const id = tables[''].model_provider;
+  if (typeof id !== 'string' || !id || id === 'openai') return null;
+  // Named but not defined, or defined as needing the OpenAI login: no way around it.
+  const provider = tables[`model_providers.${id}`];
+  if (!provider || provider.requires_openai_auth === true) return null;
+  const key = typeof provider.env_key === 'string' ? provider.env_key : '';
+  return { id, missingKey: key && !env[key]?.trim() ? key : '' };
 }
 
-// Claude Code can be pointed at an Anthropic-compatible endpoint
-// (ANTHROPIC_BASE_URL, as with an Ollama, OpenRouter or gateway deployment) or
-// given a key in the environment: `claude auth status` then reports
-// loggedIn=false while the CLI works. The official API host still needs its own
-// credential, so it does not count as a way around the login.
-function claudeEndpointAuth(env) {
-  const base = String(env.ANTHROPIC_BASE_URL ?? '').trim();
-  if (base) return /^https?:\/\/api\.anthropic\.com(?:\/|$)/i.test(base) ? '' : base;
-  return String(env.ANTHROPIC_AUTH_TOKEN ?? '').trim() || String(env.ANTHROPIC_API_KEY ?? '').trim()
-    ? t('环境变量里的 API Key', 'an API key in the environment') : '';
+async function detectCodex({ env, execFileImpl }) {
+  const bin = which('codex', env);
+  const result = { id: 'codex', label: 'Codex', model: 'codex:', bin, binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
+  if (!bin) return result;
+  if ((await run(execFileImpl, bin, ['login', 'status'], env)).ok) return { ...result, available: true, note: t('已登录', 'logged in') };
+  const provider = codexCustomProvider(env);
+  if (!provider) {
+    return { ...result, note: t('未登录：先运行 codex login（或配置自定义 model provider）',
+      'not logged in: run codex login first (or configure a custom model provider)') };
+  }
+  const { id, missingKey } = provider;
+  if (missingKey) {
+    // A key the daemon forwards can go in the secrets file; any other never reaches it.
+    const fix = DAEMON_SECRET_ENV_FIELDS.includes(missingKey)
+      ? t('写进 ~/.ov-superagent/secrets.env', 'add it to ~/.ov-superagent/secrets.env')
+      : t('daemon 进程拿不到这个变量', 'the daemon process does not receive it');
+    return { ...result, note: t(`未登录 OpenAI；自定义 model provider「${id}」要用 ${missingKey}：${fix}`,
+      `no OpenAI login; the custom model provider "${id}" needs ${missingKey}: ${fix}`) };
+  }
+  return { ...result, available: true, note: t(`未登录 OpenAI，但配置了自定义 model provider「${id}」，可以直接用`,
+    `no OpenAI login, but the custom model provider "${id}" is configured: usable as is`) };
 }
 
-// [{ id, label, model, bin, binEnv, available, note }], in the order setup offers them.
+// `claude auth status` answers the Anthropic login only, but Claude Code also
+// runs on an Anthropic-compatible endpoint (ANTHROPIC_BASE_URL away from the
+// official host: a gateway, Ollama, OpenRouter) or on a key. Returns what it runs
+// on instead, for the note, or ''.
+function claudeWithoutLogin(env) {
+  const base = env.ANTHROPIC_BASE_URL?.trim();
+  if (base && !/^https?:\/\/api\.anthropic\.com(?:\/|$)/i.test(base)) return `ANTHROPIC_BASE_URL=${base}`;
+  return ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((key) => env[key]?.trim()) ?? '';
+}
+
+async function detectClaude({ env, execFileImpl }) {
+  const bin = which('claude', env);
+  const result = { id: 'claude', label: 'Claude Code', model: 'claude:', bin, binEnv: 'CLAUDE_BIN', available: false, note: t('未安装', 'not installed') };
+  if (!bin) return result;
+  const status = await run(execFileImpl, bin, ['auth', 'status'], env);
+  let loggedIn = false;
+  try { loggedIn = JSON.parse(status.stdout || '{}').loggedIn === true; } catch {}
+  if (loggedIn) return { ...result, available: true, note: t('已登录', 'logged in') };
+  const via = claudeWithoutLogin(env);
+  return via
+    ? { ...result, available: true, note: t(`未登录 Anthropic，但配置了 ${via}，可以直接用`, `no Anthropic login, but ${via} is configured: usable as is`) }
+    : { ...result, note: t('未登录：先运行 claude auth login', 'not logged in: run claude auth login first') };
+}
+
 // [{ id, label, model, bin, binEnv, available, note }], in the order setup offers them.
 export async function detectRuntimes({
   env = process.env,
@@ -90,36 +162,10 @@ export async function detectRuntimes({
   agyProbe = probeAgyAcp,
   dshProbe = probeDsh,
 } = {}) {
-  const runtimes = [];
-
-  const codex = which('codex', env);
-  const codexLogin = codex ? await run(execFileImpl, codex, ['login', 'status'], env) : null;
-  const codexProvider = codex && !codexLogin?.ok ? codexCustomProvider(env) : '';
-  runtimes.push({
-    id: 'codex', label: 'Codex', model: 'codex:', bin: codex, binEnv: 'CODEX_BIN',
-    available: Boolean(codex) && Boolean(codexLogin?.ok || codexProvider),
-    note: !codex ? t('未安装', 'not installed')
-      : codexLogin?.ok ? t('已登录', 'logged in')
-        : codexProvider ? t(`未登录 OpenAI，但配置了自定义 model provider「${codexProvider}」，可以直接用`,
-          `no OpenAI login, but the custom model provider "${codexProvider}" is configured: usable as is`)
-          : t('未登录：先运行 codex login（或配置自定义 model provider）',
-            'not logged in: run codex login first (or configure a custom model provider)'),
-  });
-
-  const claude = which('claude', env);
-  const claudeStatus = claude ? await run(execFileImpl, claude, ['auth', 'status'], env) : null;
-  let claudeLoggedIn = false;
-  try { claudeLoggedIn = JSON.parse(claudeStatus?.stdout || '{}').loggedIn === true; } catch {}
-  const claudeElsewhere = claude && !claudeLoggedIn ? claudeEndpointAuth(env) : '';
-  runtimes.push({
-    id: 'claude', label: 'Claude Code', model: 'claude:', bin: claude, binEnv: 'CLAUDE_BIN',
-    available: claudeLoggedIn || Boolean(claudeElsewhere),
-    note: !claude ? t('未安装', 'not installed')
-      : claudeLoggedIn ? t('已登录', 'logged in')
-        : claudeElsewhere ? t(`未登录 Anthropic，但用 ${claudeElsewhere}，可以直接用`,
-          `no Anthropic login, but ${claudeElsewhere} is configured: usable as is`)
-          : t('未登录：先运行 claude auth login', 'not logged in: run claude auth login first'),
-  });
+  // Codex and Claude Code read their login and endpoint from the environment, so
+  // they are judged in the one the daemon will start them in.
+  const spawnEnv = daemonEnv(env);
+  const runtimes = [await detectCodex({ env: spawnEnv, execFileImpl }), await detectClaude({ env: spawnEnv, execFileImpl })];
 
   const piModels = await run(execFileImpl, process.execPath, [piBin, '--list-models'], { ...env, PI_OFFLINE: '1' });
   const models = piModels.stdout.split('\n').slice(1).map((line) => line.trim().split(/\s+/))
@@ -155,34 +201,8 @@ const chat = await availableChatModels(models);
 process.stdout.write(JSON.stringify(chat.map((model) => \`\${model.provider}/\${model.id}\`)));
 `;
 
-// The daemon may get provider keys from ~/.ov-superagent/secrets.env (see
-// deployment-config.cjs); the setup probe must see the same credentials or it
-// would offer a runtime that only looks unusable here.
-const DURABLE_PROVIDER_KEYS = [
-  'ANTHROPIC_API_KEY', 'ARK_API_KEY', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY',
-  'GROQ_API_KEY', 'MISTRAL_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'XAI_API_KEY',
-];
-
-function providerSecrets(env) {
-  const file = String(env.OV_SUPERAGENT_SECRETS_FILE || '').trim()
-    || ((env.HOME || env.USERPROFILE) ? path.join(env.HOME || env.USERPROFILE, '.ov-superagent', 'secrets.env') : '');
-  if (!file) return {};
-  let raw = '';
-  try { raw = fs.readFileSync(file, 'utf8'); } catch { return {}; }
-  const found = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    if (DURABLE_PROVIDER_KEYS.includes(key)) found[key] = trimmed.slice(eq + 1).trim();
-  }
-  return found;
-}
-
 async function detectDurable({ env, execFileImpl }) {
-  const secrets = providerSecrets(env);
+  const secrets = daemonSecrets(env);
   const probe = await run(execFileImpl, process.execPath, ['--input-type=module', '-e', DURABLE_PROBE], {
     ...env,
     ...Object.fromEntries(Object.entries(secrets).filter(([key]) => !env[key])),
@@ -304,7 +324,7 @@ export async function detectDsh({
     try { assertSupportedDshVersion(versionText); } catch (error) { result.note = error.message; return result; }
   }
   const versionLabel = versionText || t('版本未知', 'unknown version');
-  const secrets = providerSecrets(env);
+  const secrets = daemonSecrets(env);
   const credential = env.DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY;
   const probeEnv = { ...env, ...secrets, ...(credential ? { DEEPSEEK_API_KEY: credential } : {}) };
   // Availability is the protocol: the binary answers, the bridge handshake

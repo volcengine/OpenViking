@@ -83,14 +83,3 @@ export function runtimeAvailability(config = {}, options = {}) {
     return [id, { available, reason: available ? '' : UNAVAILABLE_REASONS.COMMAND }];
   }));
 }
-
-/**
- * The runtime ids that can start here, in catalogue order.
- * @param {object} [config] - as for runtimeAvailability.
- * @param {object} [options] - as for runtimeAvailability.
- * @returns {string[]}
- */
-export function availableRuntimeIds(config = {}, options = {}) {
-  const availability = runtimeAvailability(config, options);
-  return RUNTIME_IDS.filter((id) => availability[id].available);
-}

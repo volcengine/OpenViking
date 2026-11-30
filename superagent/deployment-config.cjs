@@ -92,6 +92,10 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
+  // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
+  // OpenRouter) instead of the Anthropic login: the URL travels with its token.
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_AUTH_TOKEN',
 ]);
 const DAEMON_PROCESS_ENV_FIELDS = Object.freeze([
   ...DAEMON_ENV_FIELDS,

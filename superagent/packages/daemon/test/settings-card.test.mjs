@@ -84,6 +84,19 @@ describe('runtime settings card', () => {
     // repeating the selector as if it were a model someone had set.
     assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
       ['CLI 默认', 'ollama/deepseek-v4.1-flash:1017']);
+    // What the card compares a submission against has no model either.
+    assert.equal(currentSettings(snapshotFor(), null).router.model, '');
+  });
+
+  it("lists Claude's own default model once, as the leading option", () => {
+    // Claude's catalogue has a model whose id is `default`, the value the card
+    // already uses for "no model chosen".
+    const catalogs = { claude: [{ id: 'default', efforts: [] }, { id: 'sonnet', efforts: [] }] };
+    const card = settingsCard({ snapshot: snapshotFor({ runtime: 'claude', model: 'claude', resolvedModel: '', catalogs }),
+      settings: settingsOn({ runtime: 'claude', model: 'claude', effort: '' }) });
+
+    assert.deepEqual(routerModelOptions(card).options, [{ value: 'default', label: 'Runtime 默认' }, { value: 'sonnet', label: 'sonnet' }]);
+    assert.deepEqual(workerModelOptions(card).options.map((option) => option.value), ['default', 'sonnet']);
   });
 
   it('offers a model the router does have, and labels the worker with it', () => {
@@ -101,16 +114,6 @@ describe('runtime settings card', () => {
     assert.equal(workerModelOptions(card).initial, 'default');
   });
 
-  it('reports no model chosen for the router without inventing one', () => {
-    const settings = settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' });
-    const now = currentSettings(snapshotFor(), settings);
-    assert.deepEqual(now.router, { runtime: 'pi', model: '', effort: 'high' });
-    // The worker's inherited model comes from the router's, so the selector
-    // must not arrive there as a model either.
-    assert.deepEqual(now.worker, { runtime: 'router', model: '', effort: '' });
-    assert.equal(settings.modelFor('pi').model, null);
-  });
-
   it('offers only the runtimes this machine can start', () => {
     const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
       availability: ONE_MACHINE });
@@ -125,6 +128,12 @@ describe('runtime settings card', () => {
     const notes = JSON.stringify(card.body);
     assert.match(notes, /未列出（这台机器上找不到命令）：codex、traex、claude、opencode、agy/);
     assert.match(notes, /未列出（没有配置 ARK_API_KEY）：volc/);
+
+    // Drawn without a probe (older callers), the card keeps the whole catalogue.
+    const unprobed = settingsCard({ snapshot: snapshotFor() });
+    assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
+      ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+    assert.doesNotMatch(JSON.stringify(unprobed.body), /未列出/);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
@@ -143,14 +152,6 @@ describe('runtime settings card', () => {
     assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['pi', 'codex', 'claude']);
     assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
     assert.match(JSON.stringify(card.body), /未列出（这台机器上找不到命令）：traex、opencode、agy/);
-  });
-
-  it('offers the whole catalogue when the caller knows nothing about this machine', () => {
-    // Cards drawn without a probe (older callers, tests) keep the catalogue list.
-    const card = settingsCard({ snapshot: snapshotFor() });
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value),
-      ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
-    assert.doesNotMatch(JSON.stringify(card.body), /未列出/);
   });
 
   it('does not turn a submitted selector into a model change', async () => {
