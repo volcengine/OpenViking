@@ -13,39 +13,27 @@
  "params": [
   {
    "name": "Config name",
-   "default": "",
-   "values": "指定 XCP UDP 会话名称 select from list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Event name",
-   "default": "",
-   "values": "选择事件 select from list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "All Measurements",
-   "default": "",
-   "values": "列出事件可用的所有测量值 measurements list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Selected Measurements",
-   "default": "",
-   "values": "列出选定的测量值 measurement names",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Block Input Settings",
-   "default": "conversion)",
-   "values": "将端口输入设置为 Compu method 转换值或原始值 Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)",
-   "group": ""
+   "default": "conversion)"
   },
   {
    "name": "Enable Timestamp",
-   "default": "off",
-   "values": "启用发送 STIM DTO 数据包中的 Simulink 时间戳 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -29,51 +29,35 @@
  "params": [
   {
    "name": "Number of input signals",
-   "default": "1",
-   "values": "Number of inputs 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Select",
-   "default": "Rows",
-   "values": "Select dimension Rows (default) | Columns",
-   "group": ""
+   "default": "Rows"
   },
   {
    "name": "Selector mode",
-   "default": "Variable",
-   "values": "Indexing mode Variable (default) | Fixed",
-   "group": ""
+   "default": "Variable"
   },
   {
    "name": "Elements",
-   "default": "3]",
-   "values": "Selected elements [1 3] (default) | scalar | vector",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Index mode",
-   "default": "Zero-based",
-   "values": "Index mode Zero-based (default) | One-based",
-   "group": ""
+   "default": "Zero-based"
   },
   {
    "name": "Invalid index",
-   "default": "Index",
-   "values": "Error handling Clip Index (default) | Clip and Warn | Generate Error",
-   "group": ""
+   "default": "Index"
   },
   {
    "name": "Fill empty spaces in outputs (for logical indexing)",
-   "default": "on",
-   "values": "Fill in empty spaces in outputs on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Fill values",
-   "default": "0",
-   "values": "Fill values 0 (default) | scalar value | integer",
-   "group": ""
+   "default": "0"
   }
  ]
 }

@@ -30,21 +30,15 @@
  "params": [
   {
    "name": "Operator",
-   "default": "<=",
-   "values": "Logical operator <= (default) | == | ~= | < | >= | >",
-   "group": ""
+   "default": "<="
   },
   {
    "name": "Output data type",
-   "default": "boolean",
-   "values": "Data type of the output boolean (default) | uint8",
-   "group": ""
+   "default": "boolean"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on",
-   "values": "Select to enable zero-crossing detection on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

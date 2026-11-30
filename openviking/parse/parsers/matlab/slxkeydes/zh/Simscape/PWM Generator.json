@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "载波计数器",
-   "default": "递增",
-   "values": "载波计数器策略 递增 (默认) | 递减 | 增减",
-   "group": ""
+   "default": "递增"
   },
   {
    "name": "计时器周期(秒)",
-   "default": "0.001",
-   "values": "PWM 周期 0.001 (默认) | 正数",
-   "group": ""
+   "default": "0.001"
   },
   {
    "name": "相位延迟(秒)",
-   "default": "0",
-   "values": "相位延迟 0 (默认) | 非负数",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "采样时间",
-   "default": "5e-5",
-   "values": "模块采样时间 5e-5 (默认) | 正数",
-   "group": ""
+   "default": "5e-5"
   }
  ]
 }

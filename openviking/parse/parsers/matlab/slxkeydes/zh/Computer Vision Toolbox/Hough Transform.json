@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Theta resolution (radians)",
-   "default": "pi/180",
-   "values": "Theta 分辨率 pi/180 (default) | positive scalar",
-   "group": "Main"
+   "default": "pi/180"
   },
   {
    "name": "Rho resolution (pixels)",
-   "default": "1",
-   "values": "Rho 分辨率 1 (default) | positive scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Output theta and rho values",
-   "default": "off",
-   "values": "启用 Theta 和 Rho 输出端口 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single | Specify via Fixed-point tab",
-   "group": "Main"
+   "default": "double"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

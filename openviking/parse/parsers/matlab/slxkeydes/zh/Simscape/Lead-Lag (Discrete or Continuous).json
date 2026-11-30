@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "Lead time constant, T1",
-   "default": "0.2",
-   "values": "超前时间常数 0.2 (default) | positive number",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Lag time constant, T2",
-   "default": "0.1",
-   "values": "滞后时间常数 0.1 (default) | positive number",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Upper saturation limit",
-   "default": "inf",
-   "values": "状态上限 inf (default) | real number",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Lower saturation limit",
-   "default": "-inf",
-   "values": "状态下限 -inf (default) | real number",
-   "group": ""
+   "default": "-inf"
   },
   {
    "name": "Initialization",
-   "default": "input",
-   "values": "初始状态指定 Inherited from block input (default) | Specify as parameter",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Initial state",
-   "default": "0",
-   "values": "初始状态 0 (default) | real number",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

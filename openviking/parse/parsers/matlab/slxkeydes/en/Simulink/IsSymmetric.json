@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Symmetric",
-   "values": "Whether matrix is symmetric or skew-symmetric Symmetric (default) | Skew-Symmetric",
-   "group": ""
+   "default": "Symmetric"
   }
  ]
 }

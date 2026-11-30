@@ -58,33 +58,23 @@
  "params": [
   {
    "name": "Number of rows in matrix A",
-   "default": "4",
-   "values": "Number of rows in matrix A 4 (default) | positive integer-valued scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Number of columns in matrix A and rows in matrix B",
-   "default": "4",
-   "values": "Number of columns in matrix A and rows in matrix B 4 (default) | positive integer-valued scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Number of columns in matrix B",
-   "default": "1",
-   "values": "Number of columns in matrix B 1 (default) | positive integer-valued scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Regularization parameter",
-   "default": "0",
-   "values": "Regularization parameter 0 (default) | real nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output datatype",
-   "default": "fixdt(1,18,14)",
-   "values": "Data type of output matrix X fixdt(1,18,14) (default) | double | single | fixdt(1,16,0) |",
-   "group": ""
+   "default": "fixdt(1,18,14)"
   }
  ]
 }

@@ -48,21 +48,15 @@
  "params": [
   {
    "name": "Torque capability angle (rad)",
-   "default": "pi/2",
-   "values": "转矩能力角 pi/2 (default) | [0, 2*pi/number of rotor poles]",
-   "group": ""
+   "default": "pi/2"
   },
   {
    "name": "Hysteresis band (A)",
-   "default": "5",
-   "values": "滞环带宽 5 (default)",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

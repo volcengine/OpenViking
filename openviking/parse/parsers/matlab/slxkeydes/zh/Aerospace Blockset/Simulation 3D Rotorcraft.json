@@ -43,273 +43,183 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | real scalar",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Type",
-   "default": "helicopter",
-   "values": "旋翼航空器类型 Light helicopter (default) | Helicopter | Multirotor",
-   "group": "Rotorcraft"
+   "default": "helicopter"
   },
   {
    "name": "Path to light helicopter mesh",
-   "default": "’/MathWorksAerospaceContent/Vehicles/Rotorcraft/LightHelicopter/Mesh/SK_LightHelicopter.SK_LightHelicopter’",
-   "values": "轻型直升机网格的路径 ’/MathWorksAerospaceContent/Vehicles/Rotorcraft/LightHelicopter/Mesh/SK_LightHelicopter.SK_LightHelicopter’ (default) | character vector",
-   "group": "Rotorcraft"
+   "default": "’/MathWorksAerospaceContent/Vehicles/Rotorcraft/LightHelicopter/Mesh/SK_LightHelicopter.SK_LightHelicopter’"
   },
   {
    "name": "Path to helicopter mesh",
-   "default": "’/MathWorksAerospaceContent/Vehicles/Rotorcraft/Helicopter/Mesh/SK_Helicopter.SK_Helicopter’",
-   "values": "直升机网格的路径 ’/MathWorksAerospaceContent/Vehicles/Rotorcraft/Helicopter/Mesh/SK_Helicopter.SK_Helicopter’ (default) | character vector",
-   "group": "Rotorcraft"
+   "default": "’/MathWorksAerospaceContent/Vehicles/Rotorcraft/Helicopter/Mesh/SK_Helicopter.SK_Helicopter’"
   },
   {
    "name": "Path to multirotor mesh",
-   "default": "’/MathWorksAerospaceContent/Vehicles/Rotorcraft/Multirotor/Mesh/SK_Quadcopter.SK_Quadcopter’",
-   "values": "多旋翼飞行器网格的路径 ’/MathWorksAerospaceContent/Vehicles/Rotorcraft/Multirotor/Mesh/SK_Quadcopter.SK_Quadcopter’ (default) | ’/MathWorksAerospaceContent/Vehicles/Rotorcraft/Multirotor/Mesh/SK_QuadcopterMini.SK_QuadcopterMini’ | character vector",
-   "group": "Rotorcraft"
+   "default": "’/MathWorksAerospaceContent/Vehicles/Rotorcraft/Multirotor/Mesh/SK_Quadcopter.SK_Quadcopter’"
   },
   {
    "name": "Color",
-   "default": "Red",
-   "values": "旋翼飞行器颜色 Red (default) | Orange | Yellow | Green | Cyan | Blue | Black | White | Silver | Metal",
-   "group": "Rotorcraft"
+   "default": "Red"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1",
-   "values": "旋翼飞行器名称 SimulinkVehicle1 (default) | character vector",
-   "group": "Rotorcraft"
+   "default": "SimulinkVehicle1"
   },
   {
    "name": "Initial translation (m)",
-   "default": "zeros(6,3)",
-   "values": "旋翼飞行器的初始平移 zeros(6,3) (default) | 19-by-3 array | 11-by-3 array",
-   "group": "Rotorcraft"
+   "default": "zeros(6,3)"
   },
   {
    "name": "Initial rotation (rad)",
-   "default": "zeros(6,3)",
-   "values": "旋翼飞行器旋转 zeros(6,3) (default) | 19-by-3 array | 11-by-3 array",
-   "group": "Rotorcraft"
+   "default": "zeros(6,3)"
   },
   {
    "name": "Scale source",
-   "default": "Dialog",
-   "values": "Scale source Dialog (default) | Port",
-   "group": "Rotorcraft"
+   "default": "Dialog"
   },
   {
    "name": "Initial scale",
-   "default": "1]",
-   "values": "Initial mesh scale [1 1 1] (default) | 1-by-3 array",
-   "group": "Rotorcraft"
+   "default": "1]"
   },
   {
    "name": "Scale",
-   "default": "1]",
-   "values": "网格比例 [1 1 1] (default) | 1-by-3 array",
-   "group": "Rotorcraft"
+   "default": "1]"
   },
   {
    "name": "Enable altitude and WoW sensors",
-   "default": "on",
-   "values": "Altitude and WoW sensors on (default) | off",
-   "group": "Altitude Sensor"
+   "default": "on"
   },
   {
    "name": "Show sensor rays in viewer",
-   "default": "off",
-   "values": "Option to show sensor rays off (default) | on",
-   "group": "Altitude Sensor"
+   "default": "off"
   },
   {
    "name": "Interpret vector outputs as 1-D",
-   "default": "off",
-   "values": "Control reshaping on sensor output ports off (default) | on",
-   "group": "Altitude Sensor"
+   "default": "off"
   },
   {
    "name": "Length of rays (m)",
-   "default": "1524",
-   "values": "Length of rays 1524 (default) | real scalar",
-   "group": "Altitude Sensor"
+   "default": "1524"
   },
   {
    "name": "Rotorcraft body Z offset (m)",
-   "default": "1.169",
-   "values": "旋翼飞行器机体 Z 偏移 1.169 (default) | real scalar",
-   "group": "Altitude Sensor"
+   "default": "1.169"
   },
   {
    "name": "Ground-contact location 1 (m)",
-   "default": "1.169]",
-   "values": "第一个地面接触位置 [1.47 -1.04 1.169] (default) | 3-element vector",
-   "group": "Altitude Sensor"
+   "default": "1.169]"
   },
   {
    "name": "Ground-contact location 2 (m)",
-   "default": "1.169]",
-   "values": "第二个地面接触位置 [-1.24 -1.04 1.169] (default) | 3-element vector",
-   "group": "Altitude Sensor"
+   "default": "1.169]"
   },
   {
    "name": "Ground-contact location 3 (m)",
-   "default": "",
-   "values": "第三个地面接触位置 [-1.24 1.04 1.169] | 3-element vector",
-   "group": "Altitude Sensor"
+   "default": ""
   },
   {
    "name": "Ground-contact location 4 (m)",
-   "default": "",
-   "values": "第四个地面接触位置 [1.47 1.04 1.169] | 3-element vector",
-   "group": "Altitude Sensor"
+   "default": ""
   },
   {
    "name": "Front tire radius (m)",
-   "default": "0.196",
-   "values": "Front gear tire radius 0.196 (default) | real scalar",
-   "group": "Altitude Sensor"
+   "default": "0.196"
   },
   {
    "name": "Left tire radius (m)",
-   "default": "0.203",
-   "values": "Left gear tire radius 0.203 (default) | real scalar",
-   "group": "Altitude Sensor"
+   "default": "0.203"
   },
   {
    "name": "Right tire radius (m)",
-   "default": "0.203",
-   "values": "Right gear tire radius 0.203 (default) | real scalar",
-   "group": "Altitude Sensor"
+   "default": "0.203"
   },
   {
    "name": "WoW sensor tolerance (m)",
-   "default": "0.05",
-   "values": "Wow sensor tolerance 0.05 (default) | real scalar",
-   "group": "Altitude Sensor"
+   "default": "0.05"
   },
   {
    "name": "Light configuration",
-   "default": "lights",
-   "values": "Light configurations options Automatic lights (default) | Configurable lights | Lights off",
-   "group": "Light Configuration"
+   "default": "lights"
   },
   {
    "name": "Landing light intensity (cd)",
-   "default": "300000",
-   "values": "Landing lights intensity 300000 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "300000"
   },
   {
    "name": "Landing light cone half angle (deg)",
-   "default": "15",
-   "values": "Landing lights cone half angle 15 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "15"
   },
   {
    "name": "Landing light color [r g b]",
-   "default": "1]",
-   "values": "着陆灯颜色 [1 1 1] (default) | 3-element vector",
-   "group": "Light Configuration"
+   "default": "1]"
   },
   {
    "name": "Landing light location",
-   "default": "0]",
-   "values": "着陆灯位置 [0 0 0] (default) | 3-element vector",
-   "group": "Light Configuration"
+   "default": "0]"
   },
   {
    "name": "Landing light orientation (deg)",
-   "default": "0]",
-   "values": "着陆灯方向 [0 0 0] (default) | 3-element vector",
-   "group": "Light Configuration"
+   "default": "0]"
   },
   {
    "name": "Nose light intensity (cd)",
-   "default": "150000",
-   "values": "机头灯强度 150000 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "150000"
   },
   {
    "name": "Nose light cone half angle (deg)",
-   "default": "36",
-   "values": "机头灯锥半角 36 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "36"
   },
   {
    "name": "Nose light location",
-   "default": "0]",
-   "values": "机头灯位置 [0 0 0] (default) | 3-element vector",
-   "group": "Light Configuration"
+   "default": "0]"
   },
   {
    "name": "Nose light orientation (deg)",
-   "default": "0]",
-   "values": "机头灯方向 [0 0 0] (default) | 3-element vector",
-   "group": "Light Configuration"
+   "default": "0]"
   },
   {
    "name": "Navigation lights intensity",
-   "default": "500",
-   "values": "航行灯强度 500 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "500"
   },
   {
    "name": "Position light intensity",
-   "default": "500",
-   "values": "位置灯强度 500 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "500"
   },
   {
    "name": "Strobe light intensity",
-   "default": "5000",
-   "values": "频闪灯强度 5000 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "5000"
   },
   {
    "name": "Strobe color [r g b]",
-   "default": "1]",
-   "values": "频闪灯颜色 [1 1 1] (default) | 3-element vector",
-   "group": "Light Configuration"
+   "default": "1]"
   },
   {
    "name": "Strobe period (s)",
-   "default": "1.5",
-   "values": "频闪周期 1.5 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "1.5"
   },
   {
    "name": "Strobe pulse width (% of period)",
-   "default": "6",
-   "values": "频闪脉冲宽度 6 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "6"
   },
   {
    "name": "Beacon light intensity",
-   "default": "4000",
-   "values": "信标灯强度 4000 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "4000"
   },
   {
    "name": "Beacon color [r g b]",
-   "default": "0]",
-   "values": "信标灯颜色 [1 0 0] (default) | 3-element vector",
-   "group": "Light Configuration"
+   "default": "0]"
   },
   {
    "name": "Beacon period (s)",
-   "default": "1.5",
-   "values": "信标周期 1.5 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "1.5"
   },
   {
    "name": "Beacon pulse width (% of period)",
-   "default": "10",
-   "values": "信标脉冲宽度 10 (default) | positive scalar",
-   "group": "Light Configuration"
+   "default": "10"
   }
  ]
 }

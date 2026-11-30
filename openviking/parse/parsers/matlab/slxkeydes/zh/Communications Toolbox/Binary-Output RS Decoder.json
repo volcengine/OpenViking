@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Codeword length N (symbols)",
-   "default": "7",
-   "values": "码字长度 7 (default) | integer",
-   "group": ""
+   "default": "7"
   },
   {
    "name": "Message length K (symbols)",
-   "default": "3",
-   "values": "消息字长度 3 (default) | integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Shortened message length S (symbols)",
-   "default": "3",
-   "values": "缩短的消息字长度 3 (default) | integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Generator polynomial",
-   "default": "’double’)",
-   "values": "生成多项式 rsgenpoly(7, 3, [], [], ’double’) (default) | polynomial character vector | binary row vector | binary Galois row vector",
-   "group": ""
+   "default": "’double’)"
   },
   {
    "name": "Primitive polynomial",
-   "default": "1’",
-   "values": "本原多项式 ’X^3 + X + 1’ (default) | polynomial character vector | binary row vector",
-   "group": ""
+   "default": "1’"
   },
   {
    "name": "Puncture vector",
-   "default": "zeros(2,1)]",
-   "values": "删余向量 [ones(2,1); zeros(2,1)] (default) | binary column vector",
-   "group": ""
+   "default": "zeros(2,1)]"
   },
   {
    "name": "Enable erasures input port",
-   "default": "off",
-   "values": "启用删除输入端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output number of corrected symbol errors",
-   "default": "off",
-   "values": "启用用于输出纠正的符号错误数的端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output data type",
-   "default": "input",
-   "values": "模块的输出类型 Same as input (default) | boolean | double",
-   "group": ""
+   "default": "input"
   }
  ]
 }

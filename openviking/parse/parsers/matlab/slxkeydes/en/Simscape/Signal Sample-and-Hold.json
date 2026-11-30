@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "",
-   "values": "Initial output value scalar | vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

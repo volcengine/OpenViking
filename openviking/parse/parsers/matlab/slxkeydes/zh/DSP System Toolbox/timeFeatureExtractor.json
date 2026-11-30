@@ -23,99 +23,67 @@
  "params": [
   {
    "name": "Window length",
-   "default": "64",
-   "values": "每帧样本数 64 (default) | positive integer",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Specify",
-   "default": "length",
-   "values": "缓冲方法 Overlap length (default) | Hop size",
-   "group": ""
+   "default": "length"
   },
   {
    "name": "Overlap length",
-   "default": "0",
-   "values": "连续帧之间的重叠样本数 0 (default) | positive integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Hop size",
-   "default": "64",
-   "values": "帧起始之间的样本数 64 (default) | positive integer",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Mean",
-   "default": "on",
-   "values": "提取均值的选项 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "RMS",
-   "default": "off",
-   "values": "提取均方根的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Standard deviation",
-   "default": "off",
-   "values": "提取标准差的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Shape factor",
-   "default": "off",
-   "values": "提取波形因子的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "SNR",
-   "default": "off",
-   "values": "提取信噪比的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "THD",
-   "default": "off",
-   "values": "提取总谐波失真的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "SINAD",
-   "default": "off",
-   "values": "提取信噪失真比的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Peak value",
-   "default": "off",
-   "values": "提取峰值的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Crest factor",
-   "default": "off",
-   "values": "提取峰值因子的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Clearance factor",
-   "default": "off",
-   "values": "提取裕度因子的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Impulse factor",
-   "default": "off",
-   "values": "用于提取脉冲因子的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Feature to output mapping",
-   "default": "",
-   "values": "显示输出中各特征的列索引 section",
-   "group": ""
+   "default": ""
   }
  ]
 }

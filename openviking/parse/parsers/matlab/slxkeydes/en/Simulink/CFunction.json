@@ -23,105 +23,71 @@
  "params": [
   {
    "name": "Configure custom code settings",
-   "default": "",
-   "values": "Option to specify custom code location button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Port and Parameter Symbols",
-   "default": "",
-   "values": "Symbols and symbol properties table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample period -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Block specified custom code supports multiple instances",
-   "default": "off",
-   "values": "Option to specify the same custom code locally in multiple C Function blocks off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output",
-   "default": "",
-   "values": "Output code no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Start",
-   "default": "",
-   "values": "Initialization code no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Initialize Conditions",
-   "default": "",
-   "values": "Reinitialization code no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Terminate",
-   "default": "",
-   "values": "Termination code no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Headers",
-   "default": "",
-   "values": "Locally specify header files for custom code no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Sources",
-   "default": "",
-   "values": "Locally specify source files for the custom code no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Libraries",
-   "default": "",
-   "values": "Locally specify a list of static or shared libraries no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Search Directories",
-   "default": "",
-   "values": "Locally specify directories containing header and source files for custom code no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Defines",
-   "default": "",
-   "values": "Locally specify preprocessor macro definition to be added to the compiler command line no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Compiler Flags",
-   "default": "",
-   "values": "Locally specify additional flags to be added to the compiler command line no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Linker Flags",
-   "default": "",
-   "values": "Locally specify additional flags to be added to the linker command line no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Use same code as simulation",
-   "default": "on",
-   "values": "Option to use same or different codes for simulation and code generation on (default) | off",
-   "group": "Code generation"
+   "default": "on"
   },
   {
    "name": "Generate code as - is (optimizations off)",
-   "default": "on",
-   "values": "Option to allow parsing for code generation code on (default) | off",
-   "group": "Code generation"
+   "default": "on"
   }
  ]
 }

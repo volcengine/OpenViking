@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Integer",
-   "values": "输入类型 Integer (default) | Bit",
-   "group": "Modulation"
+   "default": "Integer"
   },
   {
    "name": "Symbol mapping",
-   "default": "Gray",
-   "values": "信号星座位映射 Gray (default) | Binary | custom 4-element numeric vector of integers with values from 0 to 3",
-   "group": "Modulation"
+   "default": "Gray"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0",
-   "values": "信号星座第零点的相位 0 (default) | scalar",
-   "group": "Modulation"
+   "default": "0"
   },
   {
    "name": "View Constellation",
-   "default": "",
-   "values": "绘制参考星座的选项 button",
-   "group": "Modulation"
+   "default": ""
   },
   {
    "name": "Pulse shape",
-   "default": "sine",
-   "values": "滤波脉冲形状 Half sine (default) | Normal raised cosine | Root raised cosine | Custom",
-   "group": "Filtering"
+   "default": "sine"
   },
   {
    "name": "Rolloff factor",
-   "default": "0.2",
-   "values": "升余弦滤波器滚降因子 0.2 (default) | scalar",
-   "group": "Filtering"
+   "default": "0.2"
   },
   {
    "name": "Filter span (in symbols)",
-   "default": "10",
-   "values": "滤波器长度 10 (default) | scalar",
-   "group": "Filtering"
+   "default": "10"
   },
   {
    "name": "Filter numerator",
-   "default": "0.7071]",
-   "values": "滤波器分子 [0.7071 0.7071] (default) | row vector",
-   "group": "Filtering"
+   "default": "0.7071]"
   },
   {
    "name": "Filter Denominator",
-   "default": "1",
-   "values": "滤波器分母 1 (default) | row vector",
-   "group": "Filtering"
+   "default": "1"
   },
   {
    "name": "Samples per symbol",
-   "default": "4",
-   "values": "每个符号的采样数 4 (default) | positive even integer",
-   "group": "Filtering"
+   "default": "4"
   },
   {
    "name": "Rate options",
-   "default": "processing",
-   "values": "处理速率选项 Enforce single-rate processing (default) | Allow multirate processing",
-   "group": "Other Parameters"
+   "default": "processing"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single",
-   "group": "Other Parameters"
+   "default": "double"
   }
  ]
 }

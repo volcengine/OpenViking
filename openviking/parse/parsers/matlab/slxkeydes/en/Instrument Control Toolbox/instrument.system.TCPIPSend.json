@@ -18,45 +18,31 @@
  "params": [
   {
    "name": "Remote address",
-   "default": "",
-   "values": "Remote host name or address remote host name or IP address",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Port",
-   "default": "80",
-   "values": "Remote host port 80 (default) | remote host port",
-   "group": ""
+   "default": "80"
   },
   {
    "name": "Verify address and port connectivity",
-   "default": "",
-   "values": "Remote machine connection verification button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Byte order",
-   "default": "big-endian",
-   "values": "Sequential order of bytes big-endian (default) | little-endian",
-   "group": ""
+   "default": "big-endian"
   },
   {
    "name": "Enable blocking mode",
-   "default": "on",
-   "values": "Simulation waits while sending data on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Timeout",
-   "default": "10",
-   "values": "Allowed time to complete operations 10 (default) | positive scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Transfer Delay",
-   "default": "on",
-   "values": "Enables delayed acknowledgment on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

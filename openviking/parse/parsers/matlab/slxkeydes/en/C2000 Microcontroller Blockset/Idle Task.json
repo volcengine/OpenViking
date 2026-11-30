@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Task numbers",
-   "default": "double",
-   "values": "Identifies created tasks by numbers double (default) | single | int8 | int16 | int32 | int64 | int64 | uint8 | uint16 | uint32 | uint64 | uint64 | Boolean | bus",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Preemption flags",
-   "default": "1",
-   "values": "Number of storage buffers 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable simulation port",
-   "default": "off",
-   "values": "Enable peripheral simulation port to block off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

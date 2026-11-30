@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Specification",
-   "default": "factor",
-   "values": "Specify mode to control decimation factor Decimation factor (default) | Output frame length",
-   "group": ""
+   "default": "factor"
   },
   {
    "name": "Maximum decimation factor",
-   "default": "24",
-   "values": "Maximum decimation factor 24 (default) | positive integer",
-   "group": ""
+   "default": "24"
   },
   {
    "name": "Specify decimation factor from input port",
-   "default": "on",
-   "values": "Specify decimation factor from input port on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Decimation factor",
-   "default": "24",
-   "values": "Decimation factor 24 (default) | positive integer",
-   "group": ""
+   "default": "24"
   },
   {
    "name": "Output frame length",
-   "default": "48",
-   "values": "Output frame length 48 (default) | positive integer",
-   "group": ""
+   "default": "48"
   },
   {
    "name": "Numerator source",
-   "default": "Auto",
-   "values": "FIR filter coefficient source Auto (default) | Dialog parameter | Input port",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Prototype filter numerator coefficients",
-   "default": "designMultirateFIR(1,24)",
-   "values": "Prototype lowpass FIR filter coefficients designMultirateFIR(1,24) (default) | vector",
-   "group": ""
+   "default": "designMultirateFIR(1,24)"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View Filter Response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

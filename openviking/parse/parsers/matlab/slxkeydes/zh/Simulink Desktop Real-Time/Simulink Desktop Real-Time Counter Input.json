@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">",
-   "values": "注册板卡 < no board selected > (default)",
-   "group": ""
+   "default": ">"
   },
   {
    "name": "Delete current board",
-   "default": "",
-   "values": "删除当前板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Board setup",
-   "default": "",
-   "values": "设置板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "模块的采样时间 0.1 (default) | double",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10",
-   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’",
-   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’",
-   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Input channels",
-   "default": "1",
-   "values": "选择计数器输入通道 1 (default) | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Reset after read",
-   "default": "never",
-   "values": "计数器复位策略 never (default) | always | level | rising edge | falling edge | either edge",
-   "group": ""
+   "default": "never"
   },
   {
    "name": "Clock input source",
-   "default": "edge",
-   "values": "使计数器递增的时钟输入 input pin rising edge (default) | input pin falling edge | internal clock",
-   "group": ""
+   "default": "edge"
   },
   {
    "name": "Gate input functionality",
-   "default": "none",
-   "values": "计数器门控输入引脚的操作 none (default) | enable when high | enable when low | start on rising edge | start on falling edge | reset on rising edge | reset on falling edge | latch on rising edge | latch on falling edge | latch & reset on rising edge | latch & reset on falling edge | enable when high, latch & reset on edge | enable when low, latch & reset on edge",
-   "group": ""
+   "default": "none"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "模块输出的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
-   "group": ""
+   "default": "double"
   }
  ]
 }

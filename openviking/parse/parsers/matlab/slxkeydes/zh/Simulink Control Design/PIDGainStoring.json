@@ -38,123 +38,83 @@
  "params": [
   {
    "name": "Controller type",
-   "default": "P",
-   "values": "PID 控制器类型 P (default) | I | PI | PD | PDN | PID | PIDN",
-   "group": ""
+   "default": "P"
   },
   {
    "name": "Use for gain scheduling",
-   "default": "on",
-   "values": "为增益调度启用模块 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Save breakpoints in gain array",
-   "default": "off",
-   "values": "将断点与 PID 增益一起保存 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Breakpoints",
-   "default": "3]",
-   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Number of breakpoints",
-   "default": "3",
-   "values": "断点数 3 (default) | positive scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Use external signal",
-   "default": "off",
-   "values": "Specify breakpoints from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Gain index tolerance",
-   "default": "1e-3",
-   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar",
-   "group": ""
+   "default": "1e-3"
   },
   {
    "name": "Method of storing gains",
-   "default": "memory",
-   "values": "Method of storing gains Data store memory (default) | Goto/from | Output from block",
-   "group": ""
+   "default": "memory"
   },
   {
    "name": "P Gain Parameter Name",
-   "default": "PGain",
-   "values": "比例增益数据名称 PGain (default) | string",
-   "group": ""
+   "default": "PGain"
   },
   {
    "name": "P Gain initial conditions",
-   "default": "0",
-   "values": "Proportional gain initial value 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "I Gain Parameter Name",
-   "default": "IGain",
-   "values": "积分增益数据名称 IGain (default) | string",
-   "group": ""
+   "default": "IGain"
   },
   {
    "name": "I Gain initial conditions",
-   "default": "0",
-   "values": "积分增益初始值 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "D Gain Parameter Name",
-   "default": "DGain",
-   "values": "微分增益数据名称 DGain (default) | string",
-   "group": ""
+   "default": "DGain"
   },
   {
    "name": "D Gain initial conditions",
-   "default": "0",
-   "values": "微分增益初始值 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "N Gain Parameter Name",
-   "default": "NGain",
-   "values": "滤波器增益数据名称 NGain (default) | string",
-   "group": ""
+   "default": "NGain"
   },
   {
    "name": "N Gain initial conditions",
-   "default": "100",
-   "values": "滤波器增益初始值 100 (default) | scalar | vector",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Method to trigger gain update",
-   "default": "gains",
-   "values": "更新触发方法 Detect change in PID gains (default) | External trigger",
-   "group": ""
+   "default": "gains"
   },
   {
    "name": "Number of samples to delay update",
-   "default": "1",
-   "values": "延迟更新的采样点数 1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Data Type",
-   "default": "Double",
-   "values": "浮点精度 Double (default) | Single",
-   "group": ""
+   "default": "Double"
   }
  ]
 }

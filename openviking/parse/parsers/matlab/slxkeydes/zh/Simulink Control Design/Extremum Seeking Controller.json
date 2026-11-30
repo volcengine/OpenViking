@@ -28,99 +28,67 @@
  "params": [
   {
    "name": "Time Domain",
-   "default": "time",
-   "values": "滤波器和积分器时间域 Continuous time (default) | Discrete time",
-   "group": ""
+   "default": "time"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "离散时间滤波器和积分器采样时间 0.1 (default) | finite positive scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Integrator method",
-   "default": "Euler",
-   "values": "离散时间积分方法 Forward Euler (default) | Backward Euler | Trapezoidal",
-   "group": ""
+   "default": "Euler"
   },
   {
    "name": "Number of parameters",
-   "default": "1",
-   "values": "参数数量 1 (default) | positive integer less than or equal to 5",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial condition x0",
-   "default": "0",
-   "values": "初始参数值 0 (default) | finite scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Forcing frequency omega (rad/s)",
-   "default": "1",
-   "values": "强制频率 1 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Learning rate k",
-   "default": "1",
-   "values": "参数更新速率 1 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Demodulation amplitude a",
-   "default": "1",
-   "values": "解调信号幅值 1 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Demodulation phase phi_1 (rad)",
-   "default": "0",
-   "values": "解调信号相位 0 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Modulation amplitude b",
-   "default": "0.1",
-   "values": "调制信号幅值 0.1 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Modulation phase phi_2 (rad)",
-   "default": "0",
-   "values": "调制信号相位 0 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable HPF",
-   "default": "off",
-   "values": "启用目标函数信号的高通滤波 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "HPF frequency omega_h (rad/s)",
-   "default": "1",
-   "values": "高通滤波器截止频率 1 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable LPF",
-   "default": "off",
-   "values": "启用解调信号的低通滤波 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "LPF frequency omega_l (rad/s)",
-   "default": "1",
-   "values": "低通滤波器截止频率 ω l 1 (default) | positive finite scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output estimated parameters",
-   "default": "off",
-   "values": "添加估计参数输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -19,15 +19,11 @@
  "params": [
   {
    "name": "位数",
-   "default": "16",
-   "values": "位数 16 (默认) | 标量",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

@@ -38,87 +38,59 @@
  "params": [
   {
    "name": "Specify gain from input port",
-   "default": "off",
-   "values": "Use additional input port to specify gain off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Gain (dB)",
-   "default": "0",
-   "values": "Peak gain (dB) 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Specify slope from input port",
-   "default": "off",
-   "values": "Use additional input port to specify slope off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Slope",
-   "default": "1.5",
-   "values": "Filter slope 1.5 (default) | positive scalar",
-   "group": ""
+   "default": "1.5"
   },
   {
    "name": "Specify cutoff frequency from input port",
-   "default": "off",
-   "values": "Use additional input port to specify cutoff frequency off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Cutoff frequency (Hz)",
-   "default": "200",
-   "values": "Filter cutoff frequency 200 (default) | nonnegative scalar",
-   "group": ""
+   "default": "200"
   },
   {
    "name": "Type",
-   "default": "lowpass",
-   "values": "Type of filter lowpass (default) | highpass",
-   "group": ""
+   "default": "lowpass"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off",
-   "values": "Specify source of input sample rate off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate of input 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Visualize filter response",
-   "default": "",
-   "values": "Open plot to visualize filter response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Variable name",
-   "default": "myFilt",
-   "values": "Variable name of exported filter myFilt (default) | valid variable name",
-   "group": ""
+   "default": "myFilt"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on",
-   "values": "Overwrite variable if it already exists on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Export filter to workspace",
-   "default": "",
-   "values": "Export filter to workspace button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

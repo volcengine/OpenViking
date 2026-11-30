@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Sampling mode",
-   "default": "Natural",
-   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric",
-   "group": ""
+   "default": "Natural"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1e3",
-   "values": "Switching rate 1e3 (default) | positive scalar",
-   "group": ""
+   "default": "1e3"
   },
   {
    "name": "Sample time (s)",
-   "default": "5e-5",
-   "values": "Block sample time 5e-5 (default) | positive scalar",
-   "group": ""
+   "default": "5e-5"
   }
  ]
 }

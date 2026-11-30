@@ -19,123 +19,83 @@
  "params": [
   {
    "name": "Settings",
-   "default": "",
-   "values": "星座图设置 button",
-   "group": "Plot"
+   "default": ""
   },
   {
    "name": "Number of input ports",
-   "default": "1",
-   "values": "示波器模块上的输入端口数 1 (default) | integer in the range [1, 20]",
-   "group": "Plot"
+   "default": "1"
   },
   {
    "name": "Samples per symbol",
-   "default": "1",
-   "values": "用于表示每个符号的样本数 1 (default) | positive integer",
-   "group": "Plot"
+   "default": "1"
   },
   {
    "name": "Offset",
-   "default": "0",
-   "values": "绘制点之前要跳过的样本数 0 (default) | nonnegative integer",
-   "group": "Plot"
+   "default": "0"
   },
   {
    "name": "Symbols to display",
-   "default": "length",
-   "values": "要显示的最大符号数 Input frame length (default) | positive integer",
-   "group": "Plot"
+   "default": "length"
   },
   {
    "name": "AxesLimits",
-   "default": "1.375]",
-   "values": "x 轴和 y 轴范围 [-1.375 1.375] (default) | two-element row vector",
-   "group": "Plot"
+   "default": "1.375]"
   },
   {
    "name": "Reference Constellation",
-   "default": "",
-   "values": "参考星座配置 button",
-   "group": "Plot"
+   "default": ""
   },
   {
    "name": "Show reference constellations",
-   "default": "on",
-   "values": "显示参考星座的选项 on (default) | off",
-   "group": "Plot"
+   "default": "on"
   },
   {
    "name": "Input",
-   "default": "1",
-   "values": "选择输入端口 1 (default) | positive integer",
-   "group": "Plot"
+   "default": "1"
   },
   {
    "name": "Reference constellation",
-   "default": "Custom",
-   "values": "参考星座 Custom (default) | BPSK | 8-PSK | 16-QAM | 64-QAM | 256-QAM",
-   "group": "Plot"
+   "default": "Custom"
   },
   {
    "name": "Custom value",
-   "default": "0.7070-0.7071i]",
-   "values": "输入参考星座 [0.7071+0.7071i -0.7071+0.7071i -0.7071-0.7071i 0.7070-0.7071i] (default) | vector",
-   "group": "Plot"
+   "default": "0.7070-0.7071i]"
   },
   {
    "name": "Constellation normalization",
-   "default": "power",
-   "values": "归一化方法 Average power (default) | Minimum distance | Peak power",
-   "group": "Plot"
+   "default": "power"
   },
   {
    "name": "Average reference power",
-   "default": "1",
-   "values": "参考星座的平均功率 1 (default) | positive scalar",
-   "group": "Plot"
+   "default": "1"
   },
   {
    "name": "Reference phase offset (rad)",
-   "default": "",
-   "values": "参考星座的相位偏移 scalar",
-   "group": "Plot"
+   "default": ""
   },
   {
    "name": "Legend",
-   "default": "",
-   "values": "显示图例的选项 button",
-   "group": "Plot"
+   "default": ""
   },
   {
    "name": "Trajectory",
-   "default": "",
-   "values": "显示信号轨迹的选项 button",
-   "group": "Plot"
+   "default": ""
   },
   {
    "name": "Channel",
-   "default": "port",
-   "values": "活动输入通道 name of first channel in first port (default) | list of channels",
-   "group": "Measurements"
+   "default": "port"
   },
   {
    "name": "Measurement Interval",
-   "default": "display",
-   "values": "EVM 和 MER 测量的持续时间 Current display (default) | All displays | positive integer",
-   "group": "Measurements"
+   "default": "display"
   },
   {
    "name": "EVM Normalization",
-   "default": "power",
-   "values": "归一化方法 Average constellation power (default) | Peak constellation power",
-   "group": "Measurements"
+   "default": "power"
   },
   {
    "name": "EVM/MER",
-   "default": "",
-   "values": "用于显示信号质量测量窗格的选项 button",
-   "group": "Measurements"
+   "default": ""
   }
  ]
 }

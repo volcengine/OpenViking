@@ -48,93 +48,63 @@
  "params": [
   {
    "name": "SCI module",
-   "default": "A",
-   "values": "SCI module for communication A (default) | B | C | D",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Additional package header",
-   "default": "’S’",
-   "values": "Indicates start of data ’S’ (default) | string | char | number from 0 to 255",
-   "group": ""
+   "default": "’S’"
   },
   {
    "name": "Additional package terminator",
-   "default": "’E’",
-   "values": "Indicates end of data ’E’ (default) | string | char | number from 0 to 255",
-   "group": ""
+   "default": "’E’"
   },
   {
    "name": "Number of retries for header receive check",
-   "default": "16",
-   "values": "Custom retrial count for header receive check 16 (default) | positive integer, finite | scalar",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "Data type of output data uint8 (default) | single | int8 | int16 | uint16 | int32 | uint32",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Data length option",
-   "default": "dialog",
-   "values": "Data length the block receives Length via dialog (default) | Length via input port | Variable length",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Data length",
-   "default": "1",
-   "values": "Number of data types the block receives 1 (default) | positive integer, finite | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Max data length",
-   "default": "1",
-   "values": "Maximum number of data types the block receives 1 (default) | positive integer, finite | positive integer, finite",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial output",
-   "default": "0",
-   "values": "Default value output from block 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Action taken when connection times out",
-   "default": "value",
-   "values": "Select type of output when connection times out Output the last received value (default) | Output custom value",
-   "group": ""
+   "default": "value"
   },
   {
    "name": "Output value when connection times out",
-   "default": "0",
-   "values": "Custom output value from block when connection times out 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Frequency at which data is read from SCI device 0.1 (default) | -1 | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Wait until data received",
-   "default": "off",
-   "values": "Wait until requested data is available off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Timeout",
-   "default": "inf",
-   "values": "Amount of time in seconds the block waits until data is received inf (default) | positive value greater than 0",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Output receiving status",
-   "default": "off",
-   "values": "Status of serial communication off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

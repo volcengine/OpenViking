@@ -19,39 +19,27 @@
  "params": [
   {
    "name": "输出值的向量",
-   "default": "1].’",
-   "values": "输出值的向量 [3 1 4 2 1].’ (默认) | 向量",
-   "group": "常设"
+   "default": "1].’"
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "采样时间间隔 -1 (默认) | 标量",
-   "group": "常设"
+   "default": "-1"
   },
   {
    "name": "输出最小值",
-   "default": "[]",
-   "values": "范围检查的最小输出值 [] (默认) | 标量",
-   "group": "信号属性"
+   "default": "[]"
   },
   {
    "name": "输出最大值",
-   "default": "[]",
-   "values": "范围检查的最大输出值 [] (默认) | 标量",
-   "group": "信号属性"
+   "default": "[]"
   },
   {
    "name": "输出数据类型",
-   "default": "double",
-   "values": "指定输出数据类型 double (默认) | 继承: 通过反向传播继承 | single | int8 | int32 | uint32 | int64 | uint64 | fixdt(1,16,2^0,0) | <数据类型表达式> |...",
-   "group": "信号属性"
+   "default": "double"
   },
   {
    "name": "锁定输出数据类型设置以防止被定点工具更改",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (默认) | on",
-   "group": "信号属性"
+   "default": "off"
   }
  ]
 }

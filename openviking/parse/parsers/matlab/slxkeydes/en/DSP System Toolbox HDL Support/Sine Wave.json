@@ -19,105 +19,71 @@
  "params": [
   {
    "name": "Amplitude",
-   "default": "1",
-   "values": "Amplitude of sine waves 1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "100",
-   "values": "Frequency of each sine wave 100 (default) | scalar | vector",
-   "group": "Main"
+   "default": "100"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0",
-   "values": "Phase offset 0 (default) | scalar | vector",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Sample mode",
-   "default": "Discrete",
-   "values": "Continuous or discrete sampling mode Discrete (default) | Continuous",
-   "group": "Main"
+   "default": "Discrete"
   },
   {
    "name": "Output complexity",
-   "default": "Real",
-   "values": "Real or complex waveform Real (default) | Complex",
-   "group": "Main"
+   "default": "Real"
   },
   {
    "name": "Computation method",
-   "default": "fcn",
-   "values": "Method for computing discrete-time sinusoids Trigonometric fcn (default) | Table lookup | Differential",
-   "group": "Main"
+   "default": "fcn"
   },
   {
    "name": "Optimize table for",
-   "default": "Speed",
-   "values": "Optimize for speed or memory Speed (default) | Memory",
-   "group": "Main"
+   "default": "Speed"
   },
   {
    "name": "Sample time",
-   "default": "1/1000",
-   "values": "Sample period 1/1000 (default) | scalar",
-   "group": "Main"
+   "default": "1/1000"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Resetting states when re-enabled",
-   "default": "zero",
-   "values": "State behavior inside enabled subsystems Restart at time zero (default) | Catch up to simulation time",
-   "group": "Main"
+   "default": "zero"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | single | fixdt(1,16) | fixdt(1,16,0) | | Inherit:Inherit via back propagation",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Mode",
-   "default": "in",
-   "values": "Data type mode Built in (default) | Inherit | Fixed point | Expression",
-   "group": "Data Type Assistant"
+   "default": "in"
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "Signedness of fixed-point data Signed (default)",
-   "group": "Data Type Assistant"
+   "default": "Signed"
   },
   {
    "name": "Scaling",
-   "default": "precision",
-   "values": "Method for scaling fixed-point data Best precision (default) | Binary point",
-   "group": "Data Type Assistant"
+   "default": "precision"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 2 to 128",
-   "group": "Data Type Assistant"
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "Fraction length for fixed-point data type 0 (default) | integer scalar",
-   "group": "Data Type Assistant"
+   "default": "0"
   },
   {
    "name": "Data type override",
-   "default": "Inherit",
-   "values": "Data type override mode Inherit (default) | Off",
-   "group": "Data Type Assistant"
+   "default": "Inherit"
   }
  ]
 }

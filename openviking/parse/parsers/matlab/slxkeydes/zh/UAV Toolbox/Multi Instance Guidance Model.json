@@ -28,45 +28,31 @@
  "params": [
   {
    "name": "Model Type",
-   "default": "MultirotorGuidance",
-   "values": "UAV 制导模型类型 MultirotorGuidance (default) | FixedWingGuidance",
-   "group": ""
+   "default": "MultirotorGuidance"
   },
   {
    "name": "Number of Instances",
-   "default": "5",
-   "values": "要仿真的 UAV 数量 5 (default) | positive integer",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "输入和输出数值数据类型 double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   },
   {
    "name": "Initial State",
-   "default": "",
-   "values": "Initial UAV state 选项卡 multiple table entries",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Configuration",
-   "default": "",
-   "values": "UAV 控制器配置选项卡 multiple table entries",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Input/Output Bus Names",
-   "default": "",
-   "values": "Simulink 总线信号名称选项卡 bus names",
-   "group": ""
+   "default": ""
   }
  ]
 }

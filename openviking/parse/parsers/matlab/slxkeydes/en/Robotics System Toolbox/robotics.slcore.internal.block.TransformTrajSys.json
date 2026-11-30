@@ -58,57 +58,39 @@
  "params": [
   {
    "name": "Waypoint source",
-   "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Initial transform",
-   "default": "-1])",
-   "values": "Initial transformation matrix trvec2tform([1 10 -1]) (default) | 4-by-4 homogeneous transformation",
-   "group": ""
+   "default": "-1])"
   },
   {
    "name": "Final transform",
-   "default": "pi/2])",
-   "values": "Final transformation matrix eul2tform([0 pi pi/2]) (default) | 4-by-4 homogeneous transformation",
-   "group": ""
+   "default": "pi/2])"
   },
   {
    "name": "Time interval",
-   "default": "",
-   "values": "Start and end times for trajectory [2 3] | two-element vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Use custom time scaling",
-   "default": "off",
-   "values": "Enable custom time scaling off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Parameter source",
-   "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Time scaling time",
-   "default": "2:0.1:3",
-   "values": "Time scaling time points 2:0.1:3 (default) | scalar | p -element vector",
-   "group": ""
+   "default": "2:0.1:3"
   },
   {
    "name": "Time scaling values",
-   "default": "zeros(1,11)]",
-   "values": "Time scaling vector and first two derivatives [0:0.1:1; ones(1,11); zeros(1,11)] (default) | three-element vector | 3-by- m matrix",
-   "group": ""
+   "default": "zeros(1,11)]"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Slope",
-   "default": "1",
-   "values": "Slope of signal 1 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Start time",
-   "default": "0",
-   "values": "Time output begins 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial output",
-   "default": "0",
-   "values": "Initial value of output signal 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Interpret vector parameters as 1-D",
-   "default": "on",
-   "values": "Treat vectors as 1-D on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

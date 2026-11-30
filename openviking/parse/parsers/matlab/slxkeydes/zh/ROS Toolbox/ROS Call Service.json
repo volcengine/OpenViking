@@ -28,39 +28,27 @@
  "params": [
   {
    "name": "Source",
-   "default": "",
-   "values": "指定服务名称的来源 Select from ROS network | Specify your own",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Name",
-   "default": "",
-   "values": "服务名称 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "",
-   "values": "服务类型 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Connection timeout",
-   "default": "5",
-   "values": "服务服务器连接超时 5 (default) | positive numeric scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Keep persistent connection",
-   "default": "off",
-   "values": "保持与服务服务器的连接 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on",
-   "values": "启用错误代码输出端口 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

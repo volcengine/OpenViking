@@ -53,147 +53,99 @@
  "params": [
   {
    "name": "Tracker identifier",
-   "default": "0",
-   "values": "Unique tracker identifier 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Detection partition function",
-   "default": "partitionDetections",
-   "values": "Function to partition detections into detection cells partitionDetections (default) | function name",
-   "group": ""
+   "default": "partitionDetections"
   },
   {
    "name": "Assignment threshold",
-   "default": "25",
-   "values": "Threshold of selecting detections for component initialization 25 (default) | real positive scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "20",
-   "values": "Maximum number of sensors 20 (default) | positive integer",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Maximum number of tracks",
-   "default": "1000",
-   "values": "Maximum number of tracks 1000 (default) | positive integer",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Maximum number of components",
-   "default": "1000",
-   "values": "Maximum number of components 1000 (default) | positive integer",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Sensor configurations",
-   "default": "struct(’SensorIndex’,1,’IsValidTime’,true)",
-   "values": "Configurations of tracking sensors struct(’SensorIndex’,1,’IsValidTime’,true) (default) | structure | structure array",
-   "group": ""
+   "default": "struct(’SensorIndex’,1,’IsValidTime’,true)"
   },
   {
    "name": "Update sensor configurations with time",
-   "default": "off",
-   "values": "Update sensor configurations with time off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Track state parameters",
-   "default": "",
-   "values": "Parameters of track state reference frame structure | structure array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off",
-   "values": "Update track state parameters with time off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Type of simulation to run Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   },
   {
    "name": "Birth rate of new targets",
-   "default": "1e-3",
-   "values": "Birth rate of new targets in the density 1e-3 (default) | positive real scalar",
-   "group": ""
+   "default": "1e-3"
   },
   {
    "name": "Death rate of components",
-   "default": "1e-6",
-   "values": "Death rate of components in the density 1e-6 (default) | positive real scalar",
-   "group": ""
+   "default": "1e-6"
   },
   {
    "name": "Threshold for initializing tentative tracks",
-   "default": "0.5",
-   "values": "Threshold for initializing tentative track 0.5 (default) | positive real scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Threshold for track confirmation",
-   "default": "0.8",
-   "values": "Threshold for track confirmation 0.8 (default) | positive real scalar",
-   "group": ""
+   "default": "0.8"
   },
   {
    "name": "Threshold for track deletion",
-   "default": "1e-3",
-   "values": "Threshold for component deletion 1e-3 (default) | positive real scalar",
-   "group": ""
+   "default": "1e-3"
   },
   {
    "name": "Threshold for components merging",
-   "default": "25",
-   "values": "Threshold for components merging 25 (default) | positive real scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Thresholds for label management",
-   "default": "0.8]",
-   "values": "Thresholds for label management [1.1 1 0.8] (default) | 1-by-3 vector of positive values",
-   "group": ""
+   "default": "0.8]"
   },
   {
    "name": "Prediction time source",
-   "default": "Auto",
-   "values": "Source of prediction time Auto (default) | Input port",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off",
-   "values": "Enable output port for tentative tracks off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off",
-   "values": "Enable output port for all tracks off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable information output",
-   "default": "off",
-   "values": "Enable output port for analysis information off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto",
-   "values": "Source of output track bus name Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Source of output info bus name",
-   "default": "Auto",
-   "values": "Source of output information bus name Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   }
  ]
 }

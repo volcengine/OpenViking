@@ -58,45 +58,31 @@
  "params": [
   {
    "name": "Probability of false alarm",
-   "default": "0.1",
-   "values": "虚警概率 0.1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Output format",
-   "default": "result",
-   "values": "输出数据的格式 Detection result (default) | Detection index",
-   "group": ""
+   "default": "result"
   },
   {
    "name": "Output detection statistics and threshold",
-   "default": "0",
-   "values": "输出检测统计量和阈值 0 (default) | 1",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable known noise power input",
-   "default": "1",
-   "values": "启用已知噪声功率输入 1 (default) | 1",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output MLEs of unknown signal parameters",
-   "default": "0",
-   "values": "输出未知信号参数的最大似然估计 0 (default) | 1",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output estimated noise power",
-   "default": "0",
-   "values": "输出估计噪声功率 0 (default) | 1",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

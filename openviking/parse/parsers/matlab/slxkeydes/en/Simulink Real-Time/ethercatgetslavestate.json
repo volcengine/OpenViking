@@ -18,21 +18,15 @@
  "params": [
   {
    "name": "Network Device Index",
-   "default": "0",
-   "values": "EtherCAT network identifier 0 (default) | 0-11",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "SubDevice Name",
-   "default": "",
-   "values": "Name of EtherCAT subordinate device character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

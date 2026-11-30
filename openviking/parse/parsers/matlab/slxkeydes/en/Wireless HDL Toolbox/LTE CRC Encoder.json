@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "CRC Type",
-   "default": "CRC16",
-   "values": "Encode polynomial CRC16 (default) | CRC8 | CRC24A | CRC24B",
-   "group": ""
+   "default": "CRC16"
   },
   {
    "name": "CRC Mask",
-   "default": "0",
-   "values": "Mask applied to checksum 0 (default) | integer from 0 to 2 CRCLength – 1",
-   "group": ""
+   "default": "0"
   }
  ]
 }

@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Delay line size",
-   "default": "64",
-   "values": "延迟线大小 64 (default) | positive integer",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "初始条件 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Allow directfeedthrough",
-   "default": "off",
-   "values": "允许直接馈通 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show En_Out port for selectively enabling output",
-   "default": "off",
-   "values": "显示 En_Out 端口以选择性启用输出 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Hold previous value when the output is disabled",
-   "default": "off",
-   "values": "输出禁用时保持上一值 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

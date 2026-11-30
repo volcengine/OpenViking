@@ -48,63 +48,43 @@
  "params": [
   {
    "name": "Running standard deviation",
-   "default": "off",
-   "values": "跟踪运行标准差 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Find the standard deviation value over",
-   "default": "input",
-   "values": "沿其计算标准差的维度 Entire input (default) | Each row | Each column | Specified dimension",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "自定义维度 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off",
-   "values": "计算特定区域内的标准差 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ROI type",
-   "default": "Rectangles",
-   "values": "ROI 类型 Rectangles (default) | Lines | Label matrix | Binary mask",
-   "group": ""
+   "default": "Rectangles"
   },
   {
    "name": "ROI portion to process",
-   "default": "ROI",
-   "values": "计算标准差的 ROI 部分 Entire ROI (default) | ROI perimeter",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output",
-   "default": "ROI",
-   "values": "计算单个 ROI 或整个 ROI 的标准差 Individual statistics for each ROI (default) | Single statistic for all ROIs",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off",
-   "values": "启用 Flag 端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

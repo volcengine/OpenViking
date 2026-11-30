@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "FunctionInhibition",
-   "values": "Name of client port AUTOSAR component uses to call FiM service interface FunctionInhibition FunctionInhibition (default) | character vector",
-   "group": ""
+   "default": "FunctionInhibition"
   },
   {
    "name": "Operation",
-   "default": "GetFunctionPermission",
-   "values": "Specify operation defined in FiM service interface FunctionInhibition GetFunctionPermission (default)",
-   "group": ""
+   "default": "GetFunctionPermission"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

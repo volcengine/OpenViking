@@ -46,105 +46,71 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1",
-   "values": "Unique sensor identifier 1 (default) | positive integer",
-   "group": "Mounting"
+   "default": "1"
   },
   {
    "name": "Parent name",
-   "default": "Origin",
-   "values": "Name of parent vehicle Scene Origin (default) | vehicle name",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Mounting location",
-   "default": "Origin",
-   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Specify offset",
-   "default": "off",
-   "values": "Specify offset from mounting location off (default) | on",
-   "group": "Mounting"
+   "default": "off"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "Translation offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]",
-   "values": "Rotational offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar",
-   "group": "Mounting"
+   "default": "-1"
   },
   {
    "name": "Detection range (m)",
-   "default": "120",
-   "values": "Maximum distance measured by lidar sensor 120 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "120"
   },
   {
    "name": "Range resolution (m)",
-   "default": "0.002",
-   "values": "Resolution of lidar sensor range 0.002 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "0.002"
   },
   {
    "name": "Vertical field of view (deg)",
-   "default": "40",
-   "values": "Vertical field of view 40 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "40"
   },
   {
    "name": "Vertical resolution (deg)",
-   "default": "1.25",
-   "values": "Vertical angular resolution 1.25 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "1.25"
   },
   {
    "name": "Horizontal field of view (deg)",
-   "default": "360",
-   "values": "Horizontal field of view 360 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "360"
   },
   {
    "name": "Horizontal resolution (deg)",
-   "default": "0.16",
-   "values": "Horizontal angular (azimuth) resolution 0.16 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "0.16"
   },
   {
    "name": "Distance outport",
-   "default": "off",
-   "values": "Output distance to measured object points off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Reflectivity outport",
-   "default": "off",
-   "values": "Output reflectivity of surface materials off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Output semantic segmentation",
-   "default": "off",
-   "values": "Output semantic segmentation map of label IDs off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off",
-   "values": "Output location and orientation of sensor off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   }
  ]
 }

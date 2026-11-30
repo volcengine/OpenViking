@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Delta Sigma Modulator order",
-   "default": "order",
-   "values": "Order of the Delta Sigma Modulator 3rd order (default) | 1st order | 2nd order | 4th order",
-   "group": ""
+   "default": "order"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "Enable increased buffer size off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "1",
-   "values": "Number of samples of the input buffering available during simulation 1 (default) | positive integer scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

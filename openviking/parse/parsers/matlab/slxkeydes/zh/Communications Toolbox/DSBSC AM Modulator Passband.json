@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "300",
-   "values": "载波频率，以 Hz 为单位 300 (default) | positive scalar",
-   "group": ""
+   "default": "300"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0",
-   "values": "初始相位偏移，以弧度为单位 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

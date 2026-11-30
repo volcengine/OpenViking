@@ -18,21 +18,15 @@
  "params": [
   {
    "name": "File name",
-   "default": "’Untitled.bin’",
-   "values": "Name of the file ’Untitled.bin’ (default) | character vector",
-   "group": ""
+   "default": "’Untitled.bin’"
   },
   {
    "name": "File header",
-   "default": "struct([])",
-   "values": "Size of the header struct([]) (default) | structure",
-   "group": ""
+   "default": "struct([])"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

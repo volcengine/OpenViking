@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Pilot gain",
-   "default": "1",
-   "values": "飞行员增益 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Pilot time delay(s)",
-   "default": "0.1",
-   "values": "飞行员时间延迟 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Pilot lead constant",
-   "default": "5",
-   "values": "飞行员超前常数 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   }
  ]
 }

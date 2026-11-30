@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Noise power",
-   "default": "[0.1]",
-   "values": "Height of PSD of white noise [0.1] (default) | scalar | vector | matrix | N-D array",
-   "group": ""
+   "default": "[0.1]"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Correlation time of noise 0.1 (default) | scalar | vector",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Seed",
-   "default": "[23341]",
-   "values": "Starting seed [23341] (default) | scalar | vector | matrix | N-D array",
-   "group": ""
+   "default": "[23341]"
   },
   {
    "name": "Interpret vector parameters as 1-D",
-   "default": "on",
-   "values": "Treat vector parameters as 1-D on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

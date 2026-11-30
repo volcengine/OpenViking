@@ -40,141 +40,95 @@
  "params": [
   {
    "name": "Specification",
-   "default": "values",
-   "values": "Choose how to enter breakpoint data Explicit values (default) | Even spacing | Breakpoint object",
-   "group": "Main"
+   "default": "values"
   },
   {
    "name": "Source",
-   "default": "Dialog",
-   "values": "Specify source of breakpoint data Dialog (default) | Input port",
-   "group": "Main"
+   "default": "Dialog"
   },
   {
    "name": "Value",
-   "default": "[10:10:110]",
-   "values": "Breakpoint data values [10:10:110] (default) | vector of strictly monotonically increasing values containing two or more elements",
-   "group": "Main"
+   "default": "[10:10:110]"
   },
   {
    "name": "First point",
-   "default": "10",
-   "values": "First point in evenly spaced breakpoint data 10 (default) | real-valued scalar",
-   "group": "Main"
+   "default": "10"
   },
   {
    "name": "Spacing",
-   "default": "10",
-   "values": "Spacing between evenly spaced breakpoints 10 (default) | real-valued, positive scalar",
-   "group": "Main"
+   "default": "10"
   },
   {
    "name": "Number of points",
-   "default": "11",
-   "values": "Number of evenly spaced points 11 (default) | real-valued, positive scalar",
-   "group": "Main"
+   "default": "11"
   },
   {
    "name": "Name",
-   "default": "",
-   "values": "Name of a Simulink.Breakpoint object no default | Simulink.Breakpoint object",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Output selection",
-   "default": "fraction",
-   "values": "Specify the signals the block outputs Index and fraction (default) | Index and fraction as bus | Index only",
-   "group": "Main"
+   "default": "fraction"
   },
   {
    "name": "Index search method",
-   "default": "search",
-   "values": "Method for searching breakpoint data Binary search (default) | Linear search | Evenly spaced points",
-   "group": "Main"
+   "default": "search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "off",
-   "values": "Start search using the index found at the previous time step off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Extrapolation method",
-   "default": "Clip",
-   "values": "Method for handling out-of-range input values Clip (default) | Linear",
-   "group": "Main"
+   "default": "Clip"
   },
   {
    "name": "Use last breakpoint for input at or above upper limit",
-   "default": "off",
-   "values": "Method of handling inputs at or above upper limit off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Assume input is within range",
-   "default": "off",
-   "values": "Option to check for out-of-range input values off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Diagnostic for out-of-range input",
-   "default": "None",
-   "values": "Block action when input is out of range None (default) | Warning | Error",
-   "group": "Main"
+   "default": "None"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "Breakpoint",
-   "default": "input",
-   "values": "Breakpoint data type Inherit: Same as input (default) | Inherit: Inherit from ’Breakpoint data’ | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Index",
-   "default": "uint32",
-   "values": "Index data type uint32 (default) | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) |",
-   "group": "Data Types"
+   "default": "uint32"
   },
   {
    "name": "Fraction",
-   "default": "rule",
-   "values": "Fraction data type Inherit: Inherit via internal rule (default) | double | single | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "auto",
-   "values": "Output data type Inherit: auto (default) | bus:",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Breakpoint Minimum",
-   "default": "[]",
-   "values": "Minimum value breakpoint data can have [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Breakpoint Maximum",
-   "default": "[]",
-   "values": "Maximum value breakpoint data can have [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   }
  ]
 }

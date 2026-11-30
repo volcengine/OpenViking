@@ -38,57 +38,39 @@
  "params": [
   {
    "name": "Define outputs for Simulink block",
-   "default": "ID",
-   "values": "Type of cluster data output Index and ID (default) | Cluster ID | Index",
-   "group": ""
+   "default": "ID"
   },
   {
    "name": "Source of cluster threshold epsilon",
-   "default": "Property",
-   "values": "Epsilon source Property (default) | Auto",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Cluster threshold epsilon",
-   "default": "10.0",
-   "values": "Cluster neighborhood size 10.0 (default) | positive scalar | positive real-valued 1-by- P row vector",
-   "group": ""
+   "default": "10.0"
   },
   {
    "name": "Minimum number of points in a cluster",
-   "default": "3",
-   "values": "Minimum number of points required for cluster 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Maximum number of points for ’Auto’ epsilon",
-   "default": "10",
-   "values": "Maximum number of points required for cluster 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Length of cluster threshold epsilon history",
-   "default": "10",
-   "values": "Length of cluster threshold epsilon history 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Enable disambiguation of dimensions",
-   "default": "off",
-   "values": "Turn on disambiguation off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Indices of ambiguous dimensions",
-   "default": "1",
-   "values": "Indices of ambiguous dimensions 1 (default) | positive integer | 1-by-2 vector of positive integers",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

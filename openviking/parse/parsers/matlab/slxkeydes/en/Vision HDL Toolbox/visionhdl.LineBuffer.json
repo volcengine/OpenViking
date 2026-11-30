@@ -38,27 +38,19 @@
  "params": [
   {
    "name": "Neighborhood size",
-   "default": "3]",
-   "values": "Size of output neighborhood [3 3] (default) | 2-element row vector of integer dimensions",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Padding method",
-   "default": "Symmetric",
-   "values": "Method for padding the boundary of input image Symmetric (default) | Constant | Replicate | Reflection | None",
-   "group": ""
+   "default": "Symmetric"
   },
   {
    "name": "Padding value",
-   "default": "0",
-   "values": "Value used to pad boundary of input image 0 (default) | integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Line buffer size",
-   "default": "2048",
-   "values": "Size of line memory buffer 2048 (default) | positive integer",
-   "group": ""
+   "default": "2048"
   }
  ]
 }

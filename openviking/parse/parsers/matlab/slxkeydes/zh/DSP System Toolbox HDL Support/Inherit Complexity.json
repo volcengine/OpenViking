@@ -29,51 +29,35 @@
  "params": [
   {
    "name": "Number of input signals",
-   "default": "1",
-   "values": "输入数目 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Select",
-   "default": "Rows",
-   "values": "选择维度 Rows (default) | Columns",
-   "group": ""
+   "default": "Rows"
   },
   {
    "name": "Selector mode",
-   "default": "Variable",
-   "values": "索引模式 Variable (default) | Fixed",
-   "group": ""
+   "default": "Variable"
   },
   {
    "name": "Elements",
-   "default": "3]",
-   "values": "所选元素 [1 3] (default) | scalar | vector",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Index mode",
-   "default": "Zero-based",
-   "values": "索引模式 Zero-based (default) | One-based",
-   "group": ""
+   "default": "Zero-based"
   },
   {
    "name": "Invalid index",
-   "default": "Index",
-   "values": "错误处理 Clip Index (default) | Clip and Warn | Generate Error",
-   "group": ""
+   "default": "Index"
   },
   {
    "name": "Fill empty spaces in outputs (for logical indexing)",
-   "default": "on",
-   "values": "填充输出中的空位 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Fill values",
-   "default": "0",
-   "values": "Fill values 0 (default) | scalar value | integer",
-   "group": ""
+   "default": "0"
   }
  ]
 }

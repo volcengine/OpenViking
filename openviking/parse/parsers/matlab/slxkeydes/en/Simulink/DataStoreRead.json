@@ -23,81 +23,55 @@
  "params": [
   {
    "name": "Data store name",
-   "default": "A",
-   "values": "Name of data store from which block reads A (default) | name of data store",
-   "group": "Parameters"
+   "default": "A"
   },
   {
    "name": "Data store memory block",
-   "default": "",
-   "values": "Data Store Memory block name Read-only: block path",
-   "group": "Parameters"
+   "default": ""
   },
   {
    "name": "Corresponding Data Store Write blocks",
-   "default": "",
-   "values": "List of corresponding Data Store Write blocks Read-only: block path",
-   "group": "Parameters"
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | scalar | vector",
-   "group": "Parameters"
+   "default": "-1"
   },
   {
    "name": "Elements in the array (Signals in the bus)",
-   "default": "",
-   "values": "Elements in associated data store character vector",
-   "group": "Element Selection"
+   "default": ""
   },
   {
    "name": "Specify element(s) to select",
-   "default": "",
-   "values": "MATLAB expression that defines element to select character vector",
-   "group": "Element Selection"
+   "default": ""
   },
   {
    "name": "Selected element(s)",
-   "default": "",
-   "values": "List of selected elements character vector",
-   "group": "Element Selection"
+   "default": ""
   },
   {
    "name": "Enable indexing",
-   "default": "off",
-   "values": "Enable indexing to specify subelements of data store element to read off (default) | on",
-   "group": "Element Selection"
+   "default": "off"
   },
   {
    "name": "Number of dimensions",
-   "default": "1",
-   "values": "Number of dimensions of data store element 1 (default) | positive integer",
-   "group": "Element Selection"
+   "default": "1"
   },
   {
    "name": "Index mode",
-   "default": "One-based",
-   "values": "Index mode One-based (default) | Zero-based",
-   "group": "Element Selection"
+   "default": "One-based"
   },
   {
    "name": "Index Option",
-   "default": "(dialog)",
-   "values": "Index method for subelements Index vector (dialog) (default) | Select all | Index vector (port) | Starting index (dialog) | Starting index (port)",
-   "group": "Element Selection"
+   "default": "(dialog)"
   },
   {
    "name": "Index",
-   "default": "1",
-   "values": "Indices or starting index of subelements 1 (default) | integer | vector of integers",
-   "group": "Element Selection"
+   "default": "1"
   },
   {
    "name": "Output Size",
-   "default": "1",
-   "values": "Size of range of subelements to read 1 (default) | integer",
-   "group": "Element Selection"
+   "default": "1"
   }
  ]
 }

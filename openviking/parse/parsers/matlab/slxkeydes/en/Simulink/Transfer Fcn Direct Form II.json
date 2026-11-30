@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Numerator coefficients",
-   "default": "0.2]",
-   "values": "Numerator coefficients [0.2 0.3 0.2] (default) | vector",
-   "group": ""
+   "default": "0.2]"
   },
   {
    "name": "Denominator coefficients excluding lead",
-   "default": "0.6]",
-   "values": "Denominator coefficient [-0.9 0.6] (default) | vector",
-   "group": ""
+   "default": "0.6]"
   },
   {
    "name": "Initial condition",
-   "default": "0.0",
-   "values": "Initial condition 0.0 (default) | scalar",
-   "group": ""
+   "default": "0.0"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

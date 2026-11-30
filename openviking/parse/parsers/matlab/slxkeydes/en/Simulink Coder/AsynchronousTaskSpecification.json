@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Task priority",
-   "default": "10",
-   "values": "Priority of asynchronous task that calls function-call subsystem 10 (default)",
-   "group": ""
+   "default": "10"
   }
  ]
 }

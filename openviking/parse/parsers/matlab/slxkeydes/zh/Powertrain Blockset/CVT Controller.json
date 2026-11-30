@@ -43,39 +43,27 @@
  "params": [
   {
    "name": "Maximum variator primary pulley radius, rp_max",
-   "default": ".08",
-   "values": "半径 .08 (default) | scalar",
-   "group": ""
+   "default": ".08"
   },
   {
    "name": "Maximum variator secondary pulley radius, rs_max",
-   "default": ".07",
-   "values": "半径 .07 (default) | scalar",
-   "group": ""
+   "default": ".07"
   },
   {
    "name": "Minimum variator primary pulley radius, rp_min",
-   "default": ".03",
-   "values": "半径 .03 (default) | scalar",
-   "group": ""
+   "default": ".03"
   },
   {
    "name": "Minimum variator secondary pulley radius, rs_min",
-   "default": ".03",
-   "values": "半径 .03 (default) | scalar",
-   "group": ""
+   "default": ".03"
   },
   {
    "name": "Gap distance between variator pulleys, rgap",
-   "default": ".025",
-   "values": "指定冠状齿轮连接 .025 (default) | scalar",
-   "group": ""
+   "default": ".025"
   },
   {
    "name": "Variator wedge angle, thetawedge",
-   "default": "11",
-   "values": "指定冠状齿轮连接 11 (default) | scalar",
-   "group": ""
+   "default": "11"
   }
  ]
 }

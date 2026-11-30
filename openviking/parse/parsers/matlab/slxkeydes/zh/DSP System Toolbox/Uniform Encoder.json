@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Peak",
-   "default": "1",
-   "values": "要编码的最大输入幅度 1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Bits",
-   "default": "8",
-   "values": "位数 8 (default) | integer in the range [ 2, 32 ]",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Output type",
-   "default": "integer",
-   "values": "模块输出的数据类型 Unsigned integer (default) | Signed integer",
-   "group": ""
+   "default": "integer"
   }
  ]
 }

@@ -58,33 +58,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Theta",
-   "default": "on",
-   "values": "相对温度比 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Square root of theta",
-   "default": "on",
-   "values": "相对温度比的平方根 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Delta",
-   "default": "on",
-   "values": "相对压力比 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sigma",
-   "default": "on",
-   "values": "相对密度比 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

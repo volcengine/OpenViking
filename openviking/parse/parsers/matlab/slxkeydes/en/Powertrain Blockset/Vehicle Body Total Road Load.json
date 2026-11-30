@@ -54,51 +54,35 @@
  "params": [
   {
    "name": "Input Mode",
-   "default": "Kinematic",
-   "values": "Specify input mode Kinematic (default) | Force | Power",
-   "group": ""
+   "default": "Kinematic"
   },
   {
    "name": "Mass",
-   "default": "1200",
-   "values": "Vehicle body mass 1200 (default) | scalar",
-   "group": ""
+   "default": "1200"
   },
   {
    "name": "Rolling resistance coefficient, a",
-   "default": "196",
-   "values": "Rolling 196 (default) | scalar",
-   "group": ""
+   "default": "196"
   },
   {
    "name": "Rolling and driveline resistance coefficient, b",
-   "default": "2.232",
-   "values": "Rolling and driveline 2.232 (default) | scalar",
-   "group": ""
+   "default": "2.232"
   },
   {
    "name": "Aerodynamic drag coefficient, c",
-   "default": "0.389",
-   "values": "Drag 0.389 (default) | scalar",
-   "group": ""
+   "default": "0.389"
   },
   {
    "name": "Gravitational acceleration, g",
-   "default": "9.81",
-   "values": "Gravity 9.81 (default) | scalar",
-   "group": ""
+   "default": "9.81"
   },
   {
    "name": "Initial position, x_o",
-   "default": "0",
-   "values": "Position 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial velocity, xdot_o",
-   "default": "0",
-   "values": "Velocity 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

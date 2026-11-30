@@ -53,75 +53,51 @@
  "params": [
   {
    "name": "Shape",
-   "default": "Rectangles",
-   "values": "要绘制的形状 Rectangles (default) | Lines | Polygons | Circles",
-   "group": ""
+   "default": "Rectangles"
   },
   {
    "name": "Fill shapes",
-   "default": "off",
-   "values": "用颜色填充形状 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Line width",
-   "default": "1",
-   "values": "形状的线宽 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Fill color source",
-   "default": "dialog",
-   "values": "用于指定填充色的输入源 Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Fill color",
-   "default": "Black",
-   "values": "用于填充形状的颜色 Black (default) | White | User-specified value",
-   "group": ""
+   "default": "Black"
   },
   {
    "name": "Border color source",
-   "default": "dialog",
-   "values": "用于指定边框颜色的输入源 Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Border color",
-   "default": "Black",
-   "values": "形状的轮廓颜色 Black (default) | White | User-specified value",
-   "group": ""
+   "default": "Black"
   },
   {
    "name": "Color value(s)",
-   "default": "",
-   "values": "用于绘制边框或填充形状的颜色值 scalar | 3-element vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Opacity factor (between 0 and 1)",
-   "default": "",
-   "values": "颜色的不透明度 value in the range [0,1] | R -element vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Use antialiasing",
-   "default": "",
-   "values": "平滑算法 off | on",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Draw shapes in",
-   "default": "image",
-   "values": "绘制形状的区域 Entire image (default) | Specify region of interest via port",
-   "group": ""
+   "default": "image"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "图像信号的输入端口数 One multidimensional signal (default) | Separate color signals",
-   "group": ""
+   "default": "signal"
   }
  ]
 }

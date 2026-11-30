@@ -12,159 +12,107 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "1e9",
-   "values": "Carrier frequency 1e9 (default) | scalar",
-   "group": ""
+   "default": "1e9"
   },
   {
    "name": "Local oscillator frequency (Hz)",
-   "default": "0.9e9",
-   "values": "Local oscillator (LO) frequency 0.9e9 (default) | scalar",
-   "group": ""
+   "default": "0.9e9"
   },
   {
    "name": "Reference input power (dBm)",
-   "default": "-10",
-   "values": "Reference input power -10 (default) | scalar",
-   "group": ""
+   "default": "-10"
   },
   {
    "name": "Nominal output power (dbm)",
-   "default": "-20",
-   "values": "Nominal LO power -20 (default) | scalar",
-   "group": ""
+   "default": "-20"
   },
   {
    "name": "Use data file",
-   "default": "off",
-   "values": "Specify data file to use off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Data file",
-   "default": "samplespur1.s2d",
-   "values": "Data file samplespur1.s2d (default)",
-   "group": ""
+   "default": "samplespur1.s2d"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50",
-   "values": "Input impedance of mixer 50 (default) | real scalar | vector of positive real scalars",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50",
-   "values": "Output impedance of mixer 50 (default) | real scalar | vector of positive real scalars",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground RF negative circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "IMT table",
-   "default": "99]",
-   "values": "IMT spur visualization [99 99 99; 99 0 99; 99 99 99] (default) | square matrix",
-   "group": ""
+   "default": "99]"
   },
   {
    "name": "Output signal power (dBm)",
-   "default": "0",
-   "values": "Signal power of desired output tone 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Mixer type",
-   "default": "Upconverter",
-   "values": "Mixer type Upconverter (default) | Downconverter",
-   "group": ""
+   "default": "Upconverter"
   },
   {
    "name": "Plot",
-   "default": "",
-   "values": "Visualize IMT table values using specified signal power and mixer type button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate noise",
-   "default": "on",
-   "values": "Simulate device or phase noise on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Noise type",
-   "default": "figure",
-   "values": "Noise type Noise figure (default) | Spot noise data",
-   "group": ""
+   "default": "figure"
   },
   {
    "name": "Noise distribution",
-   "default": "White",
-   "values": "Noise distribution White (default) | Piece-wise linear | Colored",
-   "group": ""
+   "default": "White"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0",
-   "values": "Noise figure 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Frequencies (Hz)",
-   "default": "0",
-   "values": "Frequency data 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Minimum noise figure (dB)",
-   "default": "0",
-   "values": "Minimum noise figure 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Optimal reflection coefficient",
-   "default": "0",
-   "values": "Optimal reflection coefficient 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Equivalent normalized noise resistance",
-   "default": "0",
-   "values": "Equivalent normalized noise resistance 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Add LO phase noise",
-   "default": "off",
-   "values": "Add phase noise off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "1",
-   "values": "Phase noise frequency offset 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-Inf",
-   "values": "Phase noise level -Inf (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "-Inf"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on",
-   "values": "Automatically estimate impulse response duration on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Impulse response duration",
-   "default": "s",
-   "values": "Impulse response duration 1e-10 s (default) | scalar",
-   "group": ""
+   "default": "s"
   }
  ]
 }

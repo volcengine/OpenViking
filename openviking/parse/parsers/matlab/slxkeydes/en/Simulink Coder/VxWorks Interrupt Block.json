@@ -23,51 +23,35 @@
  "params": [
   {
    "name": "VME interrupt number(s)",
-   "default": "2]",
-   "values": "VME interrupt numbers for the interrupts to be installed [1 2] (default) | integer array",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "VME interrupt vector offset(s)",
-   "default": "193]",
-   "values": "Interrupt vector offset numbers corresponding to the VME interrupt numbers [192 193] (default) | integer array",
-   "group": ""
+   "default": "193]"
   },
   {
    "name": "Simulink task priority(s)",
-   "default": "11]",
-   "values": "Priority of downstream blocks [10 11] (default) | integer array",
-   "group": ""
+   "default": "11]"
   },
   {
    "name": "Preemption flag(s); preemptable-1; non-preemptable-0",
-   "default": "1]",
-   "values": "Selects preemption [0 1] (default) | integer array",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Manage own timer",
-   "default": "on",
-   "values": "Select timer manager on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Timer resolution (seconds)",
-   "default": "1/60",
-   "values": "Resolution of ISR timer 1/60 (default)",
-   "group": ""
+   "default": "1/60"
   },
   {
    "name": "Timer size",
-   "default": "32bits",
-   "values": "Number of bits to store the clock tick 32bits (default) | 16bits | 8bits | auto",
-   "group": ""
+   "default": "32bits"
   },
   {
    "name": "Enable simulation input",
-   "default": "on",
-   "values": "Select add simulation input port on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

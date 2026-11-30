@@ -168,345 +168,231 @@
  "params": [
   {
    "name": "Accelerator override",
-   "default": "off",
-   "values": "Override acceleration command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Accelerator hold",
-   "default": "off",
-   "values": "Hold acceleration command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Accelerator disable",
-   "default": "off",
-   "values": "Disable acceleration command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Decelerator override",
-   "default": "off",
-   "values": "Override deceleration command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Decelerator hold",
-   "default": "off",
-   "values": "Hold deceleration command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Decelerator disable",
-   "default": "off",
-   "values": "Disable deceleration command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Steering override",
-   "default": "off",
-   "values": "Override steering command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Steering hold",
-   "default": "off",
-   "values": "Hold steering command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Steering disable",
-   "default": "off",
-   "values": "Disable steering command off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Longitudinal control type, cntrlType",
-   "default": "PI",
-   "values": "Longitudinal control PI (default) | Scheduled PI | Predictive",
-   "group": "Configuration"
+   "default": "PI"
   },
   {
    "name": "Lateral control type, controlTypeLat",
-   "default": "Predictive",
-   "values": "Controller Predictive (default) | Stanley",
-   "group": "Configuration"
+   "default": "Predictive"
   },
   {
    "name": "Shift type, shftType",
-   "default": "None",
-   "values": "Shift type None (default) | Reverse, Neutral, Drive | Scheduled | External",
-   "group": "Configuration"
+   "default": "None"
   },
   {
    "name": "Longitudinal velocity units, velUnits",
-   "default": "m/s",
-   "values": "Velocity units m/s (default)",
-   "group": "Configuration"
+   "default": "m/s"
   },
   {
    "name": "Angular units, angUnits",
-   "default": "rad",
-   "values": "Yaw, steering, and pose angle units rad (default) | deg",
-   "group": "Configuration"
+   "default": "rad"
   },
   {
    "name": "Output gear signal",
-   "default": "off",
-   "values": "Create GearCmd output port off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Output handwheel angle",
-   "default": "off",
-   "values": "Steering port units in rad off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Proportional gain, Kp",
-   "default": "10",
-   "values": "Gain 10 (default) | scalar",
-   "group": "Reference Control"
+   "default": "10"
   },
   {
    "name": "Integral gain, Ki",
-   "default": "5",
-   "values": "Gain 5 (default) | scalar",
-   "group": "Reference Control"
+   "default": "5"
   },
   {
    "name": "Velocity feed-forward, Kff",
-   "default": ".1",
-   "values": "Gain .1 (default) | scalar",
-   "group": "Reference Control"
+   "default": ".1"
   },
   {
    "name": "Grade angle feed-forward, Kg",
-   "default": "0",
-   "values": "Gain 0 (default) | scalar",
-   "group": "Reference Control"
+   "default": "0"
   },
   {
    "name": "Velocity gain breakpoints, VehVelVec",
-   "default": "100]",
-   "values": "Breakpoints [0 100] (default) | vector",
-   "group": "Reference Control"
+   "default": "100]"
   },
   {
    "name": "Velocity feed-forward gain values, KffVec",
-   "default": "[.1.1]",
-   "values": "Gain [.1.1] (default) | vector",
-   "group": "Reference Control"
+   "default": "[.1.1]"
   },
   {
    "name": "Proportional gain values, KpVec",
-   "default": "10]",
-   "values": "Gain [10 10] (default) | vector",
-   "group": "Reference Control"
+   "default": "10]"
   },
   {
    "name": "Integral gain values, KiVec",
-   "default": "5]",
-   "values": "Gain [5 5] (default) | vector",
-   "group": "Reference Control"
+   "default": "5]"
   },
   {
    "name": "Grade angle feed-forward values, KgVec",
-   "default": "0]",
-   "values": "Grade gain [0 0] (default) | vector",
-   "group": "Reference Control"
+   "default": "0]"
   },
   {
    "name": "Nominal speed, vnom",
-   "default": "5",
-   "values": "Nominal vehicle speed 5 (default) | scalar",
-   "group": "Reference Control"
+   "default": "5"
   },
   {
    "name": "Anti-windup, Kaw",
-   "default": "1",
-   "values": "Gain 1 (default) | scalar",
-   "group": "Reference Control"
+   "default": "1"
   },
   {
    "name": "Error filter time constant, tauerr",
-   "default": ".01",
-   "values": "Filter .01 (default) | scalar",
-   "group": "Reference Control"
+   "default": ".01"
   },
   {
    "name": "Driver response time, tau",
-   "default": "0.1",
-   "values": "Response time 0.1 (default) | scalar",
-   "group": "Reference Control"
+   "default": "0.1"
   },
   {
    "name": "Preview distance, L",
-   "default": "3",
-   "values": "Distance 3 (default) | scalar",
-   "group": "Reference Control"
+   "default": "3"
   },
   {
    "name": "Effective vehicle total tractive force, Kpt",
-   "default": "3000",
-   "values": "Tractive force 3000 (default) | scalar",
-   "group": "Reference Control"
+   "default": "3000"
   },
   {
    "name": "Rolling resistance coefficient, aR",
-   "default": "200",
-   "values": "Resistance 200 (default) | scalar",
-   "group": "Reference Control"
+   "default": "200"
   },
   {
    "name": "Rolling and driveline resistance coefficient, bR",
-   "default": "2.5",
-   "values": "Resistance 2.5 (default) | scalar",
-   "group": "Reference Control"
+   "default": "2.5"
   },
   {
    "name": "Aerodynamic drag coefficient, cR",
-   "default": ".5",
-   "values": "Drag .5 (default) | scalar",
-   "group": "Reference Control"
+   "default": ".5"
   },
   {
    "name": "Gravitational constant, g",
-   "default": "9.81",
-   "values": "Gravitational constant 9.81 (default) | scalar",
-   "group": "Reference Control"
+   "default": "9.81"
   },
   {
    "name": "Vector input for poses",
-   "default": "off",
-   "values": "Select to create RefPose and CurrPose input ports off (default) | on",
-   "group": "Reference Control"
+   "default": "off"
   },
   {
    "name": "Include dynamics",
-   "default": "off",
-   "values": "Select to include dynamics off (default) | on",
-   "group": "Reference Control"
+   "default": "off"
   },
   {
    "name": "Position gain of forward motion, PositionGainF",
-   "default": "2.5",
-   "values": "Position gain of vehicle in forward motion 2.5 (default) | positive real scalar",
-   "group": "Reference Control"
+   "default": "2.5"
   },
   {
    "name": "Position gain of reverse motion, PositionGainR",
-   "default": "2.5",
-   "values": "Position gain of vehicle in reverse motion 2.5 (default) | positive real scalar",
-   "group": "Reference Control"
+   "default": "2.5"
   },
   {
    "name": "Yaw rate feedback gain, YawRateGain",
-   "default": ".2",
-   "values": "Yaw rate feedback gain .2 (default) | nonnegative real scalar",
-   "group": "Reference Control"
+   "default": ".2"
   },
   {
    "name": "Steering angle feedback gain, DelayGain",
-   "default": ".2",
-   "values": "Steering angle feedback gain .2 (default) | nonnegative real scalar",
-   "group": "Reference Control"
+   "default": ".2"
   },
   {
    "name": "Forward location of tire, a",
-   "default": "1.41",
-   "values": "Along vehicle longitudinal axis 1.41 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "1.41"
   },
   {
    "name": "Rearward location of tire, b",
-   "default": "1.41",
-   "values": "Along vehicle longitudinal axis 1.41 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "1.41"
   },
   {
    "name": "Vehicle mass, m",
-   "default": "2016",
-   "values": "Mass 2016 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "2016"
   },
   {
    "name": "Front tire cornering coefficient, Cy_f",
-   "default": "25266",
-   "values": "Coefficient 25266 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "25266"
   },
   {
    "name": "Rear tire cornering coefficient, Cy_r",
-   "default": "70933",
-   "values": "Coefficient 70933 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "70933"
   },
   {
    "name": "Vehicle rotational inertia, I",
-   "default": "4013",
-   "values": "Inertia about yaw axis 4013 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "4013"
   },
   {
    "name": "Nominal steering ratio, Ksteer",
-   "default": "18",
-   "values": "Steering ratio 18 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "18"
   },
   {
    "name": "Tire wheel angle limit, theta",
-   "default": "45*pi/180",
-   "values": "Angle limit 45*pi/180 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "45*pi/180"
   },
   {
    "name": "Initial gear, GearInit",
-   "default": "0",
-   "values": "Initial gear 0 (default) | scalar",
-   "group": "Shift"
+   "default": "0"
   },
   {
    "name": "Time required to shift, tShift",
-   "default": ".1",
-   "values": "Time .1 (default) | scalar",
-   "group": "Shift"
+   "default": ".1"
   },
   {
    "name": "Up and down shift accelerator pedal positions, pdlVec",
-   "default": "0.9]",
-   "values": "Pedal position breakpoints [0.1 0.4 0.5 0.9] (default) | [1-by-m] vector",
-   "group": "Shift"
+   "default": "0.9]"
   },
   {
    "name": "Upshift velocity data table, upShftTbl",
-   "default": "",
-   "values": "Table [m-by-n] array",
-   "group": "Shift"
+   "default": ""
   },
   {
    "name": "Downshift velocity data table, dwnShftTbl",
-   "default": "",
-   "values": "Table [m-by-n] array",
-   "group": "Shift"
+   "default": ""
   },
   {
    "name": "Time required to shift, tClutch",
-   "default": ".5",
-   "values": "Time .5 (default) | scalar",
-   "group": "Shift"
+   "default": ".5"
   },
   {
    "name": "Time required to engage reverse from neutral, tRev",
-   "default": ".5",
-   "values": "Time .5 (default) | scalar",
-   "group": "Shift"
+   "default": ".5"
   },
   {
    "name": "Time required to engage park from neutral, tPark",
-   "default": "120",
-   "values": "Time 120 (default) | scalar",
-   "group": "Shift"
+   "default": "120"
   }
  ]
 }

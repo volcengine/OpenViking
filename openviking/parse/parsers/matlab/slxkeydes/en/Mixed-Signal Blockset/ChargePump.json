@@ -28,87 +28,59 @@
  "params": [
   {
    "name": "Output current (A)",
-   "default": "1e-3",
-   "values": "Design output current 1e-3 (default) | positive real scalar",
-   "group": "Configuration"
+   "default": "1e-3"
   },
   {
    "name": "Input threshold (V)",
-   "default": "0.5",
-   "values": "Logic switching threshold at input ports 0.5 (default) | real scalar",
-   "group": "Configuration"
+   "default": "0.5"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "Enable increased buffer size off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "10",
-   "values": "Number of samples of the input buffering available during simulation 10 (default) | positive integer scalar",
-   "group": "Configuration"
+   "default": "10"
   },
   {
    "name": "Enable current impairments",
-   "default": "on",
-   "values": "Add current impairments to simulation on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Current imbalance (A)",
-   "default": "1e-7",
-   "values": "Difference between full scale positive and negative current 1e-7 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "1e-7"
   },
   {
    "name": "Leakage current (A)",
-   "default": "1e-8",
-   "values": "Output current without any input 1e-8 (default) | nonnegative real scalar",
-   "group": "Impairments"
+   "default": "1e-8"
   },
   {
    "name": "Enable timing impairments",
-   "default": "on",
-   "values": "Add timing impairments to simulation on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Output step size calculation",
-   "default": "Default",
-   "values": "Determine how output step size is calculated Default (default) | Advanced",
-   "group": "Impairments"
+   "default": "Default"
   },
   {
    "name": "Maximum frequency of interest (Hz)",
-   "default": "10e9",
-   "values": "Maximum frequency of interest at output 10e9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "10e9"
   },
   {
    "name": "Rise/fall time (s)",
-   "default": "5e-9",
-   "values": "20%-80% rise/fall time for up input port 5e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "5e-9"
   },
   {
    "name": "Up propagation delay",
-   "default": "6e-9",
-   "values": "Total propagation delay for up input port 6e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "6e-9"
   },
   {
    "name": "Rise/fall time",
-   "default": "2e-9",
-   "values": "20%-80% rise/fall time for down input port 2e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "2e-9"
   },
   {
    "name": "Down propagation delay",
-   "default": "4e-9",
-   "values": "Total propagation delay for down input port 4e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "4e-9"
   }
  ]
 }

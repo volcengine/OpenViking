@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "信号失效策略",
-   "default": "保持",
-   "values": "失效策略 保持 (默认) | 替换 | DontInvalidate",
-   "group": ""
+   "default": "保持"
   },
   {
    "name": "初始值",
-   "default": "0",
-   "values": "数据元素初始值 0 (默认) | 双精度",
-   "group": ""
+   "default": "0"
   }
  ]
 }

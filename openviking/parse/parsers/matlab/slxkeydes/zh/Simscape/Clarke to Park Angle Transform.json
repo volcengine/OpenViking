@@ -60,39 +60,27 @@
  "params": [
   {
    "name": "Alpha-axis alignment",
-   "default": "Q-axis",
-   "values": "dq0 参考坐标系对齐 Q-axis (default) | D-axis",
-   "group": ""
+   "default": "Q-axis"
   },
   {
    "name": "Use block for embedded implementation (requires Motor Control Blockset™)",
-   "default": "off",
-   "values": "使用模块进行嵌入式实现的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of inputs",
-   "default": "inputs",
-   "values": "模块输入数 Two inputs (default) | Three inputs",
-   "group": ""
+   "default": "inputs"
   },
   {
    "name": "Theta input",
-   "default": "position",
-   "values": "位置输入的类型 Sine and Cosine electrical position (default) | Electrical position",
-   "group": ""
+   "default": "position"
   },
   {
    "name": "Theta units",
-   "default": "Per-unit",
-   "values": "电位置输入的单位 Per-unit (default) | Radians | Degrees",
-   "group": ""
+   "default": "Per-unit"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024",
-   "values": "查找表数组大小 1024 (default) | scalar",
-   "group": ""
+   "default": "1024"
   }
  ]
 }

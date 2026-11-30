@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Sample rate of input signal (Hz)",
-   "default": "48e3",
-   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar",
-   "group": ""
+   "default": "48e3"
   },
   {
    "name": "Overlap percentage (%)",
-   "default": "90",
-   "values": "Overlap percentage between consecutive spectrograms 90 (default) | [0 100)",
-   "group": ""
+   "default": "90"
   },
   {
    "name": "Spectrum type",
-   "default": "bands)",
-   "values": "Type of spectrum Mel (128 bands) (default) | Mel (256 bands) | Linear",
-   "group": ""
+   "default": "bands)"
   },
   {
    "name": "Content type",
-   "default": "sounds",
-   "values": "Type of audio content Environmental sounds (default) | Musical sounds",
-   "group": ""
+   "default": "sounds"
   },
   {
    "name": "Embedding length",
-   "default": "512",
-   "values": "Output embedding length 512 (default) | 6144",
-   "group": ""
+   "default": "512"
   }
  ]
 }

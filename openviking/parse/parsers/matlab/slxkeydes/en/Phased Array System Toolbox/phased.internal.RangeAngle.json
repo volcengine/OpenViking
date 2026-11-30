@@ -38,45 +38,31 @@
  "params": [
   {
    "name": "Propagation model",
-   "default": "space",
-   "values": "Propagation model Free space (default) | Two-ray",
-   "group": ""
+   "default": "space"
   },
   {
    "name": "Reference position source",
-   "default": "Property",
-   "values": "Reference position source Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Reference position",
-   "default": "[0;0;0]",
-   "values": "Reference position [0;0;0] (default)",
-   "group": ""
+   "default": "[0;0;0]"
   },
   {
    "name": "Reference axes source",
-   "default": "Property",
-   "values": "Reference axes source Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Reference axes",
-   "default": "",
-   "values": "Reference axes eye(3)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output(s)",
-   "default": "Angle",
-   "values": "Output(s) Angle (default) | Range | Range and Angle",
-   "group": ""
+   "default": "Angle"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Symmetric",
-   "values": "矩阵是对称还是斜对称 Symmetric (default) | Skew-Symmetric",
-   "group": ""
+   "default": "Symmetric"
   }
  ]
 }

@@ -24,99 +24,67 @@
  "params": [
   {
    "name": "FFT implementation",
-   "default": "Auto",
-   "values": "FFT implementation Auto (default) | Radix-2 | FFTW",
-   "group": "Main"
+   "default": "Auto"
   },
   {
    "name": "Input is in bit-reversed order",
-   "default": "off",
-   "values": "输入采用位反转顺序 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Input is conjugate symmetric",
-   "default": "off",
-   "values": "Input is conjugate symmetric off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Divide output by FFT length",
-   "default": "on",
-   "values": "Divide output by FFT length on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Inherit FFT length from input dimensions",
-   "default": "on",
-   "values": "Inherit FFT length from input dimensions on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "FFT length",
-   "default": "64",
-   "values": "FFT 长度 64 (default) | integer",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "Wrap input data when FFT length is shorter than input length",
-   "default": "on",
-   "values": "Wrap or truncate the input on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Sine table",
-   "default": "input",
-   "values": "Data type of sine table values Inherit: Same word length as input (default) | fixdt(1,16)",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "rule",
-   "values": "输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "模块应输出的最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "模块应输出的最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

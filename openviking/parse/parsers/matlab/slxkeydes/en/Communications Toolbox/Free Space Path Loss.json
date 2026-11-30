@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Decibels",
-   "values": "Loss calculation mode Decibels (default) | Distance and Frequency",
-   "group": ""
+   "default": "Decibels"
   },
   {
    "name": "Loss (dB)",
-   "default": "10",
-   "values": "Power loss 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Distance (km)",
-   "default": "0.100",
-   "values": "Distance between transmitter and receiver 0.100 (default) | scalar",
-   "group": ""
+   "default": "0.100"
   },
   {
    "name": "Carrier frequency (MHz)",
-   "default": "1920",
-   "values": "Carrier frequency 1920 (default) | scalar",
-   "group": ""
+   "default": "1920"
   }
  ]
 }

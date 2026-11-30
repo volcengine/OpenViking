@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "LTI 系统变量",
-   "default": "",
-   "values": "线性系统 动态系统模型",
-   "group": ""
+   "default": ""
   },
   {
    "name": "初始状态(仅限状态空间)",
-   "default": "[]",
-   "values": "状态空间模型的初始状态值 [] (默认) | 向量 | 标量",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Pade 阶(用于线性化)",
-   "default": "0",
-   "values": "Pade 逼近的阶数 0 (默认) | 正整数 | 向量",
-   "group": ""
+   "default": "0"
   }
  ]
 }

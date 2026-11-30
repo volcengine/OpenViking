@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "Specification method",
-   "default": "temperature",
-   "values": "热噪声指定方法 Noise temperature (default) | Noise figure | Noise factor",
-   "group": ""
+   "default": "temperature"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "290",
-   "values": "噪声温度 290 (default) | scalar",
-   "group": ""
+   "default": "290"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "3.0103",
-   "values": "接收机噪声系数 3.0103 (default) | scalar",
-   "group": ""
+   "default": "3.0103"
   },
   {
    "name": "Noise factor",
-   "default": "2",
-   "values": "接收机噪声因子 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Add 290K antenna noise",
-   "default": "off",
-   "values": "用于添加 290 K 天线噪声的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reference load (ohm)",
-   "default": "1",
-   "values": "参考负载 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Random number source",
-   "default": "stream",
-   "values": "随机数流的来源 Global stream (default) | mt19937ar with seed",
-   "group": ""
+   "default": "stream"
   },
   {
    "name": "Initial seed",
-   "default": "67987",
-   "values": "初始种子值 67987 (default) | scalar",
-   "group": ""
+   "default": "67987"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

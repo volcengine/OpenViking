@@ -64,81 +64,55 @@
  "params": [
   {
    "name": "Coordinates, SprktFrPxz",
-   "default": "-0.05]",
-   "values": "前链轮位置 [0.05 -0.05] (default) | vector",
-   "group": ""
+   "default": "-0.05]"
   },
   {
    "name": "Mass moment of inertia, SprktFrIyy",
-   "default": "0.005",
-   "values": "前链轮惯量 0.005 (default) | scalar",
-   "group": ""
+   "default": "0.005"
   },
   {
    "name": "Radius, SprktFrR",
-   "default": "0.04",
-   "values": "前链轮半径 0.04 (default) | scalar",
-   "group": ""
+   "default": "0.04"
   },
   {
    "name": "Mass moment of inertia, SprktRrIyy",
-   "default": "0.01",
-   "values": "后链轮惯量 0.01 (default) | scalar",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Radius, SprktRrR",
-   "default": "0.12",
-   "values": "后链轮半径 0.12 (default) | scalar",
-   "group": ""
+   "default": "0.12"
   },
   {
    "name": "Mass moment of inertia, WhlRrIyy",
-   "default": "0.66",
-   "values": "后轮惯量 0.66 (default) | scalar",
-   "group": ""
+   "default": "0.66"
   },
   {
    "name": "Radius, WhlRrR",
-   "default": "0.33",
-   "values": "后轮半径 0.33 (default) | scalar",
-   "group": ""
+   "default": "0.33"
   },
   {
    "name": "Arm length, ArmRrLen",
-   "default": "0.535",
-   "values": "后摇臂长度 0.535 (default) | scalar",
-   "group": ""
+   "default": "0.535"
   },
   {
    "name": "Stiffness, WhlDmpK",
-   "default": "1e4",
-   "values": "车轮阻尼器刚度 1e4 (default) | scalar",
-   "group": ""
+   "default": "1e4"
   },
   {
    "name": "Damping, WhlDmpC",
-   "default": "1e2",
-   "values": "车轮阻尼 1e2 (default) | scalar",
-   "group": ""
+   "default": "1e2"
   },
   {
    "name": "Equilibrium angle",
-   "default": "-15e-3",
-   "values": "车轮阻尼器平衡角 -15e-3 (default) | scalar",
-   "group": ""
+   "default": "-15e-3"
   },
   {
    "name": "Rear sprocket angular velocity, SprktRrAngV0",
-   "default": "0",
-   "values": "角速度 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Rear wheel angular velocity, WhlRrAngV0",
-   "default": "0",
-   "values": "角速度 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

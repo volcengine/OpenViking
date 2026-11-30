@@ -12,45 +12,31 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "要连接的模块参数值 parameter value connection options",
-   "group": "Connection"
+   "default": ""
   },
   {
    "name": "Check Box Label",
-   "default": "Label",
-   "values": "复选框操作的描述 Label (default) | character vector",
-   "group": "Main"
+   "default": "Label"
   },
   {
    "name": "Checked/Unchecked Values",
-   "default": "1",
-   "values": "为选中和未选中状态要赋的值 Unchecked: 0 Checked: 1 (default) | scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Label",
-   "default": "Hide",
-   "values": "模块标签位置 Hide (default) | Bottom | Top",
-   "group": "Main"
+   "default": "Hide"
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "模块背景不透明度 1 (default) | scalar",
-   "group": "Format"
+   "default": "1"
   },
   {
    "name": "Foreground Color",
-   "default": "",
-   "values": "模块前景色 [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Background Color",
-   "default": "",
-   "values": "模块背景色 [r g b] vector",
-   "group": "Format"
+   "default": ""
   }
  ]
 }

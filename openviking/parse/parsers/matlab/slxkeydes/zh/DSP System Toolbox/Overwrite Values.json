@@ -29,147 +29,99 @@
  "params": [
   {
    "name": "Overwrite",
-   "default": "Submatrix",
-   "values": "覆盖子矩阵或对角线 Submatrix (default) | Diagonal",
-   "group": ""
+   "default": "Submatrix"
   },
   {
    "name": "Source of overwriting value(s)",
-   "default": "dialog",
-   "values": "覆盖值来源 Specify via dialog (default) | Second input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Overwrite with",
-   "default": "0",
-   "values": "用值覆盖 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Row span",
-   "default": "rows",
-   "values": "输入行的跨度 Range of rows (default) | All rows | One row",
-   "group": ""
+   "default": "rows"
   },
   {
    "name": "Row/Starting row",
-   "default": "First",
-   "values": "行或起始行 First (default) | Index | Offset from last | Last | Offset from middle | Middle",
-   "group": ""
+   "default": "First"
   },
   {
    "name": "Row index/Starting row index",
-   "default": "1",
-   "values": "行索引或起始行索引 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Row offset/Starting row offset",
-   "default": "",
-   "values": "行偏移或起始行偏移 1 | nonnegative integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Ending row",
-   "default": "Last",
-   "values": "Ending row Last (default) | Index | Offset from last | Offset from middle | Middle",
-   "group": ""
+   "default": "Last"
   },
   {
    "name": "Ending row index",
-   "default": "1",
-   "values": "子矩阵最后一行的索引 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Ending row offset",
-   "default": "",
-   "values": "Ending row offset 1 | nonnegative integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Column span",
-   "default": "columns",
-   "values": "输入列的跨度 Range of columns (default) | All columns | One column",
-   "group": ""
+   "default": "columns"
   },
   {
    "name": "Column/Starting column",
-   "default": "First",
-   "values": "列或起始列 First (default) | Index | Offset from last | Last | Offset from middle | Middle",
-   "group": ""
+   "default": "First"
   },
   {
    "name": "Column index/Starting column index",
-   "default": "",
-   "values": "列索引或起始列索引 1 | positive integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Column offset/Starting column offset",
-   "default": "",
-   "values": "列偏移或起始列偏移 1 | nonnegative integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Ending column",
-   "default": "Last",
-   "values": "Ending column Last (default) | Index | Offset from last | Offset from middle | Middle",
-   "group": ""
+   "default": "Last"
   },
   {
    "name": "Ending column index",
-   "default": "1",
-   "values": "Ending column index 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Ending column offset",
-   "default": "",
-   "values": "Ending column offset 1 | nonnegative integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Diagonal span",
-   "default": "elements",
-   "values": "对角线元素的跨度 Range of elements (default) | All elements | One element",
-   "group": ""
+   "default": "elements"
   },
   {
    "name": "Element/Starting element",
-   "default": "Index",
-   "values": "Element or starting element Index (default) | First | Offset from last | Last | Offset from middle | Middle",
-   "group": ""
+   "default": "Index"
   },
   {
    "name": "Element index/Starting element index",
-   "default": "2",
-   "values": "Element or starting element index 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Ending element",
-   "default": "Index",
-   "values": "Ending element Index (default) | Offset from last | Last | Offset from middle | Middle",
-   "group": ""
+   "default": "Index"
   },
   {
    "name": "Ending element index",
-   "default": "4",
-   "values": "Ending element index 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Element offset/Starting element offset",
-   "default": "",
-   "values": "Element offset or starting element offset 2 | integer (for offset from middle) | nonnegative integer (for offset from last)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Ending element offset",
-   "default": "",
-   "values": "Ending element offset 4 | nonnegative integer",
-   "group": ""
+   "default": ""
   }
  ]
 }

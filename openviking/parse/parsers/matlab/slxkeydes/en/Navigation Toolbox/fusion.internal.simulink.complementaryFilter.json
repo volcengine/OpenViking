@@ -39,39 +39,27 @@
  "params": [
   {
    "name": "Reference frame",
-   "default": "NED",
-   "values": "Navigation reference frame NED (default) | ENU",
-   "group": ""
+   "default": "NED"
   },
   {
    "name": "Orientation format",
-   "default": "quaternion",
-   "values": "Orientation output format quaternion (default) | Rotation matrix",
-   "group": ""
+   "default": "quaternion"
   },
   {
    "name": "Accelerometer gain",
-   "default": "0.01",
-   "values": "Accelerometer gain 0.01 (default) | real scalar in range [0, 1]",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Enable Magnetometer input",
-   "default": "on",
-   "values": "Accept magnetometer readings input on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Magnetometer gain",
-   "default": "0.01",
-   "values": "Magnetometer gain 0.01 (default) | real scalar in range [0, 1]",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Type of simulation to run Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

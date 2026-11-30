@@ -23,87 +23,59 @@
  "params": [
   {
    "name": "Targeted Routine Library",
-   "default": "",
-   "values": "指示用于模块代码替换的 AUTOSAR 例程库 IFX (fixed-point) | IFL (floating-point)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Targeted Routine",
-   "default": "",
-   "values": "用于代码替换的 AUTOSAR 库例程 Ifx_IntIpoCur | Ifl_IntIpoCur",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data specification",
-   "default": "breakpoints",
-   "values": "表和断点的指定方法 Table and breakpoints (default) | Lookup table object",
-   "group": "Table Specification"
+   "default": "breakpoints"
   },
   {
    "name": "Name",
-   "default": "[]",
-   "values": "查找表对象的名称 [] (default) | Simulink.LookupTable object",
-   "group": "Table Specification"
+   "default": "[]"
   },
   {
    "name": "Table data",
-   "default": "4]",
-   "values": "定义输出值表 [1 2 4] (default) | character vector",
-   "group": "Table Specification"
+   "default": "4]"
   },
   {
    "name": "Breakpoints specification",
-   "default": "values",
-   "values": "断点的指定方法 Explicit values (default) | Even spacing",
-   "group": "Table Specification"
+   "default": "values"
   },
   {
    "name": "Breakpoints",
-   "default": "[10,22,31]",
-   "values": "显式断点值，或断点的第一点和间距 [10,22,31] (default) | 1-by-n or n-by-1 vector of monotonically increasing values",
-   "group": "Table Specification"
+   "default": "[10,22,31]"
   },
   {
    "name": "First point",
-   "default": "1",
-   "values": "均匀间隔断点数据中的第一个点 1 (default) | scalar",
-   "group": "Table Specification"
+   "default": "1"
   },
   {
    "name": "Spacing",
-   "default": "1",
-   "values": "均匀间隔断点之间的间距 1 (default) | scalar",
-   "group": "Table Specification"
+   "default": "1"
   },
   {
    "name": "Edit table and breakpoints",
-   "default": "",
-   "values": "启动 Lookup Table Editor 对话框 button",
-   "group": "Table Specification"
+   "default": ""
   },
   {
    "name": "Index search method",
-   "default": "search",
-   "values": "计算表索引的方法 Linear search (default) | Evenly spaced points | Binary search",
-   "group": "Algorithm"
+   "default": "search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "off",
-   "values": "从上一时间步开始使用索引 off (default) | on",
-   "group": "Algorithm"
+   "default": "off"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope",
-   "values": "断点值之间的插值方法 Linear point-slope (default) | Flat",
-   "group": "Algorithm"
+   "default": "point-slope"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero",
-   "values": "定点运算的舍入模式 Zero (default) | Round",
-   "group": "Algorithm"
+   "default": "Zero"
   }
  ]
 }

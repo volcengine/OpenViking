@@ -58,57 +58,39 @@
  "params": [
   {
    "name": "Waypoint source",
-   "default": "Internal",
-   "values": "路点来源 Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Initial transform",
-   "default": "-1])",
-   "values": "初始变换矩阵 trvec2tform([1 10 -1]) (default) | 4-by-4 homogeneous transformation",
-   "group": ""
+   "default": "-1])"
   },
   {
    "name": "Final transform",
-   "default": "pi/2])",
-   "values": "最终变换矩阵 eul2tform([0 pi pi/2]) (default) | 4-by-4 homogeneous transformation",
-   "group": ""
+   "default": "pi/2])"
   },
   {
    "name": "Time interval",
-   "default": "",
-   "values": "轨迹的起始和结束时间 [2 3] | two-element vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Use custom time scaling",
-   "default": "off",
-   "values": "启用自定义时间缩放 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Parameter source",
-   "default": "Internal",
-   "values": "路点来源 Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Time scaling time",
-   "default": "2:0.1:3",
-   "values": "时间缩放时间点 2:0.1:3 (default) | scalar | p -element vector",
-   "group": ""
+   "default": "2:0.1:3"
   },
   {
    "name": "Time scaling values",
-   "default": "zeros(1,11)]",
-   "values": "时间缩放向量及其前两阶导数 [0:0.1:1; ones(1,11); zeros(1,11)] (default) | three-element vector | 3-by- m matrix",
-   "group": ""
+   "default": "zeros(1,11)]"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

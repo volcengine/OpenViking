@@ -24,27 +24,19 @@
  "params": [
   {
    "name": "Deadband width",
-   "default": "1",
-   "values": "Specify the width of the deadband 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial output",
-   "default": "0",
-   "values": "Specify the initial output value 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)",
-   "group": ""
+   "default": "based)"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

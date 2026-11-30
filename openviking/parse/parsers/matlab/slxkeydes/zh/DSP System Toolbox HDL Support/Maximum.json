@@ -34,69 +34,47 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Index",
-   "values": "模块运行的模式 Value and Index (default) | Value | Index | Running",
-   "group": "Main Tab"
+   "default": "Index"
   },
   {
    "name": "Index base",
-   "default": "One",
-   "values": "最大值索引的基数 One (default) | Zero",
-   "group": "Main Tab"
+   "default": "One"
   },
   {
    "name": "Find the maximum value over",
-   "default": "column",
-   "values": "模块计算最大值所沿的维度 Each column (default) | Each row | Entire input | Specified dimension",
-   "group": "Main Tab"
+   "default": "column"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "自定义维度 1 (default) | scalar",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "在运行模式下处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": "Main Tab"
+   "default": "based)"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": "Main Tab"
+   "default": "None"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Product output",
-   "default": "input",
-   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Accumulator",
-   "default": "output",
-   "values": "累加器数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "output"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

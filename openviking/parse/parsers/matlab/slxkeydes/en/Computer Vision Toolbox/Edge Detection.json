@@ -48,63 +48,43 @@
  "params": [
   {
    "name": "Method",
-   "default": "Sobel",
-   "values": "Edge detection method Sobel (default) | Prewitt | Roberts | Canny",
-   "group": ""
+   "default": "Sobel"
   },
   {
    "name": "Output Type",
-   "default": "image",
-   "values": "Output image type Binary image (default) | Gradient components | Binary image and gradient components",
-   "group": ""
+   "default": "image"
   },
   {
    "name": "User-defined threshold",
-   "default": "off",
-   "values": "User-defined threshold off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Threshold source",
-   "default": "port",
-   "values": "Threshold source Input port (default) | Specify via dialog",
-   "group": ""
+   "default": "port"
   },
   {
    "name": "Threshold",
-   "default": "20",
-   "values": "Threshold 20 (default) | scalar",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Threshold, [Low High]",
-   "default": "0.60]",
-   "values": "Threshold for Canny edge detection [0.25 0.60] (default) | vector",
-   "group": ""
+   "default": "0.60]"
   },
   {
    "name": "Threshold scale factor:(used to automatically calculate threshold value)",
-   "default": "4",
-   "values": "Threshold scale factor 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Edge Thinning",
-   "default": "off",
-   "values": "Edge thinning off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Approximate percentage of weak edge and nonedge pixels (used to automatically calculate threshold values)",
-   "default": "70",
-   "values": "Approximate percentage of weak edge and nonedge pixels 70 (default) | scalar",
-   "group": ""
+   "default": "70"
   },
   {
    "name": "Standard deviation of Gaussian filter",
-   "default": "1",
-   "values": "Standard deviation of Gaussian filter 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

@@ -18,87 +18,59 @@
  "params": [
   {
    "name": "Number of Ports",
-   "default": "0",
-   "values": "Number of output ports 0 (default) | integer in the range [ 0,100 ]",
-   "group": "Port Parameters"
+   "default": "0"
   },
   {
    "name": "Data Type",
-   "default": "auto",
-   "values": "Output data type for each port Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | string | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |...",
-   "group": "Port Parameters"
+   "default": "auto"
   },
   {
    "name": "Complexity",
-   "default": "\"auto\"",
-   "values": "Complexity of each port \"auto\" (default) | \"real\" | \"complex\"",
-   "group": "Port Parameters"
+   "default": "\"auto\""
   },
   {
    "name": "Units",
-   "default": "inherit",
-   "values": "Physical units for each port inherit (default) | supported physical unit",
-   "group": "Port Parameters"
+   "default": "inherit"
   },
   {
    "name": "Sample time",
-   "default": "",
-   "values": "Output sample period and optional time offset -1 | scalar | vector",
-   "group": "Port Parameters"
+   "default": ""
   },
   {
    "name": "Dimensions",
-   "default": "\"",
-   "values": "Dimensions of each port \" \" (default) | integer | integer array",
-   "group": "Port Parameters"
+   "default": "\""
   },
   {
    "name": "Dimension Mode",
-   "default": "\"auto\"",
-   "values": "Dimension mode of each port \"auto\" (default) | \"Fixed\" | \"Variable\"",
-   "group": "Port Parameters"
+   "default": "\"auto\""
   },
   {
    "name": "Before first point",
-   "default": "Linear",
-   "values": "Extrapolation method to determine block output before first data point in loaded data Linear (default) | Hold First Value | Ground Value",
-   "group": "Block Parameters"
+   "default": "Linear"
   },
   {
    "name": "After last point",
-   "default": "Linear",
-   "values": "Extrapolation method to determine block output after final data point in loaded data Linear (default) | Hold Last Value | Ground Value",
-   "group": "Block Parameters"
+   "default": "Linear"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "’off’",
-   "values": "Zero-crossing detection ’off’ (default) | ’on’",
-   "group": "Block Parameters"
+   "default": "’off’"
   },
   {
    "name": "Signals",
-   "default": "",
-   "values": "Information about signals added to Playback block Simulink.playback.Signal object",
-   "group": "Block Parameters"
+   "default": ""
   },
   {
    "name": "Table Placement",
-   "default": "Bottom",
-   "values": "Position of table visualization Bottom (default) | Top | Left | Right | Center",
-   "group": "Table Parameters"
+   "default": "Bottom"
   },
   {
    "name": "Time Values",
-   "default": "Time",
-   "values": "Time-based column organization options Union Time (default) | Shared Time | Individual Time",
-   "group": "Table Parameters"
+   "default": "Time"
   },
   {
    "name": "Use Signal Interpolation",
-   "default": "off",
-   "values": "Option to interpolate missing data values off (default) | on",
-   "group": "Table Parameters"
+   "default": "off"
   }
  ]
 }

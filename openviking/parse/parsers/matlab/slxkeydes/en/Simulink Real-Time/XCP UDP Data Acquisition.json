@@ -13,51 +13,35 @@
  "params": [
   {
    "name": "Config name",
-   "default": "",
-   "values": "Specify XCP UDP session name select from list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Event name",
-   "default": "",
-   "values": "Select an event select from list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "All Measurements",
-   "default": "",
-   "values": "List all measurements available for event measurements list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Selected Measurements",
-   "default": "",
-   "values": "List selected measurements measurement names",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Block Output Settings",
-   "default": "conversion)",
-   "values": "Set the port output as Compu method conversion values or raw values Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)",
-   "group": ""
+   "default": "conversion)"
   },
   {
    "name": "DAQ List Priority",
-   "default": "",
-   "values": "Specify a priority value for server device driver priority value",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Specify sampling time of block -1 (default)",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Enable Timestamp",
-   "default": "off",
-   "values": "Enable reading timestamp from incoming DTO packets off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

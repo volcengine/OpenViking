@@ -13,21 +13,15 @@
  "params": [
   {
    "name": "Enter text and tokens to display on Model Info block",
-   "default": "Info",
-   "values": "Content and format of the text to display Model Info (default) | text",
-   "group": ""
+   "default": "Info"
   },
   {
    "name": "Horizontal text alignment",
-   "default": "Center",
-   "values": "Horizontal text alignment on block mask Center (default) | Left | Right",
-   "group": ""
+   "default": "Center"
   },
   {
    "name": "Show block frame",
-   "default": "on",
-   "values": "Frame for block mask on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

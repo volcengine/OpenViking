@@ -40,51 +40,35 @@
  "params": [
   {
    "name": "Maximum read size",
-   "default": "1024",
-   "values": "Maximum number of characters returned by block 1024 (default) | integer",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Minimum read size",
-   "default": "1",
-   "values": "Minimum number of characters returned by block 1 (default) | integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Read to delimiter",
-   "default": "on",
-   "values": "Return delimited element sets on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Delimiter",
-   "default": "13",
-   "values": "Terminator value for delimited element sets 13 (default) | uint",
-   "group": ""
+   "default": "13"
   },
   {
    "name": "Output vector type",
-   "default": "terminated",
-   "values": "Specify output data type 8 bit uint null terminated (default) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated",
-   "group": ""
+   "default": "terminated"
   },
   {
    "name": "Max and Min read size ports",
-   "default": "off",
-   "values": "Enable maximum and minimum input ports off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable passthrough",
-   "default": "off",
-   "values": "Enable passthrough of MAX value off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

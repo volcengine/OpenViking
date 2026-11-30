@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Identified model",
-   "default": "idss(-1,1,1,0,’Ts’,1)",
-   "values": "要仿真的线性模型 idss(-1,1,1,0,’Ts’,1) (default) | idss object | idgrey object | idpoly object | idtf object | idproc object",
-   "group": ""
+   "default": "idss(-1,1,1,0,’Ts’,1)"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "初始条件 0 (default) | numeric vector | initialCondition object",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Add noise",
-   "default": "on",
-   "values": "向仿真输出添加噪声 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Noise seed(s)",
-   "default": "[]",
-   "values": "在多次仿真中向输出添加相同噪声 [] (default) | nonnegative integer | vector",
-   "group": ""
+   "default": "[]"
   }
  ]
 }

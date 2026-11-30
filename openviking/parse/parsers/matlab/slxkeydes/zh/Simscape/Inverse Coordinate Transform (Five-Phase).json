@@ -28,9 +28,7 @@
  "params": [
   {
    "name": "Phase-a axis alignment",
-   "default": "Q-axis",
-   "values": "*dqxy0* 参考坐标系对齐 Q-axis (default) | D-axis",
-   "group": ""
+   "default": "Q-axis"
   }
  ]
 }

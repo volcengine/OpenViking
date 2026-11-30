@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Input",
-   "default": "dialog",
-   "values": "仿真音频数据的来源 From dialog (default) | From input port | From timeseries object",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Value",
-   "default": "8])",
-   "values": "要输出的音频数据 int16([1 2 3 4 5 6 7 8]) (default) | C N -length vector",
-   "group": ""
+   "default": "8])"
   },
   {
    "name": "Object name",
-   "default": "]",
-   "values": "timeseries 对象 [ ] (default) | MATLAB workspace variable",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间，单位为秒 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Show event port",
-   "default": "off",
-   "values": "启用任务事件端口的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

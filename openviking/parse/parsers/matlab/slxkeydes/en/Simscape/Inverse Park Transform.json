@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Power Invariant",
-   "default": "off",
-   "values": "Power invariant transform off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Phase-a axis alignment",
-   "default": "Q-axis",
-   "values": "dq0 reference frame alignment Q-axis (default) | D-axis",
-   "group": ""
+   "default": "Q-axis"
   }
  ]
 }

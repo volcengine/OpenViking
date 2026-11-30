@@ -28,57 +28,39 @@
  "params": [
   {
    "name": "Type",
-   "default": "Quadcopter",
-   "values": "车辆类型 Quadcopter (default) | Fixed wing | Custom",
-   "group": "Vehicle Parameters"
+   "default": "Quadcopter"
   },
   {
    "name": "Path to custom mesh",
-   "default": "/MathWorksUAVContent/UAVs/HexaRotorUAV/HexaRotor.HexaRotor",
-   "values": "自定义 UAV 网格资产的参考路径 /MathWorksUAVContent/UAVs/HexaRotorUAV/HexaRotor.HexaRotor (default) | valid asset reference path",
-   "group": "Vehicle Parameters"
+   "default": "/MathWorksUAVContent/UAVs/HexaRotorUAV/HexaRotor.HexaRotor"
   },
   {
    "name": "Color",
-   "default": "Black",
-   "values": "车辆颜色 Black (default) | Orange | Yellow | Green | Blue | Red | White | Silver",
-   "group": "Vehicle Parameters"
+   "default": "Black"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1",
-   "values": "车辆名称 SimulinkVehicle1 (default) | vehicle name",
-   "group": "Vehicle Parameters"
+   "default": "SimulinkVehicle1"
   },
   {
    "name": "Use geospatial coordinates for inputs and initial values",
-   "default": "off",
-   "values": "对端口输入和初始值使用地理空间坐标 off (default) | on",
-   "group": "Vehicle Parameters"
+   "default": "off"
   },
   {
    "name": "Initial Translation (m)",
-   "default": "0]",
-   "values": "初始车辆位置 [0 0 0] (default) | vector",
-   "group": "Initial Values"
+   "default": "0]"
   },
   {
    "name": "Initial Georeference Origin (LLA)",
-   "default": "0]",
-   "values": "初始地理参考原点 [0 0 0] (default) | vector",
-   "group": "Initial Values"
+   "default": "0]"
   },
   {
    "name": "Initial Rotation (rad)",
-   "default": "0]",
-   "values": "飞行器旋转的初始角度 [0 0 0] (default) | vector | matrix",
-   "group": "Initial Values"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | scalar",
-   "group": "Sample Time"
+   "default": "-1"
   }
  ]
 }

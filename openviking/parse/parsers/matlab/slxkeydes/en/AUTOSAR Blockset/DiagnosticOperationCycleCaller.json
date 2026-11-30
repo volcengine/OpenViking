@@ -12,27 +12,19 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "OperationCycle",
-   "values": "Name of client port AUTOSAR component uses to call Dem service interface OperationCycle OperationCycle (default) | character vector",
-   "group": ""
+   "default": "OperationCycle"
   },
   {
    "name": "Operation",
-   "default": "RestartOperationCycle",
-   "values": "Specify operation defined in Dem service interface OperationCycle RestartOperationCycle (default) | SetOperationCycleState | GetOperationCycleState",
-   "group": ""
+   "default": "RestartOperationCycle"
   },
   {
    "name": "Data type for CycleState",
-   "default": "Enum:Dem_OperationCycleStateType",
-   "values": "Specify to start or stop operation cycles Enum:Dem_OperationCycleStateType (default)",
-   "group": ""
+   "default": "Enum:Dem_OperationCycleStateType"
   },
   {
    "name": "Sample time",
-   "default": "’-1’",
-   "values": "Block sample time ’-1’ (default) | scalar",
-   "group": ""
+   "default": "’-1’"
   }
  ]
 }

@@ -33,45 +33,31 @@
  "params": [
   {
    "name": "Phase detector integral gain",
-   "default": "1000",
-   "values": "PD integral gain 1000 (default) | positive scalar or vector",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Loop filter proportional gain",
-   "default": "400",
-   "values": "LF proportional gain 400 (default) | positive scalar or vector",
-   "group": ""
+   "default": "400"
   },
   {
    "name": "Loop filter integral gain",
-   "default": "20000",
-   "values": "LF integral gain 20000 (default) | positive scalar or vector",
-   "group": ""
+   "default": "20000"
   },
   {
    "name": "Initial frequency (Hz)",
-   "default": "Hz",
-   "values": "Initial frequency 60 Hz (default) | scalar or vector",
-   "group": ""
+   "default": "Hz"
   },
   {
    "name": "Initial phase angle (rad)",
-   "default": "rad",
-   "values": "Initial phase 0 rad (default) | scalar or vector",
-   "group": ""
+   "default": "rad"
   },
   {
    "name": "Initial magnitude",
-   "default": "1",
-   "values": "Initial magnitude 1 (default) | scalar or vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

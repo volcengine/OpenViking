@@ -28,135 +28,91 @@
  "params": [
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar",
-   "group": ""
+   "default": "physconst(’LightSpeed’)"
   },
   {
    "name": "Operating frequency (Hz)",
-   "default": "3e8",
-   "values": "System operating frequency 3e8 (default) | positive real scalar",
-   "group": ""
+   "default": "3e8"
   },
   {
    "name": "Number of bits in phase shifters",
-   "default": "0",
-   "values": "Number of phase shift quantization bits 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Forward-backward averaging",
-   "default": "off",
-   "values": "Enable forward-backward averaging off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Azimuth scan angles (deg)",
-   "default": "-180:180",
-   "values": "Scan angles in azimuth direction -180:180 (default) | real-valued vector",
-   "group": ""
+   "default": "-180:180"
   },
   {
    "name": "Elevation scan angles (deg)",
-   "default": "-90:90",
-   "values": "Scan angles in elevation direction -90:90 (default) | real-valued vector",
-   "group": ""
+   "default": "-90:90"
   },
   {
    "name": "Enable DOA output",
-   "default": "off",
-   "values": "Output directions of arrival through output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of signals",
-   "default": "1",
-   "values": "Expected number of arriving signals 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   },
   {
    "name": "Specify sensor array as",
-   "default": "subarrays)",
-   "values": "Method to specify array Array (no subarrays) (default) | MATLAB expression",
-   "group": ""
+   "default": "subarrays)"
   },
   {
    "name": "Expression",
-   "default": "",
-   "values": "MATLAB expression used to create an array Phased Array System Toolbox™ array System object",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Geometry",
-   "default": "ULA",
-   "values": "Array geometry ULA (default) | URA | UCA | Conformal Array",
-   "group": ""
+   "default": "ULA"
   },
   {
    "name": "Number of elements",
-   "default": "arrays",
-   "values": "Number of array elements 2 for ULA arrays and 5 for UCA arrays (default) | integer greater than or equal to 2",
-   "group": ""
+   "default": "arrays"
   },
   {
    "name": "Element spacing (m)",
-   "default": "arrays",
-   "values": "Spacing between array elements 0.5 for ULA arrays and [0.5,0.5] for URA arrays (default) | positive scalar for ULA or URA arrays | 2-element vector of positive values for URA arrays",
-   "group": ""
+   "default": "arrays"
   },
   {
    "name": "Array axis",
-   "default": "y",
-   "values": "Linear axis direction of ULA y (default) | x | z",
-   "group": ""
+   "default": "y"
   },
   {
    "name": "Array size",
-   "default": "[2,2]",
-   "values": "Dimensions of URA array [2,2] (default) | positive integer | 1-by-2 vector of positive integers",
-   "group": ""
+   "default": "[2,2]"
   },
   {
    "name": "Element lattice",
-   "default": "Rectangular",
-   "values": "Lattice of URA element positions Rectangular (default) | Triangular",
-   "group": ""
+   "default": "Rectangular"
   },
   {
    "name": "Array normal",
-   "default": "arrays",
-   "values": "Array normal direction x for URA arrays or z for UCA arrays (default) | y",
-   "group": ""
+   "default": "arrays"
   },
   {
    "name": "Radius of UCA (m)",
-   "default": "0.5",
-   "values": "UCA array radius 0.5 (default) | positive scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Element positions (m)",
-   "default": "[0;0;0]",
-   "values": "Positions of conformal array elements [0;0;0] (default) | 3-by- N matrix of real values",
-   "group": ""
+   "default": "[0;0;0]"
   },
   {
    "name": "Element normals (deg)",
-   "default": "",
-   "values": "Direction of conformal array element normal vectors [0;0] | 2-by-1 column vector | 2-by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Taper",
-   "default": "1",
-   "values": "Array element tapers 1 (default) | complex scalar | complex-valued row vector",
-   "group": ""
+   "default": "1"
   }
  ]
 }

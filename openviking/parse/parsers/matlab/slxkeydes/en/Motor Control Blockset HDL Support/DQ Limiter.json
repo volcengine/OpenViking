@@ -49,27 +49,19 @@
  "params": [
   {
    "name": "Saturation method",
-   "default": "dialog",
-   "values": "Saturation method selection technique Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Saturation method selected",
-   "default": "equivalence",
-   "values": "Saturation method used by block D-Q equivalence (default) | Prioritize D axis | Prioritize Q axis",
-   "group": ""
+   "default": "equivalence"
   },
   {
    "name": "Saturation limit",
-   "default": "dialog",
-   "values": "Saturation limit selection technique Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Saturation limit value",
-   "default": "1",
-   "values": "Phase voltage (or current) peak limit 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

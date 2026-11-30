@@ -58,69 +58,47 @@
  "params": [
   {
    "name": "Number of states",
-   "default": "1",
-   "values": "Number of plant states 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of actions",
-   "default": "1",
-   "values": "Number of control actions 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of barrier certificates",
-   "default": "1",
-   "values": "Number of barrier certificate constraints 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Constraint factor",
-   "default": "10",
-   "values": "Constraint factor 10 (default) | positive scalar | vector",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Constraint power",
-   "default": "1",
-   "values": "Constraint power 1 (default) | positive odd integer | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Use external source for upper bound",
-   "default": "off",
-   "values": "Add upper action bound input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use external source for lower bound",
-   "default": "off",
-   "values": "Add lower action bound input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Optimization sample time 0.1 (default) | positive scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum iterations",
-   "default": "200",
-   "values": "Maximum optimization iterations 200 (default) | positive integer",
-   "group": ""
+   "default": "200"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6",
-   "values": "Tolerance for constraint violations 1e-6 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1e-6"
   },
   {
    "name": "Optimization status",
-   "default": "off",
-   "values": "Add exit flag output port off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

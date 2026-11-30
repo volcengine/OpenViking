@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Output type",
-   "default": "Signal",
-   "values": "Type of block output Signal (default) | Function Call",
-   "group": ""
+   "default": "Signal"
   },
   {
    "name": "Initial buffer size",
-   "default": "256",
-   "values": "调度时间步的缓冲区初始大小 256 (default) | integer",
-   "group": ""
+   "default": "256"
   },
   {
    "name": "Use fixed buffer size",
-   "default": "off",
-   "values": "使用固定大小缓冲区的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

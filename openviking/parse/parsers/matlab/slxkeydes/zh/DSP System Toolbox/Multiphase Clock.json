@@ -19,39 +19,27 @@
  "params": [
   {
    "name": "Clock frequency (Hz)",
-   "default": "1",
-   "values": "所有时钟信号的频率 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of phases, N",
-   "default": "4",
-   "values": "输出向量中的相位数 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Starting phase (1 to N)",
-   "default": "1",
-   "values": "起始相位的向量索引 1 (default) | integer from 1 to N",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of phase intervals over which clock is active (1 to N-1)",
-   "default": "3",
-   "values": "每个输出的活动电平持续时间 3 (default) | integer from 1 to N -1",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Active level (polarity)",
-   "default": "(1)",
-   "values": "Active level High (1) (default) | Low (0)",
-   "group": ""
+   "default": "(1)"
   },
   {
    "name": "Output data type",
-   "default": "Logical",
-   "values": "输出数据类型 Logical (default) | Boolean",
-   "group": ""
+   "default": "Logical"
   }
  ]
 }

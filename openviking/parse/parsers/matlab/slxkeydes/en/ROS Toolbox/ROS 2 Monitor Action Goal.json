@@ -38,33 +38,23 @@
  "params": [
   {
    "name": "Name",
-   "default": "",
-   "values": "Action name inherited from paired Send Action Goal block character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "",
-   "values": "Action type inherited from paired Send Action Goal block character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Paired Send Action Goal Block",
-   "default": "",
-   "values": "Path to paired Send Action Goal block block path",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Show Feedback output port",
-   "default": "off",
-   "values": "Enable feedback output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "off",
-   "values": "Enable error code output port off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

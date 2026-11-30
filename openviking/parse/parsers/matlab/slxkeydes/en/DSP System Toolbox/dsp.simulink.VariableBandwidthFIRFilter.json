@@ -38,93 +38,63 @@
  "params": [
   {
    "name": "FIR filter order",
-   "default": "30",
-   "values": "FIR filter order 30 (default) | positive integer",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Filter type",
-   "default": "Lowpass",
-   "values": "Filter type Lowpass (default) | Highpass | Bandpass | Bandstop",
-   "group": ""
+   "default": "Lowpass"
   },
   {
    "name": "Specify cutoff frequency from input port",
-   "default": "off",
-   "values": "Specify cutoff frequency from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter cutoff frequency",
-   "default": "512",
-   "values": "Filter cutoff frequency 512 (default) | positive scalar",
-   "group": ""
+   "default": "512"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off",
-   "values": "Specify center frequency from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter center frequency",
-   "default": "44100/4",
-   "values": "Filter center frequency 44100/4 (default) | positive scalar",
-   "group": ""
+   "default": "44100/4"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off",
-   "values": "Specify bandwidth from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter bandwidth",
-   "default": "7680",
-   "values": "Filter bandwidth 7680 (default) | positive scalar",
-   "group": ""
+   "default": "7680"
   },
   {
    "name": "Window function",
-   "default": "Hann",
-   "values": "Window function Hann (default) | Hamming | Chebyshev | Kaiser",
-   "group": ""
+   "default": "Hann"
   },
   {
    "name": "Chebyshev window sidelobe attenuation (dB)",
-   "default": "60",
-   "values": "Chebyshev window sidelobe attenuation 60 (default) | positive scalar",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Kaiser window parameter",
-   "default": "0.5",
-   "values": "Kaiser window parameter 0.5 (default) | real scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Input sample rate 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View Filter Response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

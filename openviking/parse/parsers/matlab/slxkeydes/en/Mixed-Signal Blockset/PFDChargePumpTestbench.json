@@ -38,111 +38,75 @@
  "params": [
   {
    "name": "Phase sweep (°)",
-   "default": "300",
-   "values": "Maximum phase excursion from phase offset 300 (default) | real positive scalar",
-   "group": "Stimulus"
+   "default": "300"
   },
   {
    "name": "Phase offset (°)",
-   "default": "0",
-   "values": "Relative phase value at center of phase sweep 0 (default) | real scalar",
-   "group": "Stimulus"
+   "default": "0"
   },
   {
    "name": "Clock frequency (Hz)",
-   "default": "Hz",
-   "values": "Desired reference clock frequency 2.5e9 Hz (default) | real positive scalar",
-   "group": "Stimulus"
+   "default": "Hz"
   },
   {
    "name": "Number of phases in sweep",
-   "default": "2000",
-   "values": "Total number of evenly spaced phase offsets to simulate 2000 (default) | real positive scalar",
-   "group": "Stimulus"
+   "default": "2000"
   },
   {
    "name": "Duty cycle (%)",
-   "default": "50",
-   "values": "Duty cycle of stimulus clock 50 (default) | real positive scalar",
-   "group": "Stimulus"
+   "default": "50"
   },
   {
    "name": "Plot figures on top after simulation",
-   "default": "on",
-   "values": "Plot figures on top after simulation on (default) | off",
-   "group": "Setup"
+   "default": "on"
   },
   {
    "name": "Report PFD metrics",
-   "default": "on",
-   "values": "Report PFD metrics on (default) | off",
-   "group": "Setup"
+   "default": "on"
   },
   {
    "name": "Report Charge Pump metrics",
-   "default": "on",
-   "values": "Report Charge Pump metrics on (default) | off",
-   "group": "Setup"
+   "default": "on"
   },
   {
    "name": "Logic Threshold (V)",
-   "default": "0.5",
-   "values": "Switching threshold at input of charge pump 0.5 (default) | real scalar",
-   "group": "Setup"
+   "default": "0.5"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "Enable increased buffer size off (default) | on",
-   "group": "Setup"
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "5",
-   "values": "Number of samples of the input buffering available during simulation 5 (default) | positive integer scalar",
-   "group": "Setup"
+   "default": "5"
   },
   {
    "name": "Target deadband (°)",
-   "default": "0",
-   "values": "Maximum acceptable size of reduced sensitivity region near zero phase offset 0 (default) | real nonnegative scalar",
-   "group": "Target Metrics"
+   "default": "0"
   },
   {
    "name": "Target linear range (°)",
-   "default": "290",
-   "values": "Maximum phase offset at which the output remains approximately equal to the input offset 290 (default) | real positive scalar",
-   "group": "Target Metrics"
+   "default": "290"
   },
   {
    "name": "Target propagation delay (s)",
-   "default": "60e-12",
-   "values": "Maximum acceptable delay from input to output 60e-12 (default) | real positive scalar",
-   "group": "Target Metrics"
+   "default": "60e-12"
   },
   {
    "name": "Target rise/fall time (s)",
-   "default": "30e-12",
-   "values": "Maximum acceptable 20% – 80% rise/fall time 30e-12 (default) | real positive scalar",
-   "group": "Target Metrics"
+   "default": "30e-12"
   },
   {
    "name": "Target sensitivity (A/°)",
-   "default": "1e-9",
-   "values": "Maximum acceptable charge pump sensitivity 1e-9 (default) | real positive scalar",
-   "group": "Target Metrics"
+   "default": "1e-9"
   },
   {
    "name": "Target phase offset (°)",
-   "default": "10",
-   "values": "Maximum acceptable phase offset at output of charge pump 10 (default) | real positive scalar",
-   "group": "Target Metrics"
+   "default": "10"
   },
   {
    "name": "Target spur current (A)",
-   "default": "1e-7",
-   "values": "Charge pump output current magnitude 1e-7 (default)",
-   "group": "Target Metrics"
+   "default": "1e-7"
   }
  ]
 }

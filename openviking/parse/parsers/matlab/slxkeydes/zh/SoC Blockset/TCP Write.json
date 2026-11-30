@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Network role",
-   "default": "Client",
-   "values": "将模块设置为服务器或客户端 Client (default) | Server",
-   "group": ""
+   "default": "Client"
   },
   {
    "name": "Remote address",
-   "default": "127.0.0.1",
-   "values": "TCP/IP 数据包发送到的远程服务器的 IP 地址 127.0.0.1 (default) | dotted-quad expression",
-   "group": ""
+   "default": "127.0.0.1"
   },
   {
    "name": "Remote port",
-   "default": "25000",
-   "values": "TCP/IP 数据包发送到的远程服务器的 IP 端口 25000 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Local port",
-   "default": "-1",
-   "values": "发送主机上用于发送 TCP/IP 数据包的 IP 端口 -1 (default) | integer from 1 to 65535",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Byte order",
-   "default": "LittleEndian",
-   "values": "字节顺序 LittleEndian (default) | BigEndian",
-   "group": ""
+   "default": "LittleEndian"
   }
  ]
 }

@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Device",
-   "default": "",
-   "values": "要从中采集数据的设备",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Lines",
-   "default": "",
-   "values": "设备线路选择和配置 options depend on device",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of ports",
-   "default": "",
-   "values": "输出数据端口数 1 for all lines | 1 per line",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "模块执行速率 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output timestamp",
-   "default": "",
-   "values": "添加时间戳输出端口",
-   "group": ""
+   "default": ""
   }
  ]
 }

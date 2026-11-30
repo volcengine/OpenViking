@@ -38,153 +38,103 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "ecocMdl",
-   "values": "初始增量分类 ECOC 模型 ecocMdl (default) | incrementalClassificationECOC model object",
-   "group": "Main"
+   "default": "ecocMdl"
   },
   {
    "name": "Add output port for predicted class scores",
-   "default": "off",
-   "values": "添加第二个输出端口 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Add output port for positive-class scores of binary learners",
-   "default": "off",
-   "values": "添加第三个输出端口 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Binary learner loss function",
-   "default": "hinge",
-   "values": "二分类学习器损失函数 hinge (default) | binodeviance | exponential | hamming | linear | logit | quadratic",
-   "group": "Main"
+   "default": "hinge"
   },
   {
    "name": "Decoding scheme",
-   "default": "lossweighted",
-   "values": "解码方案 lossweighted (default) | lossbased",
-   "group": "Main"
+   "default": "lossweighted"
   },
   {
    "name": "Predictor data observation dimension",
-   "default": "rows",
-   "values": "预测变量数据的观测维度 rows (default) | columns",
-   "group": "Main"
+   "default": "rows"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1",
-   "values": "用于指定采样时间的选项 –1 (default) | scalar",
-   "group": "Main"
+   "default": "–1"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Label data type",
-   "default": "",
-   "values": "label 输出的数据类型 Inherit: Inherit via back propagation | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
-   "group": "Data Types"
+   "default": ""
   },
   {
    "name": "Label data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的标签输出最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Label data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的标签输出最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type",
-   "default": "auto",
-   "values": "分数输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Score data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的分数输出最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的分数输出最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Positive-class score data type",
-   "default": "auto",
-   "values": "正类分数数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Positive-class score data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的 pbscore 输出最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Positive-class score data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的 pbscore 输出最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Binary learner score data type",
-   "default": "auto",
-   "values": "二值学习器分数数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Binary learner score data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的二值学习器分数最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Binary learner score data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的二值学习器分数最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Binary learner kernel data type",
-   "default": "double",
-   "values": "二分类学习器核计算数据类型 double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | int64 | uint64 | uint32 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Binary learner kernel data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的核计算最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Binary learner kernel data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的核计算最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   }
  ]
 }

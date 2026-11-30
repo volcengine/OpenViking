@@ -33,99 +33,67 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "5",
-   "values": "输入字的位数 5 (default) | positive real integer",
-   "group": "General"
+   "default": "5"
   },
   {
    "name": "Input polarity",
-   "default": "Bipolar",
-   "values": "DAC 输入信号的极性 Bipolar (default) | Unipolar",
-   "group": "General"
+   "default": "Bipolar"
   },
   {
    "name": "Use external start clock",
-   "default": "on",
-   "values": "连接到外部启动转换时钟 on (default) | off",
-   "group": "General"
+   "default": "on"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "1e6",
-   "values": "内部启动转换时钟的频率 1e6 (default) | positive real scalar",
-   "group": "General"
+   "default": "1e6"
   },
   {
    "name": "Reference (V)",
-   "default": "2",
-   "values": "参考电压 2 (default) | real scalar",
-   "group": "General"
+   "default": "2"
   },
   {
    "name": "Bias (V)",
-   "default": "0",
-   "values": "添加到输出的偏置电压 0 (default) | real scalar",
-   "group": "General"
+   "default": "0"
   },
   {
    "name": "Show ready port",
-   "default": "off",
-   "values": "启用模块上的 ready 端口 off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Enable linearity impairments",
-   "default": "on",
-   "values": "在 DAC 仿真中启用偏移误差和增益误差 on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Offset error",
-   "default": "LSB",
-   "values": "按特定值移动量化步长 0 LSB (default) | real scalar",
-   "group": "Impairments"
+   "default": "LSB"
   },
   {
    "name": "Gain error",
-   "default": "LSB",
-   "values": "DAC 传输曲线斜率的误差 0 LSB (default) | real scalar",
-   "group": "Impairments"
+   "default": "LSB"
   },
   {
    "name": "Enable timing impairments",
-   "default": "on",
-   "values": "在 DAC 仿真中启用时序损伤 on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Specify switch timing using",
-   "default": "time",
-   "values": "指定 DAC 如何计算开关时序 Settling time (default) | Slew rate",
-   "group": "Impairments"
+   "default": "time"
   },
   {
    "name": "Settling time (s)",
-   "default": "2e-7",
-   "values": "输出稳定所需的时间 2e-7 (default) | nonnegative real scalar",
-   "group": "Impairments"
+   "default": "2e-7"
   },
   {
    "name": "Settling time tolerance (LSB)",
-   "default": "0.5",
-   "values": "计算稳定时间的容差 0.5 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "0.5"
   },
   {
    "name": "Rising slew rate",
-   "default": "5015625",
-   "values": "DAC 开关的上升压摆率 5015625 (default) | positive real scalar | positive real vector",
-   "group": "Impairments"
+   "default": "5015625"
   },
   {
    "name": "Falling slew rate",
-   "default": "-5015625",
-   "values": "DAC 开关的下降压摆率 -5015625 (default) | negative real scalar | negative real vector",
-   "group": "Impairments"
+   "default": "-5015625"
   }
  ]
 }

@@ -24,9 +24,7 @@
  "params": [
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1",
-   "values": "采样时间命中点之间的离散间隔 -1 (默认) | scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

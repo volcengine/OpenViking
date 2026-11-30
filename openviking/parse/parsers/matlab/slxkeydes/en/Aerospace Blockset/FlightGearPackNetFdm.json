@@ -298,45 +298,31 @@
  "params": [
   {
    "name": "Show position/altitude inputs",
-   "default": "on",
-   "values": "Position and altitude inputs on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Show velocity/acceleration inputs",
-   "default": "off",
-   "values": "Velocity and acceleration inputs off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show control surface position inputs",
-   "default": "off",
-   "values": "Control surface position inputs off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show engine/fuel inputs",
-   "default": "off",
-   "values": "Engine and fuel inputs off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show landing gear inputs",
-   "default": "off",
-   "values": "Landing gear inputs off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show environment inputs",
-   "default": "off",
-   "values": "Environment inputs off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "1/30",
-   "values": "Sample time 1/30 (default) | scalar",
-   "group": ""
+   "default": "1/30"
   }
  ]
 }

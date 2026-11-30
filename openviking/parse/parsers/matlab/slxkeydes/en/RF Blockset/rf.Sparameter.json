@@ -23,129 +23,87 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file",
-   "values": "Data source to model RF complex baseband S-parameters file (default) | sparameters | rational",
-   "group": "Main"
+   "default": "file"
   },
   {
    "name": "File",
-   "default": "unitygain.s2p",
-   "values": "Two-port Touchstone data file unitygain.s2p (default) | character vector",
-   "group": "Main"
+   "default": "unitygain.s2p"
   },
   {
    "name": "Sparameter object",
-   "default": "sparameters(’unitygain.s2p’)",
-   "values": "Use sparameters object as data source sparameters(’unitygain.s2p’) (default)",
-   "group": "Main"
+   "default": "sparameters(’unitygain.s2p’)"
   },
   {
    "name": "Rational object",
-   "default": "rational(’unitygain.s2p’,’TendsToZero’,false)",
-   "values": "Use rational object as data source rational(’unitygain.s2p’,’TendsToZero’,false) (default)",
-   "group": "Main"
+   "default": "rational(’unitygain.s2p’,’TendsToZero’,false)"
   },
   {
    "name": "Carrier frequency (Hz)",
-   "default": "1000000000",
-   "values": "Carrier frequency at which S-parameters are modeled 1000000000 (default) | positive real scalar",
-   "group": "Main"
+   "default": "1000000000"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": "Main"
+   "default": "execution"
   },
   {
    "name": "Modeling domain",
-   "default": "step)",
-   "values": "Modeling domain Time (Fixed step) (default) | Time (Continuous) | Frequency (Digital filter)",
-   "group": "Modeling"
+   "default": "step)"
   },
   {
    "name": "Solver",
-   "default": "NDF2",
-   "values": "Time-domain solvers NDF2 (default) | Trapezoidal | Backward Euler | ode15s | ode23s | ode23t (trap) | ode23tb (trap+BE)",
-   "group": "Modeling"
+   "default": "NDF2"
   },
   {
    "name": "Pole fitting options",
-   "default": "poles",
-   "values": "Rational fit fitting options Share all poles (default) | Fit individually | Share poles by columns",
-   "group": "Modeling"
+   "default": "poles"
   },
   {
    "name": "Rational arguments",
-   "default": "}",
-   "values": "Rational fit arguments to control the fit { ’Tolerance’,-40,’TendsToZero’,false,’MaxPoles’,48,’Qlimit’,inf } (default) | cell array",
-   "group": "Modeling"
+   "default": "}"
   },
   {
    "name": "FIR filter length",
-   "default": "128",
-   "values": "Filter length of 1-D digital filter 128 (default) | real positive integer",
-   "group": "Modeling"
+   "default": "128"
   },
   {
    "name": "First plot type",
-   "default": "S21",
-   "values": "Plot type S21 (default) | Phase delay | Group delay | Impulse response | Step response",
-   "group": "Visualization"
+   "default": "S21"
   },
   {
    "name": "Impulse response arguments",
-   "default": "1e4]",
-   "values": "Input arguments to plot impulse response [ 1e-11, 1e4] (default) | two-element vector",
-   "group": "Visualization"
+   "default": "1e4]"
   },
   {
    "name": "Step response arguments",
-   "default": "]",
-   "values": "Input arguments to plot step response [ 1e-11, 1e4, 1e-10 ] (default) | three-element vector",
-   "group": "Visualization"
+   "default": "]"
   },
   {
    "name": "First plot y-axis units",
-   "default": "(dB)",
-   "values": "Y-axis units of first plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary",
-   "group": "Visualization"
+   "default": "(dB)"
   },
   {
    "name": "Second Plot type",
-   "default": "None",
-   "values": "Plot type of second plot None (default) | S21 | Phase delay | Group delay | Impulse response | Step response",
-   "group": "Visualization"
+   "default": "None"
   },
   {
    "name": "Second plot y-axis units",
-   "default": "(dB)",
-   "values": "Y-axis units of second plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary",
-   "group": "Visualization"
+   "default": "(dB)"
   },
   {
    "name": "X-axis frequency points (Hz)",
-   "default": "logspace(8,10,2001)",
-   "values": "Frequency points to plot S-parameter data logspace(8,10,2001) (default) | positive real vector",
-   "group": "Visualization"
+   "default": "logspace(8,10,2001)"
   },
   {
    "name": "X-axis scale",
-   "default": "Linear",
-   "values": "Linear or logarithmic X-axis scale Linear (default) | Logarithmic",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "Y-axis scale",
-   "default": "Linear",
-   "values": "Linear or logarithmic Y-axis scale Linear (default) | Logarithmic",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "Plot Sparameter characteristics",
-   "default": "",
-   "values": "Plot S-parameters data button",
-   "group": "Visualization"
+   "default": ""
   }
  ]
 }

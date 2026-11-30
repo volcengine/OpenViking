@@ -29,129 +29,87 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Auto",
-   "values": "FIR 滤波器系数来源 Auto (default) | Dialog parameters | Input port | Filter object",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "FIR filter coefficients",
-   "default": "designMultirateFIR(1,2)",
-   "values": "Lowpass FIR filter coefficients designMultirateFIR(1,2) (default) | vector",
-   "group": ""
+   "default": "designMultirateFIR(1,2)"
   },
   {
    "name": "Decimation factor",
-   "default": "2",
-   "values": "抽取因子 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Filter structure",
-   "default": "form",
-   "values": "FIR 滤波器结构 Direct form (default) | Direct form transposed",
-   "group": ""
+   "default": "form"
   },
   {
    "name": "Filter object",
-   "default": "",
-   "values": "滤波器对象 dsp.FIRDecimator",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "处理输入信号的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": ""
+   "default": "based)"
   },
   {
    "name": "Rate options",
-   "default": "processing",
-   "values": "模块对输入进行抽取所采用的方法 Enforce single-rate processing (default) | Allow multirate processing",
-   "group": ""
+   "default": "processing"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output buffer initial conditions",
-   "default": "0",
-   "values": "初始条件 0 (default) | scalar | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "查看滤波器响应 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Coefficients Data Type",
-   "default": "input",
-   "values": "系数数据类型 Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Coefficients Minimum",
-   "default": "[]",
-   "values": "滤波器系数的最小值 [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Coefficients Maximum",
-   "default": "[]",
-   "values": "滤波器系数的最大值 [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Product output Data Type",
-   "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Accumulator Data Type",
-   "default": "rule",
-   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Output Data Type",
-   "default": "accumulator",
-   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": ""
+   "default": "accumulator"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "模块输出的最小值 [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "模块输出的最大值 [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -30,15 +30,11 @@
  "params": [
   {
    "name": "Case sensitive",
-   "default": "on",
-   "values": "Case sensitivity on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Function",
-   "default": "",
-   "values": "Pattern search function Contains | Starts with | Ends with",
-   "group": ""
+   "default": ""
   }
  ]
 }

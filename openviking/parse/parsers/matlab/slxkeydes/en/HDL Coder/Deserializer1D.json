@@ -38,57 +38,39 @@
  "params": [
   {
    "name": "Ratio (Output Vector Size/Input Vector Size)",
-   "default": "1",
-   "values": "Ratio of output vector size to input vector size 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Idle Cycles",
-   "default": "0",
-   "values": "Number of idle cycles 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "Initial output data signal value 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "StartIn",
-   "default": "off",
-   "values": "Enable StartIn control port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ValidIn",
-   "default": "off",
-   "values": "Enable ValidIn control port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ValidOut",
-   "default": "off",
-   "values": "Enable ValidOut control port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input data port dimensions (-1 for inherited)",
-   "default": "0",
-   "values": "Size of the input data signal 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Input sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Input sample time -1 (default)",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Input signal type",
-   "default": "auto",
-   "values": "Input signal type auto (default) | real | complex",
-   "group": ""
+   "default": "auto"
   }
  ]
 }

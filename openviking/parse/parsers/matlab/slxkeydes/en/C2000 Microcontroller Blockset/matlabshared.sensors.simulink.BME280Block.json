@@ -33,81 +33,55 @@
  "params": [
   {
    "name": "I2C module",
-   "default": "I2C_A",
-   "values": "Module for communication I2C_A (default)",
-   "group": ""
+   "default": "I2C_A"
   },
   {
    "name": "I2C address",
-   "default": "0x77",
-   "values": "I2C address of BME280 sensor 0x77 (default) | 0x76",
-   "group": ""
+   "default": "0x77"
   },
   {
    "name": "Pressure (Pa)",
-   "default": "on",
-   "values": "Set output port for reading pressure on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Temperature (℃)",
-   "default": "on",
-   "values": "Set output port for reading temperature on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Humidity (%)",
-   "default": "on",
-   "values": "Set output port for reading humidity on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Status",
-   "default": "off",
-   "values": "Set output port for obtaining status of values read off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter coefficient",
-   "default": "0",
-   "values": "Filter coefficient for IIR filter 0 (default) | 2 | 4 | 8 | 16",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Stand by time",
-   "default": "0.5",
-   "values": "Standby time to read values 0.5 (default) | 10 | 20 | 62.5 | 125 | 250 | 500 | 1000",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Pressure oversampling factor",
-   "default": "1",
-   "values": "Oversampling factor for the measured pressure value 1 (default) | 2 | 4 | 8 | 16",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Humidity oversampling factor",
-   "default": "1",
-   "values": "Oversampling factor for the measured humidity value 1 (default) | 2 | 4 | 8 | 16",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Temperature oversampling factor",
-   "default": "1",
-   "values": "Oversampling factor for the measured humidity value 1 (default) | 2 | 4 | 8 | 16",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Data type",
-   "default": "single",
-   "values": "Output data type for values from BME280 sensor single (default) | double",
-   "group": ""
+   "default": "single"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Time interval to read data -1 (default) | positive integer",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

@@ -28,51 +28,35 @@
  "params": [
   {
    "name": "Filter type",
-   "default": "Low-pass",
-   "values": "Filter type Low-pass (default) | High-pass | Band-pass | Band-stop",
-   "group": "Main"
+   "default": "Low-pass"
   },
   {
    "name": "Initial natural frequency (Hz)",
-   "default": "60",
-   "values": "Initial natural frequency 60 (default) | positive scalar",
-   "group": "Main"
+   "default": "60"
   },
   {
    "name": "Damping factor",
-   "default": "0.707",
-   "values": "Damping factor 0.707 (default) | nonnegative scalar",
-   "group": "Initial Conditions"
+   "default": "0.707"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": "Initial Conditions"
+   "default": "-1"
   },
   {
    "name": "Initial amplitude",
-   "default": "0",
-   "values": "Initial amplitude 0 (default) | nonnegative scalar",
-   "group": "Initial Conditions"
+   "default": "0"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0",
-   "values": "Initial phase 0 (default) | nonnegative scalar",
-   "group": "Initial Conditions"
+   "default": "0"
   },
   {
    "name": "Initial frequency (Hz)",
-   "default": "0",
-   "values": "Initial frequency 0 (default) | scalar",
-   "group": "Initial Conditions"
+   "default": "0"
   },
   {
    "name": "Initial bias",
-   "default": "0",
-   "values": "Initial bias 0 (default) | nonnegative scalar",
-   "group": "Initial Conditions"
+   "default": "0"
   }
  ]
 }

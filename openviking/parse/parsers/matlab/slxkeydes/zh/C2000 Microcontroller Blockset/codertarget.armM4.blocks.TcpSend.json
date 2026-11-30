@@ -28,45 +28,31 @@
  "params": [
   {
    "name": "Connection mode",
-   "default": "Server",
-   "values": "将模块设置为服务器或客户端 Server (default) | Client",
-   "group": ""
+   "default": "Server"
   },
   {
    "name": "Server IP Address",
-   "default": "192.168.1.10",
-   "values": "将数据发送到的服务器的远程 IP 地址 192.168.1.10 (default) | any valid IP address",
-   "group": ""
+   "default": "192.168.1.10"
   },
   {
    "name": "Server IP Port",
-   "default": "25002",
-   "values": "数据发送到的服务器上的远程 IP 端口 25002 (default) | positive integer in the range [1,65535]",
-   "group": ""
+   "default": "25002"
   },
   {
    "name": "Local IP Port",
-   "default": "25000",
-   "values": "发送主机上用于发送数据的 IP 端口 25000 (default) | positive integer in the range [1,65535]",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Enable variable length",
-   "default": "off",
-   "values": "启用以接收可变数据长度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Wait until previous packet transmitted",
-   "default": "off",
-   "values": "等待上一时间步接收到的数据发送完成 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output transmit status",
-   "default": "off",
-   "values": "用于在数据传输期间显示发送状态的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

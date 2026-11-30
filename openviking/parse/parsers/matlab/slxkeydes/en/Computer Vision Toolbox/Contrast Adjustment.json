@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "Adjust pixel values from",
-   "default": "max]",
-   "values": "Input pixel value range definition Full input data range [min max] (default) | User-defined range | Range determined by saturating outlier pixels",
-   "group": "Main"
+   "default": "max]"
   },
   {
    "name": "Range [low high]",
-   "default": "255]",
-   "values": "Input pixel value range [0 255] (default) | two-element vector of nonnegative numbers",
-   "group": "Main"
+   "default": "255]"
   },
   {
    "name": "Percentage of pixels to saturate [low high]",
-   "default": "1]",
-   "values": "Maximum percentages of pixels to saturate [1 1] (default) | two-element vector of nonnegative numbers",
-   "group": "Main"
+   "default": "1]"
   },
   {
    "name": "Specify number of histogram bins (used to calculate the range when outliers are eliminated)",
-   "default": "on",
-   "values": "Custom number of histogram bins on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Number of histogram bins",
-   "default": "256",
-   "values": "Number of histogram bins 256 (default) | positive integer",
-   "group": "Main"
+   "default": "256"
   },
   {
    "name": "Adjust pixel values to",
-   "default": "range",
-   "values": "Output pixel value range definition Full data type range (default) | User-defined range",
-   "group": "Main"
+   "default": "range"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Data type override off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

@@ -23,255 +23,171 @@
  "params": [
   {
    "name": "Num Filters",
-   "default": "1",
-   "values": "Number of filters to display 1 (default) | positive integer in the range [1 20]",
-   "group": "Scope Tab"
+   "default": "1"
   },
   {
    "name": "Filter Type",
-   "default": "FIR",
-   "values": "Type of filter response FIR (default) | IIR",
-   "group": "Scope Tab"
+   "default": "FIR"
   },
   {
    "name": "Legend",
-   "default": "off",
-   "values": "Display signal legend off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Magnitude Phase",
-   "default": "",
-   "values": "Plot magnitude and phase response of filter button",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "FFT Length",
-   "default": "2048",
-   "values": "FFT length 2048 (default) | positive integer",
-   "group": "Scope Tab"
+   "default": "2048"
   },
   {
    "name": "Normalized Frequency",
-   "default": "on",
-   "values": "Display the frequency response in normalized units on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Sample Rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate in Hz 44100 (default) | positive scalar",
-   "group": "Scope Tab"
+   "default": "44100"
   },
   {
    "name": "Range",
-   "default": "[0,1]",
-   "values": "Frequency range [0,1] (default) | two-element numeric vector",
-   "group": "Scope Tab"
+   "default": "[0,1]"
   },
   {
    "name": "Display Unit",
-   "default": "(dB)",
-   "values": "Magnitude units Magnitude (dB) (default) | Magnitude | Magnitude squared",
-   "group": "Scope Tab"
+   "default": "(dB)"
   },
   {
    "name": "Display Precision",
-   "default": "4",
-   "values": "Precision of data in scope display 4 (default) | positive integer ≤ 15",
-   "group": "Scope Tab"
+   "default": "4"
   },
   {
    "name": "Title",
-   "default": "",
-   "values": "Display title character vector | string",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "X-Scale",
-   "default": "Linear",
-   "values": "Scale of frequency axis Linear (default) | Log",
-   "group": "Scope Tab"
+   "default": "Linear"
   },
   {
    "name": "Y-Limits",
-   "default": "",
-   "values": "y -axis limits [ −25 25 ] | [ ymin ymax ]",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Show Grid",
-   "default": "on",
-   "values": "Show internal grid lines on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Plot Type",
-   "default": "Line",
-   "values": "Type of plot Line (default) | Stairs | Stem",
-   "group": "Scope Tab"
+   "default": "Line"
   },
   {
    "name": "Font Size",
-   "default": "8.5",
-   "values": "Font size of labels 8.5 (default) | scalar in the range [1,100]",
-   "group": "Scope Tab"
+   "default": "8.5"
   },
   {
    "name": "Background",
-   "default": "black",
-   "values": "Window background black (default) | color picker",
-   "group": "Scope Tab"
+   "default": "black"
   },
   {
    "name": "Axes",
-   "default": "black",
-   "values": "Axes background color black (default) | color picker",
-   "group": "Scope Tab"
+   "default": "black"
   },
   {
    "name": "Labels",
-   "default": "gray",
-   "values": "Color of labels gray (default) | color picker",
-   "group": "Scope Tab"
+   "default": "gray"
   },
   {
    "name": "Line",
-   "default": "",
-   "values": "Filter for line property settings filter names",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Visible",
-   "default": "on",
-   "values": "Filter visibility on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Style",
-   "default": "-",
-   "values": "Line style - (default) |: | -. | -- | None",
-   "group": "Scope Tab"
+   "default": "-"
   },
   {
    "name": "Width",
-   "default": "1.5",
-   "values": "Line width 1.5 (default) | 0.5 | 1 | 2 |...",
-   "group": "Scope Tab"
+   "default": "1.5"
   },
   {
    "name": "Marker",
-   "default": "None",
-   "values": "Data point markers None (default) | + | x |...",
-   "group": "Scope Tab"
+   "default": "None"
   },
   {
    "name": "Color",
-   "default": "yellow",
-   "values": "Line color yellow (default) | color picker",
-   "group": "Scope Tab"
+   "default": "yellow"
   },
   {
    "name": "Copy to Clipboard",
-   "default": "",
-   "values": "Send display to clipboard button",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Preserve Colors",
-   "default": "off",
-   "values": "Preserve colors when copying to clipboard off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Print",
-   "default": "",
-   "values": "Print display button",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Channel",
-   "default": "Filter",
-   "values": "Filter for which to obtain measurements Filter (default) | filter name",
-   "group": "Measurements Tab"
+   "default": "Filter"
   },
   {
    "name": "Data Cursors",
-   "default": "",
-   "values": "Enable cursor measurements button",
-   "group": "Measurements Tab"
+   "default": ""
   },
   {
    "name": "Snap to data",
-   "default": "off",
-   "values": "Snap cursors to data off (default) | on",
-   "group": "Measurements Tab"
+   "default": "off"
   },
   {
    "name": "Lock cursor spacing",
-   "default": "off",
-   "values": "Lock cursor spacing off (default) | on",
-   "group": "Measurements Tab"
+   "default": "off"
   },
   {
    "name": "Peak Finder",
-   "default": "",
-   "values": "Enable peak finder measurements button",
-   "group": "Measurements Tab"
+   "default": ""
   },
   {
    "name": "Num Peaks",
-   "default": "3",
-   "values": "Maximum number of peaks to show 3 (default) | positive integer less than 100",
-   "group": "Measurements Tab"
+   "default": "3"
   },
   {
    "name": "Min Height",
-   "default": "-Inf",
-   "values": "Level above which scope detects peaks -Inf (default) | real scalar value",
-   "group": "Measurements Tab"
+   "default": "-Inf"
   },
   {
    "name": "Min Distance",
-   "default": "1",
-   "values": "Minimum number of samples between adjacent peaks 1 (default) | positive integer",
-   "group": "Measurements Tab"
+   "default": "1"
   },
   {
    "name": "Threshold",
-   "default": "0",
-   "values": "Minimum difference in height of peak and its neighboring samples 0 (default) | nonnegative scalar",
-   "group": "Measurements Tab"
+   "default": "0"
   },
   {
    "name": "Label Peaks",
-   "default": "",
-   "values": "Label peaks button",
-   "group": "Measurements Tab"
+   "default": ""
   },
   {
    "name": "Filter Names",
-   "default": "[]",
-   "values": "Input filter names [] (default) | character vector | string | array of strings or character vectors.",
-   "group": "Property Inspector Only"
+   "default": "[]"
   },
   {
    "name": "Maximize Axes",
-   "default": "Auto",
-   "values": "Maximize size of plots Auto (default) | Off | On",
-   "group": "Property Inspector Only"
+   "default": "Auto"
   },
   {
    "name": "Axes Scaling",
-   "default": "Auto",
-   "values": "Y-axis scaling mode Auto (default) | Manual | Updates | OnceAtStop",
-   "group": "Property Inspector Only"
+   "default": "Auto"
   },
   {
    "name": "Number of Updates",
-   "default": "100",
-   "values": "Number of updates before scaling 100 (default) | integer",
-   "group": "Property Inspector Only"
+   "default": "100"
   }
  ]
 }

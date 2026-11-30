@@ -53,141 +53,95 @@
  "params": [
   {
    "name": "Computation method",
-   "default": "Arithmetic",
-   "values": "Computation method used by block Arithmetic (default) | PLL",
-   "group": ""
+   "default": "Arithmetic"
   },
   {
    "name": "Block Output",
-   "default": "position",
-   "values": "Output of block Mechanical position (default) | Sine and Cosine electrical position | Mechanical speed",
-   "group": ""
+   "default": "position"
   },
   {
    "name": "Number of pole-pairs for resolver",
-   "default": "1",
-   "values": "Resolver pole pair count 1 (default) | scalar",
-   "group": "Input Parameters"
+   "default": "1"
   },
   {
    "name": "Type of excitation method",
-   "default": "Excitation",
-   "values": "Resolver excitation method Sinusoidal Excitation (default) | Square Pulse Excitation",
-   "group": "Input Parameters"
+   "default": "Excitation"
   },
   {
    "name": "Enable input normalization",
-   "default": "off",
-   "values": "Enable block to normalize inputs off (default) | on",
-   "group": "Input Parameters"
+   "default": "off"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
-   "group": "Input Parameters"
+   "default": "50e-6"
   },
   {
    "name": "Number of pole-pairs for motor",
-   "default": "3",
-   "values": "Motor pole pair count 3 (default) | scalar",
-   "group": "Inputs for Sine and Cosine electrical position"
+   "default": "3"
   },
   {
    "name": "Position offset (mechanical radians)",
-   "default": "0",
-   "values": "Resolver mechanical position offset (in radians) 0 (default) | scalar",
-   "group": "Inputs for Sine and Cosine electrical position"
+   "default": "0"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero",
-   "values": "Rounding mode for fixed-point operations Zero (default) | Simplest",
-   "group": "Inputs for Sine and Cosine electrical position"
+   "default": "Zero"
   },
   {
    "name": "Phase delay (electrical radians)",
-   "default": "0.1746",
-   "values": "Phase delay for input signals 0.1746 (default) | scalar",
-   "group": "Inputs for sinusoidal excitation method"
+   "default": "0.1746"
   },
   {
    "name": "Number of samples per excitation cycle",
-   "default": "16",
-   "values": "Samples per cycle of input signal 16 (default) | even scalar greater than zero",
-   "group": "Inputs for sinusoidal excitation method"
+   "default": "16"
   },
   {
    "name": "Maximum application frequency (Hz)",
-   "default": "7500",
-   "values": "Maximum applicable input frequency 7500 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "7500"
   },
   {
    "name": "Speed filter cutoff frequency (Hz)",
-   "default": "10",
-   "values": "Cutoff frequency of lowpass filter 10 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "10"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024",
-   "values": "Size of lookup table array 1024 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "1024"
   },
   {
    "name": "Proportional (P)",
-   "default": "942.4778",
-   "values": "Proportional controller gain 942.4778 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "942.4778"
   },
   {
    "name": "Integral (I)",
-   "default": "222066.099",
-   "values": "Integral controller gain 222066.099 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "222066.099"
   },
   {
    "name": "Error threshold (Hz)",
-   "default": "2e-2",
-   "values": "PLL error threshold 2e-2 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "2e-2"
   },
   {
    "name": "Position unit",
-   "default": "Radians",
-   "values": "Unit of position output Radians (default) | Degrees | Per-unit",
-   "group": "Output Parameters"
+   "default": "Radians"
   },
   {
    "name": "Position data type",
-   "default": "single",
-   "values": "Data type of angular position output single (default) | double | fixed point",
-   "group": "Output Parameters"
+   "default": "single"
   },
   {
    "name": "Table data type",
-   "default": "single",
-   "values": "Data type of sine-cosine lookup table single (default) | double | fixed point",
-   "group": "Output Parameters"
+   "default": "single"
   },
   {
    "name": "Speed unit",
-   "default": "Degrees/Sec",
-   "values": "Unit of speed output Degrees/Sec (default) | Radians/Sec | RPM | Per-unit",
-   "group": "Output Parameters"
+   "default": "Degrees/Sec"
   },
   {
    "name": "Speed data type",
-   "default": "single",
-   "values": "Data type of angular speed output single (default) | double | fixed point",
-   "group": "Output Parameters"
+   "default": "single"
   },
   {
    "name": "Base speed (RPM)",
-   "default": "2000",
-   "values": "Base speed of the motor (RPM) 2000 (default) | scalar",
-   "group": "Output Parameters"
+   "default": "2000"
   }
  ]
 }

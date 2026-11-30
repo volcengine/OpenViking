@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Maximum Image Size",
-   "default": "2000]",
-   "values": "最大图像大小 [2000 2000] (default) | two-element vector",
-   "group": ""
+   "default": "2000]"
   },
   {
    "name": "Image Encoding",
-   "default": "rgb8",
-   "values": "图像编码 rgb8 (default) | rgba8 |...",
-   "group": ""
+   "default": "rgb8"
   },
   {
    "name": "Show Alpha output port",
-   "default": "off",
-   "values": "切换 AlphaChannel 端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on",
-   "values": "切换 ErrorCode 端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off",
-   "values": "切换可变大小信号输出 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

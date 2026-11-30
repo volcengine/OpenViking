@@ -23,87 +23,59 @@
  "params": [
   {
    "name": "Frequency scale",
-   "default": "mel",
-   "values": "滤波器组的频率刻度 mel (default) | bark | erb",
-   "group": ""
+   "default": "mel"
   },
   {
    "name": "Mel style",
-   "default": "oshaughnessy",
-   "values": "Mel 样式 oshaughnessy (default) | slaney",
-   "group": ""
+   "default": "oshaughnessy"
   },
   {
    "name": "FFT length",
-   "default": "1024",
-   "values": "DFT 点数 1024 (default) | positive integer",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Design one-sided filter bank",
-   "default": "on",
-   "values": "设计单边或双边滤波器组 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Auto-determine number of bands",
-   "default": "on",
-   "values": "自动确定带通滤波器数量 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Number of bands",
-   "default": "32",
-   "values": "带通滤波器数量 32 (default) | positive integer",
-   "group": ""
+   "default": "32"
   },
   {
    "name": "Auto-determine frequency range",
-   "default": "on",
-   "values": "自动确定频率范围 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Frequency range (Hz)",
-   "default": "[0,22050]",
-   "values": "用于设计听觉滤波器组的频率范围 [0,22050] (default) | two-element row vector",
-   "group": ""
+   "default": "[0,22050]"
   },
   {
    "name": "Filter bank design domain",
-   "default": "linear",
-   "values": "设计滤波器组的域 linear (default) | warped",
-   "group": ""
+   "default": "linear"
   },
   {
    "name": "Filter bank normalization",
-   "default": "bandwidth",
-   "values": "滤波器组的归一化方法 bandwidth (default) | area | none",
-   "group": ""
+   "default": "bandwidth"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44.1e3",
-   "values": "采样率 44.1e3 (default) | positive scalar",
-   "group": ""
+   "default": "44.1e3"
   },
   {
    "name": "Visualize filter bank",
-   "default": "",
-   "values": "打开绘图以可视化滤波器组 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output center frequencies",
-   "default": "off",
-   "values": "指定中心频率的附加输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

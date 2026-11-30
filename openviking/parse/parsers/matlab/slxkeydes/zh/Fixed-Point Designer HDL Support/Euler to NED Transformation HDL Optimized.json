@@ -48,9 +48,7 @@
  "params": [
   {
    "name": "Architecture",
-   "default": "Pipelined",
-   "values": "架构类型 Pipelined (default) | Burst",
-   "group": ""
+   "default": "Pipelined"
   }
  ]
 }

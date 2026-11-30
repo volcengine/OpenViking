@@ -39,57 +39,39 @@
  "params": [
   {
    "name": "滤波器类型",
-   "default": "低通",
-   "values": "IIR 滤波器类型 低通 (默认) | 高通",
-   "group": ""
+   "default": "低通"
   },
   {
    "name": "滤波器系数",
-   "default": "通过对话框指定",
-   "values": "滤波器系数输入方法 通过对话框指定 (默认) | 输入端口",
-   "group": ""
+   "default": "通过对话框指定"
   },
   {
    "name": "滤波器系数值",
-   "default": "0.01",
-   "values": "IIR 滤波器的滤波器系数 0.01 (默认) | 范围 (0,1] 中的标量",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "初始状态",
-   "default": "通过对话框指定",
-   "values": "指定如何提供初始状态值 通过对话框指定 (默认) | 输入端口",
-   "group": ""
+   "default": "通过对话框指定"
   },
   {
    "name": "初始状态值",
-   "default": "0",
-   "values": "状态初始值 0 (默认) | 标量",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "外部重置",
-   "default": "无",
-   "values": "指定是否提供外部重置信号 无 (默认) | 高电平重置为初始条件",
-   "group": ""
+   "default": "无"
   },
   {
    "name": "显示截止频率",
-   "default": "off",
-   "values": "显示截止频率参数 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "离散步长(秒)",
-   "default": "50e-6",
-   "values": "采样时间，在此采样时间过后模块将再次执行 50e-6 (默认) | 标量",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "理论截止频率(Hz)",
-   "default": "",
-   "values": "IIR 滤波器的理论截止频率 32.1525 | 标量",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -18,39 +18,27 @@
  "params": [
   {
    "name": "Enable assertion",
-   "default": "on",
-   "values": "Enable or disable assertion on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Simulation callback when assertion fails",
-   "default": "",
-   "values": "Expression to evaluate when assertion fails MATLAB expression",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off",
-   "values": "Stop Simulink simulation when assertion fails off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Severity",
-   "default": "error",
-   "values": "Severity of assertion failure error (default) | warning | custom",
-   "group": "DPI-C Assertion Options"
+   "default": "error"
   },
   {
    "name": "Assertion fail message",
-   "default": "",
-   "values": "Custom message when assertion fails no default",
-   "group": "DPI-C Assertion Options"
+   "default": ""
   },
   {
    "name": "Assertion custom command",
-   "default": "",
-   "values": "Custom command to execute when assertion fails SystemVerilog command",
-   "group": "DPI-C Assertion Options"
+   "default": ""
   }
  ]
 }

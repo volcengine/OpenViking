@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "ControlFunctionAvailable",
-   "values": "Name of client port AUTOSAR component uses to call FiM service interface ControlFunctionAvailable ControlFunctionAvailable (default) | character vector",
-   "group": ""
+   "default": "ControlFunctionAvailable"
   },
   {
    "name": "Operation",
-   "default": "SetFunctionAvailable",
-   "values": "Specify operation defined in FiM service interface ControlFunctionAvailable SetFunctionAvailable (default)",
-   "group": ""
+   "default": "SetFunctionAvailable"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Type of gravity model",
-   "default": "Series",
-   "values": "Gravity model method WGS84 Taylor Series (default) | WGS84 Close Approximation | WGS84 Exact",
-   "group": ""
+   "default": "Series"
   },
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Exclude Earth’s atmosphere",
-   "default": "on",
-   "values": "Earth atmosphere on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Precessing reference frame",
-   "default": "on",
-   "values": "Precessing reference frame on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Input Julian date",
-   "default": "off",
-   "values": "Julian date off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Month",
-   "default": "January",
-   "values": "Month January (default) | February | March | April | May | June | July | August | September | October | November | December",
-   "group": ""
+   "default": "January"
   },
   {
    "name": "Day",
-   "default": "10",
-   "values": "Day 10 (default) | 1 to 31",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Year",
-   "default": "2004",
-   "values": "Year 2004 (default) | any year",
-   "group": ""
+   "default": "2004"
   },
   {
    "name": "No centrifugal effects",
-   "default": "on",
-   "values": "Centrifugal effects on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning",
-   "values": "Out-of-range block behavior Warning (default) | Error | None",
-   "group": ""
+   "default": "Warning"
   }
  ]
 }

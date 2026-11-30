@@ -63,63 +63,43 @@
  "params": [
   {
    "name": "Cell Array of Explicit MPC Controllers",
-   "default": "",
-   "values": "候选控制器 cell array of explicitMPC objects | cell array of strings | cell array of character vectors",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Cell Array of Initial Controller States",
-   "default": "",
-   "values": "初始状态 cell array of mpcstate objects | cell array of strings | cell array of character vectors",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Measured disturbances",
-   "default": "on",
-   "values": "添加可测扰动输入端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "External manipulated variable",
-   "default": "off",
-   "values": "添加外部操纵变量输入端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Status of piecewise affine function evaluation",
-   "default": "off",
-   "values": "添加评估状态输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Region number of evaluated piecewise affine function",
-   "default": "off",
-   "values": "添加区域编号输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Estimated controller states",
-   "default": "off",
-   "values": "添加估计状态输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use custom state estimation instead of using the built-in Kalman filter",
-   "default": "off",
-   "values": "使用自定义状态估计输入端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Block data type",
-   "default": "double",
-   "values": "指定操纵变量的数据类型 double (default) | single | data type expression",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Inherit sample time",
-   "default": "off",
-   "values": "从父子系统继承模块采样时间 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

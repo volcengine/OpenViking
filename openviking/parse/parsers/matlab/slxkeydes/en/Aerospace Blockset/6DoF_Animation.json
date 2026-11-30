@@ -23,51 +23,35 @@
  "params": [
   {
    "name": "Axes limits [xmin xmax ymin ymax zmin zmax]",
-   "default": "-3000]",
-   "values": "Axes limits [0 4000 -2000 2000 -5000 -3000] (default) | six-element vector",
-   "group": ""
+   "default": "-3000]"
   },
   {
    "name": "Time interval between updates",
-   "default": "0.1",
-   "values": "Time interval 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Size of craft displayed",
-   "default": "1.0",
-   "values": "Scale factor 1.0 (default) | scalar",
-   "group": ""
+   "default": "1.0"
   },
   {
    "name": "Static object position [xp yp zp]",
-   "default": "-5000]",
-   "values": "Static object position [4000 0 -5000] (default) | three-element vector",
-   "group": ""
+   "default": "-5000]"
   },
   {
    "name": "Enter view",
-   "default": "position",
-   "values": "Entrance view Fixed position (default) | Cockpit | Fly alongside",
-   "group": ""
+   "default": "position"
   },
   {
    "name": "Position of camera [xc yc zc]",
-   "default": "-3150]",
-   "values": "Camera position [2000 500 -3150] (default) | three-element vector",
-   "group": ""
+   "default": "-3150]"
   },
   {
    "name": "View angle",
-   "default": "10",
-   "values": "View angle 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Enable animation",
-   "default": "on",
-   "values": "Display animation on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

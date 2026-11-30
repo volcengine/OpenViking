@@ -83,69 +83,47 @@
  "params": [
   {
    "name": "Engine translation",
-   "default": "off",
-   "values": "用于启用 Engine_T 输入端口的选项 off (default) | on",
-   "group": "Propulsion"
+   "default": "off"
   },
   {
    "name": "Rotor 1 translation",
-   "default": "off",
-   "values": "用于启用 Rotor1_T 输入端口的选项 off (default) | on",
-   "group": "Propulsion"
+   "default": "off"
   },
   {
    "name": "Rotor 2 translation",
-   "default": "off",
-   "values": "用于启用 Rotor2_T 输入端口的选项 off (default) | on",
-   "group": "Propulsion"
+   "default": "off"
   },
   {
    "name": "Engine rotation",
-   "default": "off",
-   "values": "用于启用 Engine_R 输入端口的选项 off (default) | on",
-   "group": "Propulsion"
+   "default": "off"
   },
   {
    "name": "Rotor 1 rotation",
-   "default": "off",
-   "values": "用于启用 Rotor1_R 输入端口的选项 off (default) | on",
-   "group": "Propulsion"
+   "default": "off"
   },
   {
    "name": "Rotor 2 rotation",
-   "default": "off",
-   "values": "用于启用 Rotor2_R 输入端口的选项 off (default) | on",
-   "group": "Propulsion"
+   "default": "off"
   },
   {
    "name": "Sensor 1 translation",
-   "default": "off",
-   "values": "用于启用 Sensor1_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 2 translation",
-   "default": "off",
-   "values": "用于启用 Sensor2_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 1 rotation",
-   "default": "off",
-   "values": "用于启用 Sensor1_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 2 rotation",
-   "default": "off",
-   "values": "用于启用 Sensor2_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Select input coordinate frame",
-   "default": "NED",
-   "values": "输入坐标系 NED (default) | Fixed-frame | ICRF",
-   "group": "Input"
+   "default": "NED"
   }
  ]
 }

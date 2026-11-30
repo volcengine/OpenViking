@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Add along dimension",
-   "default": "1",
-   "values": "Dimension along which to add 1 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Vector (V) source",
-   "default": "port",
-   "values": "Source of vector V Input port (default) | Dialog parameter",
-   "group": "Main Tab"
+   "default": "port"
   },
   {
    "name": "Vector (V)",
-   "default": "0.25]",
-   "values": "Vector to add [0.5 0.25] (default) | vector",
-   "group": "Main Tab"
+   "default": "0.25]"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Saturate on integer overflow off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "Output data type Inherit: Inherit same as accumulator (default) | Inherit: Inherit same as first input | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "accumulator"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "Output minimum [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "Output maximum [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

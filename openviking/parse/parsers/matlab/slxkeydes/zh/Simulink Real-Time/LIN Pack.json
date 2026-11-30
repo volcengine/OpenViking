@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "LDF File Name",
-   "default": "空",
-   "values": "LDF 文件的路径 空 (默认) | 字符向量 | 字符串标量",
-   "group": ""
+   "default": "空"
   },
   {
    "name": "Select Frame",
-   "default": "None",
-   "values": "LIN 帧 None (默认) | 字符向量 | 字符串标量",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Frame ID",
-   "default": "1",
-   "values": "LIN 帧 ID 1 (默认) | uint8",
-   "group": ""
+   "default": "1"
   }
  ]
 }

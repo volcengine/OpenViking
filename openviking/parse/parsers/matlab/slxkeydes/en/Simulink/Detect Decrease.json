@@ -24,21 +24,15 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "Initial condition for the previous input 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)",
-   "group": ""
+   "default": "based)"
   },
   {
    "name": "Output data type",
-   "default": "boolean",
-   "values": "Data type of the output boolean (default) | uint8",
-   "group": ""
+   "default": "boolean"
   }
  ]
 }

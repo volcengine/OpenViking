@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "ft",
-   "values": "Input units ft (default) | m | km | in | mi | naut mi",
-   "group": ""
+   "default": "ft"
   },
   {
    "name": "Final unit",
-   "default": "m",
-   "values": "Input units m (default) | ft | km | in | mi | naut mi",
-   "group": ""
+   "default": "m"
   }
  ]
 }

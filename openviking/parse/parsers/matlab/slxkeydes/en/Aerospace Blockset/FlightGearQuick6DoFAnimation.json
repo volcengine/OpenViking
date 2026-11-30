@@ -18,21 +18,15 @@
  "params": [
   {
    "name": "Destination IP address",
-   "default": "127.0.0.1",
-   "values": "Destination IP address 127.0.0.1 (default) | scalar",
-   "group": ""
+   "default": "127.0.0.1"
   },
   {
    "name": "Destination port",
-   "default": "",
-   "values": "Destination port scalar",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "1/30",
-   "values": "Sample time 1/30 (default) | scalar",
-   "group": ""
+   "default": "1/30"
   }
  ]
 }

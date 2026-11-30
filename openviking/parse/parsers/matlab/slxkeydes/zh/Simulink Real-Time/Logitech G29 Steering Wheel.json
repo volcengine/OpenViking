@@ -38,9 +38,7 @@
  "params": [
   {
    "name": "sampleTime",
-   "default": "-1（继承）",
-   "values": "方向盘数据采样时间 -1（继承） (默认)",
-   "group": ""
+   "default": "-1（继承）"
   }
  ]
 }

@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Rotate Mode",
-   "default": "Left",
-   "values": "指定旋转方向：向左或向右 Rotate Left (default) | Rotate Right",
-   "group": ""
+   "default": "Left"
   },
   {
    "name": "Rotate Length",
-   "default": "0",
-   "values": "指定要旋转的位数 0 (default) | integer greater than or equal to zero",
-   "group": ""
+   "default": "0"
   }
  ]
 }

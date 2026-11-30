@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Interrupts",
-   "default": "",
-   "values": "Interrupt name, trigger type, and priority table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Interrupt processing time",
-   "default": "100e-6",
-   "values": "Processing time for interrupt access 100e-6 (default) | positive scalar",
-   "group": ""
+   "default": "100e-6"
   }
  ]
 }

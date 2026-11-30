@@ -23,135 +23,91 @@
  "params": [
   {
    "name": "Model",
-   "default": "cubic",
-   "values": "Amplifier nonlinearity model cubic (default) | ampm | modified-rapp | saleh",
-   "group": "Main Tab"
+   "default": "cubic"
   },
   {
    "name": "Linear power gain (dB)",
-   "default": "0",
-   "values": "Linear gain of amplifier 0 (default) | real scalar",
-   "group": "Main Tab"
+   "default": "0"
   },
   {
    "name": "Type of Non-linearity",
-   "default": "OIP3",
-   "values": "Type of nonlinearity OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat",
-   "group": "Main Tab"
+   "default": "OIP3"
   },
   {
    "name": "IIP3 (dBm)",
-   "default": "Inf",
-   "values": "Input third-order intercept point Inf (default) | real positive number",
-   "group": "Main Tab"
+   "default": "Inf"
   },
   {
    "name": "OIP3 (dBm)",
-   "default": "Inf",
-   "values": "Output third-order intercept point Inf (default) | real positive number",
-   "group": "Main Tab"
+   "default": "Inf"
   },
   {
    "name": "IP1dB (dBm)",
-   "default": "Inf",
-   "values": "Input 1 dB compression point Inf (default) | real positive number",
-   "group": "Main Tab"
+   "default": "Inf"
   },
   {
    "name": "OP1dB (dBm)",
-   "default": "Inf",
-   "values": "Output 1 dB compression point Inf (default) | real positive number",
-   "group": "Main Tab"
+   "default": "Inf"
   },
   {
    "name": "IPsat (dBm)",
-   "default": "Inf",
-   "values": "Input saturation point Inf (default) | real positive number",
-   "group": "Main Tab"
+   "default": "Inf"
   },
   {
    "name": "OPsat (dBm)",
-   "default": "Inf",
-   "values": "Output saturation point Inf (default) | real positive number",
-   "group": "Main Tab"
+   "default": "Inf"
   },
   {
    "name": "Lookup table (Pin(dBm), Pout(dBm), deg)",
-   "default": "]",
-   "values": "Lookup table [ -25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12 ] (default) | M -by-3 real matrix",
-   "group": "Main Tab"
+   "default": "]"
   },
   {
    "name": "Output saturation level (V)",
-   "default": "1",
-   "values": "Output saturation level 1 (default) | real positive number",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Magnitude smoothness factor",
-   "default": "2",
-   "values": "Magnitude smoothness factor 2 (default) | real positive number",
-   "group": "Main Tab"
+   "default": "2"
   },
   {
    "name": "Phase gain (rad)",
-   "default": "-0.45",
-   "values": "Phase gain -0.45 (default) | real scalar",
-   "group": "Main Tab"
+   "default": "-0.45"
   },
   {
    "name": "Phase saturation",
-   "default": "0.88",
-   "values": "Phase saturation 0.88 (default) | real positive number",
-   "group": "Main Tab"
+   "default": "0.88"
   },
   {
    "name": "Phase smoothness factor",
-   "default": "3.43",
-   "values": "Phase smoothness factor 3.43 (default) | positive scalar | positive two-element vector",
-   "group": "Main Tab"
+   "default": "3.43"
   },
   {
    "name": "Input scaling (dB)",
-   "default": "0",
-   "values": "Scaling factor for input signal level 0 (default) | nonnegative real number",
-   "group": "Main Tab"
+   "default": "0"
   },
   {
    "name": "AM / AM parameters [alpha beta]",
-   "default": "]",
-   "values": "AM/AM conversion parameters [ 2.1587, 1.1517 ] (default) | two-element vector",
-   "group": "Main Tab"
+   "default": "]"
   },
   {
    "name": "AM / PM parameters [alpha beta]",
-   "default": "]",
-   "values": "AM/PM conversion parameters [ 4.0033, 9.1040 ] (default) | two-element vector",
-   "group": "Main Tab"
+   "default": "]"
   },
   {
    "name": "Output scaling (dB)",
-   "default": "0",
-   "values": "Scaling factor for output signal level 0 (default) | nonnegative real number",
-   "group": "Main Tab"
+   "default": "0"
   },
   {
    "name": "Reference load (ohm)",
-   "default": "1",
-   "values": "Reference load 1 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Plot power characteristics",
-   "default": "",
-   "values": "Plot power characteristics button",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": "Main Tab"
+   "default": "generation"
   }
  ]
 }

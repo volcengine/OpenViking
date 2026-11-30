@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Input polarity",
-   "default": "Bipolar",
-   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar",
-   "group": ""
+   "default": "Bipolar"
   },
   {
    "name": "Reference (V)",
-   "default": "2",
-   "values": "Reference voltage 2 (default) | real scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Bias (V)",
-   "default": "0",
-   "values": "Bias voltage added to output 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Settling time (s)",
-   "default": "3e-7",
-   "values": "Time required for output to settle 3e-7 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "3e-7"
   },
   {
    "name": "Hold off time (s)",
-   "default": "1e-3",
-   "values": "Delay before measurement analysis 1e-3 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "1e-3"
   },
   {
    "name": "Number of bits",
-   "default": "10",
-   "values": "Number of bits in input word 10 (default) | positive real integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "1e6",
-   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Recommended simulation stop time (s)",
-   "default": "0.02148",
-   "values": "Minimum time simulation must run for meaningful result 0.02148 (default) | positive real scalar",
-   "group": ""
+   "default": "0.02148"
   },
   {
    "name": "Endpoint",
-   "default": "on",
-   "values": "Measure DNL, INL using endpoint method on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Best fit",
-   "default": "on",
-   "values": "Measure DNL, INL using best fit method on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output result to base workspace",
-   "default": "off",
-   "values": "Store detailed test results to base workspace off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Workspace variable name",
-   "default": "dac_dc_out",
-   "values": "Name of the variable that stores detailed test results dac_dc_out (default) | character string",
-   "group": ""
+   "default": "dac_dc_out"
   },
   {
    "name": "Plot",
-   "default": "",
-   "values": "Plot measurement results button",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -94,219 +94,147 @@
  "params": [
   {
    "name": "Model type",
-   "default": "Physical",
-   "values": "空气悬架模型类型 Physical (default) | Mapped",
-   "group": ""
+   "default": "Physical"
   },
   {
    "name": "Number of axles, NumAxl",
-   "default": "2",
-   "values": "车轴数 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Number of wheels by axle, NumWhlsByAxl",
-   "default": "2]",
-   "values": "每个车轴的车轮数 [2 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Steered axle enable by axle, StrgEnByAxl",
-   "default": "0]",
-   "values": "用于启用车轴转向的布尔向量 [1 0] (default) | vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Axle and wheels lumped principal moment of inertia about longitudinal axis, AxlIxx",
-   "default": "200",
-   "values": "绕纵轴的主惯性矩 200 (default) | vector",
-   "group": ""
+   "default": "200"
   },
   {
    "name": "Axle and wheels lumped mass, AxlM",
-   "default": "300",
-   "values": "车轴和车轮的集中质量 300 (default) | vector",
-   "group": ""
+   "default": "300"
   },
   {
    "name": "Track hardpoint coordinates relative to axle center, TrackCoords",
-   "default": "0]",
-   "values": "轮距硬点坐标 [0 0 0 0;-1 1 -1 1;0 0 0 0] (default)",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Suspension hardpoint coordinates relative to axle center, SuspCoords",
-   "default": "0]",
-   "values": "悬架硬点坐标 [0 0 0 0;-1 1 -1 1;0 0 0 0] (default)",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Wheel and axle interface compliance constant, KzWhlAxl",
-   "default": "6437000",
-   "values": "车轮与车轴接口柔度常数 6437000 (default)",
-   "group": ""
+   "default": "6437000"
   },
   {
    "name": "Wheel and axle interface compliance preload, F0zWhlAxl",
-   "default": "9810",
-   "values": "车轮与车轴接口柔度预载荷 9810 (default)",
-   "group": ""
+   "default": "9810"
   },
   {
    "name": "Wheel and axle interface damping constant, CzWhlAxl [Ns/m]",
-   "default": "10000",
-   "values": "车轮与车轴接口阻尼常数 10000 (default)",
-   "group": ""
+   "default": "10000"
   },
   {
    "name": "Air suspension spring preload, F0z",
-   "default": "9810",
-   "values": "空气悬架弹簧预载荷 9810 (default) | scalar",
-   "group": ""
+   "default": "9810"
   },
   {
    "name": "Air suspension shock damping constant, Cz",
-   "default": "10000",
-   "values": "空气悬架减震器阻尼常数 10000 (default) | scalar",
-   "group": ""
+   "default": "10000"
   },
   {
    "name": "Air spring effective area, EffctArea",
-   "default": "0.21993",
-   "values": "空气弹簧有效面积 0.21993 (default) | scalar",
-   "group": ""
+   "default": "0.21993"
   },
   {
    "name": "Air spring volume in design position, VolDgnPos",
-   "default": "0.08",
-   "values": "设计位置处的空气弹簧体积 0.08 (default) | scalar",
-   "group": ""
+   "default": "0.08"
   },
   {
    "name": "Air spring isentropic exponent, IstpExp",
-   "default": "1.4",
-   "values": "空气弹簧等熵指数 1.4 (default) | scalar",
-   "group": ""
+   "default": "1.4"
   },
   {
    "name": "Air spring outer diameter, OuterDiam",
-   "default": "0.6199",
-   "values": "空气弹簧外径 0.6199 (default) | scalar",
-   "group": ""
+   "default": "0.6199"
   },
   {
    "name": "Air spring piston diameter, PistDiam",
-   "default": "0.236",
-   "values": "空气弹簧活塞直径 0.236 (default) | scalar",
-   "group": ""
+   "default": "0.236"
   },
   {
    "name": "Air suspension maximum height, Hmax",
-   "default": "0.5",
-   "values": "空气悬架最大高度 0.5 (default) | scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Toe angle at steering center, Toe",
-   "default": "0.0349",
-   "values": "前束角 0.0349 (default) | scalar",
-   "group": ""
+   "default": "0.0349"
   },
   {
    "name": "Roll steer vs suspension height slope, RollStrgSlp",
-   "default": "-0.2269",
-   "values": "转向角悬架斜率 -0.2269 (default) | scalar | vector",
-   "group": ""
+   "default": "-0.2269"
   },
   {
    "name": "Toe angle vs steering angle slope, ToeStrgSlp",
-   "default": "0.01",
-   "values": "前束角转向斜率 0.01 (default) | scalar | vector",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Caster angle at steering center, Caster",
-   "default": "0.0698",
-   "values": "转向中心处的后倾角 0.0698 (default) | scalar",
-   "group": ""
+   "default": "0.0698"
   },
   {
    "name": "Caster angle vs suspension height slope, CasterHslp",
-   "default": "-0.2269",
-   "values": "后倾角相对于悬架高度的斜率 -0.2269 (default) | scalar | vector",
-   "group": ""
+   "default": "-0.2269"
   },
   {
    "name": "Caster angle vs steering angle slope, CasterStrgSlp",
-   "default": "0.01",
-   "values": "后倾角相对于转向角的斜率 0.01 (default) | scalar | vector",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Camber angle at steering center, Camber",
-   "default": "0.0698",
-   "values": "转向中心处的外倾角 0.0698 (default) | scalar",
-   "group": ""
+   "default": "0.0698"
   },
   {
    "name": "Camber angle vs suspension height slope, CamberHslp",
-   "default": "-0.2269",
-   "values": "外倾角相对于悬架高度的斜率 -0.2269 (default) | scalar | vector",
-   "group": ""
+   "default": "-0.2269"
   },
   {
    "name": "Camber angle vs steering angle slope, CamberStrgSlp",
-   "default": "0.01",
-   "values": "外倾角相对于转向角的斜率 0.01 (default) | scalar | vector",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Suspension height vs steering angle slope, StrgHgtSlp",
-   "default": "0.1432",
-   "values": "悬架高度相对于转向角的斜率 0.1432 (default) | scalar | vector",
-   "group": ""
+   "default": "0.1432"
   },
   {
    "name": "Axle breakpoints, f_susp_axl_bp",
-   "default": "2]",
-   "values": "断点 [1 2] (default) | 1 -by- P array",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Vertical axis suspension height breakpoints, f_susp_dz_bp",
-   "default": "",
-   "values": "断点 1 -by- M array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Vertical axis air suspension pressure breakpoints, f_susp_press_bp",
-   "default": "7]",
-   "values": "垂直轴空气悬架压力断点 [0.50 7] (default) | 1 -by- M array",
-   "group": ""
+   "default": "7]"
   },
   {
    "name": "Vertical air axis suspension force and moment responses, f_susp_fmz",
-   "default": "zeros(31,31,61,2,4)",
-   "values": "输出数组 zeros(31,31,61,2,4) (default) | M -by- N -by- O -by- P -by- 4 array",
-   "group": ""
+   "default": "zeros(31,31,61,2,4)"
   },
   {
    "name": "Air suspension shock damping constant, c_airSusp",
-   "default": "6e6",
-   "values": "空气悬架减震器阻尼常数 6e6 (default) | scalar",
-   "group": ""
+   "default": "6e6"
   },
   {
    "name": "Suspension geometry responses, f_susp_geom",
-   "default": "zeros(31,61,2,3)",
-   "values": "悬架几何响应 zeros(31,61,2,3) (default) | M -by- O -by- P -by- 3 array",
-   "group": ""
+   "default": "zeros(31,61,2,3)"
   },
   {
    "name": "Steering angle breakpoints, f_susp_strgdelta_bp",
-   "default": "",
-   "values": "转向角度断点 1 -by- O array",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "",
-   "values": "初始输出值 scalar | vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

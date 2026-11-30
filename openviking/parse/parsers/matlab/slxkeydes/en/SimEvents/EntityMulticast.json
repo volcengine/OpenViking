@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Multicast tag",
-   "default": "A",
-   "values": "Specify the tag with which to broadcast the entities A (default) | character vector",
-   "group": ""
+   "default": "A"
   }
  ]
 }

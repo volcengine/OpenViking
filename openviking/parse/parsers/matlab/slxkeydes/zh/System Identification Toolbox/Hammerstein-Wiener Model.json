@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Model",
-   "default": "",
-   "values": "要仿真的 Hammerstein-Wiener 模型 idnlhw object",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Initial conditions",
-   "default": "Zero",
-   "values": "仿真的初始条件指定 Zero (default) | State values",
-   "group": ""
+   "default": "Zero"
   }
  ]
 }

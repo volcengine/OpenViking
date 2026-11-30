@@ -28,153 +28,103 @@
  "params": [
   {
    "name": "Decimation factor",
-   "default": "100",
-   "values": "Decimation factor 100 (default) | positive integer ≥ 2 | vector of positive integers",
-   "group": "Main Tab"
+   "default": "100"
   },
   {
    "name": "Minimum order filter design",
-   "default": "on",
-   "values": "Design minimum-order filter on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Number of sections of CIC decimator",
-   "default": "3",
-   "values": "Number of sections in CIC decimator 3 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "3"
   },
   {
    "name": "Order of third filter stage",
-   "default": "10",
-   "values": "Order of third filter stage 10 (default) | even positive integer",
-   "group": "Main Tab"
+   "default": "10"
   },
   {
    "name": "Source of stopband frequency",
-   "default": "Auto",
-   "values": "Source of stopband frequency Auto (default) | Property",
-   "group": "Main Tab"
+   "default": "Auto"
   },
   {
    "name": "Type of oscillator",
-   "default": "wave",
-   "values": "Type of oscillator Sine wave (default) | NCO | Input port | None",
-   "group": "Main Tab"
+   "default": "wave"
   },
   {
    "name": "Center frequency of output signal",
-   "default": "0.9333",
-   "values": "Center frequency of output signal 0.9333 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "0.9333"
   },
   {
    "name": "Order of CIC compensation filter stage",
-   "default": "12",
-   "values": "Order of CIC compensation filter stage 12 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "12"
   },
   {
    "name": "Two-sided bandwidth of input signal",
-   "default": "0.0133",
-   "values": "Two-sided bandwidth of input signal 0.0133 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "0.0133"
   },
   {
    "name": "Stopband frequency",
-   "default": "0.01",
-   "values": "Stopband frequency 0.01 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "0.01"
   },
   {
    "name": "Passband ripple of cascade response (dB)",
-   "default": "0.1",
-   "values": "Passband ripple of cascade response 0.1 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "0.1"
   },
   {
    "name": "Stopband attenuation of cascade response (dB)",
-   "default": "60",
-   "values": "Stopband attenuation of cascade response 60 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "60"
   },
   {
    "name": "Number of NCO accumulator bits",
-   "default": "16",
-   "values": "Number of NCO accumulator bits 16 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "16"
   },
   {
    "name": "Number of NCO quantized accumulator bits",
-   "default": "12",
-   "values": "Number of NCO quantized accumulator bits 12 (default) | positive integer in the range [1 128]",
-   "group": "Main Tab"
+   "default": "12"
   },
   {
    "name": "Dither control for NCO",
-   "default": "on",
-   "values": "Dither control for NCO on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Number of NCO dither bits",
-   "default": "4",
-   "values": "Number of NCO dither bits 4 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "4"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": "Main Tab"
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "30e6",
-   "values": "Sample rate of input signal 30e6 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "30e6"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View Filter Response button",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": "Main Tab"
+   "default": "execution"
   },
   {
    "name": "Stage input",
-   "default": "input",
-   "values": "Stage input Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "Output Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Minimum",
-   "default": "[]",
-   "values": "Minimum [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Maximum",
-   "default": "[]",
-   "values": "Maximum [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

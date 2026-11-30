@@ -28,51 +28,35 @@
  "params": [
   {
    "name": "Method",
-   "default": "window",
-   "values": "移动 RMS 方法 Sliding window (default) | Exponential weighting",
-   "group": ""
+   "default": "window"
   },
   {
    "name": "Specify window length",
-   "default": "on",
-   "values": "用于指定窗口长度的标志 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Window length",
-   "default": "4",
-   "values": "滑动窗口的长度 4 (default) | positive scalar integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Overlap length",
-   "default": "3",
-   "values": "窗口之间的重叠长度 3 (default) | nonnegative integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Specify forgetting factor from input port",
-   "default": "off",
-   "values": "用于指定遗忘因子的标志 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.9",
-   "values": "指数加权因子 0.9 (default) | non-negative real scalar in the range [0,1]",
-   "group": ""
+   "default": "0.9"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

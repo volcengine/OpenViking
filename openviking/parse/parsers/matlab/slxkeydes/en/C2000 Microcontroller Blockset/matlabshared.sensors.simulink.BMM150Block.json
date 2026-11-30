@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "I2C module",
-   "default": "I2C_A",
-   "values": "Module for communication I2C_A (default)",
-   "group": ""
+   "default": "I2C_A"
   },
   {
    "name": "I2C address",
-   "default": "0x13",
-   "values": "I2C address of BMM150 sensor 0x13 (default) | 0x10 | 0x11 | 0x12",
-   "group": ""
+   "default": "0x13"
   },
   {
    "name": "Status",
-   "default": "on",
-   "values": "Set output port for obtaining magnetic field status on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Preset value",
-   "default": "power",
-   "values": "Preset value for the operating condition of BMM150 sensor Low power (default) | Regular | Enhanced | High accuracy",
-   "group": ""
+   "default": "power"
   },
   {
    "name": "Data type",
-   "default": "single",
-   "values": "Output data type for values from BMM150 sensor single (default) | double",
-   "group": ""
+   "default": "single"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Time interval to read data -1 (default) | positive integer",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

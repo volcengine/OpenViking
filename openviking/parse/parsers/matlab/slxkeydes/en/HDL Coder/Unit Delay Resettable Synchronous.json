@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "0.0",
-   "values": "Initial output of simulation 0.0 (default) | Scalar | Vector | Matrix | Array | Bus",
-   "group": ""
+   "default": "0.0"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Time interval between samples -1 (default) | Scalar | Vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

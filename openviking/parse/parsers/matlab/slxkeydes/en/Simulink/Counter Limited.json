@@ -19,15 +19,11 @@
  "params": [
   {
    "name": "Upper limit",
-   "default": "7",
-   "values": "Upper limit 7 (default) | scalar",
-   "group": ""
+   "default": "7"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

@@ -43,81 +43,55 @@
  "params": [
   {
    "name": "Nominal dc-link voltage (V)",
-   "default": "V",
-   "values": "额定直流电压 300 V (default) | positive number",
-   "group": ""
+   "default": "V"
   },
   {
    "name": "Maximum power (W)",
-   "default": "W",
-   "values": "最大功率 30000 W (default) | positive number",
-   "group": ""
+   "default": "W"
   },
   {
    "name": "Maximum torque (N*m)",
-   "default": "N*m",
-   "values": "最大转矩 250 N*m (default) | positive number",
-   "group": ""
+   "default": "N*m"
   },
   {
    "name": "Maximum field current (A)",
-   "default": "A",
-   "values": "最大励磁电流 25 A (default) | positive number",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | -1 or positive number",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Current references",
-   "default": "control",
-   "values": "电流参考策略 Zero d-axis control (default) | Lookup-table based",
-   "group": ""
+   "default": "control"
   },
   {
    "name": "Torque constant (N*m/A)",
-   "default": "0.0375",
-   "values": "转矩常数 0.0375 (default) | positive number",
-   "group": ""
+   "default": "0.0375"
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
-   "default": "3000]",
-   "values": "转子转速查找向量 [0, 3000] (default) | positive monotonically increasing vector",
-   "group": ""
+   "default": "3000]"
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
-   "default": "100]",
-   "values": "转矩参考查找向量 [-100, 0, 100] (default) | positive monotonically increasing vector",
-   "group": ""
+   "default": "100]"
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
-   "default": "350]",
-   "values": "直流母线电压查找向量 [300, 350] (default) | positive monotonically increasing vector",
-   "group": ""
+   "default": "350]"
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc), (A)",
-   "default": "zeros(2,3,2)",
-   "values": "参考 d 轴电流值 zeros(2,3,2) (default) | real matrix",
-   "group": ""
+   "default": "zeros(2,3,2)"
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc), (A)",
-   "default": "zeros(2,3,2)",
-   "values": "参考 q 轴电流值 zeros(2,3,2) (default) | real matrix",
-   "group": ""
+   "default": "zeros(2,3,2)"
   },
   {
    "name": "Field current reference matrix, iq(wMechanical,TqRef,Vdc), (A)",
-   "default": "zeros(2,3,2)",
-   "values": "励磁电流参考值 zeros(2,3,2) (default) | real matrix",
-   "group": ""
+   "default": "zeros(2,3,2)"
   }
  ]
 }

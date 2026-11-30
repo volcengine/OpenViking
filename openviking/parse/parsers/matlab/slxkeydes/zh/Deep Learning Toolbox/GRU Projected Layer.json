@@ -23,135 +23,91 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject",
-   "values": "对应的层对象 layerObject (default) | gruProjectedLayer object",
-   "group": "Main"
+   "default": "layerObject"
   },
   {
    "name": "Data format",
-   "default": "CT",
-   "values": "输入数据的格式 CT (default)",
-   "group": "Main"
+   "default": "CT"
   },
   {
    "name": "Stateful prediction",
-   "default": "on",
-   "values": "是否使用有状态预测 on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Activation approximation method",
-   "default": "None",
-   "values": "计算激活函数输出的近似方法 None (default) | CORDIC | Lookup",
-   "group": "Data Types"
+   "default": "None"
   },
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "用于范围检查的最小输出值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "用于范围检查的最大输出值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "输出数据类型 Inherit: Inherit via internal rule (default) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "用于防止定点工具覆盖输出数据类型的选项 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Input weights",
-   "default": "propagation",
-   "values": "输入权重的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Recurrent weights",
-   "default": "propagation",
-   "values": "循环权重的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Bias",
-   "default": "propagation",
-   "values": "偏置的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Input projector weights",
-   "default": "propagation",
-   "values": "输入投影权重的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Output projector weights",
-   "default": "propagation",
-   "values": "输出投影权重的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Initial hidden state",
-   "default": "propagation",
-   "values": "初始隐藏状态的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Hidden state",
-   "default": "rule",
-   "values": "隐藏状态的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Input weights matrix multiply output",
-   "default": "rule",
-   "values": "输入权重矩阵乘法输出的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Recurrent weights matrix multiply output",
-   "default": "rule",
-   "values": "循环权重矩阵乘法输出的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Input projector weights matrix multiply output",
-   "default": "rule",
-   "values": "输入投影权重矩阵乘法输出的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output projector weights matrix multiply output",
-   "default": "rule",
-   "values": "输出投影权重矩阵乘法输出的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "用于指定采样时间的选项 -1 (default) | scalar",
-   "group": "Execution"
+   "default": "-1"
   }
  ]
 }

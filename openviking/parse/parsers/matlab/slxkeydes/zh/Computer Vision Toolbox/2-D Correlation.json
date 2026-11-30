@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Output size",
-   "default": "Full",
-   "values": "互相关输出的大小 Full (default) | Same as input port I1 | Valid",
-   "group": "Main"
+   "default": "Full"
   },
   {
    "name": "Normalized output",
-   "default": "off",
-   "values": "归一化互相关输出 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

@@ -48,69 +48,47 @@
  "params": [
   {
    "name": "Running mean",
-   "default": "off",
-   "values": "运行均值 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Find the mean value over",
-   "default": "input",
-   "values": "计算均值所沿的维度 Entire input (default) | Each row | Each column | Specified dimension",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "自定义维度 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off",
-   "values": "计算 ROI 内的均值 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ROI type",
-   "default": "Rectangles",
-   "values": "ROI 类型 Rectangles (default) | Lines | Label matrix | Binary mask",
-   "group": ""
+   "default": "Rectangles"
   },
   {
    "name": "ROI portion to process",
-   "default": "ROI",
-   "values": "Portion of ROI for which to compute mean Entire ROI (default) | ROI perimeter",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output",
-   "default": "ROI",
-   "values": "Compute individual or universal mean for ROIs Individual statistics for each ROI (default) | Single statistic for all ROIs",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off",
-   "values": "Enable flag output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output flag indicating if input label numbers are valid",
-   "default": "off",
-   "values": "Enable flag output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

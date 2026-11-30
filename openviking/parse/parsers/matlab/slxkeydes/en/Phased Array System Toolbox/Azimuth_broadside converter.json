@@ -38,9 +38,7 @@
  "params": [
   {
    "name": "Conversion mode",
-   "default": "azimuth",
-   "values": "Angle conversion type broadside -> azimuth (default) | azimuth -> broadside",
-   "group": ""
+   "default": "azimuth"
   }
  ]
 }

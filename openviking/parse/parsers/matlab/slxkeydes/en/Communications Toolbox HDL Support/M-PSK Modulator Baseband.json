@@ -24,45 +24,31 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "8",
-   "values": "Modulation order of the PSK constellation 8 (default) | scalar",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "Input type",
-   "default": "Integer",
-   "values": "Type of input signal Integer (default) | Bit",
-   "group": "Main"
+   "default": "Integer"
   },
   {
    "name": "Constellation ordering",
-   "default": "Gray",
-   "values": "Symbol mapping Gray (default) | Binary | User-defined",
-   "group": "Main"
+   "default": "Gray"
   },
   {
    "name": "Constellation mapping",
-   "default": "[0:7]",
-   "values": "User-defined symbol mapping [0:7] (default) | vector",
-   "group": "Main"
+   "default": "[0:7]"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "pi/8",
-   "values": "Phase offset in radians pi/8 (default) | scalar",
-   "group": "Main"
+   "default": "pi/8"
   },
   {
    "name": "View constellation",
-   "default": "",
-   "values": "Option to plot reference constellation button",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | single | Inherit via back propagation | fixdt(1,16) | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "double"
   }
  ]
 }

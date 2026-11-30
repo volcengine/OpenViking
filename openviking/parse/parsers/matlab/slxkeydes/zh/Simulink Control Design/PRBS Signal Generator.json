@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.1",
-   "values": "采样时间 0.1 (default) | positive scalar | –1",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "浮点精度 double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Excitation signal source",
-   "default": "parameters",
-   "values": "激励信号源 Block parameters (default) | External ports",
-   "group": ""
+   "default": "parameters"
   },
   {
    "name": "Frequencies",
-   "default": "2]",
-   "values": "用于估计的频率 [0.5 1 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Amplitudes",
-   "default": "1",
-   "values": "注入扰动的幅值 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of frequencies",
-   "default": "3",
-   "values": "外部提供的频率数 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Number of periods",
-   "default": "1",
-   "values": "PRBS 信号中的周期数 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Signal order",
-   "default": "12",
-   "values": "PRBS 信号阶数 12 (default) | positive integer ≤ 24",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Use Auto-Generated Value",
-   "default": "off",
-   "values": "自动设置 PRBS 信号参数 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

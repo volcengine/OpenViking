@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Block ID",
-   "default": "1",
-   "values": "ID that identifies service block 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Maximum number of memory blocks",
-   "default": "10",
-   "values": "Maximum number of memory blocks to use in NvM service operations 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Initial Value",
-   "default": "0",
-   "values": "Initial values of NvM client ports 0 (default) | real, finite scalar or vector",
-   "group": ""
+   "default": "0"
   }
  ]
 }

@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "区分大小写",
-   "default": "on",
-   "values": "在字符串比较时区分大小写 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "比较选项",
-   "default": "整个字符串",
-   "values": "要比较的字符量 整个字符串 (默认) | 前 N 个字符",
-   "group": ""
+   "default": "整个字符串"
   },
   {
    "name": "字符数",
-   "default": "1",
-   "values": "要比较的字符数 1 (默认) | 标量",
-   "group": ""
+   "default": "1"
   }
  ]
 }

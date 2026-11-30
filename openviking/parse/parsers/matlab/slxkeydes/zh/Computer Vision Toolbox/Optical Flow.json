@@ -33,87 +33,59 @@
  "params": [
   {
    "name": "Method",
-   "default": "Horn-Schunck",
-   "values": "光流计算方法 Horn-Schunck (default) | Lucas-Kanade",
-   "group": ""
+   "default": "Horn-Schunck"
   },
   {
    "name": "Compute optical flow between",
-   "default": "back",
-   "values": "计算光流 Current frame and N-th frame back (default) | Two images",
-   "group": ""
+   "default": "back"
   },
   {
    "name": "N",
-   "default": "1",
-   "values": "帧数 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Smoothness factor",
-   "default": "1",
-   "values": "平滑度因子 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Stop iterative solution",
-   "default": "reached",
-   "values": "停止迭代求解 When maximum number of iterations is reached (default) | When velocity difference falls below threshold | Whichever comes first",
-   "group": ""
+   "default": "reached"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "10",
-   "values": "最大迭代次数 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Velocity output",
-   "default": "Magnitude-squared",
-   "values": "光流输出 Magnitude-squared (default) | Horizontal and vertical components in complex form",
-   "group": ""
+   "default": "Magnitude-squared"
   },
   {
    "name": "Temporal gradient filter",
-   "default": "1]",
-   "values": "用于时间梯度的滤波器 Difference filter [-1 1] (default) | Derivative of Gaussian",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Number of input frames to buffer",
-   "default": "3",
-   "values": "为平滑而缓冲的输入帧数 3 (default) | scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Standard deviation for image smoothing filter",
-   "default": "1.5",
-   "values": "图像平滑滤波器的标准差 1.5 (default) | scalar",
-   "group": ""
+   "default": "1.5"
   },
   {
    "name": "Standard deviation for gradient smoothing filter",
-   "default": "1",
-   "values": "梯度平滑滤波器的标准差 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Discard normal flow estimates when constraint equation is ill-conditioned",
-   "default": "off",
-   "values": "丢弃法向流估计 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output image corresponding to motion vectors (accounts for block delay)",
-   "default": "off",
-   "values": "与运动向量对应的输出图像 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Threshold for noise reduction",
-   "default": "0.0039",
-   "values": "降噪阈值 0.0039 (default) | scalar",
-   "group": ""
+   "default": "0.0039"
   }
  ]
 }

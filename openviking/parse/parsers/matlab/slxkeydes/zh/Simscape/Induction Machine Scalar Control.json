@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Rated electrical frequency (Hz)",
-   "default": "60",
-   "values": "频率 60 (default) | positive scalar",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Rated voltage (V)",
-   "default": "550",
-   "values": "电压 550 (default) | positive and greater than the value of the Minimum voltage (V) parameter",
-   "group": ""
+   "default": "550"
   },
   {
    "name": "Minimum voltage (V)",
-   "default": "10",
-   "values": "电压 10 (default) | zero or positive",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

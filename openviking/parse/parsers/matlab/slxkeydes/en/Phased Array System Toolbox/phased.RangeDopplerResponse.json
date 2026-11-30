@@ -48,135 +48,91 @@
  "params": [
   {
    "name": "Measurement mode",
-   "default": "Monostatic",
-   "values": "Measurement mode Monostatic (default) | Bistatic",
-   "group": ""
+   "default": "Monostatic"
   },
   {
    "name": "Range processing method",
-   "default": "filter",
-   "values": "Range processing method Matched filter (default) | FFT",
-   "group": ""
+   "default": "filter"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar",
-   "group": ""
+   "default": "physconst(’LightSpeed’)"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on",
-   "values": "Inherit sample rate from upstream blocks on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6",
-   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Reference range (m)",
-   "default": "0",
-   "values": "Reference range 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Source of pulse repetition frequency",
-   "default": "Auto",
-   "values": "Source of pulse repetition frequency Auto (default) | Property | Input port",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Pulse repetition frequency of the input signal (Hz)",
-   "default": "10e3",
-   "values": "Pulse repetition frequency of the input signal 10e3 (default)",
-   "group": ""
+   "default": "10e3"
   },
   {
    "name": "Source of FFT length in Doppler processing",
-   "default": "Auto",
-   "values": "Source of FFT length in Doppler processing Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "FFT length in Doppler processing",
-   "default": "",
-   "values": "FFT length in Doppler processing 1024",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Doppler processing window",
-   "default": "None",
-   "values": "Doppler processing window None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Doppler sidelobe attenuation level",
-   "default": "30",
-   "values": "Doppler sidelobe attenuation level 30 (default)",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Doppler output",
-   "default": "Frequency",
-   "values": "Doppler output Frequency (default) | Range rate | Speed",
-   "group": ""
+   "default": "Frequency"
   },
   {
    "name": "Signal carrier frequency (Hz)",
-   "default": "3e8",
-   "values": "Signal carrier frequency 3e8 (default) | positive scalar",
-   "group": ""
+   "default": "3e8"
   },
   {
    "name": "FM sweep slope (Hz/s)",
-   "default": "1e9",
-   "values": "FM sweep slope 1e9 (default)",
-   "group": ""
+   "default": "1e9"
   },
   {
    "name": "Dechirp input signal",
-   "default": "off",
-   "values": "Dechirp input signal off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of FFT length in range processing",
-   "default": "Auto",
-   "values": "Source of FFT length in range processing Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "FFT length in range processing",
-   "default": "1024",
-   "values": "FFT length in range processing 1024 (default)",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Range processing window",
-   "default": "None",
-   "values": "Range processing window None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Set reference range at center",
-   "default": "on",
-   "values": "Set reference range at center on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Range sidelobe attenuation level",
-   "default": "30",
-   "values": "Range sidelobe attenuation level 30 (default)",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

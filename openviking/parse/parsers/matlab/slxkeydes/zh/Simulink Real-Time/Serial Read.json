@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Serial port",
-   "default": "1",
-   "values": "正在访问的端口 Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Max Read Count",
-   "default": "51",
-   "values": "选择最大读取字计数 51 (default) | int",
-   "group": ""
+   "default": "51"
   },
   {
    "name": "Output Datatype",
-   "default": "terminated",
-   "values": "选择输出数据类型 8 bit uint null terminated (default) | 8 bit int null terminated | count+16 bit uint | count+16 bit int | count+32 bit uint | count+32 bit int",
-   "group": ""
+   "default": "terminated"
   },
   {
    "name": "SampleTime",
-   "default": ".01",
-   "values": "选择采样时间（秒） .01 (default) | double",
-   "group": ""
+   "default": ".01"
   }
  ]
 }

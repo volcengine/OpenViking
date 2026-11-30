@@ -24,87 +24,59 @@
  "params": [
   {
    "name": "Operation",
-   "default": "+",
-   "values": "数学运算 + (default) | - | * | / | Ts Only | 1/Ts Only",
-   "group": "Main"
+   "default": "+"
   },
   {
    "name": "Weight value",
-   "default": "1.0",
-   "values": "采样时间的权重 1.0 (default) | real-valued scalar",
-   "group": "Main"
+   "default": "1.0"
   },
   {
    "name": "Implement using",
-   "default": "Calculations",
-   "values": "调整采样时间的方法 Online Calculations (default) | Offline Scaling Adjustment",
-   "group": "Main"
+   "default": "Calculations"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "输出信号的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) | fixdt(1,16,2 0,0) |",
-   "group": "Signal Attributes"
+   "default": "rule"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Signal Attributes"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Mode",
-   "default": "Inherit",
-   "values": "数据类型模式 Inherit (default) | Built in | Fixed point | Expression",
-   "group": "Signal Attributes"
+   "default": "Inherit"
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "定点数据的有符号性 Signed (default) | Unsigned",
-   "group": "Signal Attributes"
+   "default": "Signed"
   },
   {
    "name": "Scaling",
-   "default": "precision",
-   "values": "定点数据的定标方法 Best precision (default) | Binary point",
-   "group": "Signal Attributes"
+   "default": "precision"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "保存量化整数的字的位大小 16 (default) | integer from 2 to 128",
-   "group": "Signal Attributes"
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "定点数据类型的小数长度 0 (default) | integer scalar",
-   "group": "Signal Attributes"
+   "default": "0"
   },
   {
    "name": "Slope",
-   "default": "2^0",
-   "values": "指定定点数据类型的斜率 2^0 (default) | positive, real-valued scalar",
-   "group": "Signal Attributes"
+   "default": "2^0"
   },
   {
    "name": "Bias",
-   "default": "0",
-   "values": "指定定点数据类型的偏置 0 (default) | real-valued scalar",
-   "group": "Signal Attributes"
+   "default": "0"
   },
   {
    "name": "Data type override",
-   "default": "Inherit",
-   "values": "数据类型覆盖模式 Inherit (default) | Off",
-   "group": "Signal Attributes"
+   "default": "Inherit"
   }
  ]
 }

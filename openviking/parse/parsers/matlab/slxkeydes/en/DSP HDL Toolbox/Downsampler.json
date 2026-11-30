@@ -38,21 +38,15 @@
  "params": [
   {
    "name": "Downsample factor (K)",
-   "default": "2",
-   "values": "Downsampling factor 2 (default) | integer in the range [1, 2.^16]",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "Sample offset (0 to K-1)",
-   "default": "0",
-   "values": "Sample offset 0 (default) | integer in the range [0, 2.^16 – 1]",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Enable reset input port",
-   "default": "off",
-   "values": "Option to enable reset input port off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   }
  ]
 }

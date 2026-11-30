@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Left point a",
-   "default": "-3",
-   "values": "Leftmost point of transition area -3 (default) | scalar",
-   "group": ""
+   "default": "-3"
   },
   {
    "name": "Right point b",
-   "default": "3",
-   "values": "Rightmost point of transition area 3 (default) | scalar",
-   "group": ""
+   "default": "3"
   }
  ]
 }

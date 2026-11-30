@@ -64,99 +64,67 @@
  "params": [
   {
    "name": "Model name",
-   "default": "",
-   "values": "File name of referenced model no default",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Simulation mode",
-   "default": "Normal",
-   "values": "Simulation mode for model reference Normal (default) | Accelerator | Software-in-the-loop (SIL) | Processor-in-the-loop (PIL)",
-   "group": "Main"
+   "default": "Normal"
   },
   {
    "name": "Code interface",
-   "default": "reference",
-   "values": "Option to generate code from top model or referenced model Model reference (default) | Top model",
-   "group": "Main"
+   "default": "reference"
   },
   {
    "name": "Show model initialize port",
-   "default": "off",
-   "values": "Option to display initialize event port off (default) | on",
-   "group": "Model Events Simulation"
+   "default": "off"
   },
   {
    "name": "Show model reinitialize ports",
-   "default": "off",
-   "values": "Option to display reinitialize event ports off (default) | on",
-   "group": "Model Events Simulation"
+   "default": "off"
   },
   {
    "name": "Show model reset ports",
-   "default": "off",
-   "values": "Option to display reset event ports off (default) | on",
-   "group": "Model Events Simulation"
+   "default": "off"
   },
   {
    "name": "Show model terminate port",
-   "default": "off",
-   "values": "Option to display terminate event port off (default) | on",
-   "group": "Model Events Simulation"
+   "default": "off"
   },
   {
    "name": "Schedule rates",
-   "default": "off",
-   "values": "Option to schedule periodic events off (default) | on",
-   "group": "Model Events Simulation"
+   "default": "off"
   },
   {
    "name": "Schedule rates with",
-   "default": "Ports",
-   "values": "Option to create partitions or periodic event ports Ports (default) | Schedule Editor",
-   "group": "Model Events Simulation"
+   "default": "Ports"
   },
   {
    "name": "Instance parameters",
-   "default": "",
-   "values": "Display instance parameters and specify values for referenced model number | workspace variable | mathematical expression | structure or structure field",
-   "group": "Instance Parameters"
+   "default": ""
   },
   {
    "name": "Use local solver",
-   "default": "",
-   "values": "Option to use local solver to solve referenced model link to referenced model configuration parameter",
-   "group": "Solver"
+   "default": ""
   },
   {
    "name": "Solver",
-   "default": "",
-   "values": "Option to select local solver link to referenced model configuration parameter",
-   "group": "Solver"
+   "default": ""
   },
   {
    "name": "Fixed step",
-   "default": "",
-   "values": "Option to specify step size for fixed-step local solver link to referenced model configuration parameter",
-   "group": "Solver"
+   "default": ""
   },
   {
    "name": "Communication step size",
-   "default": "",
-   "values": "Discrete interval of communication between local solver and parent solver positive scalar double",
-   "group": "Solver"
+   "default": ""
   },
   {
    "name": "Input signal handling",
-   "default": "Auto",
-   "values": "Extrapolation method for local solver inputs Auto (default) | Zero-order hold",
-   "group": "Solver"
+   "default": "Auto"
   },
   {
    "name": "Output signal handling",
-   "default": "Auto",
-   "values": "Interpolation method for outputs from local solver Auto (default) | Use solver interpolant | Zero-order hold",
-   "group": "Solver"
+   "default": "Auto"
   }
  ]
 }

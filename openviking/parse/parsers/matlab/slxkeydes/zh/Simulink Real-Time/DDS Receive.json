@@ -18,33 +18,23 @@
  "params": [
   {
    "name": "Data Dictionary",
-   "default": "",
-   "values": "关联数据字典 string | char",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Topic",
-   "default": "",
-   "values": "选择主题名称 string scalar | char vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Reader XML Path",
-   "default": "string",
-   "values": "数据写入器 XML 路径 string (default)",
-   "group": ""
+   "default": "string"
   },
   {
    "name": "Reader QoS",
-   "default": "string",
-   "values": "服务质量 string (default)",
-   "group": ""
+   "default": "string"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

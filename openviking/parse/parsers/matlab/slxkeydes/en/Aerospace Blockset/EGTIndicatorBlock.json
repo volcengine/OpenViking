@@ -12,33 +12,23 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Connect to signal signal name",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Minimum",
-   "default": "0",
-   "values": "Minimum tick mark value 0 (default) | finite | double | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Maximum",
-   "default": "1000",
-   "values": "Maximum tick mark value 1000 (default) | finite | double | scalar",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Scale Colors",
-   "default": "0",
-   "values": "Ranges of color bands 0 (default) | double | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Label",
-   "default": "Top",
-   "values": "Block label location Top (default) | Bottom | Hide",
-   "group": ""
+   "default": "Top"
   }
  ]
 }

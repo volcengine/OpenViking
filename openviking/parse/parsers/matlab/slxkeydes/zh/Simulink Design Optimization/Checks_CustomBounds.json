@@ -24,75 +24,51 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": "",
-   "values": "打开绘图窗口 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Show plot on block open",
-   "default": "off",
-   "values": "双击模块以打开绘图 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Response Optimization",
-   "default": "",
-   "values": "打开 Response Optimizer button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Include upper bound in assertion",
-   "default": "on",
-   "values": "检查信号是否满足上限 on (default) | off",
-   "group": "Bounds Tab"
+   "default": "on"
   },
   {
    "name": "Times",
-   "default": "10]",
-   "values": "上限时间向量 [0 5; 5 10] (default) | two-element vector | two-column matrix | cell array",
-   "group": "Bounds Tab"
+   "default": "10]"
   },
   {
    "name": "Amplitudes",
-   "default": "1.01]",
-   "values": "上限幅值 [1.1 1.1; 1.01 1.01] (default) | two-element vector | two-column matrix | cell array",
-   "group": "Bounds Tab"
+   "default": "1.01]"
   },
   {
    "name": "Include lower bound in assertion",
-   "default": "off",
-   "values": "检查信号是否满足下界 off (default) | on",
-   "group": "Bounds Tab"
+   "default": "off"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on",
-   "values": "在界限边界处计算模型 on (default) | off",
-   "group": "Bounds Tab"
+   "default": "on"
   },
   {
    "name": "Enable assertion",
-   "default": "on",
-   "values": "启用或禁用检查 on (default) | off",
-   "group": "Assertion Tab"
+   "default": "on"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "’’",
-   "values": "断言失败时要计算的表达式 ’’ (default) | MATLAB expression",
-   "group": "Assertion Tab"
+   "default": "’’"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off",
-   "values": "断言失败时停止仿真 off (default) | on",
-   "group": "Assertion Tab"
+   "default": "off"
   },
   {
    "name": "Output assertion signal",
-   "default": "off",
-   "values": "创建输出信号 off (default) | on",
-   "group": "Assertion Tab"
+   "default": "off"
   }
  ]
 }

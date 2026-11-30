@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "时域",
-   "default": "离散时间",
-   "values": "控制器时域 离散时间 (默认) | 连续时间",
-   "group": "“参数”选项卡"
+   "default": "离散时间"
   },
   {
    "name": "采样时间",
-   "default": "0.01",
-   "values": "控制器采样时间 0.01 (默认) | 有限正标量",
-   "group": "“参数”选项卡"
+   "default": "0.01"
   },
   {
    "name": "模型类型",
-   "default": "一阶",
-   "values": "被控对象阶数类型 一阶 (默认) | 二阶",
-   "group": "“参数”选项卡"
+   "default": "一阶"
   },
   {
    "name": "临界增益",
-   "default": "1",
-   "values": "临界增益 1 (默认) | 有限非零标量",
-   "group": "“参数”选项卡"
+   "default": "1"
   },
   {
    "name": "控制器带宽(弧度/秒)",
-   "default": "1",
-   "values": "控制器带宽 1 (默认) | 有限正标量",
-   "group": "“参数”选项卡"
+   "default": "1"
   },
   {
    "name": "观测器带宽(弧度/秒)",
-   "default": "10",
-   "values": "观测器带宽 10 (默认) | 有限正标量",
-   "group": "“参数”选项卡"
+   "default": "10"
   },
   {
    "name": "初始条件",
-   "default": "0",
-   "values": "扩张状态观测器的初始状态值 0 (默认) | 标量 | 向量",
-   "group": "“模块”选项卡"
+   "default": "0"
   },
   {
    "name": "限制输出(u)",
-   "default": "off",
-   "values": "将模块输出限制到指定的饱和界限 off (默认) | on",
-   "group": "“模块”选项卡"
+   "default": "off"
   },
   {
    "name": "上限",
-   "default": "inf",
-   "values": "模块输出的饱和上限 inf (默认) | 标量",
-   "group": "“模块”选项卡"
+   "default": "inf"
   },
   {
    "name": "下限",
-   "default": "–inf",
-   "values": "模块输出的饱和下限 –inf (默认) | 标量",
-   "group": "“模块”选项卡"
+   "default": "–inf"
   },
   {
    "name": "估计的扩张状态(xhat)",
-   "default": "off",
-   "values": "从观测器输出估计的状态 off (默认) | on",
-   "group": "“模块”选项卡"
+   "default": "off"
   }
  ]
 }

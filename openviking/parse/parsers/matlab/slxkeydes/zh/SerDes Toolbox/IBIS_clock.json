@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Enable IBIS-AMI Offset",
-   "default": "on",
-   "values": "将时钟时间值偏移半个 UI on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

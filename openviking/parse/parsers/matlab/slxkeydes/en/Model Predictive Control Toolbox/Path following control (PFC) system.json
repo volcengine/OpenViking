@@ -108,195 +108,131 @@
  "params": [
   {
    "name": "Use vehicle parameters",
-   "default": "on",
-   "values": "Define ego vehicle model using vehicle properties on (default) | off",
-   "group": "Parameters Tab"
+   "default": "on"
   },
   {
    "name": "Use vehicle model",
-   "default": "off",
-   "values": "Define ego vehicle model using state-space matrices off (default) | on",
-   "group": "Parameters Tab"
+   "default": "off"
   },
   {
    "name": "Total mass",
-   "default": "1575",
-   "values": "Ego vehicle mass 1575 (default) | positive scalar",
-   "group": "Parameters Tab"
+   "default": "1575"
   },
   {
    "name": "Yaw moment of inertia",
-   "default": "2875",
-   "values": "Moment of inertia about the ego vehicle vertical axis 2875 (default) | positive scalar",
-   "group": "Parameters Tab"
+   "default": "2875"
   },
   {
    "name": "Longitudinal distance from center of gravity to front tires",
-   "default": "1.2",
-   "values": "Distance from the ego vehicle center of mass to its front tires 1.2 (default) | positive scalar",
-   "group": "Parameters Tab"
+   "default": "1.2"
   },
   {
    "name": "Longitudinal distance from center of gravity to rear tires",
-   "default": "1.6",
-   "values": "Distance from the ego vehicle center of mass to its rear tires 1.6 (default) | positive scalar",
-   "group": "Parameters Tab"
+   "default": "1.6"
   },
   {
    "name": "Cornering stiffness of front tires",
-   "default": "19000",
-   "values": "Front tire stiffness 19000 (default) | positive scalar",
-   "group": "Parameters Tab"
+   "default": "19000"
   },
   {
    "name": "Cornering stiffness of rear tires",
-   "default": "33000",
-   "values": "Rear tire stiffness 33000 (default) | positive scalar",
-   "group": "Parameters Tab"
+   "default": "33000"
   },
   {
    "name": "Longitudinal acceleration tracking time constant",
-   "default": "0.5",
-   "values": "Time constant for acceleration tracking 0.5 (default) | positive scalar",
-   "group": "Parameters Tab"
+   "default": "0.5"
   },
   {
    "name": "A",
-   "default": "",
-   "values": "Initial state matrix of ego vehicle predictive model square matrix",
-   "group": "Parameters Tab"
+   "default": ""
   },
   {
    "name": "B",
-   "default": "",
-   "values": "Initial input-to-state matrix of ego vehicle predictive model matrix with two columns",
-   "group": "Parameters Tab"
+   "default": ""
   },
   {
    "name": "C",
-   "default": "",
-   "values": "Initial state-to-output matrix of ego vehicle predictive model matrix with three rows",
-   "group": "Parameters Tab"
+   "default": ""
   },
   {
    "name": "Initial longitudinal velocity",
-   "default": "15",
-   "values": "Initial velocity of the ego vehicle model 15 (default) | nonnegative scalar",
-   "group": "Parameters Tab"
+   "default": "15"
   },
   {
    "name": "Transport lag between model inputs and outputs",
-   "default": "0",
-   "values": "Total transport lag in ego vehicle model 0 (default) | nonnegative scalar",
-   "group": "Parameters Tab"
+   "default": "0"
   },
   {
    "name": "Maintain safe distance between lead vehicle and ego vehicle",
-   "default": "on",
-   "values": "Enable spacing control on (default) | off",
-   "group": "Parameters Tab"
+   "default": "on"
   },
   {
    "name": "Default spacing",
-   "default": "10",
-   "values": "Minimum spacing to lead vehicle 10 (default) | nonnegative scalar",
-   "group": "Parameters Tab"
+   "default": "10"
   },
   {
    "name": "Minimum steering angle",
-   "default": "-0.26",
-   "values": "Minimum front steering angle -0.26 (default) | scalar between -pi/2 and pi/2",
-   "group": "Controller Tab"
+   "default": "-0.26"
   },
   {
    "name": "Maximum steering angle",
-   "default": "0.26",
-   "values": "Maximum front steering angle 0.26 (default) | scalar between -pi/2 and pi/2",
-   "group": "Controller Tab"
+   "default": "0.26"
   },
   {
    "name": "Minimum longitudinal acceleration",
-   "default": "-3",
-   "values": "Minimum ego vehicle acceleration -3 (default) | scalar",
-   "group": "Controller Tab"
+   "default": "-3"
   },
   {
    "name": "Maximum longitudinal acceleration",
-   "default": "2",
-   "values": "Maximum ego vehicle acceleration 2 (default) | scalar",
-   "group": "Controller Tab"
+   "default": "2"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Controller sample time 0.1 (default) | positive scalar",
-   "group": "Controller Tab"
+   "default": "0.1"
   },
   {
    "name": "Prediction horizon",
-   "default": "10",
-   "values": "Controller prediction horizon 10 (default) | positive integer",
-   "group": "Controller Tab"
+   "default": "10"
   },
   {
    "name": "Control horizon",
-   "default": "3",
-   "values": "Controller control horizon 3 (default) | positive integer | vector of positive integers",
-   "group": "Controller Tab"
+   "default": "3"
   },
   {
    "name": "Weight on velocity tracking",
-   "default": "0.1",
-   "values": "Tuning weight for longitudinal velocity tracking 0.1 (default) | positive scalar",
-   "group": "Controller Tab"
+   "default": "0.1"
   },
   {
    "name": "Weight on lateral error",
-   "default": "1",
-   "values": "Tuning weight for lateral error 1 (default) | positive scalar",
-   "group": "Controller Tab"
+   "default": "1"
   },
   {
    "name": "Weight on change of longitudinal acceleration",
-   "default": "0.1",
-   "values": "Tuning weight for change in longitudinal acceleration 0.1 (default) | positive scalar",
-   "group": "Controller Tab"
+   "default": "0.1"
   },
   {
    "name": "Weight on change of steering angle",
-   "default": "0.1",
-   "values": "Tuning weight for change in steering angle 0.1 (default) | positive scalar",
-   "group": "Controller Tab"
+   "default": "0.1"
   },
   {
    "name": "Use suboptimal solution",
-   "default": "off",
-   "values": "Apply suboptimal solution after specified number of iterations off (default) | on",
-   "group": "Block Tab"
+   "default": "off"
   },
   {
    "name": "Maximum iteration number",
-   "default": "10",
-   "values": "Maximum optimization iterations 10 (default) | positive integer",
-   "group": "Block Tab"
+   "default": "10"
   },
   {
    "name": "Use external signal to enable or disable optimization",
-   "default": "off",
-   "values": "Add port for enabling optimization off (default) | on",
-   "group": "Block Tab"
+   "default": "off"
   },
   {
    "name": "Use external signal for bumpless transfer between PFC and other controllers",
-   "default": "off",
-   "values": "Add external control signal input port off (default) | on",
-   "group": "Block Tab"
+   "default": "off"
   },
   {
    "name": "Create PFC subsystem",
-   "default": "",
-   "values": "Create custom controller button",
-   "group": "Block Tab"
+   "default": ""
   }
  ]
 }

@@ -48,63 +48,43 @@
  "params": [
   {
    "name": "Threshold (dB)",
-   "default": "–10",
-   "values": "Operation threshold –10 (default) | scalar in the range –140 to 0 inclusive",
-   "group": ""
+   "default": "–10"
   },
   {
    "name": "View static characteristic",
-   "default": "",
-   "values": "Open static characteristic plot of dynamic range gate button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Attack time (s)",
-   "default": "0.05",
-   "values": "Time for applied gain to ramp up 0.05 (default) | scalar in the range 0 to 4 inclusive",
-   "group": ""
+   "default": "0.05"
   },
   {
    "name": "Release time (s)",
-   "default": "0.2",
-   "values": "Time for applied gain to ramp down 0.2 (default) | scalar in the range 0 to 4 inclusive",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Hold time (s)",
-   "default": "0.05",
-   "values": "Time during which applied gain holds steady 0.05 (default) | scalar in the range 0 to 4",
-   "group": ""
+   "default": "0.05"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on",
-   "values": "Specify source of input sample rate on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Specify input sample rate 44100 (default) | scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Output gain (dB)",
-   "default": "off",
-   "values": "Gain applied on each input sample off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sidechain",
-   "default": "off",
-   "values": "Enable sidechain input off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

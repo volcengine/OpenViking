@@ -33,93 +33,63 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "kernelMdl",
-   "values": "初始增量核回归模型 kernelMdl (default) | incrementalRegressionKernel model object",
-   "group": "Main"
+   "default": "kernelMdl"
   },
   {
    "name": "Add output port for status of trained machine learning model",
-   "default": "off",
-   "values": "添加用于模型状态的第二个输出端口 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1",
-   "values": "用于指定采样时间的选项 –1 (default) | scalar",
-   "group": "Main"
+   "default": "–1"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Output data type",
-   "default": "auto",
-   "values": "yfit 输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Output data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的 yfit 输出最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的 yfit 输出最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Kernel data type",
-   "default": "rule",
-   "values": "核计算数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | int64 | uint64 | uint32 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Kernel data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的核计算最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Kernel data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的核计算最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Inner product data type",
-   "default": "double",
-   "values": "内积数据类型 double (default) | Inherit: Inherit via internal rule | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Inner product data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的内积项最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Inner product data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的内积项最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   }
  ]
 }

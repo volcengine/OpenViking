@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "输入单位 Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "超出范围时的模块行为 None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

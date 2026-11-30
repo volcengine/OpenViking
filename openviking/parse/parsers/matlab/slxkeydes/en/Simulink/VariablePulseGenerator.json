@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Allow zero pulse width",
-   "default": "off",
-   "values": "Allow zero magnitude of output signal off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Run at fixed time intervals",
-   "default": "continuous",
-   "values": "Choose continuous or discrete-time behavior continuous (default) | discrete",
-   "group": ""
+   "default": "continuous"
   },
   {
    "name": "Sampling rate",
-   "default": "0.1",
-   "values": "Set pulse resolution 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

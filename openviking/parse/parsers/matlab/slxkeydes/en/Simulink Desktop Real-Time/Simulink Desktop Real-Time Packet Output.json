@@ -33,99 +33,67 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">",
-   "values": "Register a board < no board selected > (default)",
-   "group": ""
+   "default": ">"
   },
   {
    "name": "Delete current board",
-   "default": "",
-   "values": "Delete the current board (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Board setup",
-   "default": "",
-   "values": "Set up the board (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Packet identifier",
-   "default": "1",
-   "values": "Identifier of the packet 1 (default) | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Extended identifier",
-   "default": "’off’",
-   "values": "Extended identifier of the packet (CAN boards only) ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Output packet size",
-   "default": "32",
-   "values": "Number of bytes that each input packet contains 32 (default) | integer",
-   "group": ""
+   "default": "32"
   },
   {
    "name": "Output packet field data types",
-   "default": "’4*double’",
-   "values": "Output type and grouping of data in the packet sent to the device ’4*double’ (default) | character vector | cell array of character vector",
-   "group": ""
+   "default": "’4*double’"
   },
   {
    "name": "Output packet field byte order",
-   "default": "Endian",
-   "values": "Byte order of packet being sent to device Little Endian (default) | Big Endian",
-   "group": ""
+   "default": "Endian"
   },
   {
    "name": "Show “Data Ready” port",
-   "default": "’off’",
-   "values": "Add port Data Ready that signals 1 when the block can accept new data ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Show “Data Error” port",
-   "default": "’off’",
-   "values": "Add port Data Error that signals 1 if error occurs ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Initial value",
-   "default": "",
-   "values": "Data to send when simulation begins vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Final value",
-   "default": "",
-   "values": "Data to send when simulation ends vector",
-   "group": ""
+   "default": ""
   }
  ]
 }

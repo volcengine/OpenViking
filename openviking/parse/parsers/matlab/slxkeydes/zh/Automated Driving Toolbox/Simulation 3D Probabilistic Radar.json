@@ -18,195 +18,131 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1",
-   "values": "唯一传感器标识符 1 (default) | positive integer",
-   "group": "Mounting"
+   "default": "1"
   },
   {
    "name": "Parent name",
-   "default": "Origin",
-   "values": "父车辆名称 Scene Origin (default) | vehicle name",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Mounting location",
-   "default": "Origin",
-   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Specify offset",
-   "default": "off",
-   "values": "指定相对于安装位置的偏移 off (default) | on",
-   "group": "Mounting"
+   "default": "off"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "相对于安装位置的平移偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]",
-   "values": "相对于安装位置的旋转偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": "Mounting"
+   "default": "-1"
   },
   {
    "name": "Azimuthal resolution of radar (deg)",
-   "default": "4",
-   "values": "雷达方位角分辨率 4 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "4"
   },
   {
    "name": "Elevation resolution of radar (deg)",
-   "default": "5",
-   "values": "雷达仰角分辨率 5 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "5"
   },
   {
    "name": "Range resolution of radar (m)",
-   "default": "2.5",
-   "values": "雷达距离分辨率 2.5 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "2.5"
   },
   {
    "name": "Range rate resolution of radar (m/s)",
-   "default": "0.5",
-   "values": "雷达的距离变化率分辨率 0.5 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "0.5"
   },
   {
    "name": "Fractional azimuthal bias component",
-   "default": "0.1",
-   "values": "方位角偏差比例 0.1 (default) | nonnegative real scalar",
-   "group": "Parameters"
+   "default": "0.1"
   },
   {
    "name": "Fractional elevation bias component",
-   "default": "0.1",
-   "values": "仰角偏差比例 0.1 (default) | nonnegative real scalar",
-   "group": "Parameters"
+   "default": "0.1"
   },
   {
    "name": "Fractional range bias component",
-   "default": "0.05",
-   "values": "距离偏差比例 0.05 (default) | nonnegative real scalar",
-   "group": "Parameters"
+   "default": "0.05"
   },
   {
    "name": "Fractional range rate bias component",
-   "default": "0.05",
-   "values": "距离变化率偏差比例 0.05 (default) | nonnegative real scalar",
-   "group": "Parameters"
+   "default": "0.05"
   },
   {
    "name": "Field of view (deg)",
-   "default": "5]",
-   "values": "视场 [20, 5] (default) | positive real-valued 1-by-2 vector",
-   "group": "Parameters"
+   "default": "5]"
   },
   {
    "name": "Detection ranges (m)",
-   "default": "150]",
-   "values": "检测距离 [1, 150] (default) | positive real-valued 1-by-2 vector",
-   "group": "Parameters"
+   "default": "150]"
   },
   {
    "name": "Range rates (m/s)",
-   "default": "100]",
-   "values": "最小和最大检测距离变化率 [-100, 100] (default) | real-valued 1-by-2 vector",
-   "group": "Parameters"
+   "default": "100]"
   },
   {
    "name": "Detection probability",
-   "default": "0.9",
-   "values": "雷达检测到目标的概率 0.9 (default) | real scalar in the range (0, 1]",
-   "group": "Parameters"
+   "default": "0.9"
   },
   {
    "name": "False alarm rate",
-   "default": "1e-6",
-   "values": "虚警率 1e-6 (default) | positive real scalar in range [10 –7, 10 –3 ]",
-   "group": "Parameters"
+   "default": "1e-6"
   },
   {
    "name": "Detection probability range (m):",
-   "default": "100",
-   "values": "给定检测概率下的参考距离 100 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "100"
   },
   {
    "name": "Reference radar cross section (dBsm)",
-   "default": "0",
-   "values": "给定检测概率下的参考雷达截面积 0 (default) | real scalar",
-   "group": "Parameters"
+   "default": "0"
   },
   {
    "name": "Enable elevation angle measurements",
-   "default": "on",
-   "values": "启用雷达测量仰角 on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Enable range rate measurements",
-   "default": "on",
-   "values": "启用雷达测量距离变化率 on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Enable measurement noise",
-   "default": "on",
-   "values": "启用向雷达传感器测量添加噪声 on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Enable false detections",
-   "default": "on",
-   "values": "启用报告雷达虚警检测 on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Random number generator method",
-   "default": "Repeatable",
-   "values": "设置随机数生成器种子的方法 Repeatable (default) | Specify seed | Not repeatable",
-   "group": "Parameters"
+   "default": "Repeatable"
   },
   {
    "name": "Initial seed",
-   "default": "0",
-   "values": "随机数生成器种子 0 (default) | scalar in range [0, 2 32 )",
-   "group": "Parameters"
+   "default": "0"
   },
   {
    "name": "Maximum reported",
-   "default": "50",
-   "values": "报告的最大检测数 50 (default) | positive integer",
-   "group": "Parameters"
+   "default": "50"
   },
   {
    "name": "Coordinate system",
-   "default": "Cartesian",
-   "values": "报告的检测的坐标系 Ego Cartesian (default) | Sensor Cartesian | Sensor spherical",
-   "group": "Parameters"
+   "default": "Cartesian"
   },
   {
    "name": "Specify output bus name",
-   "default": "off",
-   "values": "指定输出总线名称 off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Output bus name",
-   "default": "BusSimulation3DRadarTruthSensor",
-   "values": "输出总线名称 BusSimulation3DRadarTruthSensor (default) | valid bus name",
-   "group": "Parameters"
+   "default": "BusSimulation3DRadarTruthSensor"
   }
  ]
 }

@@ -12,39 +12,27 @@
  "params": [
   {
    "name": "Serial port",
-   "default": "1",
-   "values": "Port that is being accessed Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Baud rate",
-   "default": "115200",
-   "values": "Select serial port baud rate 115200 (default) | 57600 | 38400 | 19200 | 9600 | 4800 | 2400 | 1200 | 600 | 300 | 110",
-   "group": ""
+   "default": "115200"
   },
   {
    "name": "Number of data bits",
-   "default": "8",
-   "values": "Select serial port data bits 8 (default) | 7 | 6 | 5",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Number of stop bits",
-   "default": "1",
-   "values": "Select serial port stop bits 1 (default) | 2",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Parity",
-   "default": "None",
-   "values": "Select serial port parity None (default) | Even | Odd | Mark | Space",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Enable auto RTX/CTS",
-   "default": "off",
-   "values": "Select serial port RTX/CTS mode off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

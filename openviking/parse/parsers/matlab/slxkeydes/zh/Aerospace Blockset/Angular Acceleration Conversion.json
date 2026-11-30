@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "2",
-   "values": "输入单位 deg/s 2 (default) | rad/s 2 | rpm/s",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Final unit",
-   "default": "s",
-   "values": "输出单位 rad/s s (default) | deg/s s | rpm/s",
-   "group": ""
+   "default": "s"
   }
  ]
 }

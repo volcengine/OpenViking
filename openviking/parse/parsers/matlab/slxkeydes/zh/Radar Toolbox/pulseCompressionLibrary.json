@@ -33,39 +33,27 @@
  "params": [
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | real-valued positive scalar",
-   "group": ""
+   "default": "physconst(’LightSpeed’)"
   },
   {
    "name": "Specification of each waveform in the library",
-   "default": "{{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}}",
-   "values": "库中脉冲波形的规格 {{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}} (default) | cell array",
-   "group": ""
+   "default": "{{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}}"
   },
   {
    "name": "Pulse compression specifications",
-   "default": "{{’MatchedFilter’,’SpectrumWindow’,’None’},{’StretchProcessor’,’RangeSpan’,200,’ReferenceRange’,5e3,’RangeWindow’,’None’}}",
-   "values": "指定脉冲压缩的类型 {{’MatchedFilter’,’SpectrumWindow’,’None’},{’StretchProcessor’,’RangeSpan’,200,’ReferenceRange’,5e3,’RangeWindow’,’None’}} (default) | cell array",
-   "group": ""
+   "default": "{{’MatchedFilter’,’SpectrumWindow’,’None’},{’StretchProcessor’,’RangeSpan’,200,’ReferenceRange’,5e3,’RangeWindow’,’None’}}"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6",
-   "values": "信号采样率 1e6 (default) | positive real-valued scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

@@ -12,51 +12,35 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Block parameter value to connect parameter value connection options",
-   "group": "Connection"
+   "default": ""
   },
   {
    "name": "Enumerated Data Type",
-   "default": "off",
-   "values": "Specify state values and labels using an enumerated data type off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Group Name",
-   "default": "RadioButtonGroup",
-   "values": "Radio Button group name RadioButtonGroup (default) | character vector",
-   "group": "Main"
+   "default": "RadioButtonGroup"
   },
   {
    "name": "Label",
-   "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide",
-   "group": "Main"
+   "default": "Top"
   },
   {
    "name": "States",
-   "default": "",
-   "values": "Set of states to select for connected parameter scalar and character vector",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "Block background opacity 1 (default) | scalar",
-   "group": "Format"
+   "default": "1"
   },
   {
    "name": "Foreground Color",
-   "default": "",
-   "values": "Block foreground color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Background Color",
-   "default": "",
-   "values": "Block background color [r g b] vector",
-   "group": "Format"
+   "default": ""
   }
  ]
 }

@@ -38,117 +38,79 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "initMdl",
-   "values": "初始增量学习模型 initMdl (default)",
-   "group": ""
+   "default": "initMdl"
   },
   {
    "name": "Loss function",
-   "default": "classiferror",
-   "values": "用于计算逐观测损失的损失函数 classiferror (default) | binodeviance | exponential | hinge | logit | quadratic | squarederror | epsiloninsensitive",
-   "group": ""
+   "default": "classiferror"
   },
   {
    "name": "Predictor data observation dimension",
-   "default": "rows",
-   "values": "预测变量数据的观测维度 rows (default) | columns",
-   "group": ""
+   "default": "rows"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1",
-   "values": "用于指定采样时间的选项 –1 (default) | scalar",
-   "group": ""
+   "default": "–1"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Loss data type",
-   "default": "double",
-   "values": "损失输出的数据类型 double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Loss data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的损失输出最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Loss data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的损失输出最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Predict response data type",
-   "default": "auto",
-   "values": "预测响应的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Predict response data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的预测响应最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Predict response data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的预测响应最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Additional predict data type",
-   "default": "rule",
-   "values": "附加预测数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Additional predict data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的附加预测最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Additional predict data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的附加预测最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Linear sum data type",
-   "default": "rule",
-   "values": "线性求和的数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Linear sum data type Minimum",
-   "default": "[]",
-   "values": "用于范围检查的线性求和最小值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Linear sum data type Maximum",
-   "default": "[]",
-   "values": "用于范围检查的线性求和最大值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   }
  ]
 }

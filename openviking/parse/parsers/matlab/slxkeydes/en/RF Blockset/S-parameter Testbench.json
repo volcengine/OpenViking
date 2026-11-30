@@ -12,135 +12,91 @@
  "params": [
   {
    "name": "Use Internal Configuration block",
-   "default": "on",
-   "values": "Use testbench internal configuration block on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Input power amplitude (dBm)",
-   "default": "-30",
-   "values": "Input power to DUT -30 (default) | real-valued scalar",
-   "group": ""
+   "default": "-30"
   },
   {
    "name": "Number of ports",
-   "default": "2",
-   "values": "Number of measured ports 2 (default) | scalar integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Measure all S-parameters",
-   "default": "on",
-   "values": "Measure entire S-parameters matrix on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Export measurement results to sNp",
-   "default": "",
-   "values": "Save S-parameters data to Touchstone file button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "S-Parameter elements",
-   "default": "1]",
-   "values": "S-parameter elements to measure [1 1] (default) | two-column matrix",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Workspace variable name",
-   "default": "’SparamObjOut’",
-   "values": "Variable name to store the measurement data in MATLAB workspace ’SparamObjOut’ (default) | character vector",
-   "group": ""
+   "default": "’SparamObjOut’"
   },
   {
    "name": "Input frequency (Hz)",
-   "default": "2.1e9",
-   "values": "Carrier frequency of DUT 2.1e9 (default) | scalar",
-   "group": ""
+   "default": "2.1e9"
   },
   {
    "name": "Baseband bandwidth (Hz)",
-   "default": "10e6",
-   "values": "Baseband bandwidth of input signal 10e6 (default) | positive finite scalar",
-   "group": ""
+   "default": "10e6"
   },
   {
    "name": "Reference Impedance (Ohm)",
-   "default": "50",
-   "values": "Impedance for S-parameter measurement 50 (default) | positive finite scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Show S-Parameter spectrum",
-   "default": "off",
-   "values": "View measured values of specified S-parameters over the specified frequency bandwidth off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Internally ground and hide RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "FFT Length",
-   "default": "128",
-   "values": "Number of FFT bins 128 (default) | scalar integer power of 2",
-   "group": ""
+   "default": "128"
   },
   {
    "name": "Measurement Time",
-   "default": "μs",
-   "values": "Total time duration 12.8 μs (default) | scalar integer",
-   "group": ""
+   "default": "μs"
   },
   {
    "name": "Ratio of wait time to measurement time",
-   "default": "0",
-   "values": "Intermission between sequential measurements 0 (default) | scalar integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Ratio of Envelope to Baseband bandwidths",
-   "default": "8",
-   "values": "Ratio of internal solver envelope bandwidth to measured bandwidth 8 (default) | scalar integer power of 2",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Adjust for steady state external signals",
-   "default": "off",
-   "values": "Adjust for large steady state signals off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output frequency (Hz)",
-   "default": "2.1e9",
-   "values": "Output carrier frequency 2.1e9 (default) | positive finite scalar",
-   "group": ""
+   "default": "2.1e9"
   },
   {
    "name": "Approximate transient as small signal",
-   "default": "off",
-   "values": "Choose small subset of frequencies for transient small signal analysis off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use all steady-state simulation frequencies for small signal analysis",
-   "default": "on",
-   "values": "Use all frequencies automatically chosen for full-harmonic balance nonlinear solution on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Small signal frequencies (Hz)",
-   "default": "2.1e9",
-   "values": "Frequencies that carry small signal transient 2.1e9 (default) | scalar | vector",
-   "group": ""
+   "default": "2.1e9"
   },
   {
    "name": "Populate Frequencies",
-   "default": "",
-   "values": "Tool to choose small signal transient frequencies button",
-   "group": ""
+   "default": ""
   }
  ]
 }

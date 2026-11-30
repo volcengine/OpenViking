@@ -18,33 +18,23 @@
  "params": [
   {
    "name": "Signal",
-   "default": "1:10",
-   "values": "Signal to import 1:10 (default) | MATLAB workspace variable | MATLAB expression",
-   "group": ""
+   "default": "1:10"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Output sample period 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Form output after final data value by",
-   "default": "zero",
-   "values": "Values to output after final imported signal value Setting to zero (default) | Holding final value | Cyclic repetition",
-   "group": ""
+   "default": "zero"
   },
   {
    "name": "Warn when frame size does not evenly divide input length",
-   "default": "off",
-   "values": "Warn when input length is not an integer multiple of frame size off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

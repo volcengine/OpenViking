@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Topic source",
-   "default": "",
-   "values": "Source for specifying topic name Select from ROS network | Specify your own",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Topic",
-   "default": "",
-   "values": "Topic name to subscribe to string",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Message type",
-   "default": "",
-   "values": "ROS 2 message type string",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "–1",
-   "values": "Interval between outputs –1 (default) | scalar",
-   "group": ""
+   "default": "–1"
   },
   {
    "name": "History",
-   "default": "last",
-   "values": "Mode of storing messages in the queue Keep last (default) | Keep all",
-   "group": ""
+   "default": "last"
   },
   {
    "name": "Depth",
-   "default": "10",
-   "values": "Size of the message queue 10 (default) | positive scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Reliability",
-   "default": "Reliable",
-   "values": "Delivery guarantee of messages Reliable (default) | Best effort",
-   "group": ""
+   "default": "Reliable"
   },
   {
    "name": "Durability",
-   "default": "Volatile",
-   "values": "Persistence of messages Volatile (default) | Transient local",
-   "group": ""
+   "default": "Volatile"
   },
   {
    "name": "Deadline",
-   "default": "Inf",
-   "values": "Expected interval between consecutive message receptions Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Lifespan",
-   "default": "Inf",
-   "values": "Message validity window between publishing and reception Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Liveliness",
-   "default": "\"automatic\"",
-   "values": "Publisher aliveness asserting protocol \"automatic\" (default)",
-   "group": ""
+   "default": "\"automatic\""
   },
   {
    "name": "Lease Duration",
-   "default": "Inf",
-   "values": "Maximum time window between liveliness assertions Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   }
  ]
 }

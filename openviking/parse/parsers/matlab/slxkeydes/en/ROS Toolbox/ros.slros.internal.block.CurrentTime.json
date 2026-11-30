@@ -18,15 +18,11 @@
  "params": [
   {
    "name": "Output format",
-   "default": "bus",
-   "values": "Format of ROS time bus (default) | double",
-   "group": ""
+   "default": "bus"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Interval between outputs -1 (default) | numeric scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

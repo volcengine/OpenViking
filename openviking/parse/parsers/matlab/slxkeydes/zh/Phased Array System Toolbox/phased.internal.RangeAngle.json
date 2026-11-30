@@ -38,45 +38,31 @@
  "params": [
   {
    "name": "Propagation model",
-   "default": "space",
-   "values": "传播模型 Free space (default) | Two-ray",
-   "group": ""
+   "default": "space"
   },
   {
    "name": "Reference position source",
-   "default": "Property",
-   "values": "参考位置源 Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Reference position",
-   "default": "[0;0;0]",
-   "values": "参考位置 [0;0;0] (default)",
-   "group": ""
+   "default": "[0;0;0]"
   },
   {
    "name": "Reference axes source",
-   "default": "Property",
-   "values": "参考轴源 Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Reference axes",
-   "default": "",
-   "values": "参考轴 eye(3)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output(s)",
-   "default": "Angle",
-   "values": "Output(s) Angle (default) | Range | Range and Angle",
-   "group": ""
+   "default": "Angle"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

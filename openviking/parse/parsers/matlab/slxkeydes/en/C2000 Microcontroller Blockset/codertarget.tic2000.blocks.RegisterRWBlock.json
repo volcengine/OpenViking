@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "Device family",
-   "default": "None",
-   "values": "Select TI C2000 device family None (default) | F2804x | F280x | F281x | F2833x | F2844x | F280013x | F280015x | F28002x | F28003x | F28004x | F2802x | F2803x | F2805x | F2806x | F2807x | F2837xS | F2837xD_CPU1 | F2837xD_CPU2 | F2838x_CPU1 | F2838x_CPU2 | F2838x_CORTEXM4 | F28M35x | F28M35x | F28M35x | F28p65x_CPU1 | F28p65x_CPU2",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Register group",
-   "default": "Unspecified",
-   "values": "Select required register groups Unspecified (default)",
-   "group": ""
+   "default": "Unspecified"
   },
   {
    "name": "Register name",
-   "default": "Unspecified",
-   "values": "Select register name Unspecified (default)",
-   "group": ""
+   "default": "Unspecified"
   },
   {
    "name": "Register field",
-   "default": "Unspecified",
-   "values": "Select register filed Unspecified (default)",
-   "group": ""
+   "default": "Unspecified"
   },
   {
    "name": "Access register using",
-   "default": "bits",
-   "values": "Select register access Specified bits (default) | Custom bits",
-   "group": ""
+   "default": "bits"
   },
   {
    "name": "Operation",
-   "default": "Read",
-   "values": "Select read or write operation Read (default) | Write",
-   "group": ""
+   "default": "Read"
   },
   {
    "name": "Insert code before/after",
-   "default": "None",
-   "values": "Insert code before or after None (default) | EALLOW/EDIS",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Bit to process",
-   "default": "{[15,0]}|",
-   "values": "Specify custom bits {[15,0]}| (default)",
-   "group": ""
+   "default": "{[15,0]}|"
   },
   {
    "name": "Register bit fields",
-   "default": "All",
-   "values": "Select bit field to access All (default)",
-   "group": ""
+   "default": "All"
   }
  ]
 }

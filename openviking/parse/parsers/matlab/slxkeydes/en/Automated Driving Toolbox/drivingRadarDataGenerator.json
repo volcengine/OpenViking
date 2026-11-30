@@ -33,279 +33,187 @@
  "params": [
   {
    "name": "Unique identifier of sensor",
-   "default": "0",
-   "values": "Unique sensor identifier 0 (default) | positive integer",
-   "group": "Parameters"
+   "default": "0"
   },
   {
    "name": "Update rate (Hz)",
-   "default": "10",
-   "values": "Sensor update rate 10 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "10"
   },
   {
    "name": "Translation [ X, Y, Z ] relative to ego origin (m)",
-   "default": "0.2]",
-   "values": "Sensor location on ego vehicle (m) [3.4, 0, 0.2] (default) | 1-by-3 real-valued vector of form [ x y z ]",
-   "group": "Parameters"
+   "default": "0.2]"
   },
   {
    "name": "Rotation [Yaw, Pitch, Roll] relative to ego’s frame (deg)",
-   "default": "0]",
-   "values": "Mounting rotation angles of radar [0 0 0] (default) | 1-by-3 real-valued vector of form [ z yaw y pitch x roll ]",
-   "group": "Parameters"
+   "default": "0]"
   },
   {
    "name": "Enable elevation angle measurements",
-   "default": "off",
-   "values": "Enable radar to measure target elevation angles off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Enable range rate measurements",
-   "default": "on",
-   "values": "Enable radar to measure target range rates on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Add noise to measurements",
-   "default": "on",
-   "values": "Enable addition of noise to radar sensor measurements on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Enable false reports",
-   "default": "on",
-   "values": "Enable creating false alarm radar detections on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Enable occlusion",
-   "default": "on",
-   "values": "Enable line-of-sight occlusion on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "Maximum number of target reports",
-   "default": "50",
-   "values": "Maximum number of detections or tracks 50 (default) | positive integer",
-   "group": "Parameters"
+   "default": "50"
   },
   {
    "name": "Target reporting format",
-   "default": "detections",
-   "values": "Format of generated target reports Clustered detections (default) | Tracks | Detections",
-   "group": "Parameters"
+   "default": "detections"
   },
   {
    "name": "Coordinate system",
-   "default": "Body",
-   "values": "Coordinate system of reported detections Body (default) | Sensor rectangular | Sensor spherical",
-   "group": "Parameters"
+   "default": "Body"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto",
-   "values": "Source of output bus name Auto (default) | Property",
-   "group": "Parameters"
+   "default": "Auto"
   },
   {
    "name": "Specify an output bus name",
-   "default": "BusDrivingRadarDataGenerator",
-   "values": "Name of output bus BusDrivingRadarDataGenerator (default) | valid bus name",
-   "group": "Parameters"
+   "default": "BusDrivingRadarDataGenerator"
   },
   {
    "name": "Azimuth resolution (deg)",
-   "default": "4",
-   "values": "Azimuth resolution of radar 4 (default) | positive real scalar",
-   "group": "Measurements"
+   "default": "4"
   },
   {
    "name": "Elevation resolution (deg)",
-   "default": "5",
-   "values": "Elevation resolution of radar 5 (default) | positive real scalar",
-   "group": "Measurements"
+   "default": "5"
   },
   {
    "name": "Range resolution (m)",
-   "default": "2.5",
-   "values": "Range resolution of radar 2.5 (default) | positive real scalar",
-   "group": "Measurements"
+   "default": "2.5"
   },
   {
    "name": "Range rate resolution (m/s)",
-   "default": "0.5",
-   "values": "Range rate resolution of radar 0.5 (default) | positive real scalar",
-   "group": "Measurements"
+   "default": "0.5"
   },
   {
    "name": "Azimuth bias fraction",
-   "default": "0.1",
-   "values": "Azimuth bias fraction of radar 0.1 (default) | nonnegative scalar",
-   "group": "Measurements"
+   "default": "0.1"
   },
   {
    "name": "Elevation bias fraction",
-   "default": "0.1",
-   "values": "Elevation bias fraction of radar 0.1 (default) | nonnegative scalar",
-   "group": "Measurements"
+   "default": "0.1"
   },
   {
    "name": "Range bias fraction",
-   "default": "0.05",
-   "values": "Range bias fraction 0.05 (default) | nonnegative scalar",
-   "group": "Measurements"
+   "default": "0.05"
   },
   {
    "name": "Range rate bias fraction",
-   "default": "0.05",
-   "values": "Range rate bias fraction 0.05 (default) | nonnegative scalar",
-   "group": "Measurements"
+   "default": "0.05"
   },
   {
    "name": "Total angular field of view [AZ, EL] (deg)",
-   "default": "5]",
-   "values": "Angular field of view of radar [20 5] (default) | 1-by-2 positive real-valued vector of form [azfov, elfov]",
-   "group": "Measurements"
+   "default": "5]"
   },
   {
    "name": "Range limits [MIN, MAX] (m)",
-   "default": "150]",
-   "values": "Minimum and maximum range of radar [0 150] (default) | 1-by-2 nonnegative real-valued vector of form [min max]",
-   "group": "Measurements"
+   "default": "150]"
   },
   {
    "name": "Range rate limits [MIN, MAX] (m/s)",
-   "default": "100]",
-   "values": "Minimum and maximum range rate of radar (m/s) [-100 100] (default) | 1-by-2 real-valued vector of form [min max]",
-   "group": "Measurements"
+   "default": "100]"
   },
   {
    "name": "Detection probability",
-   "default": "0.9",
-   "values": "Probability of detecting a target 0.9 (default) | scalar in range (0, 1]",
-   "group": "Measurements"
+   "default": "0.9"
   },
   {
    "name": "False alarm rate",
-   "default": "1e-06",
-   "values": "False alarm report rate 1e-06 (default) | positive real scalar in range [10 –7, 10 –3 ]",
-   "group": "Measurements"
+   "default": "1e-06"
   },
   {
    "name": "Reference target range (m)",
-   "default": "100",
-   "values": "Reference range for given probability of detection 100 (default) | positive real scalar",
-   "group": "Measurements"
+   "default": "100"
   },
   {
    "name": "Reference target RCS (dBsm)",
-   "default": "0",
-   "values": "Reference radar cross-section for given probability of detection 0 (default) | real scalar",
-   "group": "Measurements"
+   "default": "0"
   },
   {
    "name": "Center frequency (Hz)",
-   "default": "77e9",
-   "values": "Center frequency of radar band 77e9 (default) | positive real scalar",
-   "group": "Measurements"
+   "default": "77e9"
   },
   {
    "name": "Filter initialization function name",
-   "default": "initcvekf",
-   "values": "Kalman filter initialization function initcvekf (default) | function name",
-   "group": "Measurements"
+   "default": "initcvekf"
   },
   {
    "name": "M and N for the M-out-of-N confirmation",
-   "default": "3]",
-   "values": "Threshold for track confirmation [2 3] (default) | 1-by-2 vector of positive integers",
-   "group": "Measurements"
+   "default": "3]"
   },
   {
    "name": "P and R for the P-out-of-R deletion",
-   "default": "5]",
-   "values": "Threshold for track deletion [5 5] (default) | 1-by-2 vector of positive integers",
-   "group": "Measurements"
+   "default": "5]"
   },
   {
    "name": "Random number generation",
-   "default": "Repeatable",
-   "values": "Method to specify random number generator seed Repeatable (default) | Specify seed | Not repeatable",
-   "group": "Measurements"
+   "default": "Repeatable"
   },
   {
    "name": "Initial seed",
-   "default": "0",
-   "values": "Random number generator seed 0 (default) | nonnegative integer less than 2 32",
-   "group": "Measurements"
+   "default": "0"
   },
   {
    "name": "Target profiles definition",
-   "default": "block",
-   "values": "Method to specify target profiles From Scenario Reader block (default) | MATLAB expression | Parameters",
-   "group": "Target Profiles"
+   "default": "block"
   },
   {
    "name": "MATLAB expression for target profiles",
-   "default": "",
-   "values": "MATLAB expression for target profiles MATLAB structure | MATLAB structure array | valid MATLAB expression",
-   "group": "Target Profiles"
+   "default": ""
   },
   {
    "name": "Unique identifier for actors",
-   "default": "[]",
-   "values": "Scenario-defined actor identifier [] (default) | positive integer | length- L vector of unique positive integers",
-   "group": "Target Profiles"
+   "default": "[]"
   },
   {
    "name": "User-defined integer to classify actors",
-   "default": "0",
-   "values": "User-defined classification identifier 0 (default) | integer | length- L vector of integers",
-   "group": "Target Profiles"
+   "default": "0"
   },
   {
    "name": "Length of actors’ cuboids (m)",
-   "default": "4.7",
-   "values": "Length of actor cuboids 4.7 (default) | positive real scalar | length- L vector of positive values",
-   "group": "Target Profiles"
+   "default": "4.7"
   },
   {
    "name": "Width of actors’ cuboids (m)",
-   "default": "1.8",
-   "values": "Width of actor cuboids 1.8 (default) | positive real scalar | length- L vector of positive values",
-   "group": "Target Profiles"
+   "default": "1.8"
   },
   {
    "name": "Height of actors’ cuboids (m)",
-   "default": "1.4",
-   "values": "Height of actor cuboids 1.4 (default) | positive real scalar | length- L vector of positive values",
-   "group": "Target Profiles"
+   "default": "1.4"
   },
   {
    "name": "Rotational center of actors from bottom center (m)",
-   "default": "0]}",
-   "values": "Rotational center of actors {[-1.35, 0, 0]} (default) | length- L cell array of real-valued 1-by-3 vectors",
-   "group": "Target Profiles"
+   "default": "0]}"
   },
   {
    "name": "Radar cross section pattern (dBsm)",
-   "default": "10]}",
-   "values": "Radar cross-section {[10, 10; 10, 10]} (default) | real-valued Q -by- P matrix | length- L cell array of real-valued Q -by- P matrices",
-   "group": "Target Profiles"
+   "default": "10]}"
   },
   {
    "name": "Azimuth angles defining RCSPattern (deg)",
-   "default": "180]}",
-   "values": "Azimuth angles of radar cross-section pattern {[-180 180]} (default) | length- L cell array of real-valued P -length vectors",
-   "group": "Target Profiles"
+   "default": "180]}"
   },
   {
    "name": "Elevation angles defining RCSPattern (deg)",
-   "default": "90]}",
-   "values": "Elevation angles of radar cross-section pattern {[-90 90]} (default) | length- L cell array of real-valued Q -length vectors",
-   "group": "Target Profiles"
+   "default": "90]}"
   }
  ]
 }

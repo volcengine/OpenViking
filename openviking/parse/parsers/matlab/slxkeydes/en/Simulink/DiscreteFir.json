@@ -42,129 +42,87 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters",
-   "values": "Source of coefficients Dialog parameters (default) | Input port",
-   "group": "Main"
+   "default": "parameters"
   },
   {
    "name": "Filter structure",
-   "default": "form",
-   "values": "Filter structure Direct form (default) | Direct form symmetric | Direct form antisymmetric | Direct form transposed | Lattice MA",
-   "group": "Main"
+   "default": "form"
   },
   {
    "name": "Coefficients",
-   "default": "0.5]",
-   "values": "Filter coefficients [0.5 0.5] (default) | scalar | vector | matrix",
-   "group": "Main"
+   "default": "0.5]"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)",
-   "group": "Main"
+   "default": "based)"
   },
   {
    "name": "Initial states",
-   "default": "0",
-   "values": "Initial conditions of filter states 0 (default) | scalar | vector | matrix",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Show enable port",
-   "default": "off",
-   "values": "Create enable port off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "External reset",
-   "default": "None",
-   "values": "External state reset None (default) | Rising | Falling | Either | Level | Level hold",
-   "group": "Main"
+   "default": "None"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View filter response button",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Tap sum",
-   "default": "input",
-   "values": "Tap sum data type Inherit: Same as input (default) | Inherit: Inherit via internal rule | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Coefficients minimum",
-   "default": "[]",
-   "values": "Minimum value of coefficients [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Coefficients maximum",
-   "default": "[]",
-   "values": "Maximum value of coefficients [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "State",
-   "default": "accumulator",
-   "values": "State data type Inherit: Same as accumulator (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "accumulator"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "accumulator"
   },
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

@@ -53,69 +53,47 @@
  "params": [
   {
    "name": "Vehicle model",
-   "default": "model",
-   "values": "车辆模型 Kinematic bicycle model (default) | Dynamic bicycle model",
-   "group": ""
+   "default": "model"
   },
   {
    "name": "Position gain of forward motion",
-   "default": "2.5",
-   "values": "车辆前向运动时的位置增益 2.5 (default) | positive real scalar",
-   "group": ""
+   "default": "2.5"
   },
   {
    "name": "Position gain of reverse motion",
-   "default": "2.5",
-   "values": "车辆倒车运动时的位置增益 2.5 (default) | positive real scalar",
-   "group": ""
+   "default": "2.5"
   },
   {
    "name": "Yaw rate feedback gain",
-   "default": "2.5",
-   "values": "横摆角速度反馈增益 2.5 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "2.5"
   },
   {
    "name": "Steering angle feedback gain",
-   "default": "2.5",
-   "values": "转向角反馈增益 2.5 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "2.5"
   },
   {
    "name": "Wheelbase of vehicle (m)",
-   "default": "2.8",
-   "values": "前轴与后轴之间的距离 2.8 (default) | real scalar",
-   "group": ""
+   "default": "2.8"
   },
   {
    "name": "Vehicle mass (kg)",
-   "default": "1575",
-   "values": "车辆质量 1575 (default) | positive real scalar",
-   "group": ""
+   "default": "1575"
   },
   {
    "name": "Longitudinal distance from center of mass to front axle (m)",
-   "default": "1.2",
-   "values": "到前轴的距离 1.2 (default) | positive real scalar",
-   "group": ""
+   "default": "1.2"
   },
   {
    "name": "Longitudinal distance from center of mass to rear axle (m)",
-   "default": "1.6",
-   "values": "到后轴的距离 1.6 (default) | positive real scalar",
-   "group": ""
+   "default": "1.6"
   },
   {
    "name": "Front tire corner stiffness (N/rad)",
-   "default": "19000",
-   "values": "前轮胎侧偏刚度 19000 (default) | positive real scalar",
-   "group": ""
+   "default": "19000"
   },
   {
    "name": "Maximum steering angle (deg)",
-   "default": "35",
-   "values": "允许的最大转向角 35 (default) | real scalar in the range (0, 180)",
-   "group": ""
+   "default": "35"
   }
  ]
 }

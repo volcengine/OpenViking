@@ -58,75 +58,51 @@
  "params": [
   {
    "name": "Number of wheel spokes",
-   "default": "20",
-   "values": "每个车轮的辐条数 20 (default) | positive integer",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Gear transmission ratio",
-   "default": "1.5",
-   "values": "车轮转数与踏板转数之比 1.5 (default) | positive scalar",
-   "group": ""
+   "default": "1.5"
   },
   {
    "name": "Signal carrier frequency (Hz)",
-   "default": "77e9",
-   "values": "载波频率 77e9 (default) | positive scalar",
-   "group": ""
+   "default": "77e9"
   },
   {
    "name": "Initial position (m)",
-   "default": "[0;0;0]",
-   "values": "骑行者的初始位置 [0;0;0] (default) | 3-by-1 real-valued vector",
-   "group": ""
+   "default": "[0;0;0]"
   },
   {
    "name": "Initial heading direction (deg)",
-   "default": "0",
-   "values": "骑行者的初始航向 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial bicyclist speed (m/s)",
-   "default": "4",
-   "values": "骑行者的初始速度 4 (default) | nonnegative scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
-   "group": ""
+   "default": "physconst(’LightSpeed’)"
   },
   {
    "name": "RCS pattern",
-   "default": "Auto",
-   "values": "RCS 方向图来源 Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Azimuth angles (deg)",
-   "default": "[-180:180]",
-   "values": "方位角 [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector",
-   "group": ""
+   "default": "[-180:180]"
   },
   {
    "name": "Elevation angles (deg)",
-   "default": "[-90:90]",
-   "values": "俯仰角 [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector",
-   "group": ""
+   "default": "[-90:90]"
   },
   {
    "name": "Radar cross section pattern (square meters)",
-   "default": "matrix",
-   "values": "雷达截面积方向图 1-by-361 real-valued matrix (default) | Q -by- P real-valued matrix | 1-by- P real-valued vector",
-   "group": ""
+   "default": "matrix"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

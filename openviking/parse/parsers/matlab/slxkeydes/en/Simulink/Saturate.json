@@ -25,63 +25,43 @@
  "params": [
   {
    "name": "Upper limit",
-   "default": "0.5",
-   "values": "Upper saturation boundary for the input signal 0.5 (default) | scalar | vector",
-   "group": "Main"
+   "default": "0.5"
   },
   {
    "name": "Lower limit",
-   "default": "-0.5",
-   "values": "Lower saturation boundary for the input signal -0.5 (default) | scalar | vector",
-   "group": "Main"
+   "default": "-0.5"
   },
   {
    "name": "Treat as gain when linearizing",
-   "default": "on",
-   "values": "Specify the gain value on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "[]"
   },
   {
    "name": "Output data type",
-   "default": "input",
-   "values": "Specify the output data type Inherit: Same as input (default) | Inherit: Inherit via back propagation | double | single | int8 | int32 | uint32 | int64 | uint64 | fixdt(1,16,2^0,0) | |...",
-   "group": "Signal Attributes"
+   "default": "input"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Signal Attributes"
+   "default": "Floor"
   }
  ]
 }

@@ -48,111 +48,75 @@
  "params": [
   {
    "name": "State-space array",
-   "default": "",
-   "values": "Array of state-space models ss or idss model array",
-   "group": "LTV Model Tab"
+   "default": ""
   },
   {
    "name": "Initial condition source",
-   "default": "internal",
-   "values": "Option to set initial condition using external signal internal (default) | external",
-   "group": "LTV Model Tab"
+   "default": "internal"
   },
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "Initial conditions 0 (default) | vector",
-   "group": "LTV Model Tab"
+   "default": "0"
   },
   {
    "name": "Operating Point Offsets",
-   "default": "arrays",
-   "values": "Offset specification format Specify Offsets as double arrays (default) | Specify offsets as struct array | Use offsets in state-space array",
-   "group": "LTV Model Tab"
+   "default": "arrays"
   },
   {
    "name": "Input offset",
-   "default": "0",
-   "values": "Input offset 0 (default) | array",
-   "group": "LTV Model Tab"
+   "default": "0"
   },
   {
    "name": "Output offset",
-   "default": "0",
-   "values": "Output offset 0 (default) | array",
-   "group": "LTV Model Tab"
+   "default": "0"
   },
   {
    "name": "State offset",
-   "default": "0",
-   "values": "State offset 0 (default) | array",
-   "group": "LTV Model Tab"
+   "default": "0"
   },
   {
    "name": "State derivative/update offset",
-   "default": "",
-   "values": "State derivative or update offset array",
-   "group": "LTV Model Tab"
+   "default": ""
   },
   {
    "name": "Struct array",
-   "default": "struct",
-   "values": "Offsets structure array struct (default) | structure array name",
-   "group": "LTV Model Tab"
+   "default": "struct"
   },
   {
    "name": "Coefficients To Fix",
-   "default": "0",
-   "values": "Fixed coefficients of state-space matrices false or 0 (default) | true or 1 | logical matrix",
-   "group": "Fixed Entries Tab"
+   "default": "0"
   },
   {
    "name": "Read values from",
-   "default": "array",
-   "values": "Source for values of fixed coefficients First model in state-space array (default) | Custom state-space model",
-   "group": "Fixed Entries Tab"
+   "default": "array"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear",
-   "values": "Interpolation method Linear (default) | Nearest | Flat",
-   "group": "Scheduling Tab"
+   "default": "Linear"
   },
   {
    "name": "Extrapolation method",
-   "default": "Clip",
-   "values": "Extrapolation method Clip (default) | Linear",
-   "group": "Scheduling Tab"
+   "default": "Clip"
   },
   {
    "name": "Index search method",
-   "default": "search",
-   "values": "Prelookup algorithm Binary search (default) | Linear search",
-   "group": "Scheduling Tab"
+   "default": "search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "on",
-   "values": "Begin search at previous time step on (default) | off",
-   "group": "Scheduling Tab"
+   "default": "on"
   },
   {
    "name": "Block data type (discrete-time case only)",
-   "default": "double",
-   "values": "Block data type double (default) | single",
-   "group": "Code Generation Tab"
+   "default": "double"
   },
   {
    "name": "Initial buffer size for delays",
-   "default": "1024",
-   "values": "Initial buffer size 1024 (default) | positive integer greater than 5",
-   "group": "Code Generation Tab"
+   "default": "1024"
   },
   {
    "name": "Use fixed buffer size",
-   "default": "off",
-   "values": "Use fixed buffer size off (default) | on",
-   "group": "Code Generation Tab"
+   "default": "off"
   }
  ]
 }

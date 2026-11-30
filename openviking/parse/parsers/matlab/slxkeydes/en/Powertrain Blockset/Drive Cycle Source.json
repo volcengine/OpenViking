@@ -40,177 +40,119 @@
  "params": [
   {
    "name": "Drive cycle source",
-   "default": "FTP75",
-   "values": "Select the drive cycle source FTP75 (default) | Wide Open Throttle (WOT) | Workspace variable |.mat,.xls,.xlsx or.txt file",
-   "group": "Cycle Setup"
+   "default": "FTP75"
   },
   {
    "name": "From workspace",
-   "default": "",
-   "values": "Workspace variable",
-   "group": "Cycle Setup"
+   "default": ""
   },
   {
    "name": "Drive cycle source file",
-   "default": "",
-   "values": "File name .mat,.xls,.xlsx or.txt",
-   "group": "Cycle Setup"
+   "default": ""
   },
   {
    "name": "Repeat cyclically",
-   "default": "off",
-   "values": "Repeat drive cycle off (default) | on",
-   "group": "Cycle Setup"
+   "default": "off"
   },
   {
    "name": "Output acceleration",
-   "default": "off",
-   "values": "Output the acceleration off (default)",
-   "group": "Cycle Setup"
+   "default": "off"
   },
   {
    "name": "Output gear shift data",
-   "default": "off",
-   "values": "Output the gear off (default) | on",
-   "group": "Cycle Setup"
+   "default": "off"
   },
   {
    "name": "Start time, t_wot1",
-   "default": "5",
-   "values": "Drive cycle start time 5 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "5"
   },
   {
    "name": "Initial reference speed, xdot_woto",
-   "default": "0",
-   "values": "Speed 0 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "0"
   },
   {
    "name": "Nominal reference speed, xdot_wot1",
-   "default": "30",
-   "values": "Speed 30 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "30"
   },
   {
    "name": "Time to start deceleration, t_wot2",
-   "default": "20",
-   "values": "Time 20 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "20"
   },
   {
    "name": "Final reference speed, xdot_wot2",
-   "default": "0",
-   "values": "Speed 0 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "0"
   },
   {
    "name": "WOT simulation time, t_wotend",
-   "default": "30",
-   "values": "Time duration of simulation 30 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "30"
   },
   {
    "name": "Source velocity units",
-   "default": "m/s",
-   "values": "Specify velocity units m/s (default)",
-   "group": "Cycle Setup"
+   "default": "m/s"
   },
   {
    "name": "Output velocity units",
-   "default": "m/s",
-   "values": "Specify velocity units m/s (default)",
-   "group": "Cycle Setup"
+   "default": "m/s"
   },
   {
    "name": "Output acceleration units",
-   "default": "m/s^2",
-   "values": "Specify acceleration units m/s^2 (default)",
-   "group": "Cycle Setup"
+   "default": "m/s^2"
   },
   {
    "name": "Output sample period (0 for continuous), dt",
-   "default": "0",
-   "values": "Period between samples 0 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "0"
   },
   {
    "name": "Enable fault tracking",
-   "default": "off",
-   "values": "Enable fault tracking off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Speed tolerance, velBnd",
-   "default": "2.0",
-   "values": "Drive cycle speed tolerance 2.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "2.0"
   },
   {
    "name": "Speed tolerance units, velBndUnit",
-   "default": "mph",
-   "values": "Set units mph (default)",
-   "group": "Fault Tracking"
+   "default": "mph"
   },
   {
    "name": "Velocity feedback units, inUnit",
-   "default": "m/s",
-   "values": "Set velocity feedback units m/s (default)",
-   "group": "Fault Tracking"
+   "default": "m/s"
   },
   {
    "name": "Time tolerance, timeBnd",
-   "default": "1.0",
-   "values": "Time tolerance 1.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "1.0"
   },
   {
    "name": "Enable Failure Tracking",
-   "default": "off",
-   "values": "Enable failure tracking off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Stop simulation when trace fails",
-   "default": "off",
-   "values": "Stop simulation when trace fails off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Maximum number of faults, maxFaultCnt",
-   "default": "10",
-   "values": "Maximum number of faults allowed 10 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "10"
   },
   {
    "name": "Maximum single fault time, maxFaultTime",
-   "default": "2.0",
-   "values": "Maximum allowed duration of single fault 2.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "2.0"
   },
   {
    "name": "Maximum total fault time, maxTotFaultTime",
-   "default": "15.0",
-   "values": "Maximum total fault time 15.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "15.0"
   },
   {
    "name": "Display simulation trace",
-   "default": "off",
-   "values": "Display velocity trace off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Simulation trace update rate, dtTrace",
-   "default": "1",
-   "values": "Trace update period 1 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "1"
   },
   {
    "name": "Simulation trace display window, traceWindow",
-   "default": "10",
-   "values": "Trace window update rate 10 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "10"
   }
  ]
 }

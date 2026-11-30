@@ -18,39 +18,27 @@
  "params": [
   {
    "name": "Config file (ENI)",
-   "default": "",
-   "values": "来自 EtherCAT 配置器的 ENI 文件 字符向量",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Network Device Index",
-   "default": "",
-   "values": "EtherCAT 网络标识符 0-15",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Ethernet Port Number",
-   "default": "",
-   "values": "目标计算机的端口号 int",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Initialization End State",
-   "default": "Op",
-   "values": "创建主分支后的最终状态 Op (默认) | PreOp | SafeOp",
-   "group": ""
+   "default": "Op"
   },
   {
    "name": "DC Tuning",
-   "default": "model",
-   "values": "分布式时钟初始化参数 Large model (默认) | Medium model | Small model",
-   "group": ""
+   "default": "model"
   },
   {
    "name": "Enable EtherCAT Log for Debugging",
-   "default": "Off",
-   "values": "调试和日志记录模块参数的访问权限 Off (默认) | Warning | Info | Verbose | All",
-   "group": ""
+   "default": "Off"
   }
  ]
 }

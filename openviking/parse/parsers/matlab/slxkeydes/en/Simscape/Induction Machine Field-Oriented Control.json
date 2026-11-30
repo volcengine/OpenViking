@@ -48,171 +48,115 @@
  "params": [
   {
    "name": "Rated voltage, rms line-to-line (V)",
-   "default": "550",
-   "values": "Voltage 550 (default)",
-   "group": "General"
+   "default": "550"
   },
   {
    "name": "Rated electrical frequency (Hz)",
-   "default": "60",
-   "values": "Frequency 60 (default)",
-   "group": "General"
+   "default": "60"
   },
   {
    "name": "Rotor resistance, referred to the stator side (pu)",
-   "default": "0.01",
-   "values": "Resistance 0.01 (default)",
-   "group": "General"
+   "default": "0.01"
   },
   {
    "name": "Rotor leakage inductance, referred to the stator side (pu)",
-   "default": "0.06",
-   "values": "Inductance 0.06 (default)",
-   "group": "General"
+   "default": "0.06"
   },
   {
    "name": "Magnetizing inductance (pu)",
-   "default": "2.7",
-   "values": "Inductance 2.7 (default)",
-   "group": "General"
+   "default": "2.7"
   },
   {
    "name": "Time constant for dq currents filters (s)",
-   "default": "1e-4",
-   "values": "Time constant 1e-4 (default)",
-   "group": "General"
+   "default": "1e-4"
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
-   "default": "500",
-   "values": "Voltage 500 (default)",
-   "group": "General"
+   "default": "500"
   },
   {
    "name": "Fundamental sample time (s)",
-   "default": "5e-6",
-   "values": "Time 5e-6 (default) | positive scalar less than the control sample time",
-   "group": "General"
+   "default": "5e-6"
   },
   {
    "name": "Control sample time (s)",
-   "default": "5e-5",
-   "values": "Time 5e-5 (default) | positive scalar greater than the fundamental sample time",
-   "group": "General"
+   "default": "5e-5"
   },
   {
    "name": "Magnetizing current controller proportional gain",
-   "default": "10",
-   "values": "Gain 10 (default)",
-   "group": "Outer Loop"
+   "default": "10"
   },
   {
    "name": "Magnetizing current controller integral gain",
-   "default": "1000",
-   "values": "Gain 1000 (default)",
-   "group": "Outer Loop"
+   "default": "1000"
   },
   {
    "name": "Magnetizing current controller integral anti-windup gain",
-   "default": "1000",
-   "values": "Gain 1000 (default)",
-   "group": "Outer Loop"
+   "default": "1000"
   },
   {
    "name": "Speed controller proportional gain",
-   "default": "10",
-   "values": "Gain 10 (default)",
-   "group": "Outer Loop"
+   "default": "10"
   },
   {
    "name": "Speed controller integral gain",
-   "default": "1000",
-   "values": "Gain 1000 (default)",
-   "group": "Outer Loop"
+   "default": "1000"
   },
   {
    "name": "Speed controller integral anti-windup gain",
-   "default": "1000",
-   "values": "Gain 1000 (default)",
-   "group": "Outer Loop"
+   "default": "1000"
   },
   {
    "name": "Maximum d-axis current [pu]",
-   "default": "2",
-   "values": "Current 2 (default)",
-   "group": "Outer Loop"
+   "default": "2"
   },
   {
    "name": "Maximum q-axis current [pu]",
-   "default": "2",
-   "values": "Current 2 (default)",
-   "group": "Outer Loop"
+   "default": "2"
   },
   {
    "name": "Phase-a axis alignment",
-   "default": "Q-axis",
-   "values": "dq0 reference frame alignment Q-axis (default) | D-axis",
-   "group": "Outer Loop"
+   "default": "Q-axis"
   },
   {
    "name": "D-axis current proportional gain",
-   "default": "1",
-   "values": "D -axis proportional gain 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100",
-   "values": "D -axis integral gain 100 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "100"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1",
-   "values": "D -axis anti-windup gain 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1",
-   "values": "Q -axis proportional gain 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100",
-   "values": "Q -axis integral gain 100 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "100"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1",
-   "values": "Q -axis anti-windup gain 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "Axis prioritization",
-   "default": "Q-axis",
-   "values": "Axis prioritization for voltage limiter Q-axis (default) | D-axis | D-Q equivalence",
-   "group": "Outer Loop"
+   "default": "Q-axis"
   },
   {
    "name": "PWM method",
-   "default": "modulation",
-   "values": "Pulse width modulation method SVM: space vector modulation (default) | SPWM: sinusoidal PWM",
-   "group": "Outer Loop"
+   "default": "modulation"
   },
   {
    "name": "Sampling mode",
-   "default": "Natural",
-   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric",
-   "group": "Outer Loop"
+   "default": "Natural"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1000",
-   "values": "Switching rate 1000 (default) | positive integer",
-   "group": "Outer Loop"
+   "default": "1000"
   }
  ]
 }

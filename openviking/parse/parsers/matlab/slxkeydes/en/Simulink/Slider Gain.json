@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Slider gain",
-   "default": "0",
-   "values": "Gain value 0 (default) | real value",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Low",
-   "default": "0",
-   "values": "Lower limit of slider range 0 (default) | real value",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "High",
-   "default": "2",
-   "values": "Upper limit of slider range 2 (default) | real value",
-   "group": ""
+   "default": "2"
   }
  ]
 }

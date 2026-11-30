@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Extract",
-   "default": "Upper",
-   "values": "Component of matrix to extract Upper (default) | Lower",
-   "group": ""
+   "default": "Upper"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

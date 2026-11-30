@@ -48,27 +48,19 @@
  "params": [
   {
    "name": "Window size",
-   "default": "Normal",
-   "values": "Display window size Normal (default) | Full-screen (Esc to exit) | True size (1:1)",
-   "group": "View"
+   "default": "Normal"
   },
   {
    "name": "Open at Start of Simulation",
-   "default": "on",
-   "values": "Open window at start of simulation on (default) | off",
-   "group": "View"
+   "default": "on"
   },
   {
    "name": "Input Color Format",
-   "default": "RGB",
-   "values": "Input color format RGB (default) | YCbCr 4:2:2",
-   "group": "Settings"
+   "default": "RGB"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "Configure input port One multidimensional signal (default) | Separate color signals",
-   "group": "Settings"
+   "default": "signal"
   }
  ]
 }

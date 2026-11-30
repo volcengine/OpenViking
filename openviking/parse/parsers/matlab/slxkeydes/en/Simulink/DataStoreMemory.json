@@ -12,129 +12,87 @@
  "params": [
   {
    "name": "Data store name",
-   "default": "A",
-   "values": "Name for data store A (default) | character vector | string",
-   "group": "Main"
+   "default": "A"
   },
   {
    "name": "Rename All",
-   "default": "",
-   "values": "Option to rename data store throughout model button",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Data store reference",
-   "default": "off",
-   "values": "To access the memory defined in higher-level model off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Corresponding Data Store Read/Write blocks",
-   "default": "",
-   "values": "Path to connected Data Store Read/Write blocks block path",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Initial value",
-   "default": "0",
-   "values": "Initial value of data store 0 (default) | scalar | vector | matrix | N-D array",
-   "group": "Signal Attributes"
+   "default": "0"
   },
   {
    "name": "Minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "[]"
   },
   {
    "name": "Maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "[]"
   },
   {
    "name": "Data type",
-   "default": "auto",
-   "values": "Output data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | string | Enum: | Simulink.ImageType(480,640,3)",
-   "group": "Signal Attributes"
+   "default": "auto"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Dimensions (-1 to infer from Initial value)",
-   "default": "-1",
-   "values": "Dimensions of data store -1 (default) | scalar | vector | matrix",
-   "group": "Signal Attributes"
+   "default": "-1"
   },
   {
    "name": "Interpret vector parameters as 1-D",
-   "default": "on",
-   "values": "Option to interpret vectors as 1-D on (default) | off",
-   "group": "Signal Attributes"
+   "default": "on"
   },
   {
    "name": "Signal type",
-   "default": "auto",
-   "values": "Complexity of data store values auto (default) | real | complex",
-   "group": "Signal Attributes"
+   "default": "auto"
   },
   {
    "name": "Share across model instances",
-   "default": "off",
-   "values": "Option to allow Model blocks to read from the same data store off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Data store name must resolve to Simulink signal object",
-   "default": "off",
-   "values": "Option to resolve data store name to Simulink signal object off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Detect Read Before Write",
-   "default": "warning",
-   "values": "Action when model attempts to read data before writing in current time step warning (default) | none | error",
-   "group": "Diagnostics"
+   "default": "warning"
   },
   {
    "name": "Detect Write After Read",
-   "default": "warning",
-   "values": "Action when block attempts to write after reading in same time step warning (default) | none | error",
-   "group": "Diagnostics"
+   "default": "warning"
   },
   {
    "name": "Detect Write After Write",
-   "default": "warning",
-   "values": "Action when model writes twice in same time step warning (default) | none | error",
-   "group": "Diagnostics"
+   "default": "warning"
   },
   {
    "name": "Log data store data",
-   "default": "off",
-   "values": "Option to log data store data off (default) | on",
-   "group": "Logging"
+   "default": "off"
   },
   {
    "name": "Logging name",
-   "default": "name",
-   "values": "Name associated with logged signal data Use data store name (default) | Custom",
-   "group": "Logging"
+   "default": "name"
   },
   {
    "name": "Limit data points to last",
-   "default": "",
-   "values": "Option to discard all but last N data points 5000 | non-zero integer",
-   "group": "Logging"
+   "default": ""
   },
   {
    "name": "Decimation",
-   "default": "2",
-   "values": "Option to log every N th data point 2 (default) | integer",
-   "group": "Logging"
+   "default": "2"
   }
  ]
 }

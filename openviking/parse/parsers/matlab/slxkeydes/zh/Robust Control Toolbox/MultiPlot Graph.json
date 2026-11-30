@@ -18,39 +18,27 @@
  "params": [
   {
    "name": "t-min",
-   "default": "0",
-   "values": "X 轴下限 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "t-max",
-   "default": "20",
-   "values": "X 轴上限 20 (default) | scalar | vector",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "y-min",
-   "default": "–1",
-   "values": "Y 轴下限 –1 (default) | scalar | vector",
-   "group": ""
+   "default": "–1"
   },
   {
    "name": "y-max",
-   "default": "1",
-   "values": "Y 轴上限 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Plot title",
-   "default": "empty",
-   "values": "图窗标题 empty (default) | character vector",
-   "group": ""
+   "default": "empty"
   },
   {
    "name": "Workspace variable for export",
-   "default": "multisimout",
-   "values": "用于保存绘图数据的变量名称 multisimout (default) | character vector",
-   "group": ""
+   "default": "multisimout"
   }
  ]
 }

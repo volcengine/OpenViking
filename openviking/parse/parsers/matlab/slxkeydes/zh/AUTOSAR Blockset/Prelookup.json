@@ -23,51 +23,35 @@
  "params": [
   {
    "name": "Targeted Routine Library",
-   "default": "",
-   "values": "指示用于模块代码替换的 AUTOSAR 例程库 IFX (fixed-point) | IFL (floating-point)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Targeted Routine",
-   "default": "",
-   "values": "用于代码替换的 AUTOSAR 库例程 Ifx_DPSearch | Ifl_DPSearch",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Breakpoints Specification",
-   "default": "values",
-   "values": "选择如何输入断点数据 Explicit values (default) | Breakpoint object",
-   "group": "Table Specification"
+   "default": "values"
   },
   {
    "name": "Breakpoints",
-   "default": "3]",
-   "values": "断点数据值 [1 2 3] (default)",
-   "group": "Table Specification"
+   "default": "3]"
   },
   {
    "name": "Name",
-   "default": "",
-   "values": "Simulink.Breakpoint 对象的名称 Simulink.Breakpoint object",
-   "group": "Table Specification"
+   "default": ""
   },
   {
    "name": "Index search method",
-   "default": "search",
-   "values": "搜索断点数据的方法 Linear search (default) | Binary search",
-   "group": "Algorithms"
+   "default": "search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "off",
-   "values": "使用在上一个时间步找到的索引开始搜索 off (default) | on",
-   "group": "Algorithms"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero",
-   "values": "定点或浮点运算的舍入模式 Zero (default) | Round",
-   "group": "Algorithms"
+   "default": "Zero"
   }
  ]
 }

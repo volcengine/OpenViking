@@ -48,63 +48,43 @@
  "params": [
   {
    "name": "Running standard deviation",
-   "default": "off",
-   "values": "Track running standard deviation off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Find the standard deviation value over",
-   "default": "input",
-   "values": "Dimension along which standard deviation is computed Entire input (default) | Each row | Each column | Specified dimension",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "Custom dimension 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off",
-   "values": "Compute standard deviation within a particular region off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ROI type",
-   "default": "Rectangles",
-   "values": "Type of ROI Rectangles (default) | Lines | Label matrix | Binary mask",
-   "group": ""
+   "default": "Rectangles"
   },
   {
    "name": "ROI portion to process",
-   "default": "ROI",
-   "values": "Portion of ROI in which to calculate standard deviation Entire ROI (default) | ROI perimeter",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output",
-   "default": "ROI",
-   "values": "Calculate standard deviation for individual or entire ROI Individual statistics for each ROI (default) | Single statistic for all ROIs",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off",
-   "values": "Enable Flag port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

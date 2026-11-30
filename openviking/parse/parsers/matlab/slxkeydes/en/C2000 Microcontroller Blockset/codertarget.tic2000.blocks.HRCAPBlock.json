@@ -44,63 +44,43 @@
  "params": [
   {
    "name": "HRCAP module",
-   "default": "HRCAP1",
-   "values": "Select HRCAP module HRCAP1 (default) | HRCAP2 | HRCAP3 | HRCAP4",
-   "group": ""
+   "default": "HRCAP1"
   },
   {
    "name": "HRCAP mode",
-   "default": "Normal",
-   "values": "Select HRCAP mode Normal (default) | High resolution",
-   "group": ""
+   "default": "Normal"
   },
   {
    "name": "HRCAP clock",
-   "default": "SYSCLKOUT",
-   "values": "Select HRCAP clock SYSCLKOUT (default) | PLL clock",
-   "group": ""
+   "default": "SYSCLKOUT"
   },
   {
    "name": "Enable rising edge interrupt",
-   "default": "on",
-   "values": "Enable interrupt when rising edge is detected on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Enable falling edge interrupt",
-   "default": "on",
-   "values": "Enable interrupt when falling edge is detected on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Enable counter overflow interrupt",
-   "default": "off",
-   "values": "Enable interrupt when counter overflow is detected off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output type",
-   "default": "cycles",
-   "values": "Select output data type HRCAPCLK cycles (default) | Microseconds | uint32 | fixdt(0,16,16)",
-   "group": ""
+   "default": "cycles"
   },
   {
    "name": "Enable counter overflow output",
-   "default": "off",
-   "values": "Select to capture HCCOUNTER overflows off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "HRCAP output",
-   "default": "only",
-   "values": "High resolution HRCAP output Period only (default) | ON time only | Off time only | On and Off time | All above(Period, On time, Off time )",
-   "group": ""
+   "default": "only"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Frequency at which block reads data from HRCAP 0.1 (default)",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

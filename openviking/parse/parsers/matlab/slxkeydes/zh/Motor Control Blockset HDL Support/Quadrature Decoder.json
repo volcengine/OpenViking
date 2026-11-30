@@ -39,51 +39,35 @@
  "params": [
   {
    "name": "使用输入端口提供计算参数(运行时电机更换)",
-   "default": "off",
-   "values": "启用 CountsPerRev 和 1/CountsPerRev 输入端口 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "1/CountsPerRev 输入的数据类型",
-   "default": "单精度",
-   "values": "1/CountsPerRev 输入的数据类型 单精度 (默认) | 双精度 | 定点",
-   "group": ""
+   "default": "单精度"
   },
   {
    "name": "编码器刻线",
-   "default": "1000",
-   "values": "每个相位的刻度线数 1000 (默认) | 标量",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "每个刻线的编码器计数",
-   "default": "4",
-   "values": "为每个刻度线生成的计数数 4 (默认) | 1 | 2",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "计数器大小",
-   "default": "位",
-   "values": "正交编码器计数器的大小 16 位 (默认) | 8 位 | 32 位",
-   "group": ""
+   "default": "位"
   },
   {
    "name": "外部索引计数",
-   "default": "on",
-   "values": "启用 Idx 输入端口 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "位置单位",
-   "default": "弧度",
-   "values": "角位置输出的单位 弧度 (默认) | 度 | 标幺",
-   "group": ""
+   "default": "弧度"
   },
   {
    "name": "位置数据类型",
-   "default": "单精度",
-   "values": "角位置输出的数据类型 单精度 (默认) | 双精度 | 定点",
-   "group": ""
+   "default": "单精度"
   }
  ]
 }

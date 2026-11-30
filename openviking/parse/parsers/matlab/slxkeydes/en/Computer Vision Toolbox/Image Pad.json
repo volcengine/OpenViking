@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Method",
-   "default": "Constant",
-   "values": "Padding method Constant (default) | Replicate | Symmetric | Circular",
-   "group": ""
+   "default": "Constant"
   },
   {
    "name": "Pad value source",
-   "default": "dialog",
-   "values": "Source of constant pad value Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Pad value",
-   "default": "0",
-   "values": "Pad value 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Specify",
-   "default": "size",
-   "values": "Padding size specification format Pad size (default) | Output size",
-   "group": ""
+   "default": "size"
   },
   {
    "name": "Add columns to",
-   "default": "Left",
-   "values": "Column padding location Left (default) | Right | Both left and right | No padding",
-   "group": ""
+   "default": "Left"
   },
   {
    "name": "Output column mode",
-   "default": "User-specified",
-   "values": "Output column sizing method User-specified (default) | Next power of two",
-   "group": ""
+   "default": "User-specified"
   },
   {
    "name": "Number of output columns",
-   "default": "10",
-   "values": "Number of columns in output image 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Number of added columns",
-   "default": "2",
-   "values": "Number of columns added to input image 2 (default) | positive integer | two-element vector of positive integers",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Add rows to",
-   "default": "Top",
-   "values": "Row padding location Top (default) | Bottom | Both top and bottom | No padding",
-   "group": ""
+   "default": "Top"
   },
   {
    "name": "Output row mode",
-   "default": "User-specified",
-   "values": "Output row sizing method User-specified (default) | Next power of two",
-   "group": ""
+   "default": "User-specified"
   },
   {
    "name": "Number of output rows",
-   "default": "12",
-   "values": "Number of rows in output image 12 (default) | positive integer",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Number of added rows",
-   "default": "3]",
-   "values": "Number of rows added to input image [2 3] (default) | positive integer | two-element vector of positive integers",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Action when truncation occurs",
-   "default": "None",
-   "values": "Action when input signal is truncated None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

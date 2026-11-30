@@ -43,39 +43,27 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Initial flight path angle",
-   "default": "0",
-   "values": "Initial flight path angle 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial airspeed",
-   "default": "100",
-   "values": "Initial airspeed 100 (default) | scalar | vector",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Initial downrange [East]",
-   "default": "0",
-   "values": "Initial downrange 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial altitude [Up]",
-   "default": "0",
-   "values": "Initial altitude of point masses 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial mass",
-   "default": "1.0",
-   "values": "Point mass 1.0 (default) | scalar | vector",
-   "group": ""
+   "default": "1.0"
   }
  ]
 }

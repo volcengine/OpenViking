@@ -43,75 +43,51 @@
  "params": [
   {
    "name": "CFAR algorithm",
-   "default": "CA",
-   "values": "噪声功率估计算法 CA (default) | GOCA | SOCA | OS",
-   "group": ""
+   "default": "CA"
   },
   {
    "name": "Rank of order statistic",
-   "default": "1",
-   "values": "顺序统计量的秩 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Size in cells of the guard region band",
-   "default": "[1,1]",
-   "values": "保护带的宽度 [1,1] (default) | nonnegative integer scalar | 2-element vector of positive integers",
-   "group": ""
+   "default": "[1,1]"
   },
   {
    "name": "Size in cells of the training region band",
-   "default": "[1,1]",
-   "values": "训练带的宽度 [1,1] (default) | nonnegative integer scalar | 2-element vector of positive integers",
-   "group": ""
+   "default": "[1,1]"
   },
   {
    "name": "Threshold factor method",
-   "default": "Auto",
-   "values": "确定阈值因子的方法 Auto (default) | Input port | Custom",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Custom threshold factor",
-   "default": "1",
-   "values": "自定义阈值因子 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Probability of false alarm",
-   "default": "0.1",
-   "values": "虚警概率 0.1 (default) | real scalar between 0 and 1",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "OutputFormat",
-   "default": "result",
-   "values": "检测结果的格式 CUT result (default) | Detection index",
-   "group": ""
+   "default": "result"
   },
   {
    "name": "Output threshold detection",
-   "default": "off",
-   "values": "启用检测阈值输出 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output estimated noise power",
-   "default": "off",
-   "values": "启用检测阈值输出 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of the number of detections",
-   "default": "Auto",
-   "values": "要报告的检测数量的来源 Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Maximum number of detections",
-   "default": "1",
-   "values": "要报告的检测索引最大数量 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   }
  ]
 }

@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Theta resolution (radians)",
-   "default": "pi/180",
-   "values": "Theta resolution pi/180 (default) | positive scalar",
-   "group": "Main"
+   "default": "pi/180"
   },
   {
    "name": "Rho resolution (pixels)",
-   "default": "1",
-   "values": "Rho resolution 1 (default) | positive scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Output theta and rho values",
-   "default": "off",
-   "values": "Enable Theta and Rho output ports off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | single | Specify via Fixed-point tab",
-   "group": "Main"
+   "default": "double"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

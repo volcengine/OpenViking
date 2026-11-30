@@ -48,87 +48,59 @@
  "params": [
   {
    "name": "Conveyor length",
-   "default": "100",
-   "values": "表面长度 100 (default) | numeric",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Conveyor speed",
-   "default": "1000",
-   "values": "输送机表面的速度 1000 (default) | numeric",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Minimum distance between entities",
-   "default": "0",
-   "values": "最小物理间距 0 (default) | numeric",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Entity length source",
-   "default": "Dialog",
-   "values": "实体长度来源 Dialog (default) | Attribute",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Entity length value",
-   "default": "1",
-   "values": "实体长度 1 (default) | numeric",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Entity length attribute name",
-   "default": "Length",
-   "values": "实体长度属性名称 Length (default) | character vector",
-   "group": ""
+   "default": "Length"
   },
   {
    "name": "Blocked output behavior",
-   "default": "Accumulate",
-   "values": "输出阻塞时的行为 Accumulate (default) | Pause | Error",
-   "group": ""
+   "default": "Accumulate"
   },
   {
    "name": "Error if conveyor full",
-   "default": "on",
-   "values": "达到最大实体数量时的输送机行为 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Variable conveyor speed",
-   "default": "off",
-   "values": "恒定或可变输送机速度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off",
-   "values": "已离开实体数量 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off",
-   "values": "现有实体数量 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off",
-   "values": "待处理实体 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off",
-   "values": "从该模块中提取的实体数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Conveyor speed, s",
-   "default": "off",
-   "values": "仿真持续期间的传送带速度 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

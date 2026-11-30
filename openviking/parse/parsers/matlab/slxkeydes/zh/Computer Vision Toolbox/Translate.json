@@ -28,39 +28,27 @@
  "params": [
   {
    "name": "Output size after translation",
-   "default": "Full",
-   "values": "平移后的图像大小 Full (default) | Same as input image",
-   "group": ""
+   "default": "Full"
   },
   {
    "name": "Offset source",
-   "default": "dialog",
-   "values": "平移值的来源 Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Offset",
-   "default": "2.3]",
-   "values": "平移值 [1.5 2.3] (default) | two-element vector",
-   "group": ""
+   "default": "2.3]"
   },
   {
    "name": "Maximum offset",
-   "default": "10]",
-   "values": "平移值限制 [8 10] (default) | two-element vector",
-   "group": ""
+   "default": "10]"
   },
   {
    "name": "Background fill value",
-   "default": "0",
-   "values": "平移后图像中背景的强度或颜色 0 (default) | scalar | RGB triplet",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear",
-   "values": "平移后像素值的插值方法 Bilinear (default) | Nearest neighbor | Bicubic",
-   "group": ""
+   "default": "Bilinear"
   }
  ]
 }

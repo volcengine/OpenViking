@@ -28,39 +28,27 @@
  "params": [
   {
    "name": "Input",
-   "default": "Symbol",
-   "values": "输入类型 Symbol (default) | Bit",
-   "group": ""
+   "default": "Symbol"
   },
   {
    "name": "Preamble",
-   "default": "1i]",
-   "values": "前导码序列 [1 + 1i; 1 - 1i] (default) | column vector",
-   "group": ""
+   "default": "1i]"
   },
   {
    "name": "Detection threshold",
-   "default": "3",
-   "values": "检测阈值 3 (default) | nonnegative scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Output detection metric",
-   "default": "off",
-   "values": "输出检测度量的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Detections",
-   "default": "All",
-   "values": "返回的检测结果 All (default) | First",
-   "group": ""
+   "default": "All"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

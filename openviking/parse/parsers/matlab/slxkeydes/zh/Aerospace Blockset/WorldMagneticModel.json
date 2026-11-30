@@ -58,75 +58,51 @@
  "params": [
   {
    "name": "WMM coefficients",
-   "default": "(2025-2030)",
-   "values": "World Magnetic Model 系数文件 WMM2025 (2025-2030) (default) | WMM2020 (2020-2025) | WMM2015 V2 (2015-2020) | WMM2000 (2000-2005) | WMM2005 (2005-2010) | WMM2010 (2010-2015) | WMM2015 V1 (2015-2020) | Custom",
-   "group": ""
+   "default": "(2025-2030)"
   },
   {
    "name": "Custom.COF file",
-   "default": "’WMM2025COF’",
-   "values": "自定义 World Magnetic Model 系数文件 ’WMM2025COF’ (default) | any coefficient file name",
-   "group": ""
+   "default": "’WMM2025COF’"
   },
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "输入和输出单位 Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Input decimal year",
-   "default": "on",
-   "values": "输入十进制年份 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Month",
-   "default": "January",
-   "values": "Input month January (default) | February | March | April | May | June | July | August | September | October | November | December",
-   "group": ""
+   "default": "January"
   },
   {
    "name": "Day",
-   "default": "1",
-   "values": "Input day 1 (default) | 1 to 31",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Year",
-   "default": "2025",
-   "values": "Input year 2025 (default) | any year",
-   "group": ""
+   "default": "2025"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Error",
-   "values": "超出范围时的动作 Error (default) | Warning | None",
-   "group": ""
+   "default": "Error"
   },
   {
    "name": "Output horizontal intensity",
-   "default": "on",
-   "values": "输出水平强度 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output declination",
-   "default": "on",
-   "values": "输出磁偏角 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output inclination",
-   "default": "on",
-   "values": "输出磁倾角 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output total intensity",
-   "default": "on",
-   "values": "输出总强度 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

@@ -49,39 +49,27 @@
  "params": [
   {
    "name": "最大电流限值(A)",
-   "default": "15",
-   "values": "测试时允许的最大电流 15 (默认) | scalar",
-   "group": ""
+   "default": "15"
   },
   {
    "name": "注入电压斜升步长(标幺)",
-   "default": "0.0001",
-   "values": "注入电压上升过程中的步长 0.0001 (默认) | scalar",
-   "group": ""
+   "default": "0.0001"
   },
   {
    "name": "最大电压斜升时间限值(秒)",
-   "default": "0.25",
-   "values": "最大电压斜升持续时间 0.25 (默认) | scalar",
-   "group": ""
+   "default": "0.25"
   },
   {
    "name": "每次电压注入的电压和电流采样数",
-   "default": "1000",
-   "values": "用于估算 Rs 的电压和电流采样数 1000 (默认) | scalar",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "电压注入之间的驻留时间(秒)",
-   "default": "0.25",
-   "values": "电压注入之间的等待时间 0.25 (默认) | scalar",
-   "group": ""
+   "default": "0.25"
   },
   {
    "name": "相电阻不平衡判断阈值(0,1)",
-   "default": "0.2",
-   "values": "确定相间电阻不平衡的阈值 0.2 (默认) | scalar",
-   "group": ""
+   "default": "0.2"
   }
  ]
 }

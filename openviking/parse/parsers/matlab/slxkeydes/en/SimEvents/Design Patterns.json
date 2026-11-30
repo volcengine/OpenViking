@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "2",
-   "values": "Specify the number of input ports 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Entity type name",
-   "default": "Combined",
-   "values": "Specify the type name of the composite entity Combined (default) | character vector",
-   "group": ""
+   "default": "Combined"
   },
   {
    "name": "Bus object",
-   "default": "off",
-   "values": "Specify the output off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Define input entity names",
-   "default": "E2}",
-   "values": "Specify the names of the input entities used to generate the composite entity {E1, E2} (default) | character vector",
-   "group": ""
+   "default": "E2}"
   }
  ]
 }

@@ -12,117 +12,79 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Signals to connect and display signal connection options",
-   "group": "Connection Table"
+   "default": ""
   },
   {
    "name": "Line Style",
-   "default": "",
-   "values": "Line style and color for connected signals line style and color options",
-   "group": "Connection Table"
+   "default": ""
   },
   {
    "name": "Time Span",
-   "default": "auto",
-   "values": "Time axis span auto (default) | scalar",
-   "group": "Main"
+   "default": "auto"
   },
   {
    "name": "Update Mode",
-   "default": "Wrap",
-   "values": "Display update behavior Wrap (default) | Scroll",
-   "group": "Main"
+   "default": "Wrap"
   },
   {
    "name": "Min",
-   "default": "-3",
-   "values": "Vertical axis minimum -3 (default) | scalar",
-   "group": "Main"
+   "default": "-3"
   },
   {
    "name": "Max",
-   "default": "3",
-   "values": "Vertical axis maximum 3 (default) | scalar",
-   "group": "Main"
+   "default": "3"
   },
   {
    "name": "Normalize y-axis limits",
-   "default": "off",
-   "values": "Option to normalize y -axis off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Scale axes limits at stop",
-   "default": "on",
-   "values": "Option to perform fit-to-view upon simulation stop on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Show \"Double-click to connect\" message",
-   "default": "on",
-   "values": "Connection instructions visibility on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Ticks",
-   "default": "Outside",
-   "values": "Axes tick positions Outside (default) | Inside | None",
-   "group": "Display"
+   "default": "Outside"
   },
   {
    "name": "Tick Labels",
-   "default": "All",
-   "values": "Tick label visibility All (default) | T-Axis | Y-Axis | None",
-   "group": "Display"
+   "default": "All"
   },
   {
    "name": "Legend",
-   "default": "Top",
-   "values": "Legend position Top (default) | Right | Inside top | Inside right | Hide",
-   "group": "Display"
+   "default": "Top"
   },
   {
    "name": "Horizontal",
-   "default": "on",
-   "values": "Horizontal grid line visibility on (default) | off",
-   "group": "Display"
+   "default": "on"
   },
   {
    "name": "Vertical",
-   "default": "on",
-   "values": "Vertical grid line visibility on (default) | off",
-   "group": "Display"
+   "default": "on"
   },
   {
    "name": "Border",
-   "default": "on",
-   "values": "Plot border visibility on (default) | off",
-   "group": "Display"
+   "default": "on"
   },
   {
    "name": "Markers",
-   "default": "off",
-   "values": "Option to show signal data markers off (default) | on",
-   "group": "Display"
+   "default": "off"
   },
   {
    "name": "Foreground Color",
-   "default": "",
-   "values": "Grid lines color [r g b] vector",
-   "group": "Style"
+   "default": ""
   },
   {
    "name": "Background Color",
-   "default": "",
-   "values": "Plot area color [r g b] vector",
-   "group": "Style"
+   "default": ""
   },
   {
    "name": "Font Color",
-   "default": "",
-   "values": "Ticks and tick labels color [r g b] vector",
-   "group": "Style"
+   "default": ""
   }
  ]
 }

@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Output(s)",
-   "default": "A",
-   "values": "预测系数类型 A (default) | A and K | K",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Output prediction error power (P)",
-   "default": "off",
-   "values": "输出预测误差功率 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Inherit prediction order from input dimensions",
-   "default": "off",
-   "values": "从输入维度继承预测阶数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Prediction order (N)",
-   "default": "1",
-   "values": "预测阶数 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

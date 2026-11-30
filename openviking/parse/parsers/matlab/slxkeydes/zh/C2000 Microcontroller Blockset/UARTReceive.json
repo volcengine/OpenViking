@@ -26,45 +26,31 @@
  "params": [
   {
    "name": "UART module",
-   "default": "A",
-   "values": "UART 模块 A (default) | B",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Additional package header",
-   "default": "S",
-   "values": "前缀报头 S (default)",
-   "group": ""
+   "default": "S"
   },
   {
    "name": "Additional package terminator",
-   "default": "E",
-   "values": "后缀终止符 E (default)",
-   "group": ""
+   "default": "E"
   },
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "要接收的数据类型 uint8 (default) | double | single | int8 | int8 | int16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Data length",
-   "default": "1",
-   "values": "要接收的数据大小 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable blocking mode",
-   "default": "off",
-   "values": "启用数据传输的阻塞模式 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "模块读取数据的时间间隔 0.1 (default)",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

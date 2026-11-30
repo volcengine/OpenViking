@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Device",
-   "default": "",
-   "values": "CAN FD device and channel list option",
-   "group": ""
+   "default": ""
   },
   {
    "name": "On data change",
-   "default": "off",
-   "values": "Enable event-based transmission when data changes off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Periodic",
-   "default": "off",
-   "values": "Enable periodic transmission off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Transmit Options: Message period (in seconds)",
-   "default": "1.000",
-   "values": "Period of message transmission rate 1.000 (default) | positive numeric scalar",
-   "group": ""
+   "default": "1.000"
   }
  ]
 }

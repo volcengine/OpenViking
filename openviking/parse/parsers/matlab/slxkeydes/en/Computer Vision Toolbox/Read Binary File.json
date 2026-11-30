@@ -33,63 +33,43 @@
  "params": [
   {
    "name": "File name",
-   "default": "peppers.png",
-   "values": "Input image peppers.png (default) | file name",
-   "group": ""
+   "default": "peppers.png"
   },
   {
    "name": "Sample time",
-   "default": "inf",
-   "values": "Sample time for block execution inf (default) | Positive scalar | Vector",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "Signal returned by block One multidimensional signal (default) | Separate color signals",
-   "group": ""
+   "default": "signal"
   },
   {
    "name": "Output port labels",
-   "default": "R|G|B",
-   "values": "Output port labels R|G|B (default) | port names",
-   "group": ""
+   "default": "R|G|B"
   },
   {
    "name": "Output data type",
-   "default": "image",
-   "values": "Data type of output image inherit from input image (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean | fixed-point | user-defined | inherit via back propagation",
-   "group": ""
+   "default": "image"
   },
   {
    "name": "Signed",
-   "default": "on",
-   "values": "Signed fixed-point data type on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bits in fixed-point data type 16 (default) | positive scalar",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Set fraction length in output to",
-   "default": "User-defined",
-   "values": "Scaling factor of fixed-point data type User-defined (default) | Best precision",
-   "group": ""
+   "default": "User-defined"
   },
   {
    "name": "Fractional length",
-   "default": "15",
-   "values": "Fractional bits 15 (default) | scalar",
-   "group": ""
+   "default": "15"
   },
   {
    "name": "User-defined data type",
-   "default": "uint(8)",
-   "values": "User-defined fixed-point data type uint(8) (default) | User-defined fixed-point data type",
-   "group": ""
+   "default": "uint(8)"
   }
  ]
 }

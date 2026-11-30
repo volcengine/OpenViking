@@ -24,39 +24,27 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "Initial condition 0 (default) | scalar | vector | matrix | N-D array",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Inherit sample time",
-   "default": "off",
-   "values": "Inherit sample time off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Direct feedthrough of input during linearization",
-   "default": "off",
-   "values": "Output the input during linearization and trim off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Treat as a unit delay when linearizing with discrete sample time",
-   "default": "off",
-   "values": "Linearize to unit delay for discrete inputs off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "State name",
-   "default": "’’",
-   "values": "Unique name for block state ’’ (default) | alphanumeric string",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "State name must resolve to Simulink signal object",
-   "default": "off",
-   "values": "Require state name resolve to a signal object off (default) | on",
-   "group": "State Attributes"
+   "default": "off"
   }
  ]
 }

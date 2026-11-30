@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "输出向量大小",
-   "default": "31",
-   "values": "输出向量大小 31 (默认) | 标量",
-   "group": ""
+   "default": "31"
   }
  ]
 }

@@ -153,165 +153,111 @@
  "params": [
   {
    "name": "Nonlinear MPC Controller",
-   "default": "",
-   "values": "Controller object nlmpc object name",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Use prediction model sample time",
-   "default": "on",
-   "values": "Flag for using the prediction model sample time on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Make block run at a different sample time",
-   "default": "",
-   "values": "Controller sample time positive finite scalar | -1",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Use MEX to speed up simulation",
-   "default": "off",
-   "values": "Flag for simulating controller use MEX function off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Specify MEX function name",
-   "default": "",
-   "values": "Controller MEX function name string",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Measured disturbances",
-   "default": "off",
-   "values": "Add measured disturbance input port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Targets for manipulated variables",
-   "default": "off",
-   "values": "Add manipulated variable target input port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Model parameters",
-   "default": "off",
-   "values": "Add model parameters input port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Optimal cost",
-   "default": "off",
-   "values": "Add optimal cost output port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Optimal control sequence",
-   "default": "off",
-   "values": "Add optimal control sequence output port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Optimal state sequence",
-   "default": "off",
-   "values": "Add optimal state sequence output port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Optimal output sequence",
-   "default": "off",
-   "values": "Add optimal output sequence output port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Slack variable",
-   "default": "off",
-   "values": "Add slack variable output port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Optimization status",
-   "default": "off",
-   "values": "Add optimization status output port off (default) | on",
-   "group": "General Tab"
+   "default": "off"
   },
   {
    "name": "Lower OV limits",
-   "default": "off",
-   "values": "Add minimum OV constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Upper OV limits",
-   "default": "off",
-   "values": "Add maximum OV constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Lower MV limits",
-   "default": "off",
-   "values": "Add minimum MV constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Upper MV limits",
-   "default": "off",
-   "values": "Add maximum MV constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Lower MVRate limits",
-   "default": "off",
-   "values": "Add minimum MV rate constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Upper MVRate limits",
-   "default": "off",
-   "values": "Add maximum MV rate constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Lower state limits",
-   "default": "off",
-   "values": "Add minimum state constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Upper state limits",
-   "default": "off",
-   "values": "Add maximum state constraint input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "OV weights",
-   "default": "off",
-   "values": "Add OV tuning weights input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "MV weights",
-   "default": "off",
-   "values": "Add MV tuning weights input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "MVRate weights",
-   "default": "off",
-   "values": "Add MV rate tuning weights input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "ECR weight",
-   "default": "off",
-   "values": "Add ECR tuning weight input port off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   },
   {
    "name": "Initial guess",
-   "default": "off",
-   "values": "Add initial guess input ports off (default) | on",
-   "group": "Online Features Tab"
+   "default": "off"
   }
  ]
 }

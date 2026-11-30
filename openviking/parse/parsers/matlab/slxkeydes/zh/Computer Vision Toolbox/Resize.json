@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Specify",
-   "default": "size",
-   "values": "要调整大小的图像方面 Output size as a percentage of input size (default) | Number of output columns and preserve aspect ratio | Number of output rows and preserve aspect ratio | Number of output rows and columns",
-   "group": ""
+   "default": "size"
   },
   {
    "name": "Resize factor in percentage",
-   "default": "150]",
-   "values": "输入图像变换的百分比因子 [200 150] (default) | scalar | two-element vector",
-   "group": ""
+   "default": "150]"
   },
   {
    "name": "Number of output columns",
-   "default": "25",
-   "values": "输出图像中的列数 25 (default) | scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Number of output rows",
-   "default": "25",
-   "values": "输出图像中的行数 25 (default) | scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Number of output rows and columns",
-   "default": "35]",
-   "values": "输出图像中的行数和列数 [25 35] (default) | two-element vector",
-   "group": ""
+   "default": "35]"
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear",
-   "values": "插值方法 Bilinear (default) | Nearest neighbor | Bicubic | Lanczos2 | Lanczos3",
-   "group": ""
+   "default": "Bilinear"
   },
   {
    "name": "Perform antialiasing when resize factor is between 0 and 100",
-   "default": "off",
-   "values": "缩小图像时防止混叠 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off",
-   "values": "启用 ROI 输入 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off",
-   "values": "启用用于指示指定 ROI 是否位于输入图像区域之外的标志 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

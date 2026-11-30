@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "用于指定采样时间的选项 -1 (default) | scalar",
-   "group": "Execution"
+   "default": "-1"
   }
  ]
 }

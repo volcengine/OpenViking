@@ -28,105 +28,71 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "svmMdl",
-   "values": "SVM classification model svmMdl (default) | ClassificationSVM object | CompactClassificationSVM object",
-   "group": "Main"
+   "default": "svmMdl"
   },
   {
    "name": "Add output port for predicted class scores",
-   "default": "off",
-   "values": "Add second output port for predicted class scores off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevention of fixed-point tools from overriding data type off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Label data type",
-   "default": "",
-   "values": "Data type of label output Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
-   "group": "Data Types"
+   "default": ""
   },
   {
    "name": "Label data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of label output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Label data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of label output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type",
-   "default": "auto",
-   "values": "Data type of score output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Score data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of score output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of score output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Raw score data type",
-   "default": "auto",
-   "values": "Untransformed score data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Raw score data type Minimum",
-   "default": "[]",
-   "values": "Minimum untransformed score for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Raw score data type Maximum",
-   "default": "[]",
-   "values": "Maximum untransformed score for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Kernel data type",
-   "default": "double",
-   "values": "Kernel computation data type double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | int64 | uint64 | uint32 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Kernel data type Minimum",
-   "default": "[]",
-   "values": "Minimum kernel computation value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Kernel data type Maximum",
-   "default": "[]",
-   "values": "Maximum kernel computation value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   }
  ]
 }

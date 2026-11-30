@@ -21,27 +21,19 @@
  "params": [
   {
    "name": "UART module",
-   "default": "A",
-   "values": "UART 模块 A (default) | B",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Additional package header",
-   "default": "S",
-   "values": "前缀报头 S (default)",
-   "group": ""
+   "default": "S"
   },
   {
    "name": "Additional package terminator",
-   "default": "E",
-   "values": "后缀终止符 E (default)",
-   "group": ""
+   "default": "E"
   },
   {
    "name": "Enable blocking mode",
-   "default": "off",
-   "values": "启用数据传输的阻塞模式 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

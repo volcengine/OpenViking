@@ -38,135 +38,91 @@
  "params": [
   {
    "name": "Tag for actor in 3D scene, ActorTag",
-   "default": "SimulinVehicle1",
-   "values": "Name SimulinVehicle1 (default) | character vector",
-   "group": ""
+   "default": "SimulinVehicle1"
   },
   {
    "name": "Distance to vehicle center",
-   "default": "Constant",
-   "values": "Selection Constant (default) | External input",
-   "group": ""
+   "default": "Constant"
   },
   {
    "name": "Distance to tire center",
-   "default": "Constant",
-   "values": "Selection Constant (default) | External input",
-   "group": ""
+   "default": "Constant"
   },
   {
    "name": "Distance from vehicle center to front, VehCntrLngthVal",
-   "default": "0",
-   "values": "Vehicle center 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Distance from tire center to ground, TireRadiiVal",
-   "default": "0",
-   "values": "Tire radii 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Vehicle body x-axis trace length, VehRayLngth",
-   "default": "5",
-   "values": "Trace length 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Left front wheel z-axis trace length, LfRayLngth",
-   "default": "5",
-   "values": "Trace length 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Right front wheel z-axis trace length, RfRayLngth",
-   "default": "5",
-   "values": "Trace length 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Left rear wheel z-axis trace length, LrRayLngth",
-   "default": "5",
-   "values": "Trace length 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Right rear wheel z-axis trace length, RrRayLngth",
-   "default": "5",
-   "values": "Trace length 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Vehicle body x-axis trace offset, VehRayOffset",
-   "default": "0",
-   "values": "Offset the vehicle ray trace 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Left front wheel z-axis trace offset, LfRayOffset",
-   "default": "0",
-   "values": "Offset the left front wheel ray trace 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Right front wheel z-axis trace offset, RfRayOffset",
-   "default": "0",
-   "values": "Offset the right front wheel ray trace 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Left rear wheel z-axis trace offset, LrRayOffset",
-   "default": "0",
-   "values": "Offset the left rear wheel ray trace 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Right rear wheel z-axis trace offset, RrRayOffset",
-   "default": "0",
-   "values": "Offset the right rear wheel ray trace 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Vehicle body",
-   "default": "on",
-   "values": "Enable vehicle body ray tracing on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Left front tire",
-   "default": "on",
-   "values": "Enable left front tire ray tracing on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Right front tire",
-   "default": "on",
-   "values": "Enable right front tire ray tracing on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Left rear tire",
-   "default": "on",
-   "values": "Enable left rear tire ray tracing on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Right rear tire",
-   "default": "on",
-   "values": "Enable right rear tire ray tracing on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Trace line visualization",
-   "default": "on",
-   "values": "Visualize ray traces on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

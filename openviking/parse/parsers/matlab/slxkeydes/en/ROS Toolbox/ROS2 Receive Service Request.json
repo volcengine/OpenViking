@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Name",
-   "default": "",
-   "values": "Service name character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "",
-   "values": "Service type character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Paired Send Response Block",
-   "default": "",
-   "values": "Path to paired Send Service Response block block path",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "–1",
-   "values": "Interval between outputs –1 (default) | scalar",
-   "group": ""
+   "default": "–1"
   },
   {
    "name": "Show Default Response output port",
-   "default": "on",
-   "values": "Enable default response output port on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "History",
-   "default": "last",
-   "values": "Mode of storing requests in the queue Keep last (default) | Keep all",
-   "group": ""
+   "default": "last"
   },
   {
    "name": "Depth",
-   "default": "1",
-   "values": "Size of the request queue 1 (default) | non-negative scalar integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Reliability",
-   "default": "Reliable",
-   "values": "Delivery guarantee of requests Reliable (default) | Best effort",
-   "group": ""
+   "default": "Reliable"
   },
   {
    "name": "Durability",
-   "default": "Volatile",
-   "values": "Persistence of requests Volatile (default) | Transient local",
-   "group": ""
+   "default": "Volatile"
   },
   {
    "name": "Deadline",
-   "default": "Inf",
-   "values": "Maximum amount of time allowed between receiving a service request and sending response Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Lifespan",
-   "default": "Inf",
-   "values": "Length of time a service request is considered valid Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Liveliness",
-   "default": "automatic",
-   "values": "Level of liveliness reporting provided by the block and expected from service clients automatic (default)",
-   "group": ""
+   "default": "automatic"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf",
-   "values": "Maximum amount of time before which a connected service client has to assert liveliness Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   }
  ]
 }

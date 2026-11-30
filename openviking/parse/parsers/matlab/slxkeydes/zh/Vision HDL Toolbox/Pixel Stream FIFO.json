@@ -33,9 +33,7 @@
  "params": [
   {
    "name": "Line buffer size",
-   "default": "2048",
-   "values": "行存储缓冲区的大小 2048 (default) | positive integer",
-   "group": ""
+   "default": "2048"
   }
  ]
 }

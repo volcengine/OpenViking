@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "a",
-   "default": "1",
-   "values": "过渡区域形状参数 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "c",
-   "default": "0",
-   "values": "过渡区域中心 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

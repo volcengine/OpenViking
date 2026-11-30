@@ -48,81 +48,55 @@
  "params": [
   {
    "name": "Source of quantizer parameters",
-   "default": "dialog",
-   "values": "量化器参数来源 Specify via dialog (default) | Input port",
-   "group": "Main Tab"
+   "default": "dialog"
   },
   {
    "name": "Partitioning",
-   "default": "Bounded",
-   "values": "分区方法 Bounded (default) | Unbounded",
-   "group": "Main Tab"
+   "default": "Bounded"
   },
   {
    "name": "Boundary points",
-   "default": "[1:10]",
-   "values": "Boundary points [1:10] (default) | vector",
-   "group": "Main Tab"
+   "default": "[1:10]"
   },
   {
    "name": "Searching method",
-   "default": "Linear",
-   "values": "搜索方法 Linear (default) | Binary",
-   "group": "Main Tab"
+   "default": "Linear"
   },
   {
    "name": "Tie-breaking rule",
-   "default": "index",
-   "values": "输入值与边界点相同时的操作 Choose the lower index (default) | Choose the higher index",
-   "group": "Main Tab"
+   "default": "index"
   },
   {
    "name": "Output codeword",
-   "default": "off",
-   "values": "输出码字 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Output quantization error",
-   "default": "off",
-   "values": "输出量化误差 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Codebook",
-   "default": "[1.5:9.5]",
-   "values": "量化输出值 [1.5:9.5] (default) | vector",
-   "group": "Main Tab"
+   "default": "[1.5:9.5]"
   },
   {
    "name": "Output clipping status",
-   "default": "off",
-   "values": "输出裁剪状态 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Action for out of range input",
-   "default": "",
-   "values": "输入超出范围时的操作 Clip | Clip and warn | Error",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Index output data type",
-   "default": "int32",
-   "values": "索引输出数据类型 int32 (default) | int8 | uint8 | int16 | uint16 | int32 | uint32 | Inherit via back propagation",
-   "group": "Main Tab"
+   "default": "int32"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

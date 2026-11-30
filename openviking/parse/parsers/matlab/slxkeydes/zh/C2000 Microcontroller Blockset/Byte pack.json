@@ -25,15 +25,11 @@
  "params": [
   {
    "name": "Input port data types (cell array)",
-   "default": "{’double’}",
-   "values": "模块输入信号的数据类型 {’double’} (default) | cell array of Simulink ® data types",
-   "group": ""
+   "default": "{’double’}"
   },
   {
    "name": "Byte alignment",
-   "default": "1",
-   "values": "用于数据类型对齐的字节边界 1 (default) | 2 | 4 | 8",
-   "group": ""
+   "default": "1"
   }
  ]
 }

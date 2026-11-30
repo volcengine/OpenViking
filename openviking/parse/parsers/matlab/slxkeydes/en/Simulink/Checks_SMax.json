@@ -24,45 +24,31 @@
  "params": [
   {
    "name": "Upper bound",
-   "default": "",
-   "values": "Upper boundary value scalar | vector | matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Inclusive boundary",
-   "default": "on",
-   "values": "Include the upper bound in range on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Enable assertion",
-   "default": "on",
-   "values": "Enable or disable check on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "\"\"",
-   "values": "Expression to evaluate when assertion fails \"\" (default) | MATLAB expression",
-   "group": ""
+   "default": "\"\""
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "on",
-   "values": "Whether to stop simulation when check fails on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off",
-   "values": "Create output signal off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Select icon type",
-   "default": "graphic",
-   "values": "Select icon type graphic (default) | text",
-   "group": ""
+   "default": "graphic"
   }
  ]
 }

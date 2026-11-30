@@ -51,81 +51,55 @@
  "params": [
   {
    "name": "Overwrite the oldest element if queue is full",
-   "default": "",
-   "values": "Specify queue overwriting policy on (default for Simulink ® ) | off (default for SimEvents ® )",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Capacity",
-   "default": "25",
-   "values": "Specify the capacity of the queue 25 (default) | scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Queue type",
-   "default": "FIFO",
-   "values": "Choose the queue type FIFO (default) | LIFO | Priority",
-   "group": ""
+   "default": "FIFO"
   },
   {
    "name": "Multicast tag",
-   "default": "A",
-   "values": "Specify the tag when accepting entities broadcast via multicast sources A (default) | character vector",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Priority source",
-   "default": "",
-   "values": "Specify which attribute of the entity determines its priority character vector | entitySys.priority",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sorting direction",
-   "default": "Ascending",
-   "values": "Choose the direction of sorting based on priority Ascending (default) | Descending",
-   "group": ""
+   "default": "Ascending"
   },
   {
    "name": "Entity arrival source",
-   "default": "port",
-   "values": "Choose the source of arrival for the entities Input port (default) | Multicast",
-   "group": ""
+   "default": "port"
   },
   {
    "name": "Event action",
-   "default": "Entry",
-   "values": "Specify the behavior of the entity in certain events Entry (default) | Exit | Blocked",
-   "group": ""
+   "default": "Entry"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off",
-   "values": "Outputs the number of entities that have departed the block off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off",
-   "values": "Outputs the number of entities present in the block, that are yet to depart off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Average wait, w",
-   "default": "off",
-   "values": "Outputs the average wait time off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Average queue length, l",
-   "default": "off",
-   "values": "Outputs the average length of the entity queue off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off",
-   "values": "Number of entities extracted from this block off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Function",
-   "default": "c+(a.*b)",
-   "values": "指定函数 c+(a.*b) (default) | c-(a.*b) | (a.*b)-c",
-   "group": ""
+   "default": "c+(a.*b)"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "指定输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first input | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "指定定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "Off",
-   "values": "指定溢出是否饱和 Off (default) | On",
-   "group": ""
+   "default": "Off"
   }
  ]
 }

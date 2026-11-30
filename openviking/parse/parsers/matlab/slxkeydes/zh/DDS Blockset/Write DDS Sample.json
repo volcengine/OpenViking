@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Show enable port",
-   "default": "off",
-   "values": "显示启用端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Connect to live network",
-   "default": "off",
-   "values": "将 DDS 仿真连接到实时网络 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

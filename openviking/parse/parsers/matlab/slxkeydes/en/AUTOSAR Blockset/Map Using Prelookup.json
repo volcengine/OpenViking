@@ -28,51 +28,35 @@
  "params": [
   {
    "name": "Targeted Routine Library",
-   "default": "",
-   "values": "Indicates the AUTOSAR routine library used for block code replacement IFX (fixed-point) | IFL (floating-point)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Targeted Routine",
-   "default": "",
-   "values": "AUTOSAR library routine used for code replacement Ifx_IpoMap | Ifl_IpoMap",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data Specification",
-   "default": "values",
-   "values": "Choose how to enter table data Explicit values (default) | Lookup table object",
-   "group": "Table Specification"
+   "default": "values"
   },
   {
    "name": "Name",
-   "default": "",
-   "values": "Name of a Simulink.LookupTable object Simulink.LookupTable object",
-   "group": "Table Specification"
+   "default": ""
   },
   {
    "name": "Table data",
-   "default": "23]",
-   "values": "Define the table of output values [4 5 6;16 19 20;10 18 23] (default) | character vector",
-   "group": "Table Specification"
+   "default": "23]"
   },
   {
    "name": "Edit table and breakpoints",
-   "default": "",
-   "values": "Launch Lookup Table Editor dialog box button",
-   "group": "Table Specification"
+   "default": ""
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope",
-   "values": "Select interpolation method Linear point-slope (default) | Flat | Nearest",
-   "group": "Algorithm"
+   "default": "point-slope"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero",
-   "values": "Rounding mode for fixed-point or floating-point operations Zero (default) | Round",
-   "group": "Algorithm"
+   "default": "Zero"
   }
  ]
 }

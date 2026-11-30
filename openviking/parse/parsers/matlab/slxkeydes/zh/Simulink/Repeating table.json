@@ -18,15 +18,11 @@
  "params": [
   {
    "name": "时间值",
-   "default": "2]",
-   "values": "输出时间的向量 [0 2] (默认) | 向量",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "输出值",
-   "default": "2]",
-   "values": "输出值的向量 [0 2] (默认) | 向量",
-   "group": ""
+   "default": "2]"
   }
  ]
 }

@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -23,255 +23,171 @@
  "params": [
   {
    "name": "Num Filters",
-   "default": "1",
-   "values": "要显示的滤波器数量 1 (default) | positive integer in the range [1 20]",
-   "group": "Scope Tab"
+   "default": "1"
   },
   {
    "name": "Filter Type",
-   "default": "FIR",
-   "values": "滤波器响应类型 FIR (default) | IIR",
-   "group": "Scope Tab"
+   "default": "FIR"
   },
   {
    "name": "Legend",
-   "default": "off",
-   "values": "显示信号图例 off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Magnitude Phase",
-   "default": "",
-   "values": "绘制滤波器的幅值响应和相位响应 button",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "FFT Length",
-   "default": "2048",
-   "values": "FFT 长度 2048 (default) | positive integer",
-   "group": "Scope Tab"
+   "default": "2048"
   },
   {
    "name": "Normalized Frequency",
-   "default": "on",
-   "values": "以归一化单位显示频率响应 on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Sample Rate (Hz)",
-   "default": "44100",
-   "values": "采样率 (Hz) 44100 (default) | positive scalar",
-   "group": "Scope Tab"
+   "default": "44100"
   },
   {
    "name": "Range",
-   "default": "[0,1]",
-   "values": "频率范围 [0,1] (default) | two-element numeric vector",
-   "group": "Scope Tab"
+   "default": "[0,1]"
   },
   {
    "name": "Display Unit",
-   "default": "(dB)",
-   "values": "幅值单位 Magnitude (dB) (default) | Magnitude | Magnitude squared",
-   "group": "Scope Tab"
+   "default": "(dB)"
   },
   {
    "name": "Display Precision",
-   "default": "4",
-   "values": "示波器显示中数据的精度 4 (default) | positive integer ≤ 15",
-   "group": "Scope Tab"
+   "default": "4"
   },
   {
    "name": "Title",
-   "default": "",
-   "values": "显示标题 character vector | string",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "X-Scale",
-   "default": "Linear",
-   "values": "频率轴刻度 Linear (default) | Log",
-   "group": "Scope Tab"
+   "default": "Linear"
   },
   {
    "name": "Y-Limits",
-   "default": "",
-   "values": "y 轴范围 [ −25 25 ] | [ ymin ymax ]",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Show Grid",
-   "default": "on",
-   "values": "显示内部网格线 on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Plot Type",
-   "default": "Line",
-   "values": "绘图类型 Line (default) | Stairs | Stem",
-   "group": "Scope Tab"
+   "default": "Line"
   },
   {
    "name": "Font Size",
-   "default": "8.5",
-   "values": "标签字体大小 8.5 (default) | scalar in the range [1,100]",
-   "group": "Scope Tab"
+   "default": "8.5"
   },
   {
    "name": "Background",
-   "default": "black",
-   "values": "窗口背景 black (default) | color picker",
-   "group": "Scope Tab"
+   "default": "black"
   },
   {
    "name": "Axes",
-   "default": "black",
-   "values": "坐标区背景颜色 black (default) | color picker",
-   "group": "Scope Tab"
+   "default": "black"
   },
   {
    "name": "Labels",
-   "default": "gray",
-   "values": "标签颜色 gray (default) | color picker",
-   "group": "Scope Tab"
+   "default": "gray"
   },
   {
    "name": "Line",
-   "default": "",
-   "values": "用于线属性设置的滤波器 filter names",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Visible",
-   "default": "on",
-   "values": "滤波器可见性 on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Style",
-   "default": "-",
-   "values": "线型 - (default) |: | -. | -- | None",
-   "group": "Scope Tab"
+   "default": "-"
   },
   {
    "name": "Width",
-   "default": "1.5",
-   "values": "线宽 1.5 (default) | 0.5 | 1 | 2 |...",
-   "group": "Scope Tab"
+   "default": "1.5"
   },
   {
    "name": "Marker",
-   "default": "None",
-   "values": "数据点标记 None (default) | + | x |...",
-   "group": "Scope Tab"
+   "default": "None"
   },
   {
    "name": "Color",
-   "default": "yellow",
-   "values": "线颜色 yellow (default) | color picker",
-   "group": "Scope Tab"
+   "default": "yellow"
   },
   {
    "name": "Copy to Clipboard",
-   "default": "",
-   "values": "将显示发送到剪贴板 button",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Preserve Colors",
-   "default": "off",
-   "values": "复制到剪贴板时保留颜色 off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Print",
-   "default": "",
-   "values": "打印显示 button",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Channel",
-   "default": "Filter",
-   "values": "要为其获取测量的滤波器 Filter (default) | filter name",
-   "group": "Measurements Tab"
+   "default": "Filter"
   },
   {
    "name": "Data Cursors",
-   "default": "",
-   "values": "启用游标测量 button",
-   "group": "Measurements Tab"
+   "default": ""
   },
   {
    "name": "Snap to data",
-   "default": "off",
-   "values": "将游标吸附到数据 off (default) | on",
-   "group": "Measurements Tab"
+   "default": "off"
   },
   {
    "name": "Lock cursor spacing",
-   "default": "off",
-   "values": "锁定游标间距 off (default) | on",
-   "group": "Measurements Tab"
+   "default": "off"
   },
   {
    "name": "Peak Finder",
-   "default": "",
-   "values": "启用峰值查找器测量 button",
-   "group": "Measurements Tab"
+   "default": ""
   },
   {
    "name": "Num Peaks",
-   "default": "3",
-   "values": "要显示的最大峰值数 3 (default) | positive integer less than 100",
-   "group": "Measurements Tab"
+   "default": "3"
   },
   {
    "name": "Min Height",
-   "default": "-Inf",
-   "values": "示波器检测峰值所高于的电平 -Inf (default) | real scalar value",
-   "group": "Measurements Tab"
+   "default": "-Inf"
   },
   {
    "name": "Min Distance",
-   "default": "1",
-   "values": "相邻峰值之间的最小采样数 1 (default) | positive integer",
-   "group": "Measurements Tab"
+   "default": "1"
   },
   {
    "name": "Threshold",
-   "default": "0",
-   "values": "峰值与其相邻样本之间的最小高度差 0 (default) | nonnegative scalar",
-   "group": "Measurements Tab"
+   "default": "0"
   },
   {
    "name": "Label Peaks",
-   "default": "",
-   "values": "标记峰值 button",
-   "group": "Measurements Tab"
+   "default": ""
   },
   {
    "name": "Filter Names",
-   "default": "[]",
-   "values": "输入滤波器名称 [] (default) | character vector | string | array of strings or character vectors.",
-   "group": "Property Inspector Only"
+   "default": "[]"
   },
   {
    "name": "Maximize Axes",
-   "default": "Auto",
-   "values": "最大化绘图大小 Auto (default) | Off | On",
-   "group": "Property Inspector Only"
+   "default": "Auto"
   },
   {
    "name": "Axes Scaling",
-   "default": "Auto",
-   "values": "Y 轴缩放模式 Auto (default) | Manual | Updates | OnceAtStop",
-   "group": "Property Inspector Only"
+   "default": "Auto"
   },
   {
    "name": "Number of Updates",
-   "default": "100",
-   "values": "缩放前的更新次数 100 (default) | integer",
-   "group": "Property Inspector Only"
+   "default": "100"
   }
  ]
 }

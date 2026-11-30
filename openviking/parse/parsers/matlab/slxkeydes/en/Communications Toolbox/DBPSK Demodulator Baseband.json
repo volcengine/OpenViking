@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Phase rotation (rad)",
-   "default": "0",
-   "values": "Additional phase shift 0 (default) | scalar",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Decision type",
-   "default": "decision",
-   "values": "Decision method for demodulation Hard decision (default) | Approximate log-likelihood ratio",
-   "group": "Main"
+   "default": "decision"
   },
   {
    "name": "Noise variance source",
-   "default": "Property",
-   "values": "Source of noise variance Property (default) | Input port",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Noise variance",
-   "default": "1",
-   "values": "Variance of noise 1 (default) | nonnegative scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "internal",
-   "values": "Output data type Inherit via internal (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": "Main"
+   "default": "internal"
   }
  ]
 }

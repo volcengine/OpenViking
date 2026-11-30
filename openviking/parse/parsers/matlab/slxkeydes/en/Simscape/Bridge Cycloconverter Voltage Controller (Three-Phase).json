@@ -48,69 +48,47 @@
  "params": [
   {
    "name": "Rated voltage (phase-to-phase RMS)",
-   "default": "6000",
-   "values": "Rated RMS voltage 6000 (default) | positive number",
-   "group": ""
+   "default": "6000"
   },
   {
    "name": "Loop filter proportional gain",
-   "default": "2",
-   "values": "LF proportional gain 2 (default) | positive number",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Loop filter integral gain",
-   "default": "20",
-   "values": "LF integral gain 20 (default) | positive number",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Filters time constant (s)",
-   "default": "1e-2",
-   "values": "Time constant 1e-2 (default) | positive number",
-   "group": ""
+   "default": "1e-2"
   },
   {
    "name": "Controller proportional gain",
-   "default": "1",
-   "values": "Proportional gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Controller integral gain",
-   "default": "12",
-   "values": "Integral gain 12 (default) | positive number",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Controller anti-windup gain",
-   "default": "10",
-   "values": "Anti-windup gain 10 (default) | positive number",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Thyristor pulse width (rad)",
-   "default": "5*pi/6",
-   "values": "Pulse width 5*pi/6 (default) | positive number",
-   "group": ""
+   "default": "5*pi/6"
   },
   {
    "name": "Bank selector current threshold (A)",
-   "default": "5",
-   "values": "Current threshold 5 (default) | positive number",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Pulse ordering",
-   "default": "order",
-   "values": "Pulse ordering rule Sequential device order (default) | Natural order of commutation",
-   "group": ""
+   "default": "order"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Sample time -1 (default) | positive number",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

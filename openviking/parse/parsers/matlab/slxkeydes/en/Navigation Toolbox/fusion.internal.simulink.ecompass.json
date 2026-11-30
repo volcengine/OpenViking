@@ -29,21 +29,15 @@
  "params": [
   {
    "name": "Reference frame",
-   "default": "NED",
-   "values": "Navigation reference frame NED (default) | ENU",
-   "group": ""
+   "default": "NED"
   },
   {
    "name": "Orientation format",
-   "default": "quaternion",
-   "values": "Format used to describe orientation quaternion (default) | Rotation matrix",
-   "group": ""
+   "default": "quaternion"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

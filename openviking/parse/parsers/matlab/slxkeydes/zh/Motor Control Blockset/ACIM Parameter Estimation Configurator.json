@@ -18,171 +18,115 @@
  "params": [
   {
    "name": "Number of pole pairs",
-   "default": "2",
-   "values": "电机极对数 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Rated frequency (Hz)",
-   "default": "50",
-   "values": "电机额定频率 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Nominal motor current (A)",
-   "default": "2",
-   "values": "电机标称电流 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Nominal voltage (V)",
-   "default": "24",
-   "values": "电机标称电压 24 (default) | scalar",
-   "group": ""
+   "default": "24"
   },
   {
    "name": "Maximum inverter current (A)",
-   "default": "21",
-   "values": "最大可测量电流 21 (default) | scalar",
-   "group": ""
+   "default": "21"
   },
   {
    "name": "Board resistance (ohm)",
-   "default": "0.0043",
-   "values": "逆变器桥电阻 0.0043 (default) | scalar",
-   "group": ""
+   "default": "0.0043"
   },
   {
    "name": "Current sense gain (A/ADC Count)",
-   "default": "0.0105",
-   "values": "每个 ADC 计数的电流 0.0105 (default) | scalar",
-   "group": ""
+   "default": "0.0105"
   },
   {
    "name": "Voltage sense gain (V/ADC Count)",
-   "default": "0.0098",
-   "values": "每个 ADC 计数的电压 0.0098 (default) | scalar",
-   "group": ""
+   "default": "0.0098"
   },
   {
    "name": "Measurement time (sec)",
-   "default": "5",
-   "values": "用于测量电流并求平均的时间 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Open loop ramp time (sec)",
-   "default": "3",
-   "values": "分配给频率斜坡上升的时间 3 (default) | scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Estimation time (sec)",
-   "default": "2",
-   "values": "运行 R s 估计算法的时间 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Vd reference voltage 1 (PU)",
-   "default": "0.1",
-   "values": "用于 R s 估计的第一参考电压 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Vd reference voltage 2 (PU)",
-   "default": "0.2",
-   "values": "用于 R s 估计的第二参考电压 0.2 (default) | scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Frequency 1 as a ratio of rated frequency (PU)",
-   "default": "0.1",
-   "values": "第一个注入低频与额定频率的比值 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Frequency 2 as a ratio of rated frequency (PU)",
-   "default": "0.2",
-   "values": "第二个注入低频与额定频率的比值 0.2 (default) | scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "High Frequency for Lm (Hz)",
-   "default": "200",
-   "values": "第三个注入信号的频率 200 (default) | scalar",
-   "group": ""
+   "default": "200"
   },
   {
    "name": "Voltage sweep start value voltage (PU)",
-   "default": "0.1",
-   "values": "电压扫描开始时的初始电压 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Voltage sweep step value voltage (PU)",
-   "default": "0.0125",
-   "values": "电压扫描的步长 0.0125 (default) | scalar",
-   "group": ""
+   "default": "0.0125"
   },
   {
    "name": "High frequency injection voltage (PU)",
-   "default": "0.1",
-   "values": "第三个注入信号的电压 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Current measurement delay (s)",
-   "default": "50e-6",
-   "values": "电流测量中的延迟 2 * 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "Closed loop duration (sec)",
-   "default": "5",
-   "values": "电机闭环运行持续时间 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Closed loop speed (RPM)",
-   "default": "950",
-   "values": "电机闭环速度 950 (default) | scalar",
-   "group": ""
+   "default": "950"
   },
   {
    "name": "Iq reference current for FOC (PU)",
-   "default": "0.2",
-   "values": "估计 J 和 B 时用于 FOC 的参考电流 0.2 (default) | scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Specify current controller gains",
-   "default": "off",
-   "values": "指定 PI 电流控制器增益 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Proportional gain",
-   "default": "1",
-   "values": "PI 控制器的比例增益 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Integral gain",
-   "default": "1000",
-   "values": "PI 控制器的积分增益 1000 (default) | scalar",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Speed lower limit for inertia estimation (RPM)",
-   "default": "100",
-   "values": "滑行过程中的速度下限 100 (default) | scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Parameter estimation sample time (sec)",
-   "default": "50e-6",
-   "values": "参数估计的采样时间 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   }
  ]
 }

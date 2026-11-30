@@ -12,201 +12,135 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file",
-   "values": "描述放大器行为的数据源。 Data file (default) | RFDATA object",
-   "group": "Main"
+   "default": "file"
   },
   {
    "name": "Data file",
-   "default": "default.s2d",
-   "values": "包含放大器数据的文件名。 default.s2d (default) | string | character vector",
-   "group": "Main"
+   "default": "default.s2d"
   },
   {
    "name": "RFDATA object",
-   "default": "’default.amp’)",
-   "values": "包含放大器数据的 RF 数据对象。 read(rfdata.data, ’default.amp’) (default) | rfdata.data object",
-   "group": "Main"
+   "default": "’default.amp’)"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear",
-   "values": "对网络参数进行插值的方法。 Linear (default) | Spline | Cubic",
-   "group": "Main"
+   "default": "Linear"
   },
   {
    "name": "Noise type",
-   "default": "figure",
-   "values": "噪声数据类型。 Noise figure (default) | Spot noise data | Noise factor | Noise temperature",
-   "group": "Noise Data"
+   "default": "figure"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0",
-   "values": "输入端可用信噪比与输出端可用信噪比之比。 0 (default) | scalar ratio | vector of ratios",
-   "group": "Noise Data"
+   "default": "0"
   },
   {
    "name": "Minimum noise figure",
-   "default": "0",
-   "values": "输入端可用信噪比与输出端可用信噪比的最小比值。 0 (default) | scalar ratio | vector of ratios",
-   "group": "Noise Data"
+   "default": "0"
   },
   {
    "name": "Optimal reflection coefficient",
-   "default": "1+0i",
-   "values": "最佳源阻抗。 1+0i (default) | complex scalar | complex vector",
-   "group": "Noise Data"
+   "default": "1+0i"
   },
   {
    "name": "Equivalent normalized noise resistance",
-   "default": "1",
-   "values": "用于进行噪声测量的归一化电阻值。 1 (default) | positive scalar | positive vector",
-   "group": "Noise Data"
+   "default": "1"
   },
   {
    "name": "Noise factor",
-   "default": "1",
-   "values": "输入端可用信噪功率与输出端可用信噪功率之比。 1 (default) | scalar ratio | vector of ratios",
-   "group": "Noise Data"
+   "default": "1"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "0",
-   "values": "与放大器产生相同噪声量的等效温度。 0 (default) | nonnegative scalar | nonnegative vector",
-   "group": "Noise Data"
+   "default": "0"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "2.0e9",
-   "values": "用于表示噪声数据的频率域。 2.0e9 (default) | nonnegative scalar | nonnegative vector",
-   "group": "Noise Data"
+   "default": "2.0e9"
   },
   {
    "name": "IP3 type",
-   "default": "OIP3",
-   "values": "三阶截获点类型。 OIP3 (default) | IIP3",
-   "group": "Nonlinearity Data"
+   "default": "OIP3"
   },
   {
    "name": "IP3 (dBm)",
-   "default": "inf",
-   "values": "IP3 值。 inf (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "inf"
   },
   {
    "name": "1dB gain compression power (dBm)",
-   "default": "inf",
-   "values": "增益下降 1 dB 时的输出功率值。 inf (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "inf"
   },
   {
    "name": "Output saturation power (dBm)",
-   "default": "inf",
-   "values": "放大器完全饱和时产生的输出功率值。 inf (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "inf"
   },
   {
    "name": "Gain compression at saturation (dB)",
-   "default": "3",
-   "values": "增益下降值 3 (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "3"
   },
   {
    "name": "Source of frequency data",
-   "default": "source",
-   "values": "频率数据源 Extracted from data source (default) | User-specified",
-   "group": "Visualization"
+   "default": "source"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "[1e9:1e8:2.9e9]",
-   "values": "频率数据范围 [1e9:1e8:2.9e9] (default) | vector",
-   "group": "Visualization"
+   "default": "[1e9:1e8:2.9e9]"
   },
   {
    "name": "Source of input power",
-   "default": "User-specified",
-   "values": "输入功率源 User-specified (default) | Extracted from data source",
-   "group": "Visualization"
+   "default": "User-specified"
   },
   {
    "name": "Input power data (dBm)",
-   "default": "[0:19]",
-   "values": "输入功率数据范围 [0:19] (default) | vector",
-   "group": "Visualization"
+   "default": "[0:19]"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50",
-   "values": "参考阻抗 50 (default) | nonnegative scalar",
-   "group": "Visualization"
+   "default": "50"
   },
   {
    "name": "Plot type",
-   "default": "plane",
-   "values": "数据绘图类型 X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
-   "group": "Visualization"
+   "default": "plane"
   },
   {
    "name": "Y parameter1",
-   "default": "S11",
-   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y parameter2",
-   "default": "S11",
-   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y format1",
-   "default": "(decibels)",
-   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "Y format2",
-   "default": "(decibels)",
-   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "X parameter",
-   "default": "Freq",
-   "values": "频率图 Freq (default) | AM",
-   "group": "Visualization"
+   "default": "Freq"
   },
   {
    "name": "X format",
-   "default": "Hz",
-   "values": "频率图格式 Hz (default) | Auto | kHz | MHz | GHz | THz |...",
-   "group": "Visualization"
+   "default": "Hz"
   },
   {
    "name": "Y scale",
-   "default": "Linear",
-   "values": "Y 轴刻度 Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "X scale",
-   "default": "Linear",
-   "values": "X 轴刻度 Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "Plot",
-   "default": "",
-   "values": "绘制指定数据 button",
-   "group": "Visualization"
+   "default": ""
   },
   {
    "name": "Bias",
-   "default": "1.9",
-   "values": "放大器偏置 1.9 (default) | scalar",
-   "group": "Operating Conditions"
+   "default": "1.9"
   }
  ]
 }

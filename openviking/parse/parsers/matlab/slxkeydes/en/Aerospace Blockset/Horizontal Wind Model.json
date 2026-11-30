@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Wind speed source",
-   "default": "Internal",
-   "values": "Wind speed source Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Wind speed at altitude (m/s)",
-   "default": "15",
-   "values": "Wind speed 15 (default) | scalar",
-   "group": ""
+   "default": "15"
   },
   {
    "name": "Wind direction source",
-   "default": "Internal",
-   "values": "Wind direction source Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Wind direction at altitude (degrees clockwise from north)",
-   "default": "0",
-   "values": "Wind direction 0 (default)",
-   "group": ""
+   "default": "0"
   }
  ]
 }

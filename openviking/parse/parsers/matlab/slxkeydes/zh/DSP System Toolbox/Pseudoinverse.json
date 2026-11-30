@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Show error status port (E)",
-   "default": "off",
-   "values": "显示错误状态端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

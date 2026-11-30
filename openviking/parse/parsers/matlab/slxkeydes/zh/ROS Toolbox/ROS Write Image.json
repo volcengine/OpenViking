@@ -28,9 +28,7 @@
  "params": [
   {
    "name": "Image Encoding",
-   "default": "rgb8",
-   "values": "图像编码 rgb8 (default) | rgba8 |...",
-   "group": ""
+   "default": "rgb8"
   }
  ]
 }

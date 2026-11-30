@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

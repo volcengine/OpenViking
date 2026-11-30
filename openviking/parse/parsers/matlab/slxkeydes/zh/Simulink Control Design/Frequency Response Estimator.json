@@ -58,117 +58,79 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.1",
-   "values": "实验采样时间 0.1 (default) | positive scalar | –1",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Output Signal Configuration",
-   "default": "perturbation",
-   "values": "提供控制信号加扰动或仅提供扰动 control action + perturbation (default) | perturbation only",
-   "group": ""
+   "default": "perturbation"
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "浮点精度 double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Excitation signal source",
-   "default": "parameters",
-   "values": "激励信号源 Block parameters (default) | External ports",
-   "group": ""
+   "default": "parameters"
   },
   {
    "name": "Frequencies",
-   "default": "2]",
-   "values": "用于估计的频率 [0.5 1 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Frequency units",
-   "default": "rad/s",
-   "values": "频率单位 rad/s (default) | Hz",
-   "group": ""
+   "default": "rad/s"
   },
   {
    "name": "Amplitudes",
-   "default": "1",
-   "values": "注入扰动的幅值 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of frequencies in the excitation signal",
-   "default": "3",
-   "values": "外部提供的频率数 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Experiment mode",
-   "default": "Sinestream",
-   "values": "实验模式 Sinestream (default) | Superposition | PRBS (since R2023a)",
-   "group": ""
+   "default": "Sinestream"
   },
   {
    "name": "Number of settling periods",
-   "default": "2",
-   "values": "等待瞬态稳定的周期数 2 (default) | positive integer | vector of positive integers",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Number of estimation periods",
-   "default": "4",
-   "values": "稳定后用于估计的周期数 4 (default) | integer ≥ 2 | vector of integers",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Number of periods of the lowest frequency used for estimation",
-   "default": "3",
-   "values": "数据收集窗口的持续时间 3 (default) | integer between 1 and 5",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Number of periods",
-   "default": "1",
-   "values": "PRBS 信号中的周期数 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Signal order",
-   "default": "12",
-   "values": "PRBS 信号阶数 12 (default) | positive integer ≤ 24",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Use Auto-Generated Value",
-   "default": "off",
-   "values": "自动设置 PRBS 信号参数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Estimation mode",
-   "default": "Online",
-   "values": "模块是执行估计还是仅收集响应数据 Online (default) | Offline",
-   "group": ""
+   "default": "Online"
   },
   {
    "name": "Display Bode plot",
-   "default": "off",
-   "values": "绘制估计频率响应 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Baseline plant model",
-   "default": "[]",
-   "values": "Bode 图基线模型 [] (default) | LTI model",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Refresh plot every N*Ts seconds where N is",
-   "default": "100",
-   "values": "Bode 图的更新频率 100 (default) | scalar",
-   "group": ""
+   "default": "100"
   }
  ]
 }

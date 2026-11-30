@@ -38,9 +38,7 @@
  "params": [
   {
    "name": "Initial condition (state of Q)",
-   "default": "0",
-   "values": "Initial value of output Q 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

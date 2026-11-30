@@ -24,111 +24,75 @@
  "params": [
   {
    "name": "Minimum",
-   "default": "[]",
-   "values": "Minimum value for range checking [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Maximum",
-   "default": "[]",
-   "values": "Maximum value for range checking [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Data type",
-   "default": "auto",
-   "values": "Output data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 |...",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding data types off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Require nonvirtual bus",
-   "default": "off",
-   "values": "Accept only nonvirtual bus signals off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Unit (e.g., m, m/s^2, N*m)",
-   "default": "inherit",
-   "values": "Physical unit of the input signal to the block inherit (default) | <Enter unit>",
-   "group": ""
+   "default": "inherit"
   },
   {
    "name": "Dimensions (-1 for inherited)",
-   "default": "-1",
-   "values": "Dimensions of input and output signals -1 (default) | n | [m n]",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Variable-size signal",
-   "default": "Inherit",
-   "values": "Allow signal to be variable-size, fixed-size, or both Inherit (default) | No | Yes",
-   "group": ""
+   "default": "Inherit"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Time interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Signal type",
-   "default": "auto",
-   "values": "Complexity of signal auto (default) | real | complex",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "Mode",
-   "default": "Inherit",
-   "values": "Data type mode Inherit (default) | Built in | Fixed point | Enumerated | Bus object | Value type | Expression",
-   "group": ""
+   "default": "Inherit"
   },
   {
    "name": "Signedness",
-   "default": "",
-   "values": "Signed or unsigned Signed",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data type override",
-   "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Scaling",
-   "default": "precision",
-   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias",
-   "group": ""
+   "default": "precision"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Slope",
-   "default": "2^0",
-   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar",
-   "group": ""
+   "default": "2^0"
   },
   {
    "name": "Bias",
-   "default": "0",
-   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

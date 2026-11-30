@@ -48,93 +48,63 @@
  "params": [
   {
    "name": "Input units",
-   "default": "unit",
-   "values": "Unit of block inputs SI unit (default) | Per-unit",
-   "group": ""
+   "default": "unit"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "Stator resistance (ohm)",
-   "default": "0.36",
-   "values": "Resistance 0.36 (default) | scalar",
-   "group": "Motor parameters"
+   "default": "0.36"
   },
   {
    "name": "Stator inductance (H)",
-   "default": "0.2e-3",
-   "values": "Inductance 0.2e-3 (default) | scalar",
-   "group": "Motor parameters"
+   "default": "0.2e-3"
   },
   {
    "name": "Maximum application speed (RPM)",
-   "default": "6000",
-   "values": "Maximum supported mechanical speed 6000 (default) | scalar",
-   "group": "Motor parameters"
+   "default": "6000"
   },
   {
    "name": "Number of pole pairs",
-   "default": "4",
-   "values": "Number of pole pairs available in motor 4 (default) | scalar",
-   "group": "Motor parameters"
+   "default": "4"
   },
   {
    "name": "Base voltage (V)",
-   "default": "13.8564",
-   "values": "Nominal voltage corresponding to one per unit 13.8564 (default) | scalar",
-   "group": "Motor parameters"
+   "default": "13.8564"
   },
   {
    "name": "Base current (A)",
-   "default": "21.4286",
-   "values": "Nominal current corresponding to one per unit 21.4286 (default) | scalar",
-   "group": "Motor parameters"
+   "default": "21.4286"
   },
   {
    "name": "Back-emf observer gain",
-   "default": "0.9",
-   "values": "Sliding mode observer gain for back-emf 0.9 (default) | scalar",
-   "group": "Observer Parameters"
+   "default": "0.9"
   },
   {
    "name": "Current observer gain",
-   "default": "0.50881",
-   "values": "Sliding mode observer gain for current 0.50881 (default) | scalar",
-   "group": "Observer Parameters"
+   "default": "0.50881"
   },
   {
    "name": "Filter cut-off frequency (Hz)",
-   "default": "1200",
-   "values": "Cut-off frequency of internal filter 1200 (default) | scalar",
-   "group": "Observer Parameters"
+   "default": "1200"
   },
   {
    "name": "Position unit",
-   "default": "Radians",
-   "values": "Unit of position output Radians (default) | Degrees | Per unit",
-   "group": "Datatypes"
+   "default": "Radians"
   },
   {
    "name": "Position data type",
-   "default": "single",
-   "values": "Data type of position output single (default) | double | fixed point",
-   "group": "Datatypes"
+   "default": "single"
   },
   {
    "name": "Speed unit",
-   "default": "RPM",
-   "values": "Unit of speed output RPM (default) | Degrees/sec | Radians/sec | Per unit",
-   "group": "Datatypes"
+   "default": "RPM"
   },
   {
    "name": "Speed data type",
-   "default": "single",
-   "values": "Data type of speed output single (default) | double | fixed point",
-   "group": "Datatypes"
+   "default": "single"
   }
  ]
 }

@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Validate parameter",
-   "default": "on",
-   "values": "Option to validate parameter during normal mode simulation on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Destination",
-   "default": "parameter",
-   "values": "Option to write to variables and parameters Block parameter (default) | Model workspace variable | Base workspace variable",
-   "group": ""
+   "default": "parameter"
   },
   {
    "name": "Workspace variable name",
-   "default": "",
-   "values": "Name of the workspace variable no default",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Parameter owner block",
-   "default": "",
-   "values": "Block path of parameter owner block and name of block parameter no default",
-   "group": ""
+   "default": ""
   }
  ]
 }

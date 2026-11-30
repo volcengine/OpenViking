@@ -38,21 +38,15 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Model",
-   "default": "Quiet",
-   "values": "水平风模型 Quiet (default) | Total | Disturbance",
-   "group": ""
+   "default": "Quiet"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Error",
-   "values": "模块行为 Error (default) | Warning | None",
-   "group": ""
+   "default": "Error"
   }
  ]
 }

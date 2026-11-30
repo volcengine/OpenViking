@@ -48,9 +48,7 @@
  "params": [
   {
    "name": "Matrix to interpolate",
-   "default": "matrix",
-   "values": "待插值矩阵 matrix (default)",
-   "group": ""
+   "default": "matrix"
   }
  ]
 }

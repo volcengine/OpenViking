@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Connection mode",
-   "default": "Server",
-   "values": "将模块设置为服务器或客户端 Server (default) | Client",
-   "group": ""
+   "default": "Server"
   },
   {
    "name": "Local IP Port",
-   "default": "25000",
-   "values": "接收主机上用于接收数据的 IP 端口 25000 (default) | positive integer in the range [1,65535]",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Server IP Address",
-   "default": "192.168.1.10",
-   "values": "从其接收数据的服务器的远程 IP 地址 192.168.1.10 (default) | any valid IP address",
-   "group": ""
+   "default": "192.168.1.10"
   },
   {
    "name": "Server IP Port",
-   "default": "25002",
-   "values": "服务器上用于接收数据的远程 IP 端口 25002 (default) | positive integer in the range [1,65535]",
-   "group": ""
+   "default": "25002"
   },
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "接收数据的数据类型 uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Enable variable length",
-   "default": "off",
-   "values": "启用以接收可变数据长度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Data size (N)",
-   "default": "1",
-   "values": "接收数据中的数据字节数 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Maximum data size (N)",
-   "default": "1",
-   "values": "数据最大长度 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Wait until data received",
-   "default": "on",
-   "values": "等待请求的数据可用 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "模块从发送主机读取数据的时间间隔 0.1 (default) | nonnegative value",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

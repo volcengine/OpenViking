@@ -28,39 +28,27 @@
  "params": [
   {
    "name": "Nominal delay (number of samples)",
-   "default": "1",
-   "values": "延迟的标称值 1 (default) | nonnegative integer | vector of nonnegative integer values",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Maximum delay",
-   "default": "10",
-   "values": "延迟长度输入的最大值 10 (default) | nonnegative integer | vector of nonnegative integer values",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Fixed delays (indices)",
-   "default": "[]",
-   "values": "具有固定延迟的信号索引 [] (default) | positive scalar | vector of positive values",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Initial output",
-   "default": "0",
-   "values": "初始输出 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Prevent direct feedthrough with minimum delay of 1",
-   "default": "off",
-   "values": "防止直接馈通 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

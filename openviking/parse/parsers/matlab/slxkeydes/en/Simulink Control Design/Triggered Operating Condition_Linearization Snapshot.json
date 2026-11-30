@@ -18,9 +18,7 @@
  "params": [
   {
    "name": "Trigger type",
-   "default": "rising",
-   "values": "Type of control signal rising (default) | falling | either | function-call",
-   "group": ""
+   "default": "rising"
   }
  ]
 }

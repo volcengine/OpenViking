@@ -43,69 +43,47 @@
  "params": [
   {
    "name": "Algorithm",
-   "default": "LMS",
-   "values": "LMS adaptive algorithm LMS (default) | Normalized LMS | Sign—Error LMS | Sign—Data LMS | Sign—Sign LMS",
-   "group": ""
+   "default": "LMS"
   },
   {
    "name": "Filter length",
-   "default": "32",
-   "values": "Length of the filter 32 (default) | positive integer",
-   "group": ""
+   "default": "32"
   },
   {
    "name": "Number of adaptive filters",
-   "default": "1",
-   "values": "Number of adaptive filters 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Step size source",
-   "default": "Property",
-   "values": "Method to specify the step size Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Step size (mu)",
-   "default": "0.1",
-   "values": "Size of the adaptation step 0.1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Leakage factor (0 to 1)",
-   "default": "1.0",
-   "values": "Leakage factor 1.0 (default) | real scalar in the range [0,1]",
-   "group": ""
+   "default": "1.0"
   },
   {
    "name": "Initial value of filter weights",
-   "default": "0",
-   "values": "Initial value of filter weights 0 (default) | real scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Adaptive filter mode",
-   "default": "filter",
-   "values": "Adaptive filter mode Tapped delay-line FIR filter (default) | Adaptive linear combiner",
-   "group": ""
+   "default": "filter"
   },
   {
    "name": "Enable adapt input",
-   "default": "off",
-   "values": "Update the filter weights off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable reset input",
-   "default": "off",
-   "values": "Reset the filter weights off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

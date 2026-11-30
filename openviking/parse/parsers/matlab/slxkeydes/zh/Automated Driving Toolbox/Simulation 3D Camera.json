@@ -51,111 +51,75 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1",
-   "values": "唯一传感器标识符 1 (default) | positive integer",
-   "group": "Mounting"
+   "default": "1"
   },
   {
    "name": "Parent name",
-   "default": "Origin",
-   "values": "父车辆名称 Scene Origin (default) | vehicle name",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Mounting location",
-   "default": "Origin",
-   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Specify offset",
-   "default": "off",
-   "values": "指定相对于安装位置的偏移 off (default) | on",
-   "group": "Mounting"
+   "default": "off"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "相对于安装位置的平移偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]",
-   "values": "相对于安装位置的旋转偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": "Mounting"
+   "default": "-1"
   },
   {
    "name": "Focal length (pixels)",
-   "default": "1109]",
-   "values": "相机的焦距 [1109, 1109] (default) | 1-by-2 positive integer vector",
-   "group": "Parameters"
+   "default": "1109]"
   },
   {
    "name": "Optical center (pixels)",
-   "default": "360]",
-   "values": "相机光心 [640, 360] (default) | 1-by-2 positive integer vector",
-   "group": "Parameters"
+   "default": "360]"
   },
   {
    "name": "Image size (pixels)",
-   "default": "1280]",
-   "values": "相机生成的图像大小 [720, 1280] (default) | 1-by-2 positive integer vector",
-   "group": "Parameters"
+   "default": "1280]"
   },
   {
    "name": "Radial distortion coefficients",
-   "default": "0]",
-   "values": "径向畸变系数 [0, 0] (default) | real-valued 2-element vector | real-valued 3-element vector | real-valued 6-element vector",
-   "group": "Parameters"
+   "default": "0]"
   },
   {
    "name": "Tangential distortion coefficients",
-   "default": "0]",
-   "values": "切向畸变系数 [0, 0] (default) | real-valued 2-element vector",
-   "group": "Parameters"
+   "default": "0]"
   },
   {
    "name": "Axis skew",
-   "default": "0",
-   "values": "相机轴的斜切角 0 (default) | nonnegative real-valued scalar",
-   "group": "Parameters"
+   "default": "0"
   },
   {
    "name": "Visualize field of view",
-   "default": "off",
-   "values": "用于可视化相机视野的选项 off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Field of view range (m)",
-   "default": "61",
-   "values": "可视化范围 61 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "61"
   },
   {
    "name": "Output depth",
-   "default": "off",
-   "values": "输出深度图 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   },
   {
    "name": "Output semantic segmentation",
-   "default": "off",
-   "values": "输出标签 ID 的语义分割图 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off",
-   "values": "输出传感器的位置和方向 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   }
  ]
 }

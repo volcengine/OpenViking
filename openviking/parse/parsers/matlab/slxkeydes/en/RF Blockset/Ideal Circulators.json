@@ -12,33 +12,23 @@
  "params": [
   {
    "name": "Select component",
-   "default": "clockwise",
-   "values": "Circulator direction Circulator clockwise (default) | Circulator counter clockwise | Tee H-plane (S11=0) | Reciprocal phase shifter",
-   "group": ""
+   "default": "clockwise"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50",
-   "values": "Reference impedance of circulator 50 (default) | positive scalar | three-tuple vector",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Phase shift, ports 1 and 2 (rad)",
-   "default": "0",
-   "values": "Angle to shift phase of signal in port 1 and port 2 0 (default) | positive scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Phase shift, ports 3 (rad)",
-   "default": "0",
-   "values": "Angle to shift phase of signal in port 3 0 (default) | positive scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

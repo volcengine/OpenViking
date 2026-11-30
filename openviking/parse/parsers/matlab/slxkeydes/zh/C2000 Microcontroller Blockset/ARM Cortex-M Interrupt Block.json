@@ -25,27 +25,19 @@
  "params": [
   {
    "name": "要服务的事件数量",
-   "default": "1",
-   "values": "指定要服务的事件数量 1 (默认) | 2 | 3 | <32",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Simulink 任务优先级",
-   "default": "50",
-   "values": "设置所选 ISR 的优先级 50 (默认) | positive integer or nonnegative integer",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "禁用中断抢占",
-   "default": "off",
-   "values": "选择此项可禁用中断抢占。 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "启用仿真端口",
-   "default": "off",
-   "values": "启用仿真端口以阻止 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Output port (packed) data type",
-   "default": "uint8",
-   "values": "Data type for the packed output signal uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Input port (unpacked) data types (cell array)",
-   "default": "{’uint8’}",
-   "values": "Data types for the unpacked input signals {’uint8’} (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "{’uint8’}"
   },
   {
    "name": "Byte Alignment",
-   "default": "1",
-   "values": "Alignment of the input signal data types after packing 1 (default) | 2 | 4 | 8",
-   "group": ""
+   "default": "1"
   }
  ]
 }

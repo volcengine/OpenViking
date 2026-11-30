@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "Path to scikit-learn model file",
-   "default": "untitled",
-   "values": "Name or path of Python scikit-learn model file untitled (default) | character vector",
-   "group": "Specify model file"
+   "default": "untitled"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1",
-   "values": "Option to specify sample time –1 (default) | scalar",
-   "group": "Specify model file"
+   "default": "–1"
   },
   {
    "name": "Input",
-   "default": "",
-   "values": "Input port properties table",
-   "group": "Input"
+   "default": ""
   },
   {
    "name": "Output",
-   "default": "",
-   "values": "Output port properties table",
-   "group": "Output"
+   "default": ""
   },
   {
    "name": "Path to Python file defining preprocess()",
-   "default": "",
-   "values": "Name or path of Python preprocessing function file character vector",
-   "group": "Pre/Post-processing"
+   "default": ""
   },
   {
    "name": "Path to Python file defining postprocess()",
-   "default": "",
-   "values": "Name or path of Python postprocessing function file character vector",
-   "group": "Pre/Post-processing"
+   "default": ""
   }
  ]
 }

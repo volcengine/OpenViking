@@ -18,45 +18,31 @@
  "params": [
   {
    "name": "Set size",
-   "default": "8",
-   "values": "Set size 8 (default) | positive integer | row vector of positive integers",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Source of initial seed",
-   "default": "Auto",
-   "values": "Source of initial seed Auto (default) | Parameter",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Initial seed",
-   "default": "0",
-   "values": "Initial seed value 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Sample time 1 (default) | -1 | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | single | uint8 | uint16 | uint32 | boolean",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

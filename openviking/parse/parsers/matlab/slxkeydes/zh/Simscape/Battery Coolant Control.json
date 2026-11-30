@@ -38,45 +38,31 @@
  "params": [
   {
    "name": "Specify CellTemperature input as [Min,Max]",
-   "default": "off",
-   "values": "用于将 CellTemperature 输入指定为最小值和最大值的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Control strategy",
-   "default": "control",
-   "values": "控制策略 ON-OFF control (default) | Step control",
-   "group": ""
+   "default": "control"
   },
   {
    "name": "Switch-on temperature",
-   "default": "305.15",
-   "values": "冷却液开启温度 305.15 (default) | positive scalar",
-   "group": ""
+   "default": "305.15"
   },
   {
    "name": "Switch-off temperature",
-   "default": "301.15",
-   "values": "冷却液关闭温度 301.15 (default) | positive scalar",
-   "group": ""
+   "default": "301.15"
   },
   {
    "name": "Constant used in f(deltaT)=c*deltaT",
-   "default": "0.1",
-   "values": "冷却液策略常数 0.1 (default) | positive scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Flow rate step",
-   "default": "0.2",
-   "values": "流量步长 0.2 (default) | positive scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto",
-   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |",
-   "group": ""
+   "default": "auto"
   }
  ]
 }

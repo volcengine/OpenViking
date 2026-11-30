@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Device",
-   "default": "",
-   "values": "Image acquisition device available devices",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Video format",
-   "default": "",
-   "values": "Video formats supported by device available video formats",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Video source",
-   "default": "",
-   "values": "Video input sources supported by device available video input sources",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Edit properties...",
-   "default": "",
-   "values": "Video source properties button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Enable hardware triggering",
-   "default": "off",
-   "values": "Hardware-triggered acquisition off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ROI position",
-   "default": "width]",
-   "values": "Region of interest in video image [0, 0, maximum height, maximum width] (default) | [row, column, height, width]",
-   "group": ""
+   "default": "width]"
   },
   {
    "name": "Output color space",
-   "default": "rgb",
-   "values": "Video output color space rgb (default) | grayscale | YCbCr | bayer",
-   "group": ""
+   "default": "rgb"
   },
   {
    "name": "Preview...",
-   "default": "",
-   "values": "Preview of live video data button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Block sample time",
-   "default": "1/30",
-   "values": "Block sampling rate 1/30 (default) | numeric",
-   "group": ""
+   "default": "1/30"
   },
   {
    "name": "Ports mode",
-   "default": "",
-   "values": "Type of video output signal One multidimensional signal | Separate color signals",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data type",
-   "default": "single",
-   "values": "Video output data type single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32",
-   "group": ""
+   "default": "single"
   },
   {
    "name": "Read All Frames",
-   "default": "off",
-   "values": "All available image frames captured off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Metadata Output Ports",
-   "default": "",
-   "values": "Kinect ® for Windows ® output ports",
-   "group": ""
+   "default": ""
   }
  ]
 }

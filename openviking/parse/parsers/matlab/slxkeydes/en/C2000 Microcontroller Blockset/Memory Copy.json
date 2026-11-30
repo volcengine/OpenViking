@@ -44,153 +44,103 @@
  "params": [
   {
    "name": "Copy from",
-   "default": "port",
-   "values": "Input source for copy operation Input port (default) | Specified address | Specified source code symbol",
-   "group": "Source"
+   "default": "port"
   },
   {
    "name": "Specify address source",
-   "default": "dialog",
-   "values": "Source of memory address for input data Specify via dialog (default) | Input port",
-   "group": "Source"
+   "default": "dialog"
   },
   {
    "name": "Address",
-   "default": "hex2dec(’00001000’)",
-   "values": "Memory address of source data hex2dec(’00001000’) (default) | memory address in decimal or hexadecimal form with a conversion to decimal",
-   "group": "Source"
+   "default": "hex2dec(’00001000’)"
   },
   {
    "name": "Source code symbol",
-   "default": "myVariableSrc",
-   "values": "Symbol in source code symbol table myVariableSrc (default) | string | character vector",
-   "group": "Source"
+   "default": "myVariableSrc"
   },
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "Data type of data being copied uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | Inherit from input port",
-   "group": "Source"
+   "default": "uint8"
   },
   {
    "name": "Data length",
-   "default": "1",
-   "values": "Number of data elements to copy 1 (default) | positive integer",
-   "group": "Source"
+   "default": "1"
   },
   {
    "name": "Use offset when reading",
-   "default": "off",
-   "values": "Use offset when reading input off (default) | on",
-   "group": "Source"
+   "default": "off"
   },
   {
    "name": "Specify offset source",
-   "default": "dialog",
-   "values": "Source of input offset Specify via dialog (default) | Input port",
-   "group": "Source"
+   "default": "dialog"
   },
   {
    "name": "Offset",
-   "default": "0",
-   "values": "Number of values to skip before copying first value to destination 0 (default) | positive integer",
-   "group": "Source"
+   "default": "0"
   },
   {
    "name": "Stride",
-   "default": "1",
-   "values": "Spacing for reading input 1 (default) | positive integer",
-   "group": "Source"
+   "default": "1"
   },
   {
    "name": "Copy to",
-   "default": "port",
-   "values": "Type of output destination for copy operation Output port (default) | Specified address | Specified destination code symbol",
-   "group": "Destination"
+   "default": "port"
   },
   {
    "name": "Use offset when writing",
-   "default": "off",
-   "values": "Use offset when writing output off (default) | on",
-   "group": "Destination"
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "inf",
-   "values": "Rate of memory copy inf (default) | scalar",
-   "group": "Destination"
+   "default": "inf"
   },
   {
    "name": "Set memory value at initialization",
-   "default": "off",
-   "values": "Set memory address during initialization off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Specify initialization value source",
-   "default": "value",
-   "values": "Source of initialization value Specify constant value (default) | Specify source code symbol",
-   "group": "Options"
+   "default": "value"
   },
   {
    "name": "Initialization value (constant)",
-   "default": "1",
-   "values": "Constant initialization value 1 (default) | scalar",
-   "group": "Options"
+   "default": "1"
   },
   {
    "name": "Initialization value (source code symbol)",
-   "default": "myInitValueVariable",
-   "values": "Symbol in source code symbol table myInitValueVariable (default) | string | character vector",
-   "group": "Options"
+   "default": "myInitValueVariable"
   },
   {
    "name": "Apply initialization value as mask",
-   "default": "off",
-   "values": "Apply initialization value as mask off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Bitwise operator",
-   "default": "AND",
-   "values": "Type of bitwise operation bitwise AND (default) | bitwise OR | bitwise exclusive OR | left shift | right shift",
-   "group": "Options"
+   "default": "AND"
   },
   {
    "name": "Set memory value at termination",
-   "default": "off",
-   "values": "Copy memory during program termination off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Termination value",
-   "default": "1",
-   "values": "Termination value 1 (default) | scalar | vector | matrix",
-   "group": "Options"
+   "default": "1"
   },
   {
    "name": "Set memory value only at initialization/termination",
-   "default": "off",
-   "values": "Copy memory value during program initialization and termination only off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Insert custom code before memory write",
-   "default": "off",
-   "values": "Insert custom code before memory write off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Insert custom code after memory write",
-   "default": "off",
-   "values": "Custom code after memory write flag off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Custom code",
-   "default": "Write*/",
-   "values": "/* Custom Code Before Write*/ or /* Custom Code After Write*/ (default) | string | character vector",
-   "group": "Options"
+   "default": "Write*/"
   }
  ]
 }

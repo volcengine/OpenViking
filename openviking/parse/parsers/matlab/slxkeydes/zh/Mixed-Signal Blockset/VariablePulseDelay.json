@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Initial Input",
-   "default": "0",
-   "values": "仿真前输出端口处的值 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Buffer Size",
-   "default": "1",
-   "values": "仿真期间可用的输入缓冲样本数 1 (default) | positive scalar integer",
-   "group": ""
+   "default": "1"
   }
  ]
 }

@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.1",
-   "values": "Sample time 0.1 (default) | positive scalar | –1",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "Floating point precision double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Excitation signal source",
-   "default": "parameters",
-   "values": "Excitation signal source Block parameters (default) | External ports",
-   "group": ""
+   "default": "parameters"
   },
   {
    "name": "Frequencies",
-   "default": "2]",
-   "values": "Frequencies for estimation [0.5 1 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Amplitudes",
-   "default": "1",
-   "values": "Amplitudes of injected perturbations 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of frequencies",
-   "default": "3",
-   "values": "Number of externally supplied frequencies 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Number of periods",
-   "default": "1",
-   "values": "Number of periods in PRBS signal 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Signal order",
-   "default": "12",
-   "values": "PRBS signal order 12 (default) | positive integer ≤ 24",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Use Auto-Generated Value",
-   "default": "off",
-   "values": "Set PRBS signal parameters automatically off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

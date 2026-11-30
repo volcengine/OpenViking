@@ -38,87 +38,59 @@
  "params": [
   {
    "name": "Filter type",
-   "default": "Lowpass",
-   "values": "滤波器类型 Lowpass (default) | Highpass | Bandpass | Bandstop",
-   "group": ""
+   "default": "Lowpass"
   },
   {
    "name": "IIR filter order",
-   "default": "8",
-   "values": "IIR 滤波器阶数 8 (default) | positive integer",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Specify passband frequency from input port",
-   "default": "off",
-   "values": "从输入端口指定通带频率 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter passband frequency",
-   "default": "512",
-   "values": "滤波器通带频率 512 (default) | positive scalar",
-   "group": ""
+   "default": "512"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off",
-   "values": "从输入端口指定中心频率 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter center frequency",
-   "default": "44100/4",
-   "values": "滤波器中心频率 44100/4 (default) | positive scalar",
-   "group": ""
+   "default": "44100/4"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off",
-   "values": "从输入端口指定带宽 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter bandwidth",
-   "default": "7680",
-   "values": "滤波器带宽 7680 (default) | positive scalar",
-   "group": ""
+   "default": "7680"
   },
   {
    "name": "Filter passband ripple (dB)",
-   "default": "1",
-   "values": "Filter passband ripple 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Filter Stopband attenuation (dB)",
-   "default": "60",
-   "values": "Filter Stopband attenuation 60 (default) | positive scalar",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "输入采样率 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "查看滤波器响应 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

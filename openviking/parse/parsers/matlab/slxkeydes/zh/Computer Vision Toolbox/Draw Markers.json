@@ -68,75 +68,51 @@
  "params": [
   {
    "name": "Marker shape",
-   "default": "Circle",
-   "values": "标记形状 Circle (default) | X-mark | Plus | Star | Square",
-   "group": "Main"
+   "default": "Circle"
   },
   {
    "name": "Marker size",
-   "default": "3",
-   "values": "标记大小 3 (default) | positive integer",
-   "group": "Main"
+   "default": "3"
   },
   {
    "name": "Filled",
-   "default": "off",
-   "values": "填充标记 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Border color source",
-   "default": "dialog",
-   "values": "标记边框的颜色源 Specify via dialog (default) | Input port",
-   "group": "Main"
+   "default": "dialog"
   },
   {
    "name": "Border color",
-   "default": "Black",
-   "values": "标记的颜色值 Black (default) | White | User-specified value",
-   "group": "Main"
+   "default": "Black"
   },
   {
    "name": "Fill color source",
-   "default": "dialog",
-   "values": "填充标记的颜色源 Specify via dialog (default) | Input port",
-   "group": "Main"
+   "default": "dialog"
   },
   {
    "name": "Fill color",
-   "default": "Black",
-   "values": "填充标记的颜色值 Black (default) | White | User-specified value",
-   "group": "Main"
+   "default": "Black"
   },
   {
    "name": "Opacity factor (between 0 and 1)",
-   "default": "0.6",
-   "values": "不透明度因子 0.6 (default) | scalar in range [ 0, 1 ] | K -element vector",
-   "group": "Main"
+   "default": "0.6"
   },
   {
    "name": "Color value(s)",
-   "default": "100]",
-   "values": "用户指定的颜色值 [200 255 100] (default) | scalar | P -element vector | K -by- P matrix",
-   "group": "Main"
+   "default": "100]"
   },
   {
    "name": "Draw Markers in",
-   "default": "image",
-   "values": "标记区域 Entire image (default) | Specify region of interest via port",
-   "group": "Main"
+   "default": "image"
   },
   {
    "name": "Use antialiasing",
-   "default": "off",
-   "values": "平滑算法 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "RGB 图像的端口配置 One multidimensional signal (default) | Separate color signals",
-   "group": "Main"
+   "default": "signal"
   }
  ]
 }

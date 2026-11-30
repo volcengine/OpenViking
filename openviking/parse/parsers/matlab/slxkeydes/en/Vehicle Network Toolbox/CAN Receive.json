@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "Device",
-   "default": "",
-   "values": "CAN device and channel list option",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Standard IDs Filter",
-   "default": "all",
-   "values": "Limit or allow messages based on standard ID Allow all (default) | Allow only | Block all",
-   "group": ""
+   "default": "all"
   },
   {
    "name": "Extended IDs Filter",
-   "default": "all",
-   "values": "Limit or allow messages based on extended ID Allow all (default) | Allow only | Block all",
-   "group": ""
+   "default": "all"
   },
   {
    "name": "Sample time",
-   "default": "0.01",
-   "values": "Block execution rate 0.01 (default)",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Number of messages received at each timestep",
-   "default": "all",
-   "values": "Receive one or all messages all (default) | 1",
-   "group": ""
+   "default": "all"
   },
   {
    "name": "Output as bus",
-   "default": "off",
-   "values": "Output Simulink bus signal off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

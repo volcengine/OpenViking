@@ -28,51 +28,35 @@
  "params": [
   {
    "name": "Nominal delay",
-   "default": "1",
-   "values": "Nominal value of delay 1 (default) | positive scalar | vector of positive values",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Maximum delay",
-   "default": "10",
-   "values": "Maximum value of time delay input 10 (default) | nonnegative scalar | vector of nonnegative values",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Minimum delay",
-   "default": "0",
-   "values": "Minimum value of time delay input 0 (default) | nonnegative scalar | vector of nonnegative values",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Fixed delays (indices)",
-   "default": "[]",
-   "values": "Signal indices with fixed delays [] (default) | positive scalar | vector of positive values",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Initial output",
-   "default": "0",
-   "values": "Initial output 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial buffer size",
-   "default": "1024",
-   "values": "Initial memory allocation 1024 (default) | scalar",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Use fixed buffer size",
-   "default": "off",
-   "values": "Use fixed-size buffer off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Pade order (for linearization)",
-   "default": "0",
-   "values": "Order of Pade approximation 0 (default) | positive integer | vector",
-   "group": ""
+   "default": "0"
   }
  ]
 }

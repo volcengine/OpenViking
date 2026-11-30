@@ -24,33 +24,23 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "First sample period output 0 (default) | scalar | vector",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)",
-   "group": "Main"
+   "default": "based)"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Discrete interval between sample time hits -1 (default) | 1-by-2 vector",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "State name",
-   "default": "’’",
-   "values": "Unique name for block state ’’ (default) | alphanumeric string",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "State name must resolve to Simulink signal object",
-   "default": "off",
-   "values": "Option to require that state names resolve to signal object off (default) | on",
-   "group": "State Attributes"
+   "default": "off"
   }
  ]
 }

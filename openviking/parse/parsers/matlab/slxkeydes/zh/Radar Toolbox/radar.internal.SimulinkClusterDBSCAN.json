@@ -38,57 +38,39 @@
  "params": [
   {
    "name": "Define outputs for Simulink block",
-   "default": "ID",
-   "values": "聚类数据输出类型 Index and ID (default) | Cluster ID | Index",
-   "group": ""
+   "default": "ID"
   },
   {
    "name": "Source of cluster threshold epsilon",
-   "default": "Property",
-   "values": "Epsilon 来源 Property (default) | Auto",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Cluster threshold epsilon",
-   "default": "10.0",
-   "values": "聚类邻域大小 10.0 (default) | positive scalar | positive real-valued 1-by- P row vector",
-   "group": ""
+   "default": "10.0"
   },
   {
    "name": "Minimum number of points in a cluster",
-   "default": "3",
-   "values": "聚类所需的最小点数 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Maximum number of points for ’Auto’ epsilon",
-   "default": "10",
-   "values": "聚类所需的最大点数 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Length of cluster threshold epsilon history",
-   "default": "10",
-   "values": "聚类阈值 epsilon 历史长度 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Enable disambiguation of dimensions",
-   "default": "off",
-   "values": "启用消歧 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Indices of ambiguous dimensions",
-   "default": "1",
-   "values": "模糊维度索引 1 (default) | positive integer | 1-by-2 vector of positive integers",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

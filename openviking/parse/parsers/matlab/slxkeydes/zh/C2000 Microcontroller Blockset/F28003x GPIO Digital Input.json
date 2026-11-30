@@ -18,21 +18,15 @@
  "params": [
   {
    "name": "GPIO 组",
-   "default": "GPIO0-GPIO7",
-   "values": "您要配置的 GPIO 引脚 GPIO0-GPIO7 (默认) | GPIO8-GPIO15 GPIO16-GPIO23 …",
-   "group": ""
+   "default": "GPIO0-GPIO7"
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "模块读取输入引脚值的频率 -1 (默认) | 0.1",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "数据类型",
-   "default": "auto",
-   "values": "GPIO 输入的数据类型 auto (默认) | unit8 | 双精度 | 单精度 | int8 | int16 | uint16 | int32 | uint32 | 布尔",
-   "group": ""
+   "default": "auto"
   }
  ]
 }

@@ -12,45 +12,31 @@
  "params": [
   {
    "name": "ID (RTE tab)",
-   "default": "1",
-   "values": "ID that identifies service event, operation cycle, or function with inhibition condition 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Increment step size",
-   "default": "1",
-   "values": "Fixed-step value to increment event ID counter when PREFAIL events arrive 1 (default) | scalar (1 to 32767)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Decrement step size",
-   "default": "1",
-   "values": "Fixed-step value to decrement the event ID counter when PREPASS events arrive 1 (default) | scalar (1 to 32767)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Failed threshold",
-   "default": "2",
-   "values": "Dem event ID counter threshold that represents a failed status 2 (default) | scalar (1 to 32767)",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Passed threshold",
-   "default": "-1",
-   "values": "Dem event ID counter threshold that represents passed status -1 (default) | scalar (-32768 to -1)",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "ID (FiM tab)",
-   "default": "1",
-   "values": "Inhibition condition ID 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Mask",
-   "default": "",
-   "values": "Inhibition condition mask LAST_FAILED | NOT_TESTED | TESTED | TESTED_AND_FAILED",
-   "group": ""
+   "default": ""
   }
  ]
 }

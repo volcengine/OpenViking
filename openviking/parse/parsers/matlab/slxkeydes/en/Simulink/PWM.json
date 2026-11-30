@@ -24,33 +24,23 @@
  "params": [
   {
    "name": "Period (s)",
-   "default": "1",
-   "values": "Pulse width 1 (default) | real scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial Delay",
-   "default": "0",
-   "values": "Initial delay 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Disallow zero duty cycle",
-   "default": "",
-   "values": "Avoid algebraic loops off | on",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Run at fixed time intervals",
-   "default": "on",
-   "values": "Select for discrete time behavior on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample Time",
-   "default": "0.1",
-   "values": "Set pulse resolution 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

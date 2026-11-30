@@ -24,9 +24,7 @@
  "params": [
   {
    "name": "输入端口数目",
-   "default": "2",
-   "values": "模块输入的数目 2 (默认) | 实值正整数",
-   "group": ""
+   "default": "2"
   }
  ]
 }

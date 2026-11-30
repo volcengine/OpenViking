@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Sampling interval",
-   "default": "1",
-   "values": "Sample time 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Name",
-   "default": "",
-   "values": "服务名称 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "",
-   "values": "服务类型 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Paired Send Response Block",
-   "default": "",
-   "values": "配对 Send Service Response 模块的路径 block path",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "–1",
-   "values": "输出之间的间隔 –1 (default) | scalar",
-   "group": ""
+   "default": "–1"
   },
   {
    "name": "Show Default Response output port",
-   "default": "on",
-   "values": "启用默认响应输出端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "History",
-   "default": "last",
-   "values": "在队列中存储请求的模式 Keep last (default) | Keep all",
-   "group": ""
+   "default": "last"
   },
   {
    "name": "Depth",
-   "default": "1",
-   "values": "请求队列的大小 1 (default) | non-negative scalar integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Reliability",
-   "default": "Reliable",
-   "values": "请求的传递保证 Reliable (default) | Best effort",
-   "group": ""
+   "default": "Reliable"
   },
   {
    "name": "Durability",
-   "default": "Volatile",
-   "values": "请求的持久性 Volatile (default) | Transient local",
-   "group": ""
+   "default": "Volatile"
   },
   {
    "name": "Deadline",
-   "default": "Inf",
-   "values": "接收服务请求与发送响应之间允许的最长时间 Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Lifespan",
-   "default": "Inf",
-   "values": "服务请求被视为有效的时间长度 Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Liveliness",
-   "default": "automatic",
-   "values": "该模块提供的、并期望服务客户端提供的活跃性报告级别 automatic (default)",
-   "group": ""
+   "default": "automatic"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf",
-   "values": "已连接服务客户端必须在此之前声明活跃性的最长时间 Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   }
  ]
 }

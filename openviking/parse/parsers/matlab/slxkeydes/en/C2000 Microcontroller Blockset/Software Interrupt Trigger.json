@@ -38,21 +38,15 @@
  "params": [
   {
    "name": "CPU interrupt number",
-   "default": "7",
-   "values": "CPU interrupt number corresponding to hardware interrupt 7 (default) | scalar",
-   "group": ""
+   "default": "7"
   },
   {
    "name": "PIE interrupt number",
-   "default": "8",
-   "values": "PIE interrupt number corresponding to hardware interrupt 8 (default) | scalar",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Trigger software interrupt when input value is greater than",
-   "default": "0",
-   "values": "Sets value above which block posts an interrupt 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

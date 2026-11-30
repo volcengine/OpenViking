@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Non-positive definite input",
-   "default": "Warning",
-   "values": "Non-positive definite input Warning (default) | Ignore | Error",
-   "group": ""
+   "default": "Warning"
   }
  ]
 }

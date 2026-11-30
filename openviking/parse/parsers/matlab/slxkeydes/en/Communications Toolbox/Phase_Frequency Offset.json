@@ -29,21 +29,15 @@
  "params": [
   {
    "name": "Phase offset (deg)",
-   "default": "0",
-   "values": "Phase offset 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Frequency offset from port",
-   "default": "off",
-   "values": "Option to add port to set frequency offset off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Frequency offset (Hz)",
-   "default": "0",
-   "values": "Frequency offset 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   }
  ]
 }

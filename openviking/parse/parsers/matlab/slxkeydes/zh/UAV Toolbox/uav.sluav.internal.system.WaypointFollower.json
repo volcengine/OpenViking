@@ -58,63 +58,43 @@
  "params": [
   {
    "name": "UAV type",
-   "default": "fixed-wing",
-   "values": "UAV 类型 fixed-wing (default) | multirotor",
-   "group": ""
+   "default": "fixed-wing"
   },
   {
    "name": "StartFrom",
-   "default": "first",
-   "values": "航点起始行为 first (default) | closest",
-   "group": ""
+   "default": "first"
   },
   {
    "name": "Transition radius source",
-   "default": "internal",
-   "values": "过渡半径来源 internal (default) | external",
-   "group": ""
+   "default": "internal"
   },
   {
    "name": "Transition radius (r)",
-   "default": "10",
-   "values": "航点的过渡半径 10 (default) | positive numeric scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Minimum lookahead distance (m)",
-   "default": "0.1",
-   "values": "最小前视距离 0.1 (default) | positive numeric scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Hover at last waypoint",
-   "default": "off",
-   "values": "最后一个航点处的前视点位置 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show Yaw input variable",
-   "default": "off",
-   "values": "接受航点的偏航角输入 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show CrossTrackError output port",
-   "default": "off",
-   "values": "输出横向轨迹误差 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show UAV Status output port",
-   "default": "off",
-   "values": "输出 UAV 航点状态 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

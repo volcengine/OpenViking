@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Device name",
-   "default": "/dev/mwipcore",
-   "values": "Path and file name of IP core device /dev/mwipcore (default) | character array",
-   "group": ""
+   "default": "/dev/mwipcore"
   },
   {
    "name": "Offset address",
-   "default": "hex2dec(’0100’)",
-   "values": "Offset from the base address of the IP core to the register hex2dec(’0100’) (default) | positive integer",
-   "group": ""
+   "default": "hex2dec(’0100’)"
   },
   {
    "name": "Output data type",
-   "default": "uint32",
-   "values": "Data type used by IP core uint32 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean | fixed-point",
-   "group": ""
+   "default": "uint32"
   },
   {
    "name": "Output vector size",
-   "default": "1",
-   "values": "Size of data vector from IP core 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Sample time 0.1 (default) | positive number",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

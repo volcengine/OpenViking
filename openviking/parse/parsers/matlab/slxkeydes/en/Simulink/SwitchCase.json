@@ -24,21 +24,15 @@
  "params": [
   {
    "name": "Case conditions",
-   "default": "{1}",
-   "values": "Specify case values {1} (default) | list of cases",
-   "group": ""
+   "default": "{1}"
   },
   {
    "name": "Show default case",
-   "default": "on",
-   "values": "Control display of default output port on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on",
-   "values": "Control zero-crossing detection on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

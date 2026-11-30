@@ -12,69 +12,47 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Signal to connect and display signal connection options",
-   "group": "Signal"
+   "default": ""
   },
   {
    "name": "Minimum",
-   "default": "0",
-   "values": "Minimum tick mark value 0 (default) | scalar",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Maximum",
-   "default": "100",
-   "values": "Maximum tick mark value 100 (default) | scalar",
-   "group": "Main"
+   "default": "100"
   },
   {
    "name": "Tick Interval",
-   "default": "auto",
-   "values": "Interval between major tick marks auto (default) | scalar",
-   "group": "Main"
+   "default": "auto"
   },
   {
    "name": "Scale Colors",
-   "default": "",
-   "values": "Color indications on gauge scale colors for scale ranges",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Label",
-   "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide",
-   "group": "Main"
+   "default": "Top"
   },
   {
    "name": "Scale Direction",
-   "default": "Clockwise",
-   "values": "Gauge scale direction Clockwise (default) | Counterclockwise",
-   "group": "Main"
+   "default": "Clockwise"
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "Block background opacity 1 (default) | scalar",
-   "group": "Format"
+   "default": "1"
   },
   {
    "name": "Foreground Color",
-   "default": "",
-   "values": "Block foreground color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Background Color",
-   "default": "",
-   "values": "Block background color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Font Color",
-   "default": "",
-   "values": "Block font color [r g b] vector",
-   "group": "Format"
+   "default": ""
   }
  ]
 }

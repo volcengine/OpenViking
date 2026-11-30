@@ -24,75 +24,51 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters",
-   "values": "Source of the filter information Dialog parameters (default) | Filter object",
-   "group": ""
+   "default": "parameters"
   },
   {
    "name": "Decimation factor (R)",
-   "default": "2",
-   "values": "Decimation factor 2 (default) | integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Differential Delay (M)",
-   "default": "1",
-   "values": "Differential delay 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of sections (N)",
-   "default": "2",
-   "values": "Number of filter sections 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Data type specification mode",
-   "default": "precision",
-   "values": "Specify word length and fraction length of filter sections and output Full precision (default) | Minimum section word lengths | Specify word lengths | Binary point scaling",
-   "group": ""
+   "default": "precision"
   },
   {
    "name": "Section word lengths",
-   "default": "]",
-   "values": "Word length of filter sections [ 16 16 16 16 ] (default) | scalar | row vector",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Section fraction lengths",
-   "default": "0",
-   "values": "Fraction lengths of filter sections 0 (default) | integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output word length",
-   "default": "32",
-   "values": "Word length of filter output 32 (default) | integer",
-   "group": ""
+   "default": "32"
   },
   {
    "name": "Output fraction length",
-   "default": "0",
-   "values": "Fraction length of filter output 0 (default) | integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Rate options",
-   "default": "processing",
-   "values": "Rate processing rule Enforce single-rate processing (default) | Allow multirate processing",
-   "group": ""
+   "default": "processing"
   },
   {
    "name": "Filter object",
-   "default": "",
-   "values": "Multirate filter object dsp.CICDecimator",
-   "group": ""
+   "default": ""
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View filter response gui button",
-   "group": ""
+   "default": ""
   }
  ]
 }

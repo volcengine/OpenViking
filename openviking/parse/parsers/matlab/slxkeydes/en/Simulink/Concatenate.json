@@ -36,21 +36,15 @@
  "params": [
   {
    "name": "Number of inputs",
-   "default": "2",
-   "values": "Number of input ports 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Mode",
-   "default": "",
-   "values": "Type of concatenation Vector | Multidimensional array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Concatenate dimension",
-   "default": "",
-   "values": "Output dimension along which to concatenate input arrays scalar integer",
-   "group": ""
+   "default": ""
   }
  ]
 }

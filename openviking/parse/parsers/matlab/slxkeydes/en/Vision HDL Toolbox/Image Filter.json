@@ -38,63 +38,43 @@
  "params": [
   {
    "name": "Filter coefficients source",
-   "default": "Property",
-   "values": "Source to provide filter coefficients Property (default) | Input port",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Filter coefficients",
-   "default": "]",
-   "values": "Coefficients of filter [ 1, 0; 0, -1 ] (default) | matrix",
-   "group": "Main"
+   "default": "]"
   },
   {
    "name": "Padding method",
-   "default": "Constant",
-   "values": "Method for padding Constant (default) | Replicate | Symmetric | Reflection | None",
-   "group": "Main"
+   "default": "Constant"
   },
   {
    "name": "Padding value",
-   "default": "0",
-   "values": "Value used to pad boundary of input image 0 (default) | integer",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Line buffer size",
-   "default": "2048",
-   "values": "Size of line buffer 2048 (default) | integer",
-   "group": "Main"
+   "default": "2048"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Overflow action for internal fixed-point calculations off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Coefficients",
-   "default": "input",
-   "values": "Filter coefficients data type Inherit: Same as first input (default) | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "Output data type Inherit: Same as first input (default) | Inherit: Inherit via internal rule | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Lock data type settings off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

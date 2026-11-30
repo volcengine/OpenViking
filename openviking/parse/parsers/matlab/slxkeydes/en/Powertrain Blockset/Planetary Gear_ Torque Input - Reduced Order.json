@@ -63,81 +63,55 @@
  "params": [
   {
    "name": "Port Configuration",
-   "default": "Simulink",
-   "values": "Specify configuration Simulink (default) | Two-way connection",
-   "group": ""
+   "default": "Simulink"
   },
   {
    "name": "Sun to planet ratio, Nsp",
-   "default": "30/23",
-   "values": "Ratio 30/23 (default) | positive scalar",
-   "group": ""
+   "default": "30/23"
   },
   {
    "name": "Sun to ring ratio, Nsr",
-   "default": "30/78",
-   "values": "Ratio 30/78 (default) | positive scalar",
-   "group": ""
+   "default": "30/78"
   },
   {
    "name": "Sun inertia, Js",
-   "default": ".003",
-   "values": "Inertia .003 (default) | positive scalar",
-   "group": ""
+   "default": ".003"
   },
   {
    "name": "Planet inertia, Jp",
-   "default": ".001",
-   "values": "Inertia .001 (default) | positive scalar",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Ring inertia, Jr",
-   "default": ".01",
-   "values": "Inertia .01 (default) | positive scalar",
-   "group": ""
+   "default": ".01"
   },
   {
    "name": "Carrier inertia, Jc",
-   "default": ".002",
-   "values": "Inertia .002 (default) | positive scalar",
-   "group": ""
+   "default": ".002"
   },
   {
    "name": "Sun viscous damping, bs",
-   "default": ".001",
-   "values": "Damping .001 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Ring viscous damping, br",
-   "default": ".001",
-   "values": "Damping .001 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Planet viscous damping, bp",
-   "default": ".001",
-   "values": "Damping .001 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Carrier viscous damping, bc",
-   "default": ".001",
-   "values": "Damping .001 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Initial sun velocity, ws_o",
-   "default": "0",
-   "values": "Angular speed 0 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial carrier velocity, wc_o",
-   "default": "0",
-   "values": "Angular speed 0 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "0"
   }
  ]
 }

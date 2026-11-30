@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "外部重置",
-   "default": "off",
-   "values": "指定是否可以重置模块 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "延长期",
-   "default": "有限",
-   "values": "指定延长的固定时间步数 有限 (默认) | 无限",
-   "group": ""
+   "default": "有限"
   },
   {
    "name": "延长时间步数",
-   "default": "3",
-   "values": "指定延长 true 持续期的时间步数 3 (默认) | 布尔",
-   "group": ""
+   "default": "3"
   }
  ]
 }

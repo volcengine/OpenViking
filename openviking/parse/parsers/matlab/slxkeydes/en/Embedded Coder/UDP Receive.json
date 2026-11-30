@@ -19,57 +19,39 @@
  "params": [
   {
    "name": "Local IP port",
-   "default": "25000",
-   "values": "Number of IP port 25000 (default) | scalar in the range [1, 65535]",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Remote IP address (’0.0.0.0’ to accept all)",
-   "default": "’0.0.0.0’",
-   "values": "IP address from which to accept packets ’0.0.0.0’ (default) | IP address",
-   "group": ""
+   "default": "’0.0.0.0’"
   },
   {
    "name": "Receive buffer size (bytes)",
-   "default": "8192",
-   "values": "Size of buffer that receives UDP packets 8192 (default) | scalar in the range [1, 67108864]",
-   "group": ""
+   "default": "8192"
   },
   {
    "name": "Maximum length for Message",
-   "default": "255",
-   "values": "Maximum length of output data 255 (default) | scalar",
-   "group": ""
+   "default": "255"
   },
   {
    "name": "Data type for Message",
-   "default": "uint8",
-   "values": "Data type of message uint8 (default) | single | double | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | boolean | fixed point | enumerated | bus",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Message is complex",
-   "default": "off",
-   "values": "Message data complexity off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output variable-size signal",
-   "default": "on",
-   "values": "Message output that varies in length on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Blocking time (seconds)",
-   "default": "inf",
-   "values": "Number of seconds to wait for UDP packet inf (default) | scalar",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Sample time (seconds)",
-   "default": "0.01",
-   "values": "Frequency of calls to block 0.01 (default) | scalar",
-   "group": ""
+   "default": "0.01"
   }
  ]
 }

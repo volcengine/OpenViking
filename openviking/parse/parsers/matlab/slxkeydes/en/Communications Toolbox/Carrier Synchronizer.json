@@ -28,51 +28,35 @@
  "params": [
   {
    "name": "Modulation",
-   "default": "QAM",
-   "values": "Modulation type QAM (default) | 8PSK | BPSK | OQPSK | PAM | QPSK",
-   "group": ""
+   "default": "QAM"
   },
   {
    "name": "Modulation phase offset",
-   "default": "Auto",
-   "values": "Modulation phase offset method Auto (default) | Custom",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Custom phase offset (radians)",
-   "default": "0",
-   "values": "Custom phase offset in radians 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Samples per symbol",
-   "default": "2",
-   "values": "Number of samples per symbol 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Damping factor",
-   "default": "0.707",
-   "values": "Damping factor of loop 0.707 (default) | positive scalar",
-   "group": ""
+   "default": "0.707"
   },
   {
    "name": "Normalized loop bandwidth",
-   "default": "0.01",
-   "values": "Normalized bandwidth of loop 0.01 (default) | scalar",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Estimated phase error output port",
-   "default": "on",
-   "values": "Enable estimated phase error output port on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

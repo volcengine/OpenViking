@@ -31,15 +31,11 @@
  "params": [
   {
    "name": "函数",
-   "default": "向下",
-   "values": "舍入函数 向下 (默认) | 上半框括号 | 舍入 | fix",
-   "group": ""
+   "default": "向下"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1",
-   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

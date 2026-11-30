@@ -43,63 +43,43 @@
  "params": [
   {
    "name": "Operator",
-   "default": "AND",
-   "values": "Logical operator AND (default) | OR | NAND | NOR | XOR | NXOR | NOT",
-   "group": "Main"
+   "default": "AND"
   },
   {
    "name": "Number of input ports",
-   "default": "2",
-   "values": "Number of inputs 2 (default) | positive integer",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "Require all inputs and output to have the same data type",
-   "default": "off",
-   "values": "Require all ports to have same data type off (default) | on",
-   "group": "Data Type"
+   "default": "off"
   },
   {
    "name": "Output data type",
-   "default": "boolean",
-   "values": "Output data type boolean (default) | Inherit: Logical (see Configuration Parameters: Optimization) | Inherit: Inherit via back propagation | fixdt(1,16) |",
-   "group": "Data Type"
+   "default": "boolean"
   },
   {
    "name": "Mode",
-   "default": "in",
-   "values": "Category of data to specify Built in (default) | Inherit | Fixed point | Expression",
-   "group": "Data Type"
+   "default": "in"
   },
   {
    "name": "Data type override",
-   "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off",
-   "group": "Data Type"
+   "default": ""
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "Signedness of fixed-point data Signed (default) | Unsigned",
-   "group": "Data Type"
+   "default": "Signed"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
-   "group": "Data Type"
+   "default": "16"
   },
   {
    "name": "Scaling",
-   "default": "Integer",
-   "values": "Method of scaling Integer (default)",
-   "group": "Data Type"
+   "default": "Integer"
   }
  ]
 }

@@ -28,123 +28,83 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "nnetMdl",
-   "values": "Neural network classification model nnetMdl (default) | ClassificationNeuralNetwork object | CompactClassificationNeuralNetwork object",
-   "group": "Main"
+   "default": "nnetMdl"
   },
   {
    "name": "Add output port for predicted class scores",
-   "default": "off",
-   "values": "Add second output port for predicted class scores off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevention of fixed-point tools from overriding data type off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Label data type",
-   "default": "",
-   "values": "Data type of label output Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
-   "group": "Data Types"
+   "default": ""
   },
   {
    "name": "Label data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of label output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Label data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of label output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type",
-   "default": "auto",
-   "values": "Data type of score output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Score data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of score output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of score output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Raw score data type",
-   "default": "auto",
-   "values": "Untransformed score data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Raw score data type Minimum",
-   "default": "[]",
-   "values": "Minimum untransformed score for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Raw score data type Maximum",
-   "default": "[]",
-   "values": "Maximum untransformed score for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output layer data type",
-   "default": "rule",
-   "values": "Data type of final fully connected layer Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output layer data type Minimum",
-   "default": "[]",
-   "values": "Minimum value for final fully connected layer [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output layer data type Maximum",
-   "default": "[]",
-   "values": "Maximum value for final fully connected layer [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Layer 1 data type",
-   "default": "rule",
-   "values": "Data type of first fully connected layer Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Layer 1 data type Minimum",
-   "default": "[]",
-   "values": "Minimum value for first fully connected layer [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Layer 1 data type Maximum",
-   "default": "[]",
-   "values": "Maximum value for first fully connected layer [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   }
  ]
 }

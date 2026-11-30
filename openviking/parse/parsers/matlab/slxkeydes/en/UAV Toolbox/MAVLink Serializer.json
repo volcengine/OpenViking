@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "MAVLink dialect source",
-   "default": "dialects",
-   "values": "Source for specifying the MAVLink message definition Select from standard MAVLink dialects (default) | Specify your own",
-   "group": ""
+   "default": "dialects"
   },
   {
    "name": "MAVLink dialect",
-   "default": "common.xml",
-   "values": "Message definition to parse for MAVLink messages common.xml (default) | string",
-   "group": ""
+   "default": "common.xml"
   },
   {
    "name": "MAVLink version",
-   "default": "2",
-   "values": "MAVLink protocol version 2 (default) | 1",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "MAVLink Message type",
-   "default": "HEARTBEAT",
-   "values": "MAVLink message HEARTBEAT (default)",
-   "group": ""
+   "default": "HEARTBEAT"
   }
  ]
 }

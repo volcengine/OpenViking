@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "输出数据类型",
-   "default": "从内部规则继承",
-   "values": "输出数据类型 继承: 从内部规则继承 (默认) | 继承: 通过反向传播继承 | int8 | int16 | int32 |",
-   "group": ""
+   "default": "从内部规则继承"
   },
   {
    "name": "模式",
-   "default": "Inherit",
-   "values": "数据类型的类别 Inherit (默认) | Built in | Expression",
-   "group": ""
+   "default": "Inherit"
   }
  ]
 }

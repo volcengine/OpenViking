@@ -12,111 +12,75 @@
  "params": [
   {
    "name": "Select target architecture",
-   "default": "Default",
-   "values": "运行脚本的目标平台 Default (default) | Win64 | Linux | Mac",
-   "group": ""
+   "default": "Default"
   },
   {
    "name": "Select FlightGear data flow",
-   "default": "Send",
-   "values": "FlightGear 数据流 Send (default) | Receive | Send-Receive",
-   "group": ""
+   "default": "Send"
   },
   {
    "name": "FlightGear geometry model name",
-   "default": "HL20",
-   "values": "包含 FlightGear 几何模型的文件夹 HL20 (default)",
-   "group": ""
+   "default": "HL20"
   },
   {
    "name": "Airport ID",
-   "default": "KSFO",
-   "values": "受支持的机场 ID KSFO (default)",
-   "group": ""
+   "default": "KSFO"
   },
   {
    "name": "Runway ID",
-   "default": "10L",
-   "values": "受支持的跑道 ID 10L (default)",
-   "group": ""
+   "default": "10L"
   },
   {
    "name": "Initial altitude (ft)*",
-   "default": "",
-   "values": "飞机初始高度 7224 | numeric",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Initial heading (deg)*",
-   "default": "",
-   "values": "飞机初始航向 113 | numeric",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Offset distance (miles)*",
-   "default": "",
-   "values": "偏移距离 4.72 | numeric",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Offset azimuth (deg)*",
-   "default": "",
-   "values": "飞机偏移方位角 0 | numeric",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Install FlightGear scenery during simulation (requires Internet connection)",
-   "default": "off",
-   "values": "安装 FlightGear 地景 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Disable FlightGear shader options",
-   "default": "off",
-   "values": "禁用 FlightGear 着色器 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Destination/Origin IP address",
-   "default": "",
-   "values": "运行 MATLAB 的计算机的网络 IP 地址 127.0.0.1",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Destination port",
-   "default": "",
-   "values": "FlightGear 计算机的目标端口 5502",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Origin port",
-   "default": "",
-   "values": "FlightGear 计算机的源端口 5505",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Network IP address",
-   "default": "",
-   "values": "FlightGear 计算机的网络 IP 地址 127.0.0.1",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output file name",
-   "default": "",
-   "values": "输出文件 runfg.bat",
-   "group": ""
+   "default": ""
   },
   {
    "name": "FlightGear base directory",
-   "default": "",
-   "values": "FlightGear 基础目录 C:\\Program Files\\FlightGear",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Generate Script",
-   "default": "",
-   "values": "Generate Script 按钮 button",
-   "group": ""
+   "default": ""
   }
  ]
 }

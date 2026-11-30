@@ -43,57 +43,39 @@
  "params": [
   {
    "name": "A-matrix(v1,v2,v3)",
-   "default": "A",
-   "values": "A -matrix of the state-space implementation A (default) | array",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "B-matrix(v1,v2,v3)",
-   "default": "B",
-   "values": "B -matrix of the state-space implementation B (default) | array",
-   "group": ""
+   "default": "B"
   },
   {
    "name": "C-matrix(v1,v2,v3)",
-   "default": "C",
-   "values": "C -matrix of the state-space implementation C (default) | array",
-   "group": ""
+   "default": "C"
   },
   {
    "name": "F-matrix(v1,v2,v3)",
-   "default": "F",
-   "values": "F -matrix of the state-space implementation F (default) | array",
-   "group": ""
+   "default": "F"
   },
   {
    "name": "H-matrix(v1,v2,v3)",
-   "default": "H",
-   "values": "H -matrix of the state-space implementation H (default) | array",
-   "group": ""
+   "default": "H"
   },
   {
    "name": "First scheduling variable (v1) breakpoints",
-   "default": "v1_vec",
-   "values": "Breakpoints for first scheduling variable v1_vec (default)",
-   "group": ""
+   "default": "v1_vec"
   },
   {
    "name": "Second scheduling variable (v2) breakpoints",
-   "default": "v2_vec",
-   "values": "Breakpoints for second scheduling variable v2_vec (default)",
-   "group": ""
+   "default": "v2_vec"
   },
   {
    "name": "Third scheduling variable (v3) breakpoints",
-   "default": "v3_vec",
-   "values": "Breakpoints for third scheduling variable v3_vec (default)",
-   "group": ""
+   "default": "v3_vec"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0",
-   "values": "Initial states 0 (default)",
-   "group": ""
+   "default": "0"
   }
  ]
 }

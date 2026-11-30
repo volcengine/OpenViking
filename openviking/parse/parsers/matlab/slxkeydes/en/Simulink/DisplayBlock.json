@@ -12,69 +12,47 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Signal to connect and display signal connection options",
-   "group": "Connection"
+   "default": ""
   },
   {
    "name": "Format",
-   "default": "short",
-   "values": "Format for displaying signal values short (default) | long | shortE | longE |...",
-   "group": "Main"
+   "default": "short"
   },
   {
    "name": "Format String",
-   "default": "’%d’",
-   "values": "Custom string to format data ’%d’ (default) | string",
-   "group": "Main"
+   "default": "’%d’"
   },
   {
    "name": "Alignment",
-   "default": "Center",
-   "values": "Text alignment in block Center (default) | Left | Right",
-   "group": "Main"
+   "default": "Center"
   },
   {
    "name": "Label",
-   "default": "Hide",
-   "values": "Block label position Hide (default) | Bottom | Top",
-   "group": "Main"
+   "default": "Hide"
   },
   {
    "name": "Layout",
-   "default": "dimensions",
-   "values": "How to arrange elements of non-scalar data Preserve dimensions (default) | Fill available space",
-   "group": "Main"
+   "default": "dimensions"
   },
   {
    "name": "Show grid for non-scalar signals",
-   "default": "on",
-   "values": "Whether to show grid on (default) | off",
-   "group": "Format"
+   "default": "on"
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "Block background opacity 1 (default) | scalar",
-   "group": "Format"
+   "default": "1"
   },
   {
    "name": "Foreground Color",
-   "default": "",
-   "values": "Block foreground color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Background Color",
-   "default": "",
-   "values": "Block background color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Grid Color",
-   "default": "",
-   "values": "Block grid color [r g b] vector",
-   "group": "Format"
+   "default": ""
   }
  ]
 }

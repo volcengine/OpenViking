@@ -38,33 +38,23 @@
  "params": [
   {
    "name": "Output datatype",
-   "default": "fixdt(1,18,10)",
-   "values": "输出数据类型 fixdt(1,18,10) (default) | single | double | fixdt(1,16,0) |",
-   "group": ""
+   "default": "fixdt(1,18,10)"
   },
   {
    "name": "Show divide by zero port",
-   "default": "off",
-   "values": "是否显示 divideByZero 端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Automatically select CORDIC maximum shift value based on input word length",
-   "default": "on",
-   "values": "基于输入字长自动选择 CORDIC 最大移位值 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "CORDIC maximum shift value",
-   "default": "1",
-   "values": "双曲向量模式 CORDIC 的最大移位值 wl - 1 (default) | 10 | positive integer-valued scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of iterations per pipeline register",
-   "default": "1",
-   "values": "每个流水线级要执行的 CORDIC 迭代次数 1 (default) | positive integer-valued scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

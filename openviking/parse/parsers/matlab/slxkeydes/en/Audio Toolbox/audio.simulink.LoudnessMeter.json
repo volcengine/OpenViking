@@ -33,45 +33,31 @@
  "params": [
   {
    "name": "Channel weights",
-   "default": "1.41]",
-   "values": "Linear weighting applied to each input channel [1, 1, 1, 1.41, 1.41] (default) | nonnegative row vector",
-   "group": ""
+   "default": "1.41]"
   },
   {
    "name": "Use relative scale for loudness measurements",
-   "default": "off",
-   "values": "Specify block to output loudness measurements relative to target level off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Target loudness level (LUFS)",
-   "default": "–23",
-   "values": "Reference level for relative loudness measurements –23 (default) | real scalar",
-   "group": ""
+   "default": "–23"
   },
   {
    "name": "Output true-peak value",
-   "default": "off",
-   "values": "Add output port for true-peak value off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on",
-   "values": "Specify source of input sample rate on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate of input 44100 (default) | scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

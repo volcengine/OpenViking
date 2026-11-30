@@ -43,39 +43,27 @@
  "params": [
   {
    "name": "Rated electrical frequency (Hz)",
-   "default": "60",
-   "values": "Frequency 60 (default) | positive",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Rotor resistance, referred to the stator side (pu)",
-   "default": "0.01",
-   "values": "Resistance 0.01 (default) | positive",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Rotor leakage inductance, referred to the stator side (pu)",
-   "default": "0.06",
-   "values": "Inductance 0.06 (default) | positive",
-   "group": ""
+   "default": "0.06"
   },
   {
    "name": "Magnetizing inductance (pu)",
-   "default": "2.7",
-   "values": "Inductance 2.7 (default) | positive",
-   "group": ""
+   "default": "2.7"
   },
   {
    "name": "Time constant for dq currents filters (s)",
-   "default": "1e-4",
-   "values": "Time constant 1e-4 (default) | 0 or positive",
-   "group": ""
+   "default": "1e-4"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

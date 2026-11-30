@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Approximation method",
-   "default": "None",
-   "values": "用于计算层输出的近似方法 None (default) | CORDIC | Lookup",
-   "group": "Data Types"
+   "default": "None"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "用于指定采样时间的选项 -1 (default) | scalar",
-   "group": "Execution"
+   "default": "-1"
   }
  ]
 }

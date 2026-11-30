@@ -12,81 +12,55 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Block parameter value to connect parameter value connection options",
-   "group": "Connection"
+   "default": ""
   },
   {
    "name": "Button Text",
-   "default": "Button",
-   "values": "Text label for button Button (default) | string | character vector",
-   "group": "Main"
+   "default": "Button"
   },
   {
    "name": "On Value",
-   "default": "1",
-   "values": "Value assigned to connected parameter when button is pressed or latched 1 (default) | scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Button Type",
-   "default": "Momentary",
-   "values": "Button response to click Momentary (default) | Latch",
-   "group": "Main"
+   "default": "Momentary"
   },
   {
    "name": "Label",
-   "default": "Hide",
-   "values": "Block label position Hide (default) | Bottom | Top",
-   "group": "Main"
+   "default": "Hide"
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "Block background opacity 1 (default) | scalar",
-   "group": "Format"
+   "default": "1"
   },
   {
    "name": "Foreground Color",
-   "default": "",
-   "values": "Block foreground color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Background Color",
-   "default": "",
-   "values": "Block background color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Icon",
-   "default": "",
-   "values": "Icon to display on button SVG file | PNG file | JPEG file",
-   "group": "Icon"
+   "default": ""
   },
   {
    "name": "Icon Alignment",
-   "default": "Left",
-   "values": "Icon alignment relative to button text Left (default) | Right | Top | Bottom | Center",
-   "group": "Icon"
+   "default": "Left"
   },
   {
    "name": "Customize Icon Color",
-   "default": "Off",
-   "values": "Whether to use icon on and off colors Off (default) | On",
-   "group": "Icon"
+   "default": "Off"
   },
   {
    "name": "On Color",
-   "default": "",
-   "values": "Icon color when block is pressed or latched [r g b] vector",
-   "group": "Icon"
+   "default": ""
   },
   {
    "name": "Off Color",
-   "default": "",
-   "values": "Icon color when block is not pressed or latched [r g b] vector",
-   "group": "Icon"
+   "default": ""
   }
  ]
 }

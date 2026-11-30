@@ -38,153 +38,103 @@
  "params": [
   {
    "name": "Unique identifier of sensor",
-   "default": "1",
-   "values": "唯一传感器标识符 1 (default) | positive integer",
-   "group": "Parameters"
+   "default": "1"
   },
   {
    "name": "Required interval between sensor updates (s)",
-   "default": "0.1",
-   "values": "传感器更新之间的必需时间间隔 0.1 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "0.1"
   },
   {
    "name": "Sensor model to choose typical values",
-   "default": "Custom",
-   "values": "传感器模型名称 Custom (default) | HDL64E | HDL32E | VLP16 | VLP32C | VLS128 | PuckLITE | PuckHiRes | OS0-32 | OS0-64 | OS0-128 | OS1Gen1-32 | OS1Gen1-64 | OS1Gen1-128 | OS1Gen2-32 | OS1Gen2-64 | OS1Gen2-128 | OS2-32 | OS2-64 | OS2-128",
-   "group": "Parameters"
+   "default": "Custom"
   },
   {
    "name": "Position [X Y Height] (m)",
-   "default": "1.6]",
-   "values": "传感器中心位置 [1.5 0 1.6] (default) | three-element vector of form [ X Y Height ]",
-   "group": "Parameters"
+   "default": "1.6]"
   },
   {
    "name": "Orientation [Roll Pitch Yaw] (deg)",
-   "default": "0]",
-   "values": "传感器方向 [0 0 0] (default) | three-element vector",
-   "group": "Parameters"
+   "default": "0]"
   },
   {
    "name": "MATLAB or Model workspace Actor profiles variable name",
-   "default": "actor_profiles",
-   "values": "参与者配置文件的变量名 actor_profiles (default) | valid variable name",
-   "group": "Parameters"
+   "default": "actor_profiles"
   },
   {
    "name": "ActorID of the host vehicle",
-   "default": "1",
-   "values": "自车的 Actor ID 1 (default) | positive integer",
-   "group": "Parameters"
+   "default": "1"
   },
   {
    "name": "Coordinate system to report point cloud data",
-   "default": "World",
-   "values": "报告的检测的坐标系 World (default) | Sensor | Host",
-   "group": "Parameters"
+   "default": "World"
   },
   {
    "name": "Maximum detection range of sensor (m)",
-   "default": "120",
-   "values": "最大检测范围 120 (default) | positive scalar",
-   "group": "Sensor FOV"
+   "default": "120"
   },
   {
    "name": "Azimuth limits (deg)",
-   "default": "180]",
-   "values": "激光雷达传感器的方位角范围 [-180 180] (default) | two-element vector",
-   "group": "Sensor FOV"
+   "default": "180]"
   },
   {
    "name": "Azimuth resolution (deg)",
-   "default": "0.16",
-   "values": "激光雷达传感器的方位角分辨率 0.16 (default) | positive scalar",
-   "group": "Sensor FOV"
+   "default": "0.16"
   },
   {
    "name": "Use elevation angles",
-   "default": "off",
-   "values": "使用自定义仰角 off (default) | on",
-   "group": "Sensor FOV"
+   "default": "off"
   },
   {
    "name": "Elevation angles (deg)",
-   "default": "",
-   "values": "激光雷达传感器的仰角 N -element real-valued vector",
-   "group": "Sensor FOV"
+   "default": ""
   },
   {
    "name": "Elevation limits (deg)",
-   "default": "20]",
-   "values": "激光雷达传感器的仰角限制 [-20 20] (default) | two element vector of form [ min, max ]",
-   "group": "Sensor FOV"
+   "default": "20]"
   },
   {
    "name": "Elevation resolution (deg)",
-   "default": "1.25",
-   "values": "激光雷达传感器的仰角分辨率 1.25 (default) | positive scalar",
-   "group": "Sensor FOV"
+   "default": "1.25"
   },
   {
    "name": "Add noise to measurements",
-   "default": "on",
-   "values": "向测量添加噪声 on (default) | off",
-   "group": "Advance Settings"
+   "default": "on"
   },
   {
    "name": "Range accuracy (m)",
-   "default": "0.002",
-   "values": "传感器距离测量精度 0.002 (default) | positive scalar",
-   "group": "Advance Settings"
+   "default": "0.002"
   },
   {
    "name": "Fog visibility in meters",
-   "default": "1000",
-   "values": "雾天可见距离 1000 (default) | positive scalar",
-   "group": "Advance Settings"
+   "default": "1000"
   },
   {
    "name": "Rainrate in mm/hour",
-   "default": "0",
-   "values": "降雨率 0 (default) | positive scalar",
-   "group": "Advance Settings"
+   "default": "0"
   },
   {
    "name": "Simulate Motion Distortion",
-   "default": "off",
-   "values": "模拟运动畸变 off (default) | on",
-   "group": "Advance Settings"
+   "default": "off"
   },
   {
    "name": "Laser firing time (s)",
-   "default": "[]",
-   "values": "激光雷达传感器中激光器的发射时间 [] (default) | positive scalar | positive numeric vector",
-   "group": "Advance Settings"
+   "default": "[]"
   },
   {
    "name": "Material attribute information in JSON format",
-   "default": "",
-   "values": "JSON 格式的材质属性信息 string scalar | character vector",
-   "group": "Scene Material Attributes"
+   "default": ""
   },
   {
    "name": "Edit JSON text to add, remove, or modify material attributes",
-   "default": "off",
-   "values": "编辑 JSON 文本以添加、删除或修改材质属性 off (default) | on",
-   "group": "Scene Material Attributes"
+   "default": "off"
   },
   {
    "name": "Output intensity port",
-   "default": "on",
-   "values": "输出点的强度值 on (default) | off",
-   "group": "Output Port Settings"
+   "default": "on"
   },
   {
    "name": "Output clusters port",
-   "default": "on",
-   "values": "输出点的分割值 on (default) | off",
-   "group": "Output Port Settings"
+   "default": "on"
   }
  ]
 }

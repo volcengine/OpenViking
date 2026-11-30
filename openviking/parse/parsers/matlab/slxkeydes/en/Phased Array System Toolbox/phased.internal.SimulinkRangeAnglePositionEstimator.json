@@ -48,21 +48,15 @@
  "params": [
   {
    "name": "Enable known variance input",
-   "default": "on",
-   "values": "Enable known variance input on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output covariances of position estimates",
-   "default": "off",
-   "values": "Output covariances of position estimates off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

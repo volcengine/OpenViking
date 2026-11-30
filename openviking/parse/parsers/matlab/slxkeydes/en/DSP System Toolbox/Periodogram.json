@@ -23,69 +23,47 @@
  "params": [
   {
    "name": "Measurement",
-   "default": "density",
-   "values": "Measurement type Power spectral density (default) | Mean-square spectrum",
-   "group": ""
+   "default": "density"
   },
   {
    "name": "Window",
-   "default": "Hamming",
-   "values": "Window type Hamming (default) | Bartlett | Blackman | Boxcar | Chebyshev | Hann | Hanning | Kaiser | Triang",
-   "group": ""
+   "default": "Hamming"
   },
   {
    "name": "Beta",
-   "default": "5",
-   "values": "Beta 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Window sampling",
-   "default": "Symmetric",
-   "values": "Window sampling Symmetric (default) | Periodic",
-   "group": ""
+   "default": "Symmetric"
   },
   {
    "name": "FFT implementation",
-   "default": "Auto",
-   "values": "FFT implementation Auto (default) | Radix-2 | FFTW",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Stopband attenuation in dB",
-   "default": "50",
-   "values": "Stopband attenuation in dB 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Inherit FFT length from input dimensions",
-   "default": "off",
-   "values": "Inherit FFT length off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "FFT length",
-   "default": "256",
-   "values": "Number of data points 256 (default) | scalar",
-   "group": ""
+   "default": "256"
   },
   {
    "name": "Number of spectral averages",
-   "default": "4",
-   "values": "Number of spectral averages 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Inherit sample time from input",
-   "default": "on",
-   "values": "Inherit sample time from input on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time of original time series",
-   "default": "1",
-   "values": "Sample time of original time series 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

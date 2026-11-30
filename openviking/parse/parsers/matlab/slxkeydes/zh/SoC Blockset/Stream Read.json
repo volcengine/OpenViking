@@ -33,39 +33,27 @@
  "params": [
   {
    "name": "Device name",
-   "default": "ip:s2mm0",
-   "values": "IP 核设备名称 ip:s2mm0 (default) | colon-separated list of IP core name and channel",
-   "group": ""
+   "default": "ip:s2mm0"
   },
   {
    "name": "Output data type",
-   "default": "uint32",
-   "values": "IP 核的数据类型 uint32 (default) | uint16 | uint64 | fixdt(0,128,0)",
-   "group": ""
+   "default": "uint32"
   },
   {
    "name": "Samples per frame",
-   "default": "1024",
-   "values": "从 IP 核读取的数据向量大小 1024 (default) | positive scalar integer",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Number of buffers",
-   "default": "16",
-   "values": "数据缓冲区数量 16 (default) | positive integer",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Enable event-based execution",
-   "default": "on",
-   "values": "启用事件驱动任务执行 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间，单位为秒 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

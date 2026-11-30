@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "Number of motor phases",
-   "default": "3",
-   "values": "Number of phases in SRM 3 (default) | 4 | 5 | 6",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Input position units",
-   "default": "Radians",
-   "values": "Unit of position inputs Radians (default) | Per unit | Degrees",
-   "group": ""
+   "default": "Radians"
   }
  ]
 }

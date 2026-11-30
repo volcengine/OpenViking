@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "Hardware board",
-   "default": "None",
-   "values": "查看所选硬件 None (default) | Supported Xilinx ® or Intel ® boards | Custom boards",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "View push buttons location",
-   "default": "",
-   "values": "查看按钮 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "IO logic",
-   "default": "None",
-   "values": "IO 逻辑指示器 None (default) | Active High | Active Low",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Specify push buttons via",
-   "default": "Dialog",
-   "values": "按钮源 Dialog (default) | InputPort",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Number of push buttons",
-   "default": "1",
-   "values": "按钮选择 1 (default) | list of integers in the range [1, n]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "PB n",
-   "default": "Off",
-   "values": "选定的按钮 Off (default) | On",
-   "group": ""
+   "default": "Off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样间隔 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

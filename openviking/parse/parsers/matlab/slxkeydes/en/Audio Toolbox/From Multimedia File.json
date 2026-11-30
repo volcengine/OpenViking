@@ -65,75 +65,51 @@
  "params": [
   {
    "name": "File name",
-   "default": "speech_dft.mp3",
-   "values": "Name of multimedia file speech_dft.mp3 (default) | character vector",
-   "group": "Main Tab"
+   "default": "speech_dft.mp3"
   },
   {
    "name": "Inherit sample time from file",
-   "default": "on",
-   "values": "Inherit sample time from file on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Desired sample time",
-   "default": "1/30",
-   "values": "Block sample time 1/30 (default) | real positive scalar",
-   "group": "Main Tab"
+   "default": "1/30"
   },
   {
    "name": "Number of times to play file",
-   "default": "inf",
-   "values": "Number of times to play multimedia file inf (default) | positive integer",
-   "group": "Main Tab"
+   "default": "inf"
   },
   {
    "name": "Read range",
-   "default": "Inf]",
-   "values": "Range of audio samples [1 Inf] (default) | two-element vector",
-   "group": "Main Tab"
+   "default": "Inf]"
   },
   {
    "name": "Output end-of-file indicator",
-   "default": "off",
-   "values": "End-of-file indicator off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Multimedia outputs",
-   "default": "only",
-   "values": "Type of media Audio only (default) | Video and audio | Video only",
-   "group": "Main Tab"
+   "default": "only"
   },
   {
    "name": "Samples per audio channel",
-   "default": "1024",
-   "values": "Samples per audio channel 1024 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1024"
   },
   {
    "name": "Output color format",
-   "default": "RGB",
-   "values": "Color format of video RGB (default) | Intensity | YCbCr 4:2:2",
-   "group": "Main Tab"
+   "default": "RGB"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "Output port configuration for RGB video One multidimensional signal (default) | Separate color signals | Simulink image signal",
-   "group": "Main Tab"
+   "default": "signal"
   },
   {
    "name": "Audio output data type",
-   "default": "double",
-   "values": "Audio output data type double (default) | single | int16 | uint8",
-   "group": "Data Types Tab"
+   "default": "double"
   },
   {
    "name": "Video output data type",
-   "default": "single",
-   "values": "Video output data type single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32 | Inherit from file",
-   "group": "Data Types Tab"
+   "default": "single"
   }
  ]
 }

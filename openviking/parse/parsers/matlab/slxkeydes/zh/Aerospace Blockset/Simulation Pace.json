@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Simulation pace",
-   "default": "1",
-   "values": "仿真时间与时钟时间之比 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sleep mode",
-   "default": "Auto",
-   "values": "控制仿真节奏 Auto (default) | MATLAB Thread | Off | Busy-Wait",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Output pace error",
-   "default": "off",
-   "values": "显示节奏误差 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "1/30",
-   "values": "采样时间 1/30 (default) | -1 | scalar | vector",
-   "group": ""
+   "default": "1/30"
   }
  ]
 }

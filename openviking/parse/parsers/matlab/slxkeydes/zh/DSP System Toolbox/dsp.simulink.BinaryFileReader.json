@@ -23,63 +23,43 @@
  "params": [
   {
    "name": "File name",
-   "default": "’Untitled.bin’",
-   "values": "文件名 ’Untitled.bin’ (default) | character vector",
-   "group": ""
+   "default": "’Untitled.bin’"
   },
   {
    "name": "File header",
-   "default": "struct([])",
-   "values": "文件头大小 struct([]) (default) | structure",
-   "group": ""
+   "default": "struct([])"
   },
   {
    "name": "Export header to base workspace",
-   "default": "",
-   "values": "获取文件头 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Storage data type",
-   "default": "’double’",
-   "values": "文件中数据的存储类 ’double’ (default) | ’single’ | ’int8’ | ’int16’ | ’int32’ | ’int64’ | ’uint8’ | ’uint16’ | ’uint32’ | ’uint64’",
-   "group": ""
+   "default": "’double’"
   },
   {
    "name": "Samples per frame",
-   "default": "1024",
-   "values": "每个输出帧的样本数 1024 (default) | positive integer",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Data is complex",
-   "default": "off",
-   "values": "指定数据复数性 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of channels",
-   "default": "1",
-   "values": "通道数 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output end-of-file indicator",
-   "default": "off",
-   "values": "文件末尾指示符 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time (s)",
-   "default": "1",
-   "values": "采样时间 1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

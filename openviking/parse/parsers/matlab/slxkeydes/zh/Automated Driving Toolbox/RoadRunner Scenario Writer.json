@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Topic Category",
-   "default": "Actor",
-   "values": "主题类别 Actor (default) | Event | Diagnostics",
-   "group": ""
+   "default": "Actor"
   },
   {
    "name": "Actor Type",
-   "default": "Types",
-   "values": "场景中的 actor 类型 All Types (default) | Vehicle",
-   "group": ""
+   "default": "Types"
   },
   {
    "name": "Topic",
-   "default": "",
-   "values": "参与者或车辆数据 Actor Pose | Actor Pose (Driving Scenario compatible) | Vehicle Pose",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Event Type",
-   "default": "Complete",
-   "values": "事件类型 Action Complete (default) | User-Defined",
-   "group": ""
+   "default": "Complete"
   }
  ]
 }

@@ -58,27 +58,19 @@
  "params": [
   {
    "name": "Dimension of matrix A",
-   "default": "n",
-   "values": "方阵 A 的维度 n (default) | positive integer-valued scalar",
-   "group": ""
+   "default": "n"
   },
   {
    "name": "Number of Jacobi iterations",
-   "default": "10",
-   "values": "Jacobi 算法的迭代次数 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Select outputs",
-   "default": "UsV",
-   "values": "模块输出 UsV (default) | Us | sV | s",
-   "group": ""
+   "default": "UsV"
   },
   {
    "name": "Signal type",
-   "default": "real",
-   "values": "输入矩阵 A 的复杂度 real (default) | complex",
-   "group": ""
+   "default": "real"
   }
  ]
 }

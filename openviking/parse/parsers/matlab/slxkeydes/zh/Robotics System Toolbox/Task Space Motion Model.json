@@ -43,57 +43,39 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "object",
-   "values": "刚体树 twoJointRigidBodyTree object (default) | RigidBodyTree object",
-   "group": ""
+   "default": "object"
   },
   {
    "name": "End effector",
-   "default": "tool",
-   "values": "末端执行器刚体 tool (default)",
-   "group": ""
+   "default": "tool"
   },
   {
    "name": "Proportional gain",
-   "default": "500*eye(6)",
-   "values": "PD Control 的比例增益 500*eye(6) (default) | 6-by-6 matrix",
-   "group": ""
+   "default": "500*eye(6)"
   },
   {
    "name": "Derivative gain",
-   "default": "100*eye(6)",
-   "values": "用于 PD 控制的微分增益 100*eye(6) (default) | 6-by-6 matrix",
-   "group": ""
+   "default": "100*eye(6)"
   },
   {
    "name": "Joint damping",
-   "default": "1]",
-   "values": "阻尼比 [1 1] (default) | n -element vector | scalar",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Show external force input",
-   "default": "off",
-   "values": "显示 FExt 端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Initial joint configuration",
-   "default": "0",
-   "values": "初始关节位置 0 (default) | n -element vector | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial joint velocities",
-   "default": "0",
-   "values": "初始关节速度 0 (default) | n -element vector | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

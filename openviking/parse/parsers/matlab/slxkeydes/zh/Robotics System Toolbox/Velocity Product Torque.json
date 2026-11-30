@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree",
-   "values": "机器人模型 twoJointRigidBodyTree (default) | RigidBodyTree object",
-   "group": ""
+   "default": "twoJointRigidBodyTree"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

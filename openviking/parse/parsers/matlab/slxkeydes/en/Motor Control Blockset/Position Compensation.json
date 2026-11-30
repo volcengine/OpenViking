@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "Nature of offset",
-   "default": "delay",
-   "values": "Type of offset Sample delay (default) | Constant delay | External delay | High-pass filter delay | Low-pass filter delay",
-   "group": ""
+   "default": "delay"
   },
   {
    "name": "Offset value",
-   "default": "0.1",
-   "values": "Position offset value 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Number of sample delay",
-   "default": "1",
-   "values": "Number of block execution time samples 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "Cut-off frequency (Hz)",
-   "default": "9.578",
-   "values": "Filter cutoff frequency 9.578 (default) | scalar",
-   "group": ""
+   "default": "9.578"
   },
   {
    "name": "Position unit",
-   "default": "Radians",
-   "values": "Unit of position input Radians (default) | Degrees | Per unit",
-   "group": ""
+   "default": "Radians"
   },
   {
    "name": "Speed unit",
-   "default": "RPM",
-   "values": "Unit of angular velocity input RPM (default) | Degrees/Sec | Radians/Sec | Per unit",
-   "group": ""
+   "default": "RPM"
   },
   {
    "name": "Maximum application speed (RPM)",
-   "default": "4000",
-   "values": "Upper limit of angular velocity 4000 (default) | scalar",
-   "group": ""
+   "default": "4000"
   }
  ]
 }

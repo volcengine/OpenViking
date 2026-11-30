@@ -58,45 +58,31 @@
  "params": [
   {
    "name": "Link direction",
-   "default": "Downlink",
-   "values": "5G NR 链路方向 Downlink (default) | Uplink",
-   "group": ""
+   "default": "Downlink"
   },
   {
    "name": "List length",
-   "default": "2",
-   "values": "解码路径数 2 (default) | 4 | 8",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Configuration source",
-   "default": "Property",
-   "values": "K 和 E 的来源 Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Message length (K)",
-   "default": "56",
-   "values": "信息块的长度（以位为单位） 56 (default) | positive integer",
-   "group": ""
+   "default": "56"
   },
   {
    "name": "Rate-matched length (E)",
-   "default": "864",
-   "values": "速率匹配后的输出长度（以位为单位） 864 (default) | positive integer",
-   "group": ""
+   "default": "864"
   },
   {
    "name": "Full checksum mismatch",
-   "default": "off",
-   "values": "返回最终解码阶段的校验和 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable target RNTI port",
-   "default": "off",
-   "values": "用于指定目标 RNTI 值的可选端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

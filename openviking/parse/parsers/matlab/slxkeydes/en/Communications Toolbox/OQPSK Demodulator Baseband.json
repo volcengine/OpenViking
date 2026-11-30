@@ -23,63 +23,43 @@
  "params": [
   {
    "name": "Output type",
-   "default": "Integer",
-   "values": "Output type Integer (default) | Bit",
-   "group": "Modulation"
+   "default": "Integer"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0",
-   "values": "Phase of zeroth point of signal constellation 0 (default) | scalar",
-   "group": "Modulation"
+   "default": "0"
   },
   {
    "name": "Symbol mapping",
-   "default": "Gray",
-   "values": "Signal constellation bit mapping Gray (default) | Binary | custom 4-element numeric vector of integers with values from 0 to 3",
-   "group": "Modulation"
+   "default": "Gray"
   },
   {
    "name": "Pulse shape",
-   "default": "sine",
-   "values": "Filtering pulse shape Half sine (default) | Normal raised cosine | Root raised cosine | Custom",
-   "group": "Filtering"
+   "default": "sine"
   },
   {
    "name": "Rolloff factor",
-   "default": "0.2",
-   "values": "Raised cosine filter rolloff factor 0.2 (default) | scalar",
-   "group": "Filtering"
+   "default": "0.2"
   },
   {
    "name": "Filter span (in symbols)",
-   "default": "10",
-   "values": "Filter length 10 (default) | scalar",
-   "group": "Filtering"
+   "default": "10"
   },
   {
    "name": "Filter numerator",
-   "default": "0.7071]",
-   "values": "FIR filter numerator [0.7071 0.7071] (default) | row vector",
-   "group": "Filtering"
+   "default": "0.7071]"
   },
   {
    "name": "Samples per symbol",
-   "default": "4",
-   "values": "Number of samples per symbol 4 (default) | positive even integer",
-   "group": "Filtering"
+   "default": "4"
   },
   {
    "name": "Rate options",
-   "default": "processing",
-   "values": "Processing rate option Enforce single-rate processing (default) | Allow multirate processing",
-   "group": "Other Parameters"
+   "default": "processing"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | single | uint8",
-   "group": "Other Parameters"
+   "default": "double"
   }
  ]
 }

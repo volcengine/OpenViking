@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Input",
-   "default": "dialog",
-   "values": "Source of input data From dialog (default) | From input port | From timeseries object",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Time interval of sampling -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Object name",
-   "default": "[]",
-   "values": "Name of timeseries object [] (default) | timeseries object",
-   "group": ""
+   "default": "[]"
   }
  ]
 }

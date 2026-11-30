@@ -38,87 +38,59 @@
  "params": [
   {
    "name": "Measurement mode",
-   "default": "Monostatic",
-   "values": "测量模式 Monostatic (default) | Bistatic",
-   "group": ""
+   "default": "Monostatic"
   },
   {
    "name": "Range processing method",
-   "default": "filter",
-   "values": "距离处理方法 Matched filter (default) | FFT",
-   "group": ""
+   "default": "filter"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
-   "group": ""
+   "default": "physconst(’LightSpeed’)"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6",
-   "values": "信号采样率 1e6 (default) | positive real-valued scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "FM sweep slope (Hz/s)",
-   "default": "1e9",
-   "values": "FM 扫频斜率 1e9 (default) | scalar",
-   "group": ""
+   "default": "1e9"
   },
   {
    "name": "Dechirp input signal",
-   "default": "on",
-   "values": "启用输入信号去斜处理 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Source of FFT length in range processing",
-   "default": "Auto",
-   "values": "距离处理 FFT 长度的来源 Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "FFT length in range processing",
-   "default": "1024",
-   "values": "距离处理 FFT 长度 1024 (default) | positive integer",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Range processing window",
-   "default": "None",
-   "values": "距离 FFT 加权窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Range sidelobe attenuation level",
-   "default": "30",
-   "values": "距离处理的旁瓣衰减 30 (default) | positive scalar",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Set reference range at center",
-   "default": "on",
-   "values": "在距离网格中心设置参考距离 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Reference range (m)",
-   "default": "0.0",
-   "values": "距离网格的参考距离 0.0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0.0"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

@@ -13,165 +13,111 @@
  "params": [
   {
    "name": "Button Type",
-   "default": "Momentary",
-   "values": "Button response to click Momentary (default) | Latch",
-   "group": "Parameters"
+   "default": "Momentary"
   },
   {
    "name": "Text",
-   "default": "Button’",
-   "values": "Button label text ’Callback Button’ (default) | string | character array",
-   "group": "Parameters"
+   "default": "Button’"
   },
   {
    "name": "Lock Aspect Ratio",
-   "default": "on",
-   "values": "Option to maintain block aspect ratio on (default) | off",
-   "group": "Parameters"
+   "default": "on"
   },
   {
    "name": "ClickFcn",
-   "default": "",
-   "values": "MATLAB code that executes in response to click MATLAB code",
-   "group": "Parameters"
+   "default": ""
   },
   {
    "name": "PressFcn",
-   "default": "",
-   "values": "MATLAB code that executes in response to press MATLAB code",
-   "group": "Parameters"
+   "default": ""
   },
   {
    "name": "Press Delay (ms)",
-   "default": "500",
-   "values": "Time to hold button for press 500 (default) | scalar",
-   "group": "Parameters"
+   "default": "500"
   },
   {
    "name": "Repeat Interval (ms)",
-   "default": "0",
-   "values": "Time interval to repeat PressFcn code 0 (default) | scalar",
-   "group": "Parameters"
+   "default": "0"
   },
   {
    "name": "Select State",
-   "default": "Default",
-   "values": "Selection of state to configure Default (default) | Pressed | Latched | Latched and Pressed",
-   "group": "Design"
+   "default": "Default"
   },
   {
    "name": "Color",
-   "default": "",
-   "values": "Label font color [r g b] vector",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Horizontal Alignment",
-   "default": "Left",
-   "values": "Horizontal alignment of label and icon pair with block Left (default) | Center | Right",
-   "group": "Design"
+   "default": "Left"
   },
   {
    "name": "Vertical Alignment",
-   "default": "Center",
-   "values": "Vertical alignment of label and icon pair with block Center (default) | Bottom | Top",
-   "group": "Design"
+   "default": "Center"
   },
   {
    "name": "Icon and Label X Offset",
-   "default": "0",
-   "values": "Horizontal offset of icon and label pair from block 0 (default) | scalar",
-   "group": "Design"
+   "default": "0"
   },
   {
    "name": "Icon and Label Y Offset",
-   "default": "0",
-   "values": "Vertical offset of icon and label pair from block 0 (default) | scalar",
-   "group": "Design"
+   "default": "0"
   },
   {
    "name": "Icon Placement",
-   "default": "Left",
-   "values": "Placement of icon relative to label Left (default) | Top | Right | Bottom",
-   "group": "Design"
+   "default": "Left"
   },
   {
    "name": "Icon Width",
-   "default": "",
-   "values": "Icon width scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Icon Height",
-   "default": "",
-   "values": "Icon height scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Image X Offset",
-   "default": "",
-   "values": "Horizontal offset of left edge of image from left edge of block scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Image Y Offset",
-   "default": "",
-   "values": "Vertical offset of top edge of image from top edge of block scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Image Width",
-   "default": "",
-   "values": "Image width scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Image Height",
-   "default": "",
-   "values": "Image height scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Use Background Color",
-   "default": "on",
-   "values": "Option to specify solid background color for button on (default) | off",
-   "group": "Design"
+   "default": "on"
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "Button background opacity 1 (default) | scalar",
-   "group": "Design"
+   "default": "1"
   },
   {
    "name": "Corner Radius",
-   "default": "",
-   "values": "Corner radius of area with button background color scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "X Offset",
-   "default": "",
-   "values": "Horizontal offset of left edge of foreground image from left edge of block scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Y Offset",
-   "default": "",
-   "values": "Vertical offset of top edge of foreground image from top edge of block scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Width",
-   "default": "",
-   "values": "Foreground image width scalar",
-   "group": "Design"
+   "default": ""
   },
   {
    "name": "Height",
-   "default": "",
-   "values": "Foreground image height scalar",
-   "group": "Design"
+   "default": ""
   }
  ]
 }

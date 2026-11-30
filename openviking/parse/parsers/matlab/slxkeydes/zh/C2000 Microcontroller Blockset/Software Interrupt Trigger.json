@@ -38,21 +38,15 @@
  "params": [
   {
    "name": "CPU 中断编号",
-   "default": "7",
-   "values": "CPU 中断号与硬件中断相对应 7 (默认) | 标量",
-   "group": ""
+   "default": "7"
   },
   {
    "name": "PIE 中断编号",
-   "default": "8",
-   "values": "与硬件中断对应的 PIE 中断号 8 (默认) | 标量",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Trigger software interrupt when input value is greater than",
-   "default": "0",
-   "values": "设置高于该值时，模块会发出中断。 0 (默认) | 标量",
-   "group": ""
+   "default": "0"
   }
  ]
 }

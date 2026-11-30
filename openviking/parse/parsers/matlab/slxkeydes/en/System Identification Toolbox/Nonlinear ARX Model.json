@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Model",
-   "default": "",
-   "values": "Nonlinear ARX model to be simulated idnlarx object",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Initial conditions",
-   "default": "values",
-   "values": "Initial condition specification for simulation Input and output values (default) | State values",
-   "group": ""
+   "default": "values"
   },
   {
    "name": "Input level",
-   "default": "0",
-   "values": "Steady-state input signal level 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output level",
-   "default": "0",
-   "values": "Steady-state output signal level 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Specify initial states as a vector",
-   "default": "0",
-   "values": "Initial state values 0 (default) | vector",
-   "group": ""
+   "default": "0"
   }
  ]
 }

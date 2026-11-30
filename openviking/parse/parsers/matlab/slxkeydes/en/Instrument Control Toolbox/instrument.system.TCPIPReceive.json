@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Remote address",
-   "default": "",
-   "values": "Remote host name or address remote host name or IP address",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Port",
-   "default": "80",
-   "values": "Remote host port 80 (default) | remote host port",
-   "group": ""
+   "default": "80"
   },
   {
    "name": "Verify address and port connectivity",
-   "default": "",
-   "values": "Remote machine connection verification button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data size",
-   "default": "[1,1]",
-   "values": "Number of values read [1,1] (default) | numeric array",
-   "group": ""
+   "default": "[1,1]"
   },
   {
    "name": "Source Data type",
-   "default": "uint8",
-   "values": "Output data type uint8 (default) | single | double | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | ASCII",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "ASCII format string",
-   "default": "%f",
-   "values": "Format of string data %f (default) | numeric conversion specifiers",
-   "group": ""
+   "default": "%f"
   },
   {
    "name": "Terminator",
-   "default": "LF",
-   "values": "Terminator LF (default) | CR | CR/LF | LF/CR | Custom terminator",
-   "group": ""
+   "default": "LF"
   },
   {
    "name": "Custom Terminator",
-   "default": "",
-   "values": "Custom terminator numeric array | integer from 0 to 255",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Byte order",
-   "default": "big-endian",
-   "values": "Sequential order of bytes big-endian (default) | little-endian",
-   "group": ""
+   "default": "big-endian"
   },
   {
    "name": "Enable blocking mode",
-   "default": "on",
-   "values": "Simulation waits while receiving data on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Timeout",
-   "default": "10",
-   "values": "Allowed time to complete operations 10 (default) | positive scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Block sample time",
-   "default": "0.01",
-   "values": "Sampling time 0.01 (default) | positive numeric",
-   "group": ""
+   "default": "0.01"
   }
  ]
 }

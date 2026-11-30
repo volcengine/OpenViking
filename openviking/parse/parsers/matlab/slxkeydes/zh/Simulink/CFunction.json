@@ -23,105 +23,71 @@
  "params": [
   {
    "name": "Configure custom code settings",
-   "default": "",
-   "values": "用于指定自定义代码位置的选项 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Port and Parameter Symbols",
-   "default": "",
-   "values": "符号和符号属性 table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样周期 -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Block specified custom code supports multiple instances",
-   "default": "off",
-   "values": "用于在多个 C Function 模块中本地指定相同自定义代码的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output",
-   "default": "",
-   "values": "输出代码 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Start",
-   "default": "",
-   "values": "初始化代码 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Initialize Conditions",
-   "default": "",
-   "values": "重新初始化代码 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Terminate",
-   "default": "",
-   "values": "终止代码 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Headers",
-   "default": "",
-   "values": "本地指定自定义代码的头文件 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Sources",
-   "default": "",
-   "values": "本地指定自定义代码的源文件 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Libraries",
-   "default": "",
-   "values": "本地指定静态库或共享库的列表 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Search Directories",
-   "default": "",
-   "values": "本地指定包含自定义代码头文件和源文件的目录 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Defines",
-   "default": "",
-   "values": "本地指定要添加到编译器命令行的预处理器宏定义 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Compiler Flags",
-   "default": "",
-   "values": "本地指定要添加到编译器命令行的附加标志 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Linker Flags",
-   "default": "",
-   "values": "本地指定要添加到链接器命令行的附加标志 no default",
-   "group": "Simulation"
+   "default": ""
   },
   {
    "name": "Use same code as simulation",
-   "default": "on",
-   "values": "用于选择对仿真和代码生成使用相同代码还是不同代码的选项 on (default) | off",
-   "group": "Code generation"
+   "default": "on"
   },
   {
    "name": "Generate code as - is (optimizations off)",
-   "default": "on",
-   "values": "允许对代码生成代码进行解析的选项 on (default) | off",
-   "group": "Code generation"
+   "default": "on"
   }
  ]
 }

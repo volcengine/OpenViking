@@ -28,99 +28,67 @@
  "params": [
   {
    "name": "Filter specification",
-   "default": "factor",
-   "values": "滤波器设计参数 Decimation factor (default) | Bandwidth | Decimation factor and bandwidth",
-   "group": ""
+   "default": "factor"
   },
   {
    "name": "Decimation factor",
-   "default": "2",
-   "values": "抽取因子 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Bandwidth",
-   "default": "0.2268",
-   "values": "目标频带的宽度 0.2268 (default) | real positive scalar",
-   "group": ""
+   "default": "0.2268"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off",
-   "values": "指定中心频率的来源 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Center frequency",
-   "default": "0",
-   "values": "目标频带的中心频率 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80",
-   "values": "阻带衰减 (dB) 80 (default) | positive scalar",
-   "group": ""
+   "default": "80"
   },
   {
    "name": "Passband ripple (dB)",
-   "default": "1",
-   "values": "通带波纹，单位为 dB 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Transition width",
-   "default": "0.0045",
-   "values": "过渡带宽 0.0045 (default) | positive scalar",
-   "group": ""
+   "default": "0.0045"
   },
   {
    "name": "Reduce number of complex coefficients",
-   "default": "on",
-   "values": "最小化复数系数的数量 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Mix signal to baseband",
-   "default": "on",
-   "values": "Mix signal to baseband on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Input sample rate in Hz 44100 (default) | real positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "可视化频率响应 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "View Info",
-   "default": "",
-   "values": "查看滤波器信息 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

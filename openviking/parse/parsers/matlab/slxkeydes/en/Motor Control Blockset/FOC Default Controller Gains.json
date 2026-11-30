@@ -153,45 +153,31 @@
  "params": [
   {
    "name": "Motor selection",
-   "default": "PMSM",
-   "values": "Type of motor PMSM (default) | ACIM",
-   "group": ""
+   "default": "PMSM"
   },
   {
    "name": "Output unit",
-   "default": "Unit",
-   "values": "Unit of the block output SI Unit (default) | Per-Unit",
-   "group": ""
+   "default": "Unit"
   },
   {
    "name": "Block Output",
-   "default": "",
-   "values": "Output of the block Current controller (d,q-axes) | Field-weakening controller | Speed controller",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Specify filter and sensor delays",
-   "default": "off",
-   "values": "Enable addition of filter and sensor delays off (default) | on",
-   "group": "Delays"
+   "default": "off"
   },
   {
    "name": "Current sensor delay (s)",
-   "default": "50e-6",
-   "values": "Delay due to current sensor 50e-6 (default) | scalar",
-   "group": "Delays"
+   "default": "50e-6"
   },
   {
    "name": "Speed sensor delay (s)",
-   "default": "50e-6",
-   "values": "Delay due to speed sensor 50e-6 (default) | scalar",
-   "group": "Delays"
+   "default": "50e-6"
   },
   {
    "name": "Speed filter delay (s)",
-   "default": "0.02",
-   "values": "Delay due to speed filtering 0.02 (default) | scalar",
-   "group": "Delays"
+   "default": "0.02"
   }
  ]
 }

@@ -18,69 +18,47 @@
  "params": [
   {
    "name": "Clock type",
-   "default": "wave",
-   "values": "输出时钟信号波形 Square wave (default) | Sine wave",
-   "group": ""
+   "default": "wave"
   },
   {
    "name": "Clock frequency (Hz)",
-   "default": "1e6",
-   "values": "输出时钟信号的期望频率 1e6 (default) | scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Min (V)",
-   "default": "0",
-   "values": "时钟输出最小电压 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Max (V)",
-   "default": "1",
-   "values": "时钟输出最大电压 1 (default) | real scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "RMS aperture jitter (s)",
-   "default": "1e-12",
-   "values": "时钟边沿位置的标准差 1e-12 (default) | real nonnegative scalar",
-   "group": ""
+   "default": "1e-12"
   },
   {
    "name": "Specify custom seed",
-   "default": "off",
-   "values": "指定种子 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Seed",
-   "default": "0",
-   "values": "用于生成时钟信号的种子 0 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Specify custom initial output",
-   "default": "off",
-   "values": "指定初始输出 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Initial output",
-   "default": "1",
-   "values": "采样时钟的初始输出 1 (default) | real scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "启用增加的缓冲区大小 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "50",
-   "values": "仿真期间可用的输入缓冲样本数 50 (default) | positive integer scalar",
-   "group": ""
+   "default": "50"
   }
  ]
 }

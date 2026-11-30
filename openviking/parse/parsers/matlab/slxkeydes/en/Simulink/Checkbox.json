@@ -12,45 +12,31 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Block parameter value to connect parameter value connection options",
-   "group": "Connection"
+   "default": ""
   },
   {
    "name": "Check Box Label",
-   "default": "Label",
-   "values": "Description of check box action Label (default) | character vector",
-   "group": "Main"
+   "default": "Label"
   },
   {
    "name": "Checked/Unchecked Values",
-   "default": "1",
-   "values": "Values to assign for checked and unchecked states Unchecked: 0 Checked: 1 (default) | scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Label",
-   "default": "Hide",
-   "values": "Block label position Hide (default) | Bottom | Top",
-   "group": "Main"
+   "default": "Hide"
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "Block background opacity 1 (default) | scalar",
-   "group": "Format"
+   "default": "1"
   },
   {
    "name": "Foreground Color",
-   "default": "",
-   "values": "Block foreground color [r g b] vector",
-   "group": "Format"
+   "default": ""
   },
   {
    "name": "Background Color",
-   "default": "",
-   "values": "Block background color [r g b] vector",
-   "group": "Format"
+   "default": ""
   }
  ]
 }

@@ -28,87 +28,59 @@
  "params": [
   {
    "name": "Output current (A)",
-   "default": "1e-3",
-   "values": "设计输出电流 1e-3 (default) | positive real scalar",
-   "group": "Configuration"
+   "default": "1e-3"
   },
   {
    "name": "Input threshold (V)",
-   "default": "0.5",
-   "values": "输入端口处的逻辑切换阈值 0.5 (default) | real scalar",
-   "group": "Configuration"
+   "default": "0.5"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "启用增加的缓冲区大小 off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "10",
-   "values": "仿真期间可用的输入缓冲样本数 10 (default) | positive integer scalar",
-   "group": "Configuration"
+   "default": "10"
   },
   {
    "name": "Enable current impairments",
-   "default": "on",
-   "values": "向仿真添加电流损伤 on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Current imbalance (A)",
-   "default": "1e-7",
-   "values": "满量程正电流与负电流之间的差值 1e-7 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "1e-7"
   },
   {
    "name": "Leakage current (A)",
-   "default": "1e-8",
-   "values": "无任何输入时的输出电流 1e-8 (default) | nonnegative real scalar",
-   "group": "Impairments"
+   "default": "1e-8"
   },
   {
    "name": "Enable timing impairments",
-   "default": "on",
-   "values": "向仿真添加时序损伤 on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Output step size calculation",
-   "default": "Default",
-   "values": "确定如何计算输出步长 Default (default) | Advanced",
-   "group": "Impairments"
+   "default": "Default"
   },
   {
    "name": "Maximum frequency of interest (Hz)",
-   "default": "10e9",
-   "values": "输出端感兴趣的最大频率 10e9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "10e9"
   },
   {
    "name": "Rise/fall time (s)",
-   "default": "5e-9",
-   "values": "up 输入端口的 20%-80% 上升/下降时间 5e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "5e-9"
   },
   {
    "name": "Up propagation delay",
-   "default": "6e-9",
-   "values": "up 输入端口的总传播延迟 6e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "6e-9"
   },
   {
    "name": "Rise/fall time",
-   "default": "2e-9",
-   "values": "down 输入端口的 20%-80% 上升/下降时间 2e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "2e-9"
   },
   {
    "name": "Down propagation delay",
-   "default": "4e-9",
-   "values": "down 输入端口的总传播延迟 4e-9 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "4e-9"
   }
  ]
 }

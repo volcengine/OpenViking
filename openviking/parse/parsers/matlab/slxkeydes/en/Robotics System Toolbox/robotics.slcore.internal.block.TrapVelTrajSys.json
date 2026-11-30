@@ -58,69 +58,47 @@
  "params": [
   {
    "name": "Waypoint source",
-   "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Waypoints",
-   "default": "",
-   "values": "Waypoint positions along trajectory n -by- p matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of parameters",
-   "default": "0",
-   "values": "Number of velocity profile parameters 0 (default) | 1 | 2",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Parameter 1",
-   "default": "",
-   "values": "Velocity profile parameter Peak Velocity | Acceleration | End Time | Acceleration Time",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Parameter 2",
-   "default": "",
-   "values": "Velocity profile parameter Peak Velocity | Acceleration | End Time | Acceleration Time",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Parameter source",
-   "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "Peak velocity",
-   "default": "[1;2]",
-   "values": "Peak velocity of the velocity profile [1;2] (default) | scalar | n -element vector | n -by-( p – 1) matrix",
-   "group": ""
+   "default": "[1;2]"
   },
   {
    "name": "Acceleration",
-   "default": "[2;2]",
-   "values": "Acceleration of the velocity profile [2;2] (default) | scalar | n -element vector | n -by-( p – 1) matrix",
-   "group": ""
+   "default": "[2;2]"
   },
   {
    "name": "End time",
-   "default": "[1;2]",
-   "values": "Duration of trajectory segment [1;2] (default) | scalar | n -element vector | n -by-( p – 1) matrix",
-   "group": ""
+   "default": "[1;2]"
   },
   {
    "name": "Acceleration time",
-   "default": "[1;1]",
-   "values": "Duration of acceleration phase of velocity profile [1;1] (default) | scalar | n -element vector | n -by-( p – 1) matrix",
-   "group": ""
+   "default": "[1;1]"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

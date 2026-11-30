@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Number of transmit antennas",
-   "default": "2",
-   "values": "Number of transmit antennas 2 (default) | 3 | 4",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Rate",
-   "default": "3/4",
-   "values": "Symbol rate 3/4 (default) | 1/2",
-   "group": ""
+   "default": "3/4"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Option to saturate on integer overflow off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

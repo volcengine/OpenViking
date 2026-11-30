@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Left base point a",
-   "default": "1",
-   "values": "Left foot of triangle 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Peak location b",
-   "default": "3",
-   "values": "Triangle peak 3 (default) | scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Right base point c",
-   "default": "6",
-   "values": "Right foot of triangle 6 (default) | scalar",
-   "group": ""
+   "default": "6"
   }
  ]
 }

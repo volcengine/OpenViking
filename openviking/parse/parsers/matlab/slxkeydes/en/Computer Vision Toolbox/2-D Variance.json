@@ -48,63 +48,43 @@
  "params": [
   {
    "name": "Running variance",
-   "default": "off",
-   "values": "Track running variance off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": "Main"
+   "default": "None"
   },
   {
    "name": "Find the variance value over",
-   "default": "input",
-   "values": "Dimension along which variance is computed Entire input (default) | Each row | Each column | Specified dimension",
-   "group": "Main"
+   "default": "input"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "Custom dimension 1 (default) | scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off",
-   "values": "Compute variance within a particular region off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "ROI type",
-   "default": "Rectangles",
-   "values": "Type of ROI Rectangles (default) | Lines | Label matrix | Binary mask",
-   "group": "Main"
+   "default": "Rectangles"
   },
   {
    "name": "ROI portion to process",
-   "default": "ROI",
-   "values": "Portion of ROI in which to calculate variance Entire ROI (default) | ROI perimeter",
-   "group": "Main"
+   "default": "ROI"
   },
   {
    "name": "Output",
-   "default": "ROI",
-   "values": "Calculate variance for individual or entire ROI Individual statistics for each ROI (default) | Single statistic for all ROIs",
-   "group": "Main"
+   "default": "ROI"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off",
-   "values": "Enable Flag port off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

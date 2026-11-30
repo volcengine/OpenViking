@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "1",
-   "values": "端口数量 1 (默认)",
-   "group": "用于更改字节序的模块参数"
+   "default": "1"
   },
   {
    "name": "Machine word length",
-   "default": "Byte",
-   "values": "转换的单词长度 Byte (默认) | Word | Double Word",
-   "group": "用于更改字节序的模块参数"
+   "default": "Byte"
   },
   {
    "name": "Number of inputs",
-   "default": "1",
-   "values": "端口数量 1 (默认)",
-   "group": "Byte Reversal 模块参数"
+   "default": "1"
   }
  ]
 }

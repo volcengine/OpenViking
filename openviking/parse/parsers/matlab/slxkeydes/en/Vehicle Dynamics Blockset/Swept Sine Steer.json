@@ -28,45 +28,31 @@
  "params": [
   {
    "name": "Maneuver start time, tStart [s]",
-   "default": "2",
-   "values": "Start time 2 (default) | positive scalar",
-   "group": "Maneuver Parameters"
+   "default": "2"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
-   "default": "30",
-   "values": "Target velocity 30 (default) | positive scalar",
-   "group": "Maneuver Parameters"
+   "default": "30"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
-   "default": "mph",
-   "values": "Units mph (default)",
-   "group": "Maneuver Parameters"
+   "default": "mph"
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
-   "default": "90",
-   "values": "Handwheel steer amplitude 90 (default) | positive scalar",
-   "group": "Maneuver Parameters"
+   "default": "90"
   },
   {
    "name": "Final frequency, steerFinalFreq [Hz]",
-   "default": "0.7",
-   "values": "Hold time after maximum steer amplitude reached 0.7 (default) | positive scalar",
-   "group": "Maneuver Parameters"
+   "default": "0.7"
   },
   {
    "name": "Swept time, tSweep [s]",
-   "default": "30",
-   "values": "Duration of sweep procedure 30 (default) | positive scalar",
-   "group": "Maneuver Parameters"
+   "default": "30"
   },
   {
    "name": "Initial steer direction",
-   "default": "Right",
-   "values": "Initial steer direction Right (default) | Left",
-   "group": "Maneuver Parameters"
+   "default": "Right"
   }
  ]
 }

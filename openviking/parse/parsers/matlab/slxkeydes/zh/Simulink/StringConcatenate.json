@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "输入数目",
-   "default": "",
-   "values": "输入字符串的个数 标量",
-   "group": ""
+   "default": ""
   },
   {
    "name": "输出数据类型",
-   "default": "string",
-   "values": "输出数据类型 string (默认) | <数据类型表达式> | 标量",
-   "group": ""
+   "default": "string"
   },
   {
    "name": "模式",
-   "default": "stringtype(128)",
-   "values": "数据类别 stringtype(128) (默认) | scalar",
-   "group": ""
+   "default": "stringtype(128)"
   }
  ]
 }

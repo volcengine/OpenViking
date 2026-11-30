@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "Output data type uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixed point",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Dimensions",
-   "default": "",
-   "values": "Output data dimensions 1 | positive scalar | array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off",
-   "values": "Pack data on the last dimension of the signal off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of transfers",
-   "default": "1",
-   "values": "Number of write requests to send 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial address",
-   "default": "0",
-   "values": "Start address 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial delay",
-   "default": "0",
-   "values": "Initial delay 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Data generation",
-   "default": "counter",
-   "values": "Output generation type counter (default) | random | ones | workspace",
-   "group": ""
+   "default": "counter"
   },
   {
    "name": "Counter init value",
-   "default": "0",
-   "values": "Initial counter value 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Variable name",
-   "default": "simOut",
-   "values": "Workspace variable name simOut (default) | any MATLAB-supported variable name",
-   "group": ""
+   "default": "simOut"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Time interval of sampling 1 (default) | positive scalar | vector",
-   "group": ""
+   "default": "1"
   }
  ]
 }

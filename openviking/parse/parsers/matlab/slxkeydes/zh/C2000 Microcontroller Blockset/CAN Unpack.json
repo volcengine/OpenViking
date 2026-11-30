@@ -26,99 +26,67 @@
  "params": [
   {
    "name": "Data to output as",
-   "default": "data",
-   "values": "选择数据信号 raw data (default) | manually specify signals | CANdb specified signals | ARXML specified signals",
-   "group": ""
+   "default": "data"
   },
   {
    "name": "Database file",
-   "default": "",
-   "values": "ARXML 或 CAN 数据库文件 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Message list",
-   "default": "",
-   "values": "CAN 消息列表 array of character vectors",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Name",
-   "default": "Msg",
-   "values": "CAN 消息名称 CAN Msg (default) | character vector",
-   "group": ""
+   "default": "Msg"
   },
   {
    "name": "Identifier type",
-   "default": "identifier)",
-   "values": "CAN 标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)",
-   "group": ""
+   "default": "identifier)"
   },
   {
    "name": "CAN Identifier",
-   "default": "0",
-   "values": "CAN 消息标识符 0 (default) | 0 to 536870911",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Length (bytes)",
-   "default": "8",
-   "values": "CAN 消息长度 8 (default) | 0 to 8",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Add signal",
-   "default": "",
-   "values": "添加 CAN 信号",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Delete signal",
-   "default": "",
-   "values": "移除 CAN 信号",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Signals",
-   "default": "",
-   "values": "Signals 表 table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output identifier",
-   "default": "off",
-   "values": "添加 CAN ID 输出端口 off (default)",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output timestamp",
-   "default": "off",
-   "values": "添加 Timestamp 输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output error",
-   "default": "off",
-   "values": "添加 Error 输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output remote",
-   "default": "off",
-   "values": "添加 Remote 输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output length",
-   "default": "off",
-   "values": "添加 Length 输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output status",
-   "default": "off",
-   "values": "添加 Status 输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "网络",
-   "default": "文件创建网络",
-   "values": "经过训练的循环神经网络的源 从 MAT 文件创建网络 (默认) | 从 MATLAB 函数创建网络",
-   "group": ""
+   "default": "文件创建网络"
   },
   {
    "name": "文件路径",
-   "default": "untitled.mat",
-   "values": "包含经过训练的循环神经网络的 MAT 文件 untitled.mat (默认) | MAT 文件名",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "MATLAB 函数",
-   "default": "untitled",
-   "values": "MATLAB 函数名称 untitled (默认) | MATLAB 函数名称",
-   "group": ""
+   "default": "untitled"
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "输出采样周期和可选时间偏移量 -1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "输入数据格式",
-   "default": "",
-   "values": "dlnetwork 的输入数据格式 字符向量 | 字符串",
-   "group": ""
+   "default": ""
   }
  ]
 }

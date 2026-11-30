@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Input units Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

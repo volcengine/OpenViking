@@ -18,15 +18,11 @@
  "params": [
   {
    "name": "Time values",
-   "default": "2]",
-   "values": "Vector of output times [0 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Output values",
-   "default": "2]",
-   "values": "Vector of output values [0 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   }
  ]
 }

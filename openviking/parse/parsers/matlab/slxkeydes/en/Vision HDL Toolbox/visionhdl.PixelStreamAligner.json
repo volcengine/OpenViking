@@ -48,15 +48,11 @@
  "params": [
   {
    "name": "Line buffer size",
-   "default": "2048",
-   "values": "Size of the line memory buffer 2048 (default) | positive integer",
-   "group": ""
+   "default": "2048"
   },
   {
    "name": "Maximum number of lines",
-   "default": "10",
-   "values": "Buffer depth that accommodates the timing offset between input streams 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   }
  ]
 }

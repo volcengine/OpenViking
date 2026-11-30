@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Order",
-   "default": "[2,1]",
-   "values": "Permutation vector [2,1] (default) | N -element vector, where N is the number of dimensions of the input signal",
-   "group": ""
+   "default": "[2,1]"
   }
  ]
 }

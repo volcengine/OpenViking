@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "启用增加的缓冲区大小 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "1",
-   "values": "仿真期间可用的输入缓冲样本数 1 (default) | positive integer scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

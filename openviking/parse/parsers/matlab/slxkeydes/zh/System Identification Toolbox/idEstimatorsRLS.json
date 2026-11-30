@@ -68,117 +68,79 @@
  "params": [
   {
    "name": "Initial Estimate",
-   "default": "None",
-   "values": "初始参数估计的来源 None (default) | Internal | External",
-   "group": "Model Parameters"
+   "default": "None"
   },
   {
    "name": "Number of Parameters",
-   "default": "2",
-   "values": "要估计的参数数量 2 (default) | positive integer",
-   "group": "Model Parameters"
+   "default": "2"
   },
   {
    "name": "Parameter Covariance Matrix",
-   "default": "1e4",
-   "values": "初始参数协方差 1e4 (default) | scalar | vector | matrix",
-   "group": "Model Parameters"
+   "default": "1e4"
   },
   {
    "name": "Initial Parameter Values",
-   "default": "1]",
-   "values": "要估计的参数的初始值 [1 1] (default) | vector",
-   "group": "Model Parameters"
+   "default": "1]"
   },
   {
    "name": "Initial Regressors",
-   "default": "0",
-   "values": "回归量缓冲区的初始值 0 (default) | matrix",
-   "group": "Model Parameters"
+   "default": "0"
   },
   {
    "name": "Initial Outputs",
-   "default": "0",
-   "values": "测量输出缓冲区的初始值 0 (default) | vector",
-   "group": "Model Parameters"
+   "default": "0"
   },
   {
    "name": "Input Processing",
-   "default": "Sample-based",
-   "values": "选择基于样本或基于帧的处理 Sample-based (default) | Frame-based",
-   "group": "Model Parameters"
+   "default": "Sample-based"
   },
   {
    "name": "Sample Time",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | positive scalar",
-   "group": "Model Parameters"
+   "default": "-1"
   },
   {
    "name": "History",
-   "default": "Infinite",
-   "values": "选择无限或有限数据历史 Infinite (default) | Finite",
-   "group": "Algorithm and Block Options"
+   "default": "Infinite"
   },
   {
    "name": "Window Length",
-   "default": "200",
-   "values": "有限滑动窗口估计的窗口大小 200 (default) | positive integer",
-   "group": "Algorithm and Block Options"
+   "default": "200"
   },
   {
    "name": "Estimation Method",
-   "default": "Factor",
-   "values": "递归估计算法 Forgetting Factor (default) | Kalman Filter | Normalized Gradient | Gradient",
-   "group": "Algorithm and Block Options"
+   "default": "Factor"
   },
   {
    "name": "Forgetting Factor",
-   "default": "1",
-   "values": "使用遗忘因子对旧数据进行折减 1 (default) | positive scalar in (0 1] range",
-   "group": "Algorithm and Block Options"
+   "default": "1"
   },
   {
    "name": "Process Noise Covariance",
-   "default": "1",
-   "values": "Kalman 滤波器估计方法的过程噪声协方差 1 (default) | nonnegative scalar | vector of nonnegative scalars | symmetric positive semidefinite matrix",
-   "group": "Algorithm and Block Options"
+   "default": "1"
   },
   {
    "name": "Adaptation Gain",
-   "default": "1",
-   "values": "梯度估计方法的自适应增益指定 1 (default) | positive scalar",
-   "group": "Algorithm and Block Options"
+   "default": "1"
   },
   {
    "name": "Normalization Bias",
-   "default": "eps",
-   "values": "归一化梯度估计方法中自适应增益缩放的偏置 eps (default) | nonnegative scalar",
-   "group": "Algorithm and Block Options"
+   "default": "eps"
   },
   {
    "name": "Output estimation error",
-   "default": "off",
-   "values": "为模块添加 Error 输出端口 off (default) | on",
-   "group": "Algorithm and Block Options"
+   "default": "off"
   },
   {
    "name": "Output parameter covariance matrix",
-   "default": "off",
-   "values": "为模块添加协方差输出端口 off (default) | on",
-   "group": "Algorithm and Block Options"
+   "default": "off"
   },
   {
    "name": "Add enable port",
-   "default": "off",
-   "values": "为模块添加 Enable 输入端口 off (default) | on",
-   "group": "Algorithm and Block Options"
+   "default": "off"
   },
   {
    "name": "External reset",
-   "default": "None",
-   "values": "指定外部复位的触发方式 None (default) | Rising | Falling | Either | Level | Level hold",
-   "group": "Algorithm and Block Options"
+   "default": "None"
   }
  ]
 }

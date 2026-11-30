@@ -43,171 +43,115 @@
  "params": [
   {
    "name": "Method",
-   "default": "bank",
-   "values": "Welch 或滤波器组 Filter bank (default) | Welch",
-   "group": "Main Tab"
+   "default": "bank"
   },
   {
    "name": "Number of taps per band",
-   "default": "12",
-   "values": "每个频带的滤波器抽头数 12 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "12"
   },
   {
    "name": "Spectrum type",
-   "default": "Power",
-   "values": "频谱类型 Power (default) | Power density",
-   "group": "Main Tab"
+   "default": "Power"
   },
   {
    "name": "Frequency resolution method",
-   "default": "Auto",
-   "values": "频率分辨率方法 Auto (default) | RBW | Number of frequency bands",
-   "group": "Main Tab"
+   "default": "Auto"
   },
   {
    "name": "RBW (Hz)",
-   "default": "5",
-   "values": "分辨率带宽 5 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "5"
   },
   {
    "name": "Window length source",
-   "default": "length",
-   "values": "窗口长度来源 Same as input frame length (default) | Specify on dialog",
-   "group": "Main Tab"
+   "default": "length"
   },
   {
    "name": "Window length",
-   "default": "1024",
-   "values": "窗口长度 1024 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1024"
   },
   {
    "name": "Number of bands source",
-   "default": "size",
-   "values": "频带数来源 Same as input frame size (default) | Specify on dialog",
-   "group": "Main Tab"
+   "default": "size"
   },
   {
    "name": "Number of bands",
-   "default": "1024",
-   "values": "频带数 1024 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "1024"
   },
   {
    "name": "FFT length source",
-   "default": "Auto",
-   "values": "FFT 长度值的来源 Auto (default) | Property",
-   "group": "Main Tab"
+   "default": "Auto"
   },
   {
    "name": "FFT length",
-   "default": "1024",
-   "values": "FFT 长度 1024 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1024"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on",
-   "values": "从输入继承采样率 on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100",
-   "values": "输入的采样率 44100 (default) | scalar",
-   "group": "Main Tab"
+   "default": "44100"
   },
   {
    "name": "Window function",
-   "default": "Hann",
-   "values": "窗函数 Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular",
-   "group": "Main Tab"
+   "default": "Hann"
   },
   {
    "name": "Sidelobe attenuation of window (dB)",
-   "default": "60",
-   "values": "窗的旁瓣衰减 60 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "60"
   },
   {
    "name": "Averaging method",
-   "default": "Exponential",
-   "values": "平均方法 Exponential (default) | Running",
-   "group": "Main Tab"
+   "default": "Exponential"
   },
   {
    "name": "Number of spectral averages",
-   "default": "1",
-   "values": "频谱平均次数 1 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Specify forgetting factor from input port",
-   "default": "off",
-   "values": "从输入端口指定遗忘因子 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.9",
-   "values": "遗忘因子 0.9 (default) | scalar in the range ( 0,1 ]",
-   "group": "Main Tab"
+   "default": "0.9"
   },
   {
    "name": "Window overlap (%)",
-   "default": "0",
-   "values": "窗口之间的重叠百分比 0 (default)",
-   "group": "Advanced Tab"
+   "default": "0"
   },
   {
    "name": "Reference load (ohms)",
-   "default": "1",
-   "values": "参考负载 1 (default) | positive scalar",
-   "group": "Advanced Tab"
+   "default": "1"
   },
   {
    "name": "Frequency range",
-   "default": "Centered",
-   "values": "频谱估计器的频率范围 Centered (default) | One-sided | Two-sided",
-   "group": "Advanced Tab"
+   "default": "Centered"
   },
   {
    "name": "Power units",
-   "default": "dBm",
-   "values": "功率单位 dBm (default) | Watts | dBW",
-   "group": "Advanced Tab"
+   "default": "dBm"
   },
   {
    "name": "Output max-hold spectrum",
-   "default": "off",
-   "values": "输出最大保持频谱 off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Output min-hold spectrum",
-   "default": "off",
-   "values": "输出最小保持频谱 off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Output frequency vector",
-   "default": "off",
-   "values": "输出频率向量 off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Output effective RBW",
-   "default": "off",
-   "values": "输出有效 RBW off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": "Advanced Tab"
+   "default": "execution"
   }
  ]
 }

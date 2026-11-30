@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "RTS",
-   "default": "on",
-   "values": "启用对串行设备 RTS 线路的控制 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "DTR",
-   "default": "on",
-   "values": "启用对串行设备 DTR 线路的控制 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Serial port",
-   "default": "1",
-   "values": "正在访问的端口 Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8",
-   "group": ""
+   "default": "1"
   }
  ]
 }

@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "客户端端口名称",
-   "default": "FunctionInhibition",
-   "values": "AUTOSAR 组件用于调用 FiM 服务接口 FunctionInhibition 的客户端端口的名称 FunctionInhibition (默认) | 字符向量",
-   "group": ""
+   "default": "FunctionInhibition"
   },
   {
    "name": "操作",
-   "default": "GetFunctionPermission",
-   "values": "指定在 FiM 服务接口 FunctionInhibition 中定义的操作 GetFunctionPermission (默认)",
-   "group": ""
+   "default": "GetFunctionPermission"
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "模块采样时间 -1 (默认) | 标量",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

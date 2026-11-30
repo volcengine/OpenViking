@@ -71,81 +71,55 @@
  "params": [
   {
    "name": "Mounting location (m)",
-   "default": "0]",
-   "values": "Location of sensor on platform (m) [0 0 0] (default) | three-element real-valued vector of form [ x y z ]",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Roll (X-axis) accuracy (deg)",
-   "default": "0.2",
-   "values": "Accuracy of roll measurement (deg) 0.2 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Pitch (Y-axis) accuracy (deg)",
-   "default": "0.2",
-   "values": "Accuracy of pitch measurement (deg) 0.2 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Yaw (Z-axis) accuracy (deg)",
-   "default": "1",
-   "values": "Accuracy of yaw measurement (deg) 1 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Position accuracy (m)",
-   "default": "1",
-   "values": "Accuracy of position measurement (m) 1 (default) | nonnegative real scalar | 1-by-3 vector of nonnegative values",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Velocity accuracy (m/s)",
-   "default": "0.05",
-   "values": "Accuracy of velocity measurement (m/s) 0.05 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0.05"
   },
   {
    "name": "Use acceleration and angular velocity",
-   "default": "off",
-   "values": "Use acceleration and angular velocity off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Acceleration accuracy (m/s 2 )",
-   "default": "0",
-   "values": "Accuracy of acceleration measurement (m/s 2 ) 0 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Angular velocity accuracy (deg/s)",
-   "default": "0",
-   "values": "Accuracy of angular velocity measurement (deg/s) 0 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable HasGNSSFix port",
-   "default": "off",
-   "values": "Enable HasGNSSFix input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Position error factor",
-   "default": "0]",
-   "values": "Position error factor (m) [0 0 0] (default) | nonnegative scalar | 1-by-3 real-valued vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Seed",
-   "default": "67",
-   "values": "Initial seed for randomization 67 (default) | nonnegative integer",
-   "group": ""
+   "default": "67"
   },
   {
    "name": "Simulate using",
-   "default": "Generation",
-   "values": "Type of simulation to run Code Generation (default) | Interpreted Execution",
-   "group": ""
+   "default": "Generation"
   }
  ]
 }

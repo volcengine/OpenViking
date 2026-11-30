@@ -38,27 +38,19 @@
  "params": [
   {
    "name": "Reuse output ports for vertically aligned regions",
-   "default": "off",
-   "values": "Option to return one pixel stream for each column of regions off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Regions source",
-   "default": "Property",
-   "values": "Location of output region definitions Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Regions",
-   "default": "",
-   "values": "Rectangular ROIs to select from input frame R -by-4 matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of regions",
-   "default": "",
-   "values": "Number of region input ports integer in the range [1, 16]",
-   "group": ""
+   "default": ""
   }
  ]
 }

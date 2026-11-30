@@ -19,33 +19,23 @@
  "params": [
   {
    "name": "File name",
-   "default": "untitled.mat",
-   "values": "Path or file name untitled.mat (default) | MAT file path or name",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "Variable name",
-   "default": "ans",
-   "values": "Matrix name ans (default) | character vector",
-   "group": ""
+   "default": "ans"
   },
   {
    "name": "Save format",
-   "default": "Timeseries",
-   "values": "Data format Timeseries (default) | Array",
-   "group": ""
+   "default": "Timeseries"
   },
   {
    "name": "Decimation",
-   "default": "1",
-   "values": "Decimation factor that determines when data writes 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample period and offset -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

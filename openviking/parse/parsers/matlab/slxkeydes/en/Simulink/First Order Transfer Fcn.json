@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Pole (in Z plane)",
-   "default": "0.95",
-   "values": "Pole 0.95 (default) | scalar",
-   "group": ""
+   "default": "0.95"
   },
   {
    "name": "Initial condition for previous output",
-   "default": "0.0",
-   "values": "Initial condition for previous output 0.0 (default) | scalar",
-   "group": ""
+   "default": "0.0"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

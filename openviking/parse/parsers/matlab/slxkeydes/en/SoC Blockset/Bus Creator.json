@@ -93,15 +93,11 @@
  "params": [
   {
    "name": "Control protocol",
-   "default": "stream",
-   "values": "Protocol interface selection Data stream (default) | Pixel stream | Random access read | Random access write",
-   "group": ""
+   "default": "stream"
   },
   {
    "name": "Control type",
-   "default": "Valid",
-   "values": "Control type selection Valid (default) | Ready | Ready with frame sync",
-   "group": ""
+   "default": "Valid"
   }
  ]
 }

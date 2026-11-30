@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Decibels",
-   "values": "损耗计算模式 Decibels (default) | Distance and Frequency",
-   "group": ""
+   "default": "Decibels"
   },
   {
    "name": "Loss (dB)",
-   "default": "10",
-   "values": "功率损耗 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Distance (km)",
-   "default": "0.100",
-   "values": "发射机与接收机之间的距离 0.100 (default) | scalar",
-   "group": ""
+   "default": "0.100"
   },
   {
    "name": "Carrier frequency (MHz)",
-   "default": "1920",
-   "values": "载波频率 1920 (default) | scalar",
-   "group": ""
+   "default": "1920"
   }
  ]
 }

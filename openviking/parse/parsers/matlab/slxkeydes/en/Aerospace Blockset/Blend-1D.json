@@ -28,45 +28,31 @@
  "params": [
   {
    "name": "A-matrix(v)",
-   "default": "A1",
-   "values": "A -matrix of the state-space implementation A1 (default) | array",
-   "group": ""
+   "default": "A1"
   },
   {
    "name": "B-matrix(v)",
-   "default": "B1",
-   "values": "B -matrix of the state-space implementation B1 (default) | array",
-   "group": ""
+   "default": "B1"
   },
   {
    "name": "C-matrix(v)",
-   "default": "C1",
-   "values": "C -matrix of the state-space implementation C1 (default) | array",
-   "group": ""
+   "default": "C1"
   },
   {
    "name": "D-matrix(v)",
-   "default": "D1",
-   "values": "D -matrix of the state-space implementation D1 (default) | array",
-   "group": ""
+   "default": "D1"
   },
   {
    "name": "Scheduling variable breakpoints",
-   "default": "2]",
-   "values": "Breakpoints for scheduling variable [1 1.5 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0",
-   "values": "Initial states 0 (default) | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Poles of A(v)-H(v)*C(v) = [w1... wn])",
-   "default": "-2]",
-   "values": "Poles of observer [-5 -2] (default) | vector",
-   "group": ""
+   "default": "-2]"
   }
  ]
 }

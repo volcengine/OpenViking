@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Method",
-   "default": "Constant",
-   "values": "填充方法 Constant (default) | Replicate | Symmetric | Circular",
-   "group": ""
+   "default": "Constant"
   },
   {
    "name": "Pad value source",
-   "default": "dialog",
-   "values": "常量填充值来源 Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Pad value",
-   "default": "0",
-   "values": "填充值 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Specify",
-   "default": "size",
-   "values": "填充大小指定格式 Pad size (default) | Output size",
-   "group": ""
+   "default": "size"
   },
   {
    "name": "Add columns to",
-   "default": "Left",
-   "values": "列填充位置 Left (default) | Right | Both left and right | No padding",
-   "group": ""
+   "default": "Left"
   },
   {
    "name": "Output column mode",
-   "default": "User-specified",
-   "values": "输出列大小调整方法 User-specified (default) | Next power of two",
-   "group": ""
+   "default": "User-specified"
   },
   {
    "name": "Number of output columns",
-   "default": "10",
-   "values": "输出图像中的列数 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Number of added columns",
-   "default": "2",
-   "values": "添加到输入图像的列数 2 (default) | positive integer | two-element vector of positive integers",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Add rows to",
-   "default": "Top",
-   "values": "行填充位置 Top (default) | Bottom | Both top and bottom | No padding",
-   "group": ""
+   "default": "Top"
   },
   {
    "name": "Output row mode",
-   "default": "User-specified",
-   "values": "输出行大小调整方法 User-specified (default) | Next power of two",
-   "group": ""
+   "default": "User-specified"
   },
   {
    "name": "Number of output rows",
-   "default": "12",
-   "values": "输出图像中的行数 12 (default) | positive integer",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Number of added rows",
-   "default": "3]",
-   "values": "添加到输入图像的行数 [2 3] (default) | positive integer | two-element vector of positive integers",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Action when truncation occurs",
-   "default": "None",
-   "values": "输入信号被截断时的操作 None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

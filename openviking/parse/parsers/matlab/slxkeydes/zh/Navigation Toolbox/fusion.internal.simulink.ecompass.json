@@ -29,21 +29,15 @@
  "params": [
   {
    "name": "Reference frame",
-   "default": "NED",
-   "values": "导航参考坐标系 NED (default) | ENU",
-   "group": ""
+   "default": "NED"
   },
   {
    "name": "Orientation format",
-   "default": "quaternion",
-   "values": "用于描述方向的格式 quaternion (default) | Rotation matrix",
-   "group": ""
+   "default": "quaternion"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

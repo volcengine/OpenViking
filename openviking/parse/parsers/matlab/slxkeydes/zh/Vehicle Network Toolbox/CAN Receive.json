@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "设备",
-   "default": "",
-   "values": "CAN 设备和通道 列表选项",
-   "group": ""
+   "default": ""
   },
   {
    "name": "标准 ID 过滤器",
-   "default": "all",
-   "values": "基于标准 ID 限制或允许报文 Allow all (默认) | Allow only | Block all",
-   "group": ""
+   "default": "all"
   },
   {
    "name": "扩展 ID 过滤器",
-   "default": "all",
-   "values": "基于扩展 ID 限制或允许报文 Allow all (默认) | Allow only | Block all",
-   "group": ""
+   "default": "all"
   },
   {
    "name": "采样时间",
-   "default": "0.01",
-   "values": "模块执行速率 0.01 (默认)",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "每个时间步收到的报文数",
-   "default": "all",
-   "values": "接收一条或所有报文 all (默认) | 1",
-   "group": ""
+   "default": "all"
   },
   {
    "name": "作为总线输出",
-   "default": "off",
-   "values": "输出 Simulink 总线信号 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -48,45 +48,31 @@
  "params": [
   {
    "name": "Maximum number of estimates",
-   "default": "1",
-   "values": "Maximum number of estimates to report 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable cluster ID input",
-   "default": "off",
-   "values": "Enable cluster ID input off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output variance for parameter estimates",
-   "default": "off",
-   "values": "Enable output variance port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of pulses in Doppler processed waveform",
-   "default": "2",
-   "values": "Number of pulses 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Source of noise power",
-   "default": "Property",
-   "values": "Source of noise power values Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Noise power",
-   "default": "1.0",
-   "values": "Noise power values 1.0 (default) | positive scalar",
-   "group": ""
+   "default": "1.0"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

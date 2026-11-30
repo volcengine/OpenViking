@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "ft/s",
-   "values": "Input units ft/s (default) | m/s | km/s | in/s | km/h | mph | kts | ft/min",
-   "group": ""
+   "default": "ft/s"
   },
   {
    "name": "Final unit",
-   "default": "m/s",
-   "values": "Output units m/s (default) | ft/s | km/s | in/s | km/h | mph | kts | ft/min",
-   "group": ""
+   "default": "m/s"
   }
  ]
 }

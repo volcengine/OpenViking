@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "FIS tree name",
-   "default": "",
-   "values": "FIS tree to evaluate fistree object | MAT file name in quotes",
-   "group": "General"
+   "default": ""
   },
   {
    "name": "Number of samples for output discretization",
-   "default": "101",
-   "values": "Number of points in output fuzzy sets 101 (default) | integer greater than 1",
-   "group": "General"
+   "default": "101"
   },
   {
    "name": "Data type",
-   "default": "double",
-   "values": "Signal data type double (default) | single | fixed-point | expression",
-   "group": "General"
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Simulation mode Interpreted execution (default) | Code generation",
-   "group": "General"
+   "default": "execution"
   },
   {
    "name": "Out of range input value",
-   "default": "warning",
-   "values": "Diagnostic message behavior when an input is out of range warning (default) | error | none",
-   "group": "Diagnostics"
+   "default": "warning"
   },
   {
    "name": "No rule fired",
-   "default": "warning",
-   "values": "Diagnostic message behavior when no rules fire warning (default) | error | none",
-   "group": "Diagnostics"
+   "default": "warning"
   },
   {
    "name": "Empty output fuzzy set",
-   "default": "warning",
-   "values": "Diagnostic message behavior when an output fuzzy set is empty warning (default) | error | none",
-   "group": "Diagnostics"
+   "default": "warning"
   }
  ]
 }

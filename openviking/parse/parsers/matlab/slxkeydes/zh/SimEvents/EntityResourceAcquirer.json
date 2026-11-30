@@ -43,39 +43,27 @@
  "params": [
   {
    "name": "Maximum number of waiting entities",
-   "default": "1",
-   "values": "可等待资源的最大实体数 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Event actions",
-   "default": "Entry",
-   "values": "指定实体在特定事件发生时的行为 Entry (default) | Exit | Blocked",
-   "group": ""
+   "default": "Entry"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off",
-   "values": "输出已离开该模块的实体数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off",
-   "values": "输出模块中存在的、尚未离开的实体数量 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Average wait, w",
-   "default": "off",
-   "values": "输出平均等待时间 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off",
-   "values": "从该模块中提取的实体数 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

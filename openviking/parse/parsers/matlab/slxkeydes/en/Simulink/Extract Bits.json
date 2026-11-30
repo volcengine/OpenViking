@@ -24,27 +24,19 @@
  "params": [
   {
    "name": "Bits to extract",
-   "default": "half",
-   "values": "Method for extracting bits Upper half (default) | Lower half | Range starting with most significant bit | Range ending with least significant big | Range of bits",
-   "group": ""
+   "default": "half"
   },
   {
    "name": "Number of bits",
-   "default": "8",
-   "values": "Number of bits to output 8 (default) | scalar positive integer",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Bit indices",
-   "default": "7]",
-   "values": "Contiguous range of bits to output [0 7] (default) | two-element vector | scalar positive integer",
-   "group": ""
+   "default": "7]"
   },
   {
    "name": "Output scaling mode",
-   "default": "scaling",
-   "values": "Output scaling mode Preserve fixed-point scaling (default) | Treat bit field as an integer",
-   "group": ""
+   "default": "scaling"
   }
  ]
 }

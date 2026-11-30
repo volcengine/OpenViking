@@ -25,315 +25,211 @@
  "params": [
   {
    "name": "Open at simulation start",
-   "default": "",
-   "values": "Specify when scope opens off (default for Scope) | on (default for Time Scope)",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Display the full path",
-   "default": "off",
-   "values": "Display block path on scope title bar off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Number of input ports",
-   "default": "1",
-   "values": "Number of input ports on scope 1 (default) | positive integer in the range [1 96]",
-   "group": "Scope Tab"
+   "default": "1"
   },
   {
    "name": "Display grid",
-   "default": "1]",
-   "values": "Dimensions of display grid [1, 1] (default) | two-element numeric vector",
-   "group": "Scope Tab"
+   "default": "1]"
   },
   {
    "name": "Input processing",
-   "default": "",
-   "values": "Sample- or frame-based processing Elements as channels (sample based) (default for Scope) | Columns as channels (frame based) (default for Time Scope)",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Maximize axes",
-   "default": "",
-   "values": "Maximize size of plots Off (default for Scope) | Auto (default for Time Scope) | On",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "inherited)",
-   "values": "Simulation interval between scope updates -1 (for inherited) (default) | positive real number",
-   "group": "Scope Tab"
+   "default": "inherited)"
   },
   {
    "name": "Time span",
-   "default": "Auto",
-   "values": "Length of x -axis to display Auto (default) | One frame period |",
-   "group": "Scope Tab"
+   "default": "Auto"
   },
   {
    "name": "Overrun action",
-   "default": "Wrap",
-   "values": "Display data beyond visible x -axis Wrap (default) | Scroll",
-   "group": "Scope Tab"
+   "default": "Wrap"
   },
   {
    "name": "Time units",
-   "default": "",
-   "values": "x -axis units None (default for Scope) | Metric (based on Time Span) (default for Time Scope) | Seconds",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Time display offset",
-   "default": "0",
-   "values": "x -axis offset 0 (default) | scalar | vector",
-   "group": "Scope Tab"
+   "default": "0"
   },
   {
    "name": "T-axis and ticks labels",
-   "default": "",
-   "values": "Display of x -axis (time) and tick labels Bottom displays only (default for Scope) | All (default for Time Scope) | None",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Time offset view",
-   "default": "on",
-   "values": "Show time offset on status bar on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Show time-axis label",
-   "default": "",
-   "values": "Display or hide x -axis labels off (default for Scope) | on (default for Time Scope)",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Scale Y-axis limits",
-   "default": "Manual",
-   "values": "y -axis scaling mode Manual (default) | Auto | After N Updates",
-   "group": "Scope Tab"
+   "default": "Manual"
   },
   {
    "name": "Y-axis limits do not shrink",
-   "default": "on",
-   "values": "Allow y -axis range limits to increase on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Number of updates",
-   "default": "10",
-   "values": "Number of updates before scaling 10 (default) | integer",
-   "group": "Scope Tab"
+   "default": "10"
   },
   {
    "name": "Scale Y-axis limits at stop",
-   "default": "on",
-   "values": "Scale y -axis limits when simulation stops on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Y-axis data range (%)",
-   "default": "80",
-   "values": "Percent of y -axis to use for plotting 80 (default) | integer between [1,100]",
-   "group": "Scope Tab"
+   "default": "80"
   },
   {
    "name": "Y-axis align",
-   "default": "Center",
-   "values": "Alignment along y -axis Center (default) | Top | Bottom",
-   "group": "Scope Tab"
+   "default": "Center"
   },
   {
    "name": "Scale X-axis limits",
-   "default": "off",
-   "values": "Scale x -axis range limits off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "X-axis data range (%)",
-   "default": "100",
-   "values": "Percent of x -axis to use for plotting 100 (default) | integer in the range [1,100]",
-   "group": "Scope Tab"
+   "default": "100"
   },
   {
    "name": "X-axis align",
-   "default": "Center",
-   "values": "Alignment along x -axis Center (default) | Left | Right",
-   "group": "Scope Tab"
+   "default": "Center"
   },
   {
    "name": "Limit data points to last",
-   "default": "off",
-   "values": "Limit buffered data points or frames off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Max points",
-   "default": "",
-   "values": "Maximum number of data points to save 5000 | positive integer",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Decimation",
-   "default": "off",
-   "values": "Reduce amount of scope data to display and save off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Decimation value",
-   "default": "2",
-   "values": "Decimation value 2 (default) | positive integer",
-   "group": "Scope Tab"
+   "default": "2"
   },
   {
    "name": "Log data to workspace",
-   "default": "off",
-   "values": "Save data to MATLAB workspace off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Variable name",
-   "default": "ScopeData",
-   "values": "Name of saved data variable ScopeData (default) | character vector | string scalar",
-   "group": "Scope Tab"
+   "default": "ScopeData"
   },
   {
    "name": "Save format",
-   "default": "Dataset",
-   "values": "MATLAB variable format Dataset (default) | Structure With Time | Structure | Array",
-   "group": "Scope Tab"
+   "default": "Dataset"
   },
   {
    "name": "Plot type",
-   "default": "",
-   "values": "Type of plot Auto (default for Scope) | Line (default for Time Scope) | Stairs | Stem",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Axes background",
-   "default": "black",
-   "values": "Background color for individual displays black (default) | color",
-   "group": "Scope Tab"
+   "default": "black"
   },
   {
    "name": "Axes and grid",
-   "default": "gray",
-   "values": "Axes, grid, and label color for individual displays gray (default) | color",
-   "group": "Scope Tab"
+   "default": "gray"
   },
   {
    "name": "Scope background",
-   "default": "black",
-   "values": "Background color for scope window black (default) | color",
-   "group": "Scope Tab"
+   "default": "black"
   },
   {
    "name": "Preserve colors for copy",
-   "default": "off",
-   "values": "Preserve colors when copying scope off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Active Display",
-   "default": "1",
-   "values": "Active display 1 (default) | positive integer",
-   "group": "Scope Tab"
+   "default": "1"
   },
   {
    "name": "Line",
-   "default": "1",
-   "values": "Line to change Channel 1 (default) | channel name",
-   "group": "Scope Tab"
+   "default": "1"
   },
   {
    "name": "Style",
-   "default": "-",
-   "values": "Line style - (default) |: | -. | -- | None",
-   "group": "Scope Tab"
+   "default": "-"
   },
   {
    "name": "Width",
-   "default": "1.5",
-   "values": "Line width 1.5 (default) | 0.5 | 1 | 2 | 3 | 4 | 6 |...",
-   "group": "Scope Tab"
+   "default": "1.5"
   },
   {
    "name": "Marker",
-   "default": "none",
-   "values": "Data point marker style none (default) | o | + | x |...",
-   "group": "Scope Tab"
+   "default": "none"
   },
   {
    "name": "Color",
-   "default": "yellow",
-   "values": "Line color yellow (default) | color picker",
-   "group": "Scope Tab"
+   "default": "yellow"
   },
   {
    "name": "Line visible",
-   "default": "on",
-   "values": "Line visibility on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Y-axis label",
-   "default": "",
-   "values": "Y-axis label none (default for Scope) | Amplitude (default for Time Scope) | character vector | string scalar",
-   "group": "Scope Tab"
+   "default": ""
   },
   {
    "name": "Y-axis limits",
-   "default": "]",
-   "values": "Y-axis limits [ -10 10 ] (default) | two-element numeric vector",
-   "group": "Scope Tab"
+   "default": "]"
   },
   {
    "name": "Title",
-   "default": "%<SignalLabel>",
-   "values": "Display name %<SignalLabel> (default) | character vector | string scalar",
-   "group": "Scope Tab"
+   "default": "%<SignalLabel>"
   },
   {
    "name": "Show legend",
-   "default": "off",
-   "values": "Display signal legend off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Show grid",
-   "default": "on",
-   "values": "Show internal grid lines on (default) | off",
-   "group": "Scope Tab"
+   "default": "on"
   },
   {
    "name": "Plot as magnitude-phase",
-   "default": "off",
-   "values": "Split display into magnitude and phase plots off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   },
   {
    "name": "Display Grid",
-   "default": "display",
-   "values": "Display layout 1-by-1 display (default) | an arrangement of m -by- n axes",
-   "group": "Scope Tab"
+   "default": "display"
   },
   {
    "name": "Dock",
-   "default": "Scope",
-   "values": "Dock the scope into scope container Dock Scope (default) | Dock All Scopes",
-   "group": "Scope Tab"
+   "default": "Scope"
   },
   {
    "name": "Undock",
-   "default": "Undock",
-   "values": "Undock the scope from the scope container Undock (default) | Undock All",
-   "group": "Scope Tab"
+   "default": "Undock"
   },
   {
    "name": "Dock New Scopes on Open",
-   "default": "off",
-   "values": "Add new scopes to the container on open off (default) | on",
-   "group": "Scope Tab"
+   "default": "off"
   }
  ]
 }

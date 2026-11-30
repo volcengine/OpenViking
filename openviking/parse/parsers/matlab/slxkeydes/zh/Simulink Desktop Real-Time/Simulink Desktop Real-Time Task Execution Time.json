@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Measure task execution times",
-   "default": "‘off’",
-   "values": "显示各任务的执行时间 ‘off’ (default) | ‘on’",
-   "group": ""
+   "default": "‘off’"
   }
  ]
 }

@@ -18,45 +18,31 @@
  "params": [
   {
    "name": "MIDI device",
-   "default": "Default",
-   "values": "模块监听的 MIDI 控制面板 Default (default) | Specify other",
-   "group": ""
+   "default": "Default"
   },
   {
    "name": "MIDI device name",
-   "default": "",
-   "values": "模块监听的 MIDI 控制面板的设备名称 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "MIDI controls",
-   "default": "control",
-   "values": "指定模块是响应 MIDI 控制面板上的所有控制器还是特定控制器 Respond to any control (default) | Respond to specified controls",
-   "group": ""
+   "default": "control"
   },
   {
    "name": "MIDI control numbers",
-   "default": "0",
-   "values": "与模块所响应的 MIDI 控制面板控制器关联的控件编号 0 (default) | integer | array of integers",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial values",
-   "default": "0",
-   "values": "与模块所响应的 MIDI 控制面板控制器关联的控件编号 0 (default) | scalar | array",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Send initial values to device at start",
-   "default": "off",
-   "values": "使用初始值指定的值同步 MIDI 控制面板 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output Mode",
-   "default": "(0-1)",
-   "values": "MIDI 控制值的输出模式 Normalized (0-1) (default) | RAW MIDI (0-127)",
-   "group": ""
+   "default": "(0-1)"
   }
  ]
 }

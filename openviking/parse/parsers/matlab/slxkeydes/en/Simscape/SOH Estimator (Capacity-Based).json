@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Cell capacity when battery is new, AH_new, (A*Hr)",
-   "default": "27",
-   "values": "Cell capacity when battery is new 27 (default) | nonnegative scalar",
-   "group": ""
+   "default": "27"
   },
   {
    "name": "Cell capacity at end of life, AH_eol, (A*Hr)",
-   "default": "21.6",
-   "values": "Cell capacity at end of life 21.6 (default) | nonnegative scalar",
-   "group": ""
+   "default": "21.6"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto",
-   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |",
-   "group": ""
+   "default": "auto"
   }
  ]
 }

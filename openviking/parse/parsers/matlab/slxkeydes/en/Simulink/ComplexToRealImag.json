@@ -24,15 +24,11 @@
  "params": [
   {
    "name": "Output",
-   "default": "imag",
-   "values": "Real and/or imaginary output specification Real and imag (default) | Real | Imag",
-   "group": ""
+   "default": "imag"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

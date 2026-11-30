@@ -43,171 +43,115 @@
  "params": [
   {
    "name": "Method",
-   "default": "bank",
-   "values": "Welch or filter bank Filter bank (default) | Welch",
-   "group": "Main Tab"
+   "default": "bank"
   },
   {
    "name": "Number of taps per band",
-   "default": "12",
-   "values": "Number of filter taps per frequency band 12 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "12"
   },
   {
    "name": "Spectrum type",
-   "default": "Power",
-   "values": "Type of spectrum Power (default) | Power density",
-   "group": "Main Tab"
+   "default": "Power"
   },
   {
    "name": "Frequency resolution method",
-   "default": "Auto",
-   "values": "Frequency resolution method Auto (default) | RBW | Number of frequency bands",
-   "group": "Main Tab"
+   "default": "Auto"
   },
   {
    "name": "RBW (Hz)",
-   "default": "5",
-   "values": "Resolution bandwidth 5 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "5"
   },
   {
    "name": "Window length source",
-   "default": "length",
-   "values": "Source of window length Same as input frame length (default) | Specify on dialog",
-   "group": "Main Tab"
+   "default": "length"
   },
   {
    "name": "Window length",
-   "default": "1024",
-   "values": "Window length 1024 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1024"
   },
   {
    "name": "Number of bands source",
-   "default": "size",
-   "values": "Source of number of frequency bands Same as input frame size (default) | Specify on dialog",
-   "group": "Main Tab"
+   "default": "size"
   },
   {
    "name": "Number of bands",
-   "default": "1024",
-   "values": "Number of frequency bands 1024 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "1024"
   },
   {
    "name": "FFT length source",
-   "default": "Auto",
-   "values": "Source of FFT length value Auto (default) | Property",
-   "group": "Main Tab"
+   "default": "Auto"
   },
   {
    "name": "FFT length",
-   "default": "1024",
-   "values": "FFT length 1024 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1024"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on",
-   "values": "Inherit sample rate from input on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate of input 44100 (default) | scalar",
-   "group": "Main Tab"
+   "default": "44100"
   },
   {
    "name": "Window function",
-   "default": "Hann",
-   "values": "Window function Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular",
-   "group": "Main Tab"
+   "default": "Hann"
   },
   {
    "name": "Sidelobe attenuation of window (dB)",
-   "default": "60",
-   "values": "Sidelobe attenuation of window 60 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "60"
   },
   {
    "name": "Averaging method",
-   "default": "Exponential",
-   "values": "Averaging method Exponential (default) | Running",
-   "group": "Main Tab"
+   "default": "Exponential"
   },
   {
    "name": "Number of spectral averages",
-   "default": "1",
-   "values": "Number of spectral averages 1 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Specify forgetting factor from input port",
-   "default": "off",
-   "values": "Specify forgetting factor from input port off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.9",
-   "values": "Forgetting factor 0.9 (default) | scalar in the range ( 0,1 ]",
-   "group": "Main Tab"
+   "default": "0.9"
   },
   {
    "name": "Window overlap (%)",
-   "default": "0",
-   "values": "Percentage of overlap between windows 0 (default)",
-   "group": "Advanced Tab"
+   "default": "0"
   },
   {
    "name": "Reference load (ohms)",
-   "default": "1",
-   "values": "Reference load 1 (default) | positive scalar",
-   "group": "Advanced Tab"
+   "default": "1"
   },
   {
    "name": "Frequency range",
-   "default": "Centered",
-   "values": "Frequency range of spectrum estimator Centered (default) | One-sided | Two-sided",
-   "group": "Advanced Tab"
+   "default": "Centered"
   },
   {
    "name": "Power units",
-   "default": "dBm",
-   "values": "Power units dBm (default) | Watts | dBW",
-   "group": "Advanced Tab"
+   "default": "dBm"
   },
   {
    "name": "Output max-hold spectrum",
-   "default": "off",
-   "values": "Output max-hold spectrum off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Output min-hold spectrum",
-   "default": "off",
-   "values": "Output min-hold spectrum off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Output frequency vector",
-   "default": "off",
-   "values": "Output frequency vector off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Output effective RBW",
-   "default": "off",
-   "values": "Output effective RBW off (default) | on",
-   "group": "Advanced Tab"
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": "Advanced Tab"
+   "default": "execution"
   }
  ]
 }

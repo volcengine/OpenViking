@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "Estimate motion between",
-   "default": "back",
-   "values": "Estimate motion between images or frames Current frame and N-th frame back (default) | Two images",
-   "group": ""
+   "default": "back"
   },
   {
    "name": "N",
-   "default": "1",
-   "values": "Number of frames 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Search method",
-   "default": "Exhaustive",
-   "values": "Block match search method Exhaustive (default) | Three-step",
-   "group": ""
+   "default": "Exhaustive"
   },
   {
    "name": "Block matching criteria",
-   "default": "(MSE)",
-   "values": "Block matching criteria Mean square error (MSE) (default) | Mean absolute difference (MAD)",
-   "group": ""
+   "default": "(MSE)"
   },
   {
    "name": "Block size [height width]",
-   "default": "17]",
-   "values": "Block size [17 17] (default) | two-element vector",
-   "group": ""
+   "default": "17]"
   },
   {
    "name": "Overlap size [r c]",
-   "default": "0]",
-   "values": "Block overlap [0 0] (default) | two-element vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Maximum displacement [r c]",
-   "default": "7]",
-   "values": "Maximum displacement [7 7] (default) | two-element vector",
-   "group": ""
+   "default": "7]"
   },
   {
    "name": "Velocity output",
-   "default": "Magnitude-squared",
-   "values": "Velocity output Magnitude-squared (default) | Horizontal and vertical components in complex form",
-   "group": ""
+   "default": "Magnitude-squared"
   }
  ]
 }

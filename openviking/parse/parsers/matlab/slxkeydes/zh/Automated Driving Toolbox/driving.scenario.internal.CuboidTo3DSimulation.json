@@ -33,21 +33,15 @@
  "params": [
   {
    "name": "Specify Actor ID",
-   "default": "off",
-   "values": "启用长方体参与者的 ID 指定 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ActorID used for conversion",
-   "default": "1",
-   "values": "长方体参与者的 ActorID 值 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

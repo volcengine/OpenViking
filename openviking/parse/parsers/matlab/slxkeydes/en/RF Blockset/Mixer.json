@@ -12,99 +12,67 @@
  "params": [
   {
    "name": "Source of conversion gain",
-   "default": "gain",
-   "values": "Source parameter of conversion gain Available power gain (default) | Open circuit voltage gain | Polynomial coefficients",
-   "group": ""
+   "default": "gain"
   },
   {
    "name": "Available power gain",
-   "default": "dB",
-   "values": "Linear gain of mixer 0 dB (default) | scalar",
-   "group": ""
+   "default": "dB"
   },
   {
    "name": "Open circuit voltage gain",
-   "default": "dB",
-   "values": "Open circuit voltage gain 0 dB (default) | scalar",
-   "group": ""
+   "default": "dB"
   },
   {
    "name": "Polynomial coefficients",
-   "default": "1]",
-   "values": "Order of polynomial [0 1] (default) | vector",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50",
-   "values": "Input impedance of mixer 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50",
-   "values": "Output impedance of mixer 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "LO impedance (Ohm)",
-   "default": "inf",
-   "values": "Impedance at LO port of mixer inf (default) | scalar",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "dB",
-   "values": "Single-sideband IEEE noise figure of mixer 0 dB (default) | scalar",
-   "group": ""
+   "default": "dB"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Nonlinear polynomial type",
-   "default": "order",
-   "values": "Polynomial nonlinearity Even and odd order (default) | Odd order",
-   "group": ""
+   "default": "order"
   },
   {
    "name": "Intercept points convention",
-   "default": "Output",
-   "values": "Intercept points convention Output (default) | Input",
-   "group": ""
+   "default": "Output"
   },
   {
    "name": "IP2",
-   "default": "dBm",
-   "values": "Second-order intercept point inf dBm (default) | scalar",
-   "group": ""
+   "default": "dBm"
   },
   {
    "name": "IP3",
-   "default": "dBm",
-   "values": "Third-order intercept point inf dBm (default) | scalar",
-   "group": ""
+   "default": "dBm"
   },
   {
    "name": "1-dB gain compression power",
-   "default": "dBm",
-   "values": "1-dB gain compression power inf dBm (default) | scalar",
-   "group": ""
+   "default": "dBm"
   },
   {
    "name": "Output saturation power",
-   "default": "dBm",
-   "values": "Output saturation power inf dBm (default) | scalar",
-   "group": ""
+   "default": "dBm"
   },
   {
    "name": "Gain compression at saturation",
-   "default": "dBm",
-   "values": "Gain compression at saturation inf dBm (default) | scalar",
-   "group": ""
+   "default": "dBm"
   }
  ]
 }

@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Detector",
-   "default": "file",
-   "values": "Source for trained detector object Detector from MAT file (default) | Detector from MATLAB function",
-   "group": ""
+   "default": "file"
   },
   {
    "name": "File path",
-   "default": "untitled.mat",
-   "values": "MAT file containing detector object untitled.mat (default) | MAT file name",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "MATLAB function",
-   "default": "untitled",
-   "values": "MATLAB function name untitled (default) | MATLAB function name",
-   "group": ""
+   "default": "untitled"
   },
   {
    "name": "Region of interest",
-   "default": "",
-   "values": "Search region of interest vector of the form [ x y width height ]",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Detection threshold",
-   "default": "",
-   "values": "Detection threshold scalar in the range [0, 1]",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of Strongest Regions",
-   "default": "2000",
-   "values": "Maximum number of strongest region proposals 2000 (default) | positive integer",
-   "group": ""
+   "default": "2000"
   },
   {
    "name": "Maximum Region Size",
-   "default": "",
-   "values": "Maximum region size vector of the form [ height width ]",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Minimum Region Size",
-   "default": "",
-   "values": "Minimum region size vector of the form [ height width ]",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Maximum Number of Detections",
-   "default": "500",
-   "values": "Maximum number of detections 500 (default) | positive integer",
-   "group": ""
+   "default": "500"
   }
  ]
 }

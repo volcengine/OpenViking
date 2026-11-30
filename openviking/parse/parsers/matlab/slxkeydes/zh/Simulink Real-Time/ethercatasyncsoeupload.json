@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "IDN",
-   "default": "",
-   "values": "标识号 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Drive Number",
-   "default": "",
-   "values": "驱动器的索引号 integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "IDN 的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "此 IDN 的数据维度 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Network Device Index",
-   "default": "0",
-   "values": "EtherCAT 网络标识符 0 (default) | 0-11",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "SubDevice Name",
-   "default": "",
-   "values": "包含 IDN 的设备名称 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "模块的采样时间 -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Timeout",
-   "default": "",
-   "values": "等待从属设备响应的时间 numeric",
-   "group": ""
+   "default": ""
   }
  ]
 }

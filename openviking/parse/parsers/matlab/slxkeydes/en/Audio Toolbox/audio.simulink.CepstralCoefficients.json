@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Number of cepstral coefficients",
-   "default": "13",
-   "values": "Number of cepstral coefficients returned 13 (default) | positive integer greater than 1",
-   "group": ""
+   "default": "13"
   },
   {
    "name": "Rectification",
-   "default": "Logarithm",
-   "values": "Type of nonlinear rectification Logarithm (default) | Cubic root | None",
-   "group": ""
+   "default": "Logarithm"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

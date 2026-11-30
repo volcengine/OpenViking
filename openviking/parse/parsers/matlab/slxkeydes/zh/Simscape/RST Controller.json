@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Controller parameterization",
-   "default": "polynomials",
-   "values": "参数化方法 Controller polynomials (default) | Generate polynomials",
-   "group": ""
+   "default": "polynomials"
   },
   {
    "name": "R polynomial",
-   "default": "1",
-   "values": "R 多项式值 1 (default) | positive, scalar or vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "S polynomial",
-   "default": "1",
-   "values": "S 多项式值 1 (default) | positive, scalar or vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "T polynomial",
-   "default": "1",
-   "values": "T 多项式值 1 (default) | positive, scalar or vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Model discrete transfer function numerator",
-   "default": "1",
-   "values": "传递函数分子 1 (default) | scalar or vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Model discrete transfer function denominator",
-   "default": "0.5]",
-   "values": "传递函数分母 [1 0.5] (default) | vector",
-   "group": ""
+   "default": "0.5]"
   },
   {
    "name": "Control horizon (samples)",
-   "default": "5",
-   "values": "控制时域采样数 5 (default) | positive integer",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Control weighting factor",
-   "default": "0.5",
-   "values": "加权因子 0.5 (default) | positive number",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "System dead time (samples)",
-   "default": "2",
-   "values": "死区时间采样数 2 (default) | 0 or a positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "采样间隔 -1 (default) | default value or a positive number",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

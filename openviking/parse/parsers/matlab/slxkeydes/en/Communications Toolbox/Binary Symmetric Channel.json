@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Error probability",
-   "default": "0.05",
-   "values": "Probability of error occurrence 0.05 (default) | scalar",
-   "group": ""
+   "default": "0.05"
   },
   {
    "name": "Output error vector",
-   "default": "on",
-   "values": "Option to output error locations on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | single | boolean",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Initial seed",
-   "default": "71",
-   "values": "Initial seed 71 (default) | integer",
-   "group": ""
+   "default": "71"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

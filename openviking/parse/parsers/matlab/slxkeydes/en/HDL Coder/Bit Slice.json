@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "MSB Position",
-   "default": "7",
-   "values": "Most significant bit position 7 (default)",
-   "group": ""
+   "default": "7"
   },
   {
    "name": "LSB Position",
-   "default": "0",
-   "values": "Least significant bit position 0 (default)",
-   "group": ""
+   "default": "0"
   }
  ]
 }

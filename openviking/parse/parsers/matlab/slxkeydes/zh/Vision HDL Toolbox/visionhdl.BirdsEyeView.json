@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Homography matrix",
-   "default": "-0.000222053779501]",
-   "values": "从摄像头参数推导的变换函数 [0.000100990123328 0 0;0.000412396945637 0.001302203393162 1.293171994e-06;-0.103019798961327 -0.255811259450009 -0.000222053779501] (default) | 3-by-3 matrix",
-   "group": ""
+   "default": "-0.000222053779501]"
   },
   {
    "name": "Maximum buffer size, in pixels",
-   "default": "40000",
-   "values": "要缓冲的输入像素数 40000 (default) | integer",
-   "group": ""
+   "default": "40000"
   },
   {
    "name": "Number of input lines to buffer",
-   "default": "54",
-   "values": "要变换的行数 54 (default) | integer",
-   "group": ""
+   "default": "54"
   },
   {
    "name": "Output active pixels",
-   "default": "640",
-   "values": "输出帧的水平大小 640 (default) | integer",
-   "group": ""
+   "default": "640"
   },
   {
    "name": "Output active lines",
-   "default": "700",
-   "values": "输出帧的垂直大小 700 (default) | integer",
-   "group": ""
+   "default": "700"
   }
  ]
 }

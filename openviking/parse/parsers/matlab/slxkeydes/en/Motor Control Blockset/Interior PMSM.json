@@ -49,75 +49,51 @@
  "params": [
   {
    "name": "Mechanical input configuration",
-   "default": "Torque",
-   "values": "Select port configuration Torque (default) | Speed",
-   "group": ""
+   "default": "Torque"
   },
   {
    "name": "Simulation type",
-   "default": "Continuous",
-   "values": "Select simulation type Continuous (default) | Discrete",
-   "group": ""
+   "default": "Continuous"
   },
   {
    "name": "Sample Time (Ts)",
-   "default": "0.001",
-   "values": "Sample time for discrete integration 0.001 (default) | scalar",
-   "group": ""
+   "default": "0.001"
   },
   {
    "name": "Number of pole pairs (P)",
-   "default": "4",
-   "values": "Pole pairs 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Stator resistance per phase (Rs)",
-   "default": ".2",
-   "values": "Resistance .2 (default) | scalar",
-   "group": ""
+   "default": ".2"
   },
   {
    "name": "Stator d-axis and q-axis inductance (Ldq)",
-   "default": "4.148e-4]",
-   "values": "Inductance [3.752e-4 4.148e-4] (default) | vector",
-   "group": ""
+   "default": "4.148e-4]"
   },
   {
    "name": "Permanent flux linkage constant (lambda_pm)",
-   "default": "4.148e-4]",
-   "values": "Flux [3.752e-4 4.148e-4] (default) | vector",
-   "group": ""
+   "default": "4.148e-4]"
   },
   {
    "name": "Back-emf constant (Ke)",
-   "default": "159.9771",
-   "values": "Back electromotive force 159.9771 (default) | scalar",
-   "group": ""
+   "default": "159.9771"
   },
   {
    "name": "Physical inertia, viscous damping, static friction (mechanical)",
-   "default": "[0.002700,4.924e-4,0]",
-   "values": "Inertia, damping, friction [0.002700,4.924e-4,0] (default) | vector",
-   "group": ""
+   "default": "[0.002700,4.924e-4,0]"
   },
   {
    "name": "Initial d-axis and q-axis current (idq0)",
-   "default": "0]",
-   "values": "Current [0 0] (default) | vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Initial mechanical position (theta_init)",
-   "default": "0",
-   "values": "Angle 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial mechanical speed (omega_init)",
-   "default": "0",
-   "values": "Speed 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

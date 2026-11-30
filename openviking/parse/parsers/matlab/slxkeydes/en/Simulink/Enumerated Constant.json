@@ -19,27 +19,19 @@
  "params": [
   {
    "name": "Output data type",
-   "default": "SlDemoSign",
-   "values": "Output data type Enum: SlDemoSign (default) | Enum:<ClassName>",
-   "group": ""
+   "default": "SlDemoSign"
   },
   {
    "name": "Mode",
-   "default": "Enumerated",
-   "values": "Category of data to specify Enumerated (default)",
-   "group": ""
+   "default": "Enumerated"
   },
   {
    "name": "Value",
-   "default": "SlDemoSign.Positive",
-   "values": "Enumerated value SlDemoSign.Positive (default) | Enum:<ClassName.Value>",
-   "group": ""
+   "default": "SlDemoSign.Positive"
   },
   {
    "name": "Sample time",
-   "default": "inf",
-   "values": "Sample time inf (default) | scalar | vector",
-   "group": ""
+   "default": "inf"
   }
  ]
 }

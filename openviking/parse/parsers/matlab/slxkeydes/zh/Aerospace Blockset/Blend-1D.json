@@ -28,45 +28,31 @@
  "params": [
   {
    "name": "A-matrix(v)",
-   "default": "A1",
-   "values": "状态空间实现的 A 矩阵 A1 (default) | array",
-   "group": ""
+   "default": "A1"
   },
   {
    "name": "B-matrix(v)",
-   "default": "B1",
-   "values": "状态空间实现的 B 矩阵 B1 (default) | array",
-   "group": ""
+   "default": "B1"
   },
   {
    "name": "C-matrix(v)",
-   "default": "C1",
-   "values": "状态空间实现的 C 矩阵 C1 (default) | array",
-   "group": ""
+   "default": "C1"
   },
   {
    "name": "D-matrix(v)",
-   "default": "D1",
-   "values": "状态空间实现的 D 矩阵 D1 (default) | array",
-   "group": ""
+   "default": "D1"
   },
   {
    "name": "Scheduling variable breakpoints",
-   "default": "2]",
-   "values": "调度变量的断点 [1 1.5 2] (default) | vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0",
-   "values": "初始状态 0 (default) | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Poles of A(v)-H(v)*C(v) = [w1... wn])",
-   "default": "-2]",
-   "values": "观测器极点 [-5 -2] (default) | vector",
-   "group": ""
+   "default": "-2]"
   }
  ]
 }

@@ -29,27 +29,19 @@
  "params": [
   {
    "name": "输入数目",
-   "default": "2",
-   "values": "要合并的输入信号的数量 2 (默认) | integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "初始输出",
-   "default": "]",
-   "values": "初始输出值 [ ] (默认) | 标量 | 向量",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "允许端口宽度不等",
-   "default": "off",
-   "values": "允许输入具有不同维度 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "输入端口偏移量",
-   "default": "]",
-   "values": "输入信号的偏移量 [ ] (默认) | 向量",
-   "group": ""
+   "default": "]"
   }
  ]
 }

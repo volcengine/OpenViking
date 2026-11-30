@@ -18,33 +18,23 @@
  "params": [
   {
    "name": "最小",
-   "default": "0",
-   "values": "最小间隔 0 (默认) | 标量 | 向量 | 矩阵 | N 维数组",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "最大",
-   "default": "0",
-   "values": "最大间隔 0 (默认) | 标量 | 向量 | 矩阵 | N 维数组",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "种子",
-   "default": "0",
-   "values": "随机数种子 0 (默认) | 标量 | 向量 | 矩阵 | N 维数组",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "采样时间",
-   "default": "0.1",
-   "values": "采样时间 0.1 (默认) | 标量",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "将向量参数解释为一维向量",
-   "default": "on",
-   "values": "将向量视为一维 on (默认) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

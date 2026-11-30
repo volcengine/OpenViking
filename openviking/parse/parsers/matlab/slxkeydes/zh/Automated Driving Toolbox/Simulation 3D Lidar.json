@@ -46,105 +46,71 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1",
-   "values": "唯一传感器标识符 1 (default) | positive integer",
-   "group": "Mounting"
+   "default": "1"
   },
   {
    "name": "Parent name",
-   "default": "Origin",
-   "values": "父车辆名称 Scene Origin (default) | vehicle name",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Mounting location",
-   "default": "Origin",
-   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Specify offset",
-   "default": "off",
-   "values": "指定相对于安装位置的偏移 off (default) | on",
-   "group": "Mounting"
+   "default": "off"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "相对于安装位置的平移偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]",
-   "values": "相对于安装位置的旋转偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": "Mounting"
+   "default": "-1"
   },
   {
    "name": "Detection range (m)",
-   "default": "120",
-   "values": "激光雷达传感器测量的最大距离 120 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "120"
   },
   {
    "name": "Range resolution (m)",
-   "default": "0.002",
-   "values": "激光雷达传感器量程的分辨率 0.002 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "0.002"
   },
   {
    "name": "Vertical field of view (deg)",
-   "default": "40",
-   "values": "垂直视场 40 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "40"
   },
   {
    "name": "Vertical resolution (deg)",
-   "default": "1.25",
-   "values": "垂直角分辨率 1.25 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "1.25"
   },
   {
    "name": "Horizontal field of view (deg)",
-   "default": "360",
-   "values": "水平视场 360 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "360"
   },
   {
    "name": "Horizontal resolution (deg)",
-   "default": "0.16",
-   "values": "水平角（方位角）分辨率 0.16 (default) | positive scalar",
-   "group": "Parameters"
+   "default": "0.16"
   },
   {
    "name": "Distance outport",
-   "default": "off",
-   "values": "输出到被测对象点的距离 off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Reflectivity outport",
-   "default": "off",
-   "values": "输出表面材质的反射率 off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Output semantic segmentation",
-   "default": "off",
-   "values": "输出标签 ID 的语义分割图 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off",
-   "values": "输出传感器的位置和方向 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   }
  ]
 }

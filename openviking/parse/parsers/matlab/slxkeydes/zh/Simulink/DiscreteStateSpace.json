@@ -25,51 +25,35 @@
  "params": [
   {
    "name": "A",
-   "default": "1",
-   "values": "矩阵系数 A 1 (默认) | 标量 | 向量 | 矩阵",
-   "group": "常设"
+   "default": "1"
   },
   {
    "name": "B",
-   "default": "1",
-   "values": "矩阵系数 B 1 (默认) | 标量 | 向量 | 矩阵",
-   "group": "常设"
+   "default": "1"
   },
   {
    "name": "C",
-   "default": "1",
-   "values": "矩阵系数 C 1 (默认) | 标量 | 向量 | 矩阵",
-   "group": "常设"
+   "default": "1"
   },
   {
    "name": "D",
-   "default": "1",
-   "values": "矩阵系数 D 1 (默认) | 标量 | 向量 | 矩阵",
-   "group": "常设"
+   "default": "1"
   },
   {
    "name": "初始条件",
-   "default": "0",
-   "values": "初始状态向量 0 (默认) | 标量 | 向量",
-   "group": "常设"
+   "default": "0"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1",
-   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量",
-   "group": "常设"
+   "default": "-1"
   },
   {
    "name": "状态名称",
-   "default": "’’",
-   "values": "模块状态的唯一名称 ’’ (默认) | 字母数字字符串",
-   "group": "状态属性"
+   "default": "’’"
   },
   {
    "name": "状态名称必须解析为 Simulink 信号对象",
-   "default": "off",
-   "values": "要求将状态名称解析为信号对象 off (默认) | on",
-   "group": "状态属性"
+   "default": "off"
   }
  ]
 }

@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Fixed",
-   "values": "FFE 工作模式 Fixed (default) | Off",
-   "group": ""
+   "default": "Fixed"
   },
   {
    "name": "Tap Spacing",
-   "default": "T-spaced",
-   "values": "用于子符号均衡控制的分式抽头 T-spaced (default) | T/2-spaced | T/4-spaced",
-   "group": ""
+   "default": "T-spaced"
   },
   {
    "name": "Tap weights",
-   "default": "[0,1,0,0,0]",
-   "values": "FFE 抽头权重 [0,1,0,0,0] (default) | row vector",
-   "group": ""
+   "default": "[0,1,0,0,0]"
   },
   {
    "name": "Normalize",
-   "default": "on",
-   "values": "归一化抽头权重 on (default) | fff",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Visualize Response",
-   "default": "",
-   "values": "绘制 FFE FIR 滤波器响应 button",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -24,33 +24,23 @@
  "params": [
   {
    "name": "Remote IP address (255.255.255.255 for broadcast)",
-   "default": "192.168.1.10",
-   "values": "接收 UDP 主机的 IP 地址 192.168.1.10 (default) | 255.255.255.255",
-   "group": ""
+   "default": "192.168.1.10"
   },
   {
    "name": "Remote IP Port",
-   "default": "25000",
-   "values": "接收 UDP 主机上的 IP 端口 25000 (default) | positive integer in the range [1,65535]",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Local IP Port (-1 for automatic port assignment)",
-   "default": "-1",
-   "values": "发送 UDP 主机上的 IP 端口 -1 (default) |",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Enable variable length",
-   "default": "off",
-   "values": "可变长度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Wait until previous packet transmitted",
-   "default": "off",
-   "values": "等待发送新数据包 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

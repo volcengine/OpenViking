@@ -28,93 +28,63 @@
  "params": [
   {
    "name": "State-space parameterization",
-   "default": "Discrete-time",
-   "values": "State-space parameterization Discrete-time (default) | Continuous-time",
-   "group": ""
+   "default": "Discrete-time"
   },
   {
    "name": "Discrete A matrix",
-   "default": "1",
-   "values": "A matrix in discrete time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Discrete B matrix",
-   "default": "1",
-   "values": "B matrix in discrete time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Discrete C matrix",
-   "default": "1",
-   "values": "C matrix in discrete time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Discrete D matrix",
-   "default": "1",
-   "values": "D matrix in discrete time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Continuous A matrix",
-   "default": "1",
-   "values": "A matrix in continuous time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Continuous B matrix",
-   "default": "1",
-   "values": "B matrix in continuous time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Continuous C matrix",
-   "default": "1",
-   "values": "C matrix in continuous time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Continuous D matrix",
-   "default": "1",
-   "values": "D matrix in continuous time 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Observer design",
-   "default": "eigenvalues",
-   "values": "State-space parameterization Desired eigenvalues (default) | Observer gain",
-   "group": ""
+   "default": "eigenvalues"
   },
   {
    "name": "Observer gain",
-   "default": "1",
-   "values": "Observer gain 1 (default) | real scalar or matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Desired eigenvalues",
-   "default": "0",
-   "values": "Observer eigenvalues 0 (default) | real vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "Initial conditions 0 (default) | real vector with length equal to system order",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Discretization sample time",
-   "default": "0.1",
-   "values": "Discretization sample time 0.1 (default) | positive real number",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Sample time 0.1 (default) | -1 or positive real number",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

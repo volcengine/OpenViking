@@ -33,45 +33,31 @@
  "params": [
   {
    "name": "Input gain (α)",
-   "default": "1",
-   "values": "输入增益 1 (default) | nonzero finite scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Model Order",
-   "default": "1",
-   "values": "超局部模型阶数 1 (default) | 2",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Estimator sample time",
-   "default": "0.01",
-   "values": "估计器采样时间 0.01 (default)",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Integration window (steps)",
-   "default": "3",
-   "values": "积分窗口 3 (default) | positive integer greater than 3",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Include current time inputs for F estimation",
-   "default": "off",
-   "values": "包含用于估计的当前时间输入 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output estimated yhat",
-   "default": "off",
-   "values": "输出输出的一步估计 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Observer gain (L)",
-   "default": "0",
-   "values": "观测器增益 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

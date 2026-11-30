@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "A",
-   "default": "1",
-   "values": "Matrix coefficient, A 1 (default) | scalar | vector | matrix | sparse matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "B",
-   "default": "1",
-   "values": "Matrix coefficient, B 1 (default) | scalar | vector | matrix | sparse matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "C",
-   "default": "1",
-   "values": "Matrix coefficient, C 1 (default) | scalar | vector | matrix | sparse matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "D",
-   "default": "1",
-   "values": "Matrix coefficient, D 1 (default) | scalar | vector | matrix | sparse matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "Initial state vector 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Parameter tunability",
-   "default": "Auto",
-   "values": "Choose tunable representation of block parameters Auto (default) | Optimized | Unconstrained",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Allow non-zero values for D matrix initially specified as zero",
-   "default": "off",
-   "values": "Allow tunability of D matrix when D = 0 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Absolute tolerance",
-   "default": "auto",
-   "values": "Absolute tolerance for computing block states auto (default) | scalar | vector",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "State Name (e.g., ’position’)",
-   "default": "’’",
-   "values": "Option to assign unique names to states ’’ (default) | character vector | cell array of character vectors | MATLAB ® variable |...",
-   "group": ""
+   "default": "’’"
   }
  ]
 }

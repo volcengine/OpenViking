@@ -53,147 +53,99 @@
  "params": [
   {
    "name": "Tracker identifier",
-   "default": "0",
-   "values": "唯一跟踪器标识符 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Detection partition function",
-   "default": "partitionDetections",
-   "values": "用于将检测划分到检测单元的函数 partitionDetections (default) | function name",
-   "group": ""
+   "default": "partitionDetections"
   },
   {
    "name": "Assignment threshold",
-   "default": "25",
-   "values": "选择用于分量初始化的检测的阈值 25 (default) | real positive scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "20",
-   "values": "最大传感器数 20 (default) | positive integer",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Maximum number of tracks",
-   "default": "1000",
-   "values": "最大航迹数 1000 (default) | positive integer",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Maximum number of components",
-   "default": "1000",
-   "values": "最大分量数 1000 (default) | positive integer",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Sensor configurations",
-   "default": "struct(’SensorIndex’,1,’IsValidTime’,true)",
-   "values": "跟踪传感器的配置 struct(’SensorIndex’,1,’IsValidTime’,true) (default) | structure | structure array",
-   "group": ""
+   "default": "struct(’SensorIndex’,1,’IsValidTime’,true)"
   },
   {
    "name": "Update sensor configurations with time",
-   "default": "off",
-   "values": "随时间更新传感器配置 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Track state parameters",
-   "default": "",
-   "values": "航迹状态参考系的参数 structure | structure array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off",
-   "values": "随时间更新航迹状态参数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "要运行的仿真类型 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   },
   {
    "name": "Birth rate of new targets",
-   "default": "1e-3",
-   "values": "密度中新目标的出生率 1e-3 (default) | positive real scalar",
-   "group": ""
+   "default": "1e-3"
   },
   {
    "name": "Death rate of components",
-   "default": "1e-6",
-   "values": "密度中分量的死亡率 1e-6 (default) | positive real scalar",
-   "group": ""
+   "default": "1e-6"
   },
   {
    "name": "Threshold for initializing tentative tracks",
-   "default": "0.5",
-   "values": "初始化暂定航迹的阈值 0.5 (default) | positive real scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Threshold for track confirmation",
-   "default": "0.8",
-   "values": "航迹确认阈值 0.8 (default) | positive real scalar",
-   "group": ""
+   "default": "0.8"
   },
   {
    "name": "Threshold for track deletion",
-   "default": "1e-3",
-   "values": "分量删除阈值 1e-3 (default) | positive real scalar",
-   "group": ""
+   "default": "1e-3"
   },
   {
    "name": "Threshold for components merging",
-   "default": "25",
-   "values": "分量合并阈值 25 (default) | positive real scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Thresholds for label management",
-   "default": "0.8]",
-   "values": "标签管理阈值 [1.1 1 0.8] (default) | 1-by-3 vector of positive values",
-   "group": ""
+   "default": "0.8]"
   },
   {
    "name": "Prediction time source",
-   "default": "Auto",
-   "values": "预测时间来源 Auto (default) | Input port",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off",
-   "values": "启用暂定航迹输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off",
-   "values": "启用所有航迹输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable information output",
-   "default": "off",
-   "values": "启用分析信息的输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto",
-   "values": "输出航迹总线名称的来源 Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Source of output info bus name",
-   "default": "Auto",
-   "values": "输出信息总线名称的来源 Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   }
  ]
 }

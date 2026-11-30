@@ -28,9 +28,7 @@
  "params": [
   {
    "name": "滤波器阶数",
-   "default": "1",
-   "values": "低通滤波器阶数 1 (默认) | 正整数",
-   "group": ""
+   "default": "1"
   }
  ]
 }

@@ -19,33 +19,23 @@
  "params": [
   {
    "name": "Remote IP address (’255.255.255.255’ for broadcast)",
-   "default": "’127.0.0.1’",
-   "values": "IP address from which to accept UDP packets ’127.0.0.1’ (default) | IP address | string",
-   "group": ""
+   "default": "’127.0.0.1’"
   },
   {
    "name": "Remote IP port",
-   "default": "25000",
-   "values": "Number of remote IP port 25000 (default) | scalar in the range [1, 65535]",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Local IP port source",
-   "default": "determine",
-   "values": "Source of local IP port Automatically determine (default) | Specify via dialog",
-   "group": ""
+   "default": "determine"
   },
   {
    "name": "Local IP port",
-   "default": "-1",
-   "values": "Number of local IP port -1 (default) | scalar in the range [1, 65535]",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Send buffer size (bytes)",
-   "default": "8192",
-   "values": "Size of buffer that sends UDP packets 8192 (default) | scalar in the range [1, 67108864]",
-   "group": ""
+   "default": "8192"
   }
  ]
 }

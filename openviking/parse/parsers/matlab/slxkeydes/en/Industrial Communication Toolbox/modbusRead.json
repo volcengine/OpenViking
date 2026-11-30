@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Client",
-   "default": "",
-   "values": "Select Modbus client drop-down list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Server ID",
-   "default": "1",
-   "values": "Address of the server 1 (default) | nonnegative integer in the range [0, 255]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Registers",
-   "default": "",
-   "values": "List of Modbus registers table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Block sample time",
-   "default": "-1",
-   "values": "Sample time for read operation -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

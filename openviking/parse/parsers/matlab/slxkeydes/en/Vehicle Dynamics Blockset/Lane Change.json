@@ -48,93 +48,63 @@
  "params": [
   {
    "name": "Lane change type, changeType",
-   "default": "3888-1)",
-   "values": "Type of lane change to conduct Double lane change (ISO 3888-1) (default) | Obstacle avoidance (ISO 3888-2) | Obstacle avoidance truck-trailer (SAE J2179)",
-   "group": ""
+   "default": "3888-1)"
   },
   {
    "name": "Maneuver start time, tStart [s]",
-   "default": "3",
-   "values": "Start time 3 (default) | positive scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Inertial longitudinal position of gate extrance, XGate [m]",
-   "default": "176",
-   "values": "Global longitudinal position of start of gate entry 176 (default) | scalar",
-   "group": ""
+   "default": "176"
   },
   {
    "name": "Longitudinal entrance velocity setpoint, velRef",
-   "default": "35",
-   "values": "Target velocity 35 (default) | positive scalar",
-   "group": ""
+   "default": "35"
   },
   {
    "name": "Longitudinal entrance velocity setpoint units, velRefUnit []",
-   "default": "mph",
-   "values": "Units mph (default)",
-   "group": ""
+   "default": "mph"
   },
   {
    "name": "Distance after target speed to begin reference, xStart [m]",
-   "default": "2",
-   "values": "Longitudinal offset 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Vehicle width, vehWidth [m]",
-   "default": "2",
-   "values": "Nominal vehicle width 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Lateral offset, nomLatOffset [m]",
-   "default": "0",
-   "values": "Nominal lateral offset 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Lateral reference position breakpoints, latRefbp [m]",
-   "default": "vector",
-   "values": "Longitudinal path breakpoints 1-by- n vector (default)",
-   "group": ""
+   "default": "vector"
   },
   {
    "name": "Lateral reference data, latRef [m]",
-   "default": "vector",
-   "values": "Lateral path reference points 1-by-7 vector (default)",
-   "group": ""
+   "default": "vector"
   },
   {
    "name": "Use reference data",
-   "default": "on",
-   "values": "Option to use reference data on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Stop simulation on course exit",
-   "default": "off",
-   "values": "Option to stop simulation on course exit off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output info bus",
-   "default": "off",
-   "values": "Option to output info bus off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Instantiate 3D cones (Simulation 3D Scene Configuration required)",
-   "default": "off",
-   "values": "Option to instantiate 3D cones off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show Maneuver Plot",
-   "default": "",
-   "values": "Option to visualize maneuver button",
-   "group": ""
+   "default": ""
   }
  ]
 }

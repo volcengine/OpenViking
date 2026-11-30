@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "滑块增益",
-   "default": "0",
-   "values": "增益值 0 (默认) | 实数值",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "低",
-   "default": "0",
-   "values": "滑块范围的下限 0 (默认) | 实数值",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "高",
-   "default": "2",
-   "values": "滑块范围的上限 2 (默认) | 实数值",
-   "group": ""
+   "default": "2"
   }
  ]
 }

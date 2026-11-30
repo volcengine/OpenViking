@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "MAVLink dialect source",
-   "default": "dialects",
-   "values": "用于指定 MAVLink 消息定义的来源 Select from standard MAVLink dialects (default) | Specify your own",
-   "group": ""
+   "default": "dialects"
   },
   {
    "name": "MAVLink dialect",
-   "default": "common.xml",
-   "values": "用于解析 MAVLink 消息的消息定义 common.xml (default) | string",
-   "group": ""
+   "default": "common.xml"
   },
   {
    "name": "MAVLink version",
-   "default": "2",
-   "values": "MAVLink 协议版本 2 (default) | 1",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "MAVLink Message type",
-   "default": "HEARTBEAT",
-   "values": "MAVLink 消息 HEARTBEAT (default)",
-   "group": ""
+   "default": "HEARTBEAT"
   },
   {
    "name": "Input data stream length is available",
-   "default": "off",
-   "values": "输入字节流中有效 MAVLink 数据的长度已知 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter output MAVLink messages by System ID",
-   "default": "off",
-   "values": "按 System ID 过滤接收到的消息 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "System ID",
-   "default": "1",
-   "values": "System ID 值 1 (default) | scalar in the range [0,255]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Filter output MAVLink messages by Component ID",
-   "default": "off",
-   "values": "按 System ID 和 Component ID 过滤接收到的消息 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Component ID",
-   "default": "1",
-   "values": "Component ID 值 1 (default) | [ 0,255 ]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Queue MAVLink messages in output",
-   "default": "off",
-   "values": "启用接收到的 MAVLink 消息的排队 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of messages to be queued",
-   "default": "50",
-   "values": "MAVLink 消息队列的大小 50 (default) | scalar in the range ( 0,65535 ]",
-   "group": ""
+   "default": "50"
   }
  ]
 }

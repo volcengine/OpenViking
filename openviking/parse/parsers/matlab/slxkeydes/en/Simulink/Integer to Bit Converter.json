@@ -25,27 +25,19 @@
  "params": [
   {
    "name": "Number of bits per integer(M)",
-   "default": "3",
-   "values": "Number of bits per integer 3 (default) | integer in the range [1, 32]",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Treat input values as",
-   "default": "Unsigned",
-   "values": "Treat input values as Unsigned (default) | Signed",
-   "group": ""
+   "default": "Unsigned"
   },
   {
    "name": "Output bit order",
-   "default": "first",
-   "values": "Output bit order MSB first (default) | LSB first",
-   "group": ""
+   "default": "first"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | Same as input | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "rule"
   }
  ]
 }

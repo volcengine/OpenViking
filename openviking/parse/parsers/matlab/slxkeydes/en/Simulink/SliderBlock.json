@@ -12,39 +12,27 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Block parameter value to connect parameter value connection options",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Scale Type",
-   "default": "Linear",
-   "values": "Type of scale Linear (default) | Log",
-   "group": ""
+   "default": "Linear"
   },
   {
    "name": "Minimum",
-   "default": "0",
-   "values": "Minimum tick mark value 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Maximum",
-   "default": "100",
-   "values": "Maximum tick mark value 100 (default) | scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Tick Interval",
-   "default": "auto",
-   "values": "Interval between major tick marks auto (default) | scalar",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "Label",
-   "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide",
-   "group": ""
+   "default": "Top"
   }
  ]
 }

@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | int8 | int16 | int32 |",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Mode",
-   "default": "Inherit",
-   "values": "Category of data type Inherit (default) | Built in | Expression",
-   "group": ""
+   "default": "Inherit"
   }
  ]
 }

@@ -54,93 +54,63 @@
  "params": [
   {
    "name": "Units",
-   "default": "(m)",
-   "values": "Position port units Metric (m) (default) | Metric (km) | English (ft) | English (M)",
-   "group": ""
+   "default": "(m)"
   },
   {
    "name": "Shadow model",
-   "default": "cone",
-   "values": "Shadow model Dual cone (default) | Cylindrical",
-   "group": ""
+   "default": "cone"
   },
   {
    "name": "Output index of shadow region",
-   "default": "on",
-   "values": "Output index of shadow region on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Time source",
-   "default": "Dialog",
-   "values": "Time source method Dialog (default) | Port (Julian date) | Port (T0 and elapsed Julian time)",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Start date/time (JD)",
-   "default": "1)",
-   "values": "Initial start date and time for simulation juliandate(2020, 1, 1) (default) | valid scalar Julian date",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Central body",
-   "default": "Earth",
-   "values": "Occulting celestial body for eclipse calculations Earth (default) | Moon | Mercury | Venus | Mars | Jupiter | Saturn | Uranus | Neptune | Custom",
-   "group": ""
+   "default": "Earth"
   },
   {
    "name": "Equatorial radius",
-   "default": "3396200",
-   "values": "Custom central body radius 3396200 (default) | double scalar",
-   "group": ""
+   "default": "3396200"
   },
   {
    "name": "Include Moon",
-   "default": "on",
-   "values": "Option to include Moon on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Include Earth",
-   "default": "on",
-   "values": "Option to include Earth on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Ephemeris model",
-   "default": "DE405",
-   "values": "Ephemeris model DE405 (default) | DE421 | DE423 | DE430 | DE432t",
-   "group": ""
+   "default": "DE405"
   },
   {
    "name": "Limit ephemerides date range",
-   "default": "on",
-   "values": "Open to enable start and end of range of ephemeris data on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Start date (JD)",
-   "default": "1)",
-   "values": "Start date of ephemerides date range juliandate(2020, 1, 1) (default) | Julian date",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "End date (JD)",
-   "default": "1)",
-   "values": "End date of ephemerides date range juliandate(2050, 1, 1) (default) | Julian date",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Error",
-   "values": "Out-of-range block behavior Error (default) | Warning | None",
-   "group": ""
+   "default": "Error"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "off",
-   "values": "Enable zero-crossing detection off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -54,159 +54,107 @@
  "params": [
   {
    "name": "Function",
-   "default": "’vdpParticleFilterStateFcn’",
-   "values": "State transition function name ’vdpParticleFilterStateFcn’ (default) | function name",
-   "group": "System Model Tab"
+   "default": "’vdpParticleFilterStateFcn’"
   },
   {
    "name": "Number of Particles",
-   "default": "1000",
-   "values": "Number of particles used in the filter 1000 (default) | positive scalar integer",
-   "group": "System Model Tab"
+   "default": "1000"
   },
   {
    "name": "Distribution",
-   "default": "’Gaussian’",
-   "values": "Initial distribution of particles ’Gaussian’ (default) | ’Uniform’ | ’Custom’",
-   "group": "System Model Tab"
+   "default": "’Gaussian’"
   },
   {
    "name": "Mean",
-   "default": "[0;0]",
-   "values": "Initial mean value of particles [0;0] (default) | vector",
-   "group": "System Model Tab"
+   "default": "[0;0]"
   },
   {
    "name": "Covariance",
-   "default": "1",
-   "values": "Initial covariance of particles 1 (default) | scalar | vector | matrix",
-   "group": "System Model Tab"
+   "default": "1"
   },
   {
    "name": "Circular Variables",
-   "default": "0",
-   "values": "Circular variables used for state estimation 0 (default) | scalar | vector",
-   "group": "System Model Tab"
+   "default": "0"
   },
   {
    "name": "State Orientation",
-   "default": "’column’",
-   "values": "Orientation of input system states ’column’ (default) | ’row’",
-   "group": "System Model Tab"
+   "default": "’column’"
   },
   {
    "name": "State bounds",
-   "default": "3]",
-   "values": "Initial bounds on system states [-3 3;-3 3] (default) | array",
-   "group": "System Model Tab"
+   "default": "3]"
   },
   {
    "name": "Particles",
-   "default": "[]",
-   "values": "Custom particle distribution for state estimation [] (default) | array",
-   "group": "System Model Tab"
+   "default": "[]"
   },
   {
    "name": "Weights",
-   "default": "[]",
-   "values": "Custom particle weight values for state estimation [] (default) | vector of positive values",
-   "group": "System Model Tab"
+   "default": "[]"
   },
   {
    "name": "Add Enable Port",
-   "default": "off",
-   "values": "Enable correction of estimated states only when measured data is available off (default) | on",
-   "group": "System Model Tab"
+   "default": "off"
   },
   {
    "name": "Resampling method",
-   "default": "’Multinomial’",
-   "values": "Method used for particle resampling ’Multinomial’ (default) | ’Systemic’ | ’Stratified’",
-   "group": "System Model Tab"
+   "default": "’Multinomial’"
   },
   {
    "name": "Trigger method",
-   "default": "’Ratio’",
-   "values": "Method to determine when resampling occurs ’Ratio’ (default) | ’Interval’",
-   "group": "System Model Tab"
+   "default": "’Ratio’"
   },
   {
    "name": "Minimum effective particle ratio",
-   "default": "0.5",
-   "values": "Minimum desired ratio of the effective number of particles to the total number of particles 0.5 (default) | positive scalar",
-   "group": "System Model Tab"
+   "default": "0.5"
   },
   {
    "name": "Sampling Interval",
-   "default": "1",
-   "values": "Fixed interval between resampling 1 (default) | positive scalar integer",
-   "group": "System Model Tab"
+   "default": "1"
   },
   {
    "name": "Randomness",
-   "default": "’Repeatable’",
-   "values": "Whether the random numbers are repeatable ’Repeatable’ (default) | ’Not repeatable’",
-   "group": "System Model Tab"
+   "default": "’Repeatable’"
   },
   {
    "name": "Seed",
-   "default": "0",
-   "values": "Seed value for repeatable random numbers 0 (default) | scalar",
-   "group": "System Model Tab"
+   "default": "0"
   },
   {
    "name": "Data type",
-   "default": "double",
-   "values": "Data type for block parameters double (default) | single",
-   "group": "System Model Tab"
+   "default": "double"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Block sample time 1 (default) | positive scalar",
-   "group": "System Model Tab"
+   "default": "1"
   },
   {
    "name": "State Estimation Method",
-   "default": "’Mean’",
-   "values": "Method used for extracting a state estimate from particles ’Mean’ (default) | ’MaxWeight’ | ’None’",
-   "group": "Block Outputs, Multirate Tab"
+   "default": "’Mean’"
   },
   {
    "name": "Output all particles",
-   "default": "’off’",
-   "values": "Output all particles ’off’ (default) | ’on’",
-   "group": "Block Outputs, Multirate Tab"
+   "default": "’off’"
   },
   {
    "name": "Output weights",
-   "default": "’off’",
-   "values": "Output particle weights ’off’ (default) | ’on’",
-   "group": "Block Outputs, Multirate Tab"
+   "default": "’off’"
   },
   {
    "name": "Output state estimation error covariance",
-   "default": "’off’",
-   "values": "Output state estimation error covariance ’off’ (default) | ’on’",
-   "group": "Block Outputs, Multirate Tab"
+   "default": "’off’"
   },
   {
    "name": "Use the current measurements to improve state estimates",
-   "default": "’on’",
-   "values": "Option to use current measurements for state estimation ’on’ (default) | ’off’",
-   "group": "Block Outputs, Multirate Tab"
+   "default": "’on’"
   },
   {
    "name": "Enable multirate operation",
-   "default": "’off’",
-   "values": "Enable specification of different sample times for state transition and measurement likelihood functions ’off’ (default) | ’on’",
-   "group": "Block Outputs, Multirate Tab"
+   "default": "’off’"
   },
   {
    "name": "Sample times",
-   "default": "",
-   "values": "State transition and measurement likelihood function sample times positive scalar",
-   "group": "Block Outputs, Multirate Tab"
+   "default": ""
   }
  ]
 }

@@ -43,69 +43,47 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "ROI origin source",
-   "default": "Internal",
-   "values": "Select region-of-interest origin source Internal (default) | External",
-   "group": ""
+   "default": "Internal"
   },
   {
    "name": "ROI origin",
-   "default": "1]",
-   "values": "Select region-of-interest origin [X Y] values [1 1] (default) | 2-element vector",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "ROI Dimensions",
-   "default": "dimensions",
-   "values": "Select region-of-interest dimensions [W H] values full frame width and height dimensions (default) | [640 480] (default if no device configured) | 2-element vector",
-   "group": ""
+   "default": "dimensions"
   },
   {
    "name": "Frame format",
-   "default": "RGB",
-   "values": "Select video data format RGB (default) | Luminance",
-   "group": ""
+   "default": "RGB"
   },
   {
    "name": "Show \"Frame Ready\" port",
-   "default": "off",
-   "values": "Enable \"Frame Ready\" output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show \"Frame Error\" port",
-   "default": "off",
-   "values": "Enable \"Frame Error\" output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show frame timestamp port",
-   "default": "off",
-   "values": "Enable timestamp output port off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

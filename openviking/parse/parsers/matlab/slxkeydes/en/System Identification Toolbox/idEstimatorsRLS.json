@@ -68,117 +68,79 @@
  "params": [
   {
    "name": "Initial Estimate",
-   "default": "None",
-   "values": "Source of initial parameter estimates None (default) | Internal | External",
-   "group": "Model Parameters"
+   "default": "None"
   },
   {
    "name": "Number of Parameters",
-   "default": "2",
-   "values": "Number of parameters to estimate 2 (default) | positive integer",
-   "group": "Model Parameters"
+   "default": "2"
   },
   {
    "name": "Parameter Covariance Matrix",
-   "default": "1e4",
-   "values": "Initial parameter covariance 1e4 (default) | scalar | vector | matrix",
-   "group": "Model Parameters"
+   "default": "1e4"
   },
   {
    "name": "Initial Parameter Values",
-   "default": "1]",
-   "values": "Initial values of the parameters to estimate [1 1] (default) | vector",
-   "group": "Model Parameters"
+   "default": "1]"
   },
   {
    "name": "Initial Regressors",
-   "default": "0",
-   "values": "Initial values of the regressors buffer 0 (default) | matrix",
-   "group": "Model Parameters"
+   "default": "0"
   },
   {
    "name": "Initial Outputs",
-   "default": "0",
-   "values": "Initial values of the measured outputs buffer 0 (default) | vector",
-   "group": "Model Parameters"
+   "default": "0"
   },
   {
    "name": "Input Processing",
-   "default": "Sample-based",
-   "values": "Choose sample-based or frame-based processing Sample-based (default) | Frame-based",
-   "group": "Model Parameters"
+   "default": "Sample-based"
   },
   {
    "name": "Sample Time",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar",
-   "group": "Model Parameters"
+   "default": "-1"
   },
   {
    "name": "History",
-   "default": "Infinite",
-   "values": "Choose infinite or finite data history Infinite (default) | Finite",
-   "group": "Algorithm and Block Options"
+   "default": "Infinite"
   },
   {
    "name": "Window Length",
-   "default": "200",
-   "values": "Window size for finite sliding-window estimation 200 (default) | positive integer",
-   "group": "Algorithm and Block Options"
+   "default": "200"
   },
   {
    "name": "Estimation Method",
-   "default": "Factor",
-   "values": "Recursive estimation algorithm Forgetting Factor (default) | Kalman Filter | Normalized Gradient | Gradient",
-   "group": "Algorithm and Block Options"
+   "default": "Factor"
   },
   {
    "name": "Forgetting Factor",
-   "default": "1",
-   "values": "Discount old data using forgetting factor 1 (default) | positive scalar in (0 1] range",
-   "group": "Algorithm and Block Options"
+   "default": "1"
   },
   {
    "name": "Process Noise Covariance",
-   "default": "1",
-   "values": "Process noise covariance for Kalman filter estimation method 1 (default) | nonnegative scalar | vector of nonnegative scalars | symmetric positive semidefinite matrix",
-   "group": "Algorithm and Block Options"
+   "default": "1"
   },
   {
    "name": "Adaptation Gain",
-   "default": "1",
-   "values": "Adaptation gain specification for gradient estimation methods 1 (default) | positive scalar",
-   "group": "Algorithm and Block Options"
+   "default": "1"
   },
   {
    "name": "Normalization Bias",
-   "default": "eps",
-   "values": "Bias for adaptation gain scaling for normalized gradient estimation method eps (default) | nonnegative scalar",
-   "group": "Algorithm and Block Options"
+   "default": "eps"
   },
   {
    "name": "Output estimation error",
-   "default": "off",
-   "values": "Add Error outport to block off (default) | on",
-   "group": "Algorithm and Block Options"
+   "default": "off"
   },
   {
    "name": "Output parameter covariance matrix",
-   "default": "off",
-   "values": "Add covariance outport to block off (default) | on",
-   "group": "Algorithm and Block Options"
+   "default": "off"
   },
   {
    "name": "Add enable port",
-   "default": "off",
-   "values": "Add Enable inport to block off (default) | on",
-   "group": "Algorithm and Block Options"
+   "default": "off"
   },
   {
    "name": "External reset",
-   "default": "None",
-   "values": "Specify trigger for external reset None (default) | Rising | Falling | Either | Level | Level hold",
-   "group": "Algorithm and Block Options"
+   "default": "None"
   }
  ]
 }

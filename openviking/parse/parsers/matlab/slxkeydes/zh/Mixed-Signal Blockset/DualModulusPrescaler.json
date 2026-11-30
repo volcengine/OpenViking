@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Program counter value, P",
-   "default": "12",
-   "values": "程序计数器的最大值 12 (default) | scalar integer",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Prescaler divider value, N",
-   "default": "4",
-   "values": "预分频器分频值 4 (default) | scalar integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Swallow counter value, S",
-   "default": "2",
-   "values": "吞脉冲计数器的最大值 2 (default) | scalar integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "启用增加的缓冲区大小 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "1",
-   "values": "仿真期间可用的输入缓冲样本数 1 (default) | positive integer scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

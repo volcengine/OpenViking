@@ -34,81 +34,55 @@
  "params": [
   {
    "name": "Output(s)",
-   "default": "K",
-   "values": "Output(s) K (default) | A and K | A",
-   "group": "Main Tab"
+   "default": "K"
   },
   {
    "name": "Output prediction error power (P)",
-   "default": "off",
-   "values": "输出预测误差功率 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "If the value of lag 0 is zero, A=[1 zeros], K=[zeros], P=0",
-   "default": "on",
-   "values": "如果滞后 0 的值为零，则 A=[1 zeros]、K=[zeros]、P=0 on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Product output",
-   "default": "input",
-   "values": "Product output Inherit: Same as input (default) | numeric type",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Accumulator",
-   "default": "input",
-   "values": "Accumulator Inherit: Same as input (default) | Inherit: Same as product output | numeric type",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Polynomial coefficients (A)",
-   "default": "fixdt(1,16,0)",
-   "values": "多项式系数数据类型 fixdt(1,16,0) (default) | numeric type",
-   "group": "Data Types Tab"
+   "default": "fixdt(1,16,0)"
   },
   {
    "name": "Reflection coefficients (K)",
-   "default": "fixdt(1,16,0)",
-   "values": "反射系数数据类型 fixdt(1,16,0) (default) | numeric type",
-   "group": "Data Types Tab"
+   "default": "fixdt(1,16,0)"
   },
   {
    "name": "Prediction error power (P)",
-   "default": "input",
-   "values": "预测误差功率数据类型 Inherit: Same as input (default) | numeric type",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Minimum",
-   "default": "[]",
-   "values": "多项式系数、反射系数或预测误差功率的最小值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Maximum",
-   "default": "[]",
-   "values": "多项式系数、反射系数或预测误差功率的最大值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

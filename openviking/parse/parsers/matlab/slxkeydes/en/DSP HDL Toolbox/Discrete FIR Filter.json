@@ -68,93 +68,63 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Property",
-   "values": "Source of filter coefficients Property (default) | Input port (Parallel interface) | Input port (Memory interface)",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Coefficients",
-   "default": "0.5]",
-   "values": "Discrete FIR filter coefficients [0.5, 0.5] (default) | row vector | multichannel matrix",
-   "group": "Main"
+   "default": "0.5]"
   },
   {
    "name": "Coefficients prototype",
-   "default": "[]",
-   "values": "Prototype filter coefficients [] (default) | real or complex vector",
-   "group": "Main"
+   "default": "[]"
   },
   {
    "name": "Filter structure",
-   "default": "systolic",
-   "values": "HDL filter architecture Direct form systolic (default) | Direct form transposed | Partly serial systolic",
-   "group": "Main"
+   "default": "systolic"
   },
   {
    "name": "Specify serialization factor as",
-   "default": "samples",
-   "values": "Rule to define serial implementation Minimum number of cycles between valid input samples (default) | Maximum number of multipliers",
-   "group": "Main"
+   "default": "samples"
   },
   {
    "name": "Number of cycles",
-   "default": "2",
-   "values": "Serialization requirement for input timing 2 (default) | positive integer",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "Number of multipliers",
-   "default": "2",
-   "values": "Serialization requirement for resource usage 2 (default) | positive integer",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "Optimize symmetric coefficients",
-   "default": "on",
-   "values": "Share multipliers for symmetric coefficients with frame-based input on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for type-casting the output Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Overflow handling for type-casting the output off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Output",
-   "default": "rule",
-   "values": "Data type of filter output Inherit: Inherit via internal rule (default) | Inherit: Same word length as input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Enable reset input port",
-   "default": "off",
-   "values": "Option to enable reset input port off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off",
-   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   },
   {
    "name": "Coefficient multiplication",
-   "default": "Multiplier",
-   "values": "Coefficient multiplier implementation in hardware Multiplier (default) | CSD/Factored-CSD",
-   "group": "Implementation"
+   "default": "Multiplier"
   },
   {
    "name": "Use multiplier for +/- 1 and power of 2 coefficients",
-   "default": "on",
-   "values": "Special-value coefficient multiplier implementation in hardware on (default) | off",
-   "group": "Implementation"
+   "default": "on"
   }
  ]
 }

@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Hall",
-   "values": "Block input type Hall (default) | Position",
-   "group": ""
+   "default": "Hall"
   },
   {
    "name": "Position Unit",
-   "default": "Per-unit",
-   "values": "Unit of position input Per-unit (default) | Degrees | Radians",
-   "group": ""
+   "default": "Per-unit"
   },
   {
    "name": "Hall Sequence number",
-   "default": "[5,4,6,2,3,1]",
-   "values": "Hall sequence [5,4,6,2,3,1] (default) | vector",
-   "group": ""
+   "default": "[5,4,6,2,3,1]"
   },
   {
    "name": "Enable custom commutation",
-   "default": "off",
-   "values": "Enable Commutation switching parameter off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Commutation switching",
-   "default": "1]",
-   "values": "Commutation switching sequence [0 0 1 0 0 1;0 1 1 0 0 0;0 1 0 0 1 0;0 0 0 1 1 0;1 0 0 1 0 0;1 0 0 0 0 1] (default) | vector",
-   "group": ""
+   "default": "1]"
   }
  ]
 }

@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "Bind address",
-   "default": "0.0.0.0",
-   "values": "Bind IP address for receiving multicast data 0.0.0.0 (default)",
-   "group": "General Parameters"
+   "default": "0.0.0.0"
   },
   {
    "name": "Local port",
-   "default": "",
-   "values": "Destination UDP port to receive data 1–65535",
-   "group": "General Parameters"
+   "default": ""
   },
   {
    "name": "Receive width",
-   "default": "16",
-   "values": "Width of Data output vector 16 (default) | 1–65504",
-   "group": "General Parameters"
+   "default": "16"
   },
   {
    "name": "Group address",
-   "default": "{}",
-   "values": "Multicast group to join {} (default) | {’x.x.x.x’} | dotted decimal character vector",
-   "group": "General Parameters"
+   "default": "{}"
   },
   {
    "name": "Group interface",
-   "default": "{}",
-   "values": "Local IP interface from which to receive data {} (default) | {’x.x.x.x’} | dotted decimal character vector",
-   "group": "General Parameters"
+   "default": "{}"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric",
-   "group": "General Parameters"
+   "default": "-1"
   }
  ]
 }

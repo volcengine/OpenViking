@@ -23,69 +23,47 @@
  "params": [
   {
    "name": "Hardware board",
-   "default": "",
-   "values": "View or modify current hardware settings Read-only: name of current hardware board",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Memory selection",
-   "default": "memory",
-   "values": "Choose between memory regions PS memory (default) | PL memory",
-   "group": "Main"
+   "default": "memory"
   },
   {
    "name": "Number of masters",
-   "default": "2",
-   "values": "Number of masters connected to this controller 2 (default) | positive integer from 1 to 12",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "Interconnect arbitration",
-   "default": "robin",
-   "values": "Arbitration policy Round robin (default) | Fixed port priority",
-   "group": "Main"
+   "default": "robin"
   },
   {
    "name": "Use hardware board settings",
-   "default": "off",
-   "values": "Use hardware implementation settings from the configuration parameters off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Bandwidth",
-   "default": "",
-   "values": "Bandwidth for transactions towards external memory Read-only: scalar",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Frequency (MHz)",
-   "default": "200",
-   "values": "Controller clock frequency, in MHz 200 (default) | scalar",
-   "group": "Main"
+   "default": "200"
   },
   {
    "name": "Data width (bits)",
-   "default": "64",
-   "values": "Bit width of datapath 64 (default) | positive integer",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "Bandwidth derating (%)",
-   "default": "",
-   "values": "Memory transaction inefficiencies 0-100",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Request to first transfer (in clocks)",
-   "default": "",
-   "values": "Number of clock cycles between request and start of transfer nonnegative integer",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Last transfer to transaction complete (in clocks)",
-   "default": "",
-   "values": "Number of clock cycles between the end of transfer and completion of transaction nonnegative integer",
-   "group": "Main"
+   "default": ""
   }
  ]
 }

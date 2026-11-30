@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "Backscatter pattern frequency vector (Hz)",
-   "default": "[0,1e20]",
-   "values": "宽带后向散射方向图频率 [0,1e20] (default) | real-valued row vector of positive values in strictly increasing order",
-   "group": ""
+   "default": "[0,1e20]"
   },
   {
    "name": "Azimuth angles (deg)",
-   "default": "[-180:180]",
-   "values": "方位角 [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector",
-   "group": ""
+   "default": "[-180:180]"
   },
   {
    "name": "Elevation angles (deg)",
-   "default": "[-90:90]",
-   "values": "俯仰角 [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector",
-   "group": ""
+   "default": "[-90:90]"
   },
   {
    "name": "RCS pattern (m^2)",
-   "default": "ones(181,361)",
-   "values": "雷达截面积方向图 ones(181,361) (default) | Q -by- P real-valued matrix | Q -by- P -by- K real-valued array | 1-by- P -by- K real-valued array | K -by- P real-valued matrix",
-   "group": ""
+   "default": "ones(181,361)"
   },
   {
    "name": "Fluctuation model",
-   "default": "Nonfluctuating",
-   "values": "目标起伏模型 Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4",
-   "group": ""
+   "default": "Nonfluctuating"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
-   "group": ""
+   "default": "physconst(’LightSpeed’)"
   },
   {
    "name": "Operating frequency (Hz)",
-   "default": "300.0e6",
-   "values": "信号载频 300.0e6 (default) | positive real-valued scalar",
-   "group": ""
+   "default": "300.0e6"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6",
-   "values": "信号采样率 1e6 (default) | positive real-valued scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Number of subbands",
-   "default": "64",
-   "values": "处理子带数 64 (default) | positive integer",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

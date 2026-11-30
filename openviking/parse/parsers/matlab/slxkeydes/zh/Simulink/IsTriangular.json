@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Upper",
-   "values": "矩阵是上三角还是下三角 Upper (default) | Lower",
-   "group": ""
+   "default": "Upper"
   }
  ]
 }

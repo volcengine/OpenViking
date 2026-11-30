@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "DLL File",
-   "default": "",
-   "values": "可执行文件 DLL file | SO file",
-   "group": ""
+   "default": ""
   },
   {
    "name": "AMI File",
-   "default": "",
-   "values": "AMI 设置文件 text file",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Operation",
-   "default": "Tx",
-   "values": "定义模块用作发送器还是接收器 Tx (default) | Rx",
-   "group": ""
+   "default": "Tx"
   },
   {
    "name": "Correlation Flow",
-   "default": "off",
-   "values": "定义模块是否与另一个发送器或接收器并行运行 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Device",
-   "default": "",
-   "values": "Device from which you want to acquire data",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Lines",
-   "default": "",
-   "values": "Device line selection and configuration options depend on device",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of ports",
-   "default": "",
-   "values": "Number of output data ports 1 for all lines | 1 per line",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Block execution rate 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output timestamp",
-   "default": "",
-   "values": "Add timestamp output port",
-   "group": ""
+   "default": ""
   }
  ]
 }

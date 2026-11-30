@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Rotation Order",
-   "default": "ZYX",
-   "values": "Rotation order ZYX (default) | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX",
-   "group": ""
+   "default": "ZYX"
   }
  ]
 }

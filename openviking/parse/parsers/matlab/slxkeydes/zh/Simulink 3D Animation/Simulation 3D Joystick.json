@@ -33,21 +33,15 @@
  "params": [
   {
    "name": "Joystick ID",
-   "default": "1",
-   "values": "分配给给定操纵杆设备的 ID 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Adjust I/O ports according to joystick capabilities",
-   "default": "on",
-   "values": "用于动态调整端口以对应于操纵杆能力的选项 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Enable force-feedback input",
-   "default": "on",
-   "values": "用于支持带力反馈的操纵杆的选项 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

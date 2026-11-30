@@ -24,33 +24,23 @@
  "params": [
   {
    "name": "Interval closed on right",
-   "default": "on",
-   "values": "Include upper limit value on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Upper limit",
-   "default": "0.5",
-   "values": "Upper limit of interval 0.5 (default) | scalar | vector | matrix | N-D array",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Interval closed on left",
-   "default": "on",
-   "values": "Include lower limit value on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Lower limit",
-   "default": "-0.5",
-   "values": "Lower limit of interval -0.5 (default) | scalar | vector | matrix | N-D array",
-   "group": ""
+   "default": "-0.5"
   },
   {
    "name": "Output data type",
-   "default": "boolean",
-   "values": "Output data type boolean (default) | uint8",
-   "group": ""
+   "default": "boolean"
   }
  ]
 }

@@ -33,129 +33,87 @@
  "params": [
   {
    "name": "Peak power (W)",
-   "default": "5000",
-   "values": "峰值功率 5000 (default) | positive scalar",
-   "group": ""
+   "default": "5000"
   },
   {
    "name": "Gain method",
-   "default": "Linear",
-   "values": "增益方法 Linear (default) | Cubic polynomial | Lookup table",
-   "group": ""
+   "default": "Linear"
   },
   {
    "name": "Gain (dB)",
-   "default": "20",
-   "values": "线性发射机增益 20 (default) | real scalar | length- N vector of real values",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Output IP3 (dBm)",
-   "default": "Inf",
-   "values": "输出 IP3 Inf (default) | scalar | length- N vector of real values",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Lookup table",
-   "default": "12]",
-   "values": "查找表 [-25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12] (default) | M -by- N real-valued matrix | M -by- N real-valued matrix",
-   "group": ""
+   "default": "12]"
   },
   {
    "name": "Loss factor (dB)",
-   "default": "0",
-   "values": "发射损耗因子 0 (default) | nonnegative scalar | length- N vector of nonnegative values",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable transmitter status output",
-   "default": "off",
-   "values": "Enable transmitter status output off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Preserve coherence among pulses",
-   "default": "on",
-   "values": "Preserve coherence among pulses on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Enable pulse phase noise output",
-   "default": "off",
-   "values": "Enable pulse phase noise output off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   },
   {
    "name": "Add noise to input signal",
-   "default": "off",
-   "values": "向输入信号添加噪声 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input noise temperature (K)",
-   "default": "290",
-   "values": "输入噪声温度 290 (default) | positive scalar | length- N vector of positive values",
-   "group": ""
+   "default": "290"
   },
   {
    "name": "Noise method",
-   "default": "",
-   "values": "噪声方法 None | Noise figure | Noise factor | Noise temperature",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Noise figure (dB)",
-   "default": "3",
-   "values": "噪声系数 3 (default) | real scalar | length- N vector or real values",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Noise factor",
-   "default": "2",
-   "values": "噪声因子 2 (default) | positive scalar | length- N vector of positive values",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Reference temperature (K)",
-   "default": "290",
-   "values": "参考温度 290 (default) | positive scalar | length- N vector of positive values",
-   "group": ""
+   "default": "290"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6",
-   "values": "采样率 1e6 (default) | positive scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Phased offset (degrees)",
-   "default": "0",
-   "values": "相位偏移 0 (default) | scalar | length- N vector of real values",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Source of seed for random number generator",
-   "default": "Auto",
-   "values": "随机数生成器的种子来源 Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Seed for random number generator",
-   "default": "0",
-   "values": "随机数生成器的种子 0 (default) | positive integer",
-   "group": ""
+   "default": "0"
   }
  ]
 }

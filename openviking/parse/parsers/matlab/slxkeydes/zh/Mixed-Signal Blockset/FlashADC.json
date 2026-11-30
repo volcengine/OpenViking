@@ -33,111 +33,75 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "10",
-   "values": "物理输出位数 10 (default) | positive real integer in the range [1, 26]",
-   "group": "Configuration"
+   "default": "10"
   },
   {
    "name": "Input range (V)",
-   "default": "1]",
-   "values": "ADC 动态范围 [-1 1] (default) | 2-element row vector",
-   "group": "Configuration"
+   "default": "1]"
   },
   {
    "name": "Use external start clock",
-   "default": "on",
-   "values": "连接到外部启动转换时钟 on (default) | off",
-   "group": "Configuration"
+   "default": "on"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "1e6",
-   "values": "内部启动转换时钟的频率 1e6 (default) | positive real scalar",
-   "group": "Configuration"
+   "default": "1e6"
   },
   {
    "name": "RMS aperture jitter (s)",
-   "default": "1e-12",
-   "values": "添加到启动转换时钟的 RMS 孔径抖动 1e-12 (default) | real nonnegative scalar",
-   "group": "Configuration"
+   "default": "1e-12"
   },
   {
    "name": "Edge trigger type",
-   "default": "edge",
-   "values": "触发输出更新的时钟边沿类型 Rising edge (default) | Falling edge | Either edge",
-   "group": "Configuration"
+   "default": "edge"
   },
   {
    "name": "Match input scale",
-   "default": "off",
-   "values": "从输入继承输出极性和数据类型 off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Output polarity",
-   "default": "Auto",
-   "values": "定义 ADC 输出极性 Auto (default) | Bipolar | Unipolar",
-   "group": "Configuration"
+   "default": "Auto"
   },
   {
    "name": "Output data type",
-   "default": "fixdt(1,Nbits)",
-   "values": "定义 ADC 输出数据类型 fixdt(1,Nbits) (default) | fixdt(0,Nbits) | double | single | int8 | int16 | int32 | uint8 | uint16 | uint32 | Inherit: Inherit via back propagation",
-   "group": "Configuration"
+   "default": "fixdt(1,Nbits)"
   },
   {
    "name": "Simulate using",
-   "default": "blocks",
-   "values": "定义如何仿真 ADC Simulink blocks (default) | System object (interpreted) | System object (code generation)",
-   "group": "Configuration"
+   "default": "blocks"
   },
   {
    "name": "Enable Linearity Impairments",
-   "default": "off",
-   "values": "在 ADC 仿真中启用线性度损伤 off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Offset error",
-   "default": "LSB",
-   "values": "按特定值移动量化步长 3 LSB (default) | real scalar",
-   "group": "Impairments"
+   "default": "LSB"
   },
   {
    "name": "Gain error",
-   "default": "LSB",
-   "values": "ADC 转换曲线斜率的误差 2 LSB (default) | real scalar",
-   "group": "Impairments"
+   "default": "LSB"
   },
   {
    "name": "Missing codes",
-   "default": "[]",
-   "values": "失效比较器的位置 [] (default) | row vector with positive real values",
-   "group": "Impairments"
+   "default": "[]"
   },
   {
    "name": "Enable Timing Impairments",
-   "default": "off",
-   "values": "在 ADC 仿真中启用时序损伤 off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Conversion delay (s)",
-   "default": "0",
-   "values": "ADC 延迟 0 (default) | nonnegative real scalar",
-   "group": "Impairments"
+   "default": "0"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "启用增加的缓冲区大小 off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "100",
-   "values": "额外缓冲区滤波器数量 100 (default) | positive real scalar",
-   "group": "Impairments"
+   "default": "100"
   }
  ]
 }

@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "ON delay time (s)",
-   "default": "0.01",
-   "values": "Input ON delay time 0.01 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "OFF delay time (s)",
-   "default": "0",
-   "values": "Input OFF delay time 0 (default) | positive scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial state",
-   "default": "0",
-   "values": "Signal initial state 0 (default) | 1",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time",
-   "default": "0.001",
-   "values": "Block sample time 0.001 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "0.001"
   }
  ]
 }

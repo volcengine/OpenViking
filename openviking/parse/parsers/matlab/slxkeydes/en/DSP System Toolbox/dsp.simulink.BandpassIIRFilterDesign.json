@@ -54,117 +54,79 @@
  "params": [
   {
    "name": "Smooth tuned filter parameters",
-   "default": "off",
-   "values": "Smooth tuned filter parameters off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Smoothing factor",
-   "default": "0.6",
-   "values": "Smoothing factor 0.6 (default) | nonnegative scalar less than 1",
-   "group": ""
+   "default": "0.6"
   },
   {
    "name": "Design method",
-   "default": "Butterworth",
-   "values": "Filter design method Butterworth (default) | Chebyshev Type I | Chebyshev Type II",
-   "group": ""
+   "default": "Butterworth"
   },
   {
    "name": "Specify filter order from input port",
-   "default": "off",
-   "values": "Flag to specify filter order from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter order (must be even)",
-   "default": "6",
-   "values": "Filter order 6 (default) | even positive integer",
-   "group": ""
+   "default": "6"
   },
   {
    "name": "Filter maximum order (must be even)",
-   "default": "10",
-   "values": "Maximum order of filter 10 (default) | even positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Design has scale values",
-   "default": "off",
-   "values": "Specify if filter has scale values for each section off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Specify first 3-dB cutoff frequency from input port",
-   "default": "off",
-   "values": "Flag to specify first 3-dB cutoff frequency from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "First 3-dB cutoff frequency",
-   "default": "0.25",
-   "values": "First 3-dB cutoff frequency 0.25 (default) | positive scalar",
-   "group": ""
+   "default": "0.25"
   },
   {
    "name": "Specify second 3-dB cutoff frequency from input port",
-   "default": "off",
-   "values": "Flag to specify second 3-dB cutoff frequency from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Second 3-dB cutoff frequency",
-   "default": "0.75",
-   "values": "Second 3-dB cutoff frequency 0.75 (default) | positive scalar",
-   "group": ""
+   "default": "0.75"
   },
   {
    "name": "Specify the passband ripple from input port",
-   "default": "off",
-   "values": "Flag to specify passband ripple from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Passband ripple (dB)",
-   "default": "1",
-   "values": "Passband ripple in dB 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Specify the stopband attenuation from input port",
-   "default": "off",
-   "values": "Flag to specify stopband attenuation from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "60",
-   "values": "Stopband attenuation in dB 60 (default) | positive scalar",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time in seconds -1 (default) | positive scalar | Inf",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Filter cascade sections form",
-   "default": "sections",
-   "values": "Form of filter cascade sections Fourth-order sections (default) | Second-order sections",
-   "group": ""
+   "default": "sections"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Data type of filter coefficients double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

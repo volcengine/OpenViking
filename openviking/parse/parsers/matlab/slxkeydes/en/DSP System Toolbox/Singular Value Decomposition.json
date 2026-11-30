@@ -38,21 +38,15 @@
  "params": [
   {
    "name": "Show ports with U and V matrices",
-   "default": "on",
-   "values": "Show ports with U and V matrices on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Show error status port (E)",
-   "default": "off",
-   "values": "Show error status port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

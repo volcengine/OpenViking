@@ -23,81 +23,55 @@
  "params": [
   {
    "name": "Measurement",
-   "default": "noise",
-   "values": "要测量的目标指标 Phase noise (default) | Kvco and Fo",
-   "group": ""
+   "default": "noise"
   },
   {
    "name": "Set stop time",
-   "default": "",
-   "values": "将建议的最小仿真停止时间设置为模型停止时间 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot measurement",
-   "default": "",
-   "values": "绘制测量结果 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Export measurement results",
-   "default": "",
-   "values": "导出测量结果 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Control voltage (V)",
-   "default": "2",
-   "values": "VCO 控制电压 2 (default) | scalar",
-   "group": "Stimulus"
+   "default": "2"
   },
   {
    "name": "Range of control voltage (V)",
-   "default": "7]",
-   "values": "VCO 控制电压范围 [2 7] (default) | two-element row vector",
-   "group": "Stimulus"
+   "default": "7]"
   },
   {
    "name": "Autofill setup parameters",
-   "default": "",
-   "values": "自动计算相位噪声测量的设置参数 button",
-   "group": "Setup"
+   "default": ""
   },
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": "30e3",
-   "values": "可分辨的最小正频率 30e3 (default) | real positive scalar",
-   "group": "Setup"
+   "default": "30e3"
   },
   {
    "name": "No. of spectral averages",
-   "default": "8",
-   "values": "频谱平均次数 8 (default) | positive integer scalar",
-   "group": "Setup"
+   "default": "8"
   },
   {
    "name": "Hold-off time (s)",
-   "default": "0",
-   "values": "延迟测量分析以避免瞬态 0 (default)",
-   "group": "Setup"
+   "default": "0"
   },
   {
    "name": "Autofill target metric",
-   "default": "",
-   "values": "自动填充目标相位噪声指标 button",
-   "group": "Target Metric"
+   "default": ""
   },
   {
    "name": "Phase noise frequency offset vector (Hz)",
-   "default": "10e6]",
-   "values": "相位噪声频率偏移向量 [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector",
-   "group": "Target Metric"
+   "default": "10e6]"
   },
   {
    "name": "Phase noise vector (dBc/Hz)",
-   "default": "-100]",
-   "values": "相位噪声向量 [-45 -55 -65 -75 -100] (default) | real valued vector",
-   "group": "Target Metric"
+   "default": "-100]"
   }
  ]
 }

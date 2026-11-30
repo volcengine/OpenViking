@@ -23,51 +23,35 @@
  "params": [
   {
    "name": "Sine and cosine computation",
-   "default": "lookup",
-   "values": "指定模块计算正弦和余弦项的方式 Table lookup (default) | Trigonometric fcn",
-   "group": ""
+   "default": "lookup"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "定点表示的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "指定溢出模式 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sine Table",
-   "default": "input",
-   "values": "正弦表的数据类型 Inherit: Same word length as input (default) | fixdt(1,16) |",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "乘积输出的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "累加器的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0) |",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "rule",
-   "values": "输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "数据类型覆盖 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

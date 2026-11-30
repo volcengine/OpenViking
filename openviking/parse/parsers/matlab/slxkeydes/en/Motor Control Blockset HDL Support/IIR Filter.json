@@ -39,57 +39,39 @@
  "params": [
   {
    "name": "Filter type",
-   "default": "Low-pass",
-   "values": "IIR filter type Low-pass (default) | High-pass",
-   "group": ""
+   "default": "Low-pass"
   },
   {
    "name": "Filter coefficient",
-   "default": "dialog",
-   "values": "Filter coefficient input method Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Filter coefficient value",
-   "default": "0.01",
-   "values": "Filter coefficient of IIR filter 0.01 (default) | scalar in the range (0,1]",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Initial state",
-   "default": "dialog",
-   "values": "Specify how to provide initial state value Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Initial state value",
-   "default": "0",
-   "values": "Initial value of state 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "External reset",
-   "default": "none",
-   "values": "Specify whether to provide external reset signal none (default) | active high resets to initial condition",
-   "group": ""
+   "default": "none"
   },
   {
    "name": "Display cutoff frequency",
-   "default": "off",
-   "values": "Display the cutoff frequency parameters off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "Theoretical cutoff frequency (Hz)",
-   "default": "",
-   "values": "Theoretical cutoff frequency of IIR filter 32.1525 | scalar",
-   "group": ""
+   "default": ""
   }
  ]
 }

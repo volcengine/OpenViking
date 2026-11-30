@@ -13,27 +13,19 @@
  "params": [
   {
    "name": "配置名称",
-   "default": "",
-   "values": "J1939 网络配置名称 配置列表选项",
-   "group": ""
+   "default": ""
   },
   {
    "name": "设备",
-   "default": "",
-   "values": "CAN 设备 设备列表选项",
-   "group": ""
+   "default": ""
   },
   {
    "name": "总线速度",
-   "default": "250000",
-   "values": "CAN 总线的速度 250000 (默认) | 500000",
-   "group": ""
+   "default": "250000"
   },
   {
    "name": "采样时间",
-   "default": "0.01",
-   "values": "仿真刷新率 0.01 (默认) | 数值",
-   "group": ""
+   "default": "0.01"
   }
  ]
 }

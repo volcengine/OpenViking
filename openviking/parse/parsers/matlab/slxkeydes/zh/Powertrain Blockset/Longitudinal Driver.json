@@ -94,231 +94,155 @@
  "params": [
   {
    "name": "Accelerator override",
-   "default": "off",
-   "values": "覆盖加速度指令 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Accelerator hold",
-   "default": "off",
-   "values": "保持加速度指令 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Accelerator disable",
-   "default": "off",
-   "values": "禁用加速指令 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Decelerator override",
-   "default": "off",
-   "values": "覆盖减速度指令 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Decelerator hold",
-   "default": "off",
-   "values": "保持减速度指令 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Decelerator disable",
-   "default": "off",
-   "values": "禁用减速度指令 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Control type, cntrlType",
-   "default": "PI",
-   "values": "纵向控制 PI (default) | Scheduled PI | Predictive",
-   "group": ""
+   "default": "PI"
   },
   {
    "name": "Shift type, shftType",
-   "default": "None",
-   "values": "换挡类型 None (default) | Reverse, Neutral, Drive | Scheduled | External",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Reference and feedback units, velUnits",
-   "default": "m/s",
-   "values": "速度单位 m/s (default)",
-   "group": ""
+   "default": "m/s"
   },
   {
    "name": "Output gear signal",
-   "default": "off",
-   "values": "创建 GearCmd 输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Proportional gain, Kp",
-   "default": "10",
-   "values": "Gain 10 (default) | scalar",
-   "group": "Control"
+   "default": "10"
   },
   {
    "name": "Integral gain, Ki",
-   "default": "5",
-   "values": "Gain 5 (default) | scalar",
-   "group": "Control"
+   "default": "5"
   },
   {
    "name": "Velocity feed-forward, Kff",
-   "default": ".1",
-   "values": "Gain .1 (default) | scalar",
-   "group": "Control"
+   "default": ".1"
   },
   {
    "name": "Grade angle feed-forward, Kg",
-   "default": "0",
-   "values": "Gain 0 (default) | scalar",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Velocity gain breakpoints, VehVelVec",
-   "default": "100]",
-   "values": "断点 [0 100] (default) | vector",
-   "group": "Control"
+   "default": "100]"
   },
   {
    "name": "Velocity feed-forward gain values, KffVec",
-   "default": "[.1.1]",
-   "values": "Gain [.1.1] (default) | vector",
-   "group": "Control"
+   "default": "[.1.1]"
   },
   {
    "name": "Proportional gain values, KpVec",
-   "default": "10]",
-   "values": "Gain [10 10] (default) | vector",
-   "group": "Control"
+   "default": "10]"
   },
   {
    "name": "Integral gain values, KiVec",
-   "default": "5]",
-   "values": "Gain [5 5] (default) | vector",
-   "group": "Control"
+   "default": "5]"
   },
   {
    "name": "Grade angle feed-forward values, KgVec",
-   "default": "0]",
-   "values": "坡度增益 [0 0] (default) | vector",
-   "group": "Control"
+   "default": "0]"
   },
   {
    "name": "Nominal speed, vnom",
-   "default": "5",
-   "values": "标称车速 5 (default) | scalar",
-   "group": "Control"
+   "default": "5"
   },
   {
    "name": "Anti-windup, Kaw",
-   "default": "1",
-   "values": "Gain 1 (default) | scalar",
-   "group": "Control"
+   "default": "1"
   },
   {
    "name": "Error filter time constant, tauerr",
-   "default": ".01",
-   "values": "滤波器 .01 (default) | scalar",
-   "group": "Control"
+   "default": ".01"
   },
   {
    "name": "Vehicle mass, m",
-   "default": "1500",
-   "values": "质量 1500 (default) | scalar",
-   "group": "Control"
+   "default": "1500"
   },
   {
    "name": "Effective vehicle total tractive force, Kpt",
-   "default": "3000",
-   "values": "牵引力 3000 (default) | scalar",
-   "group": "Control"
+   "default": "3000"
   },
   {
    "name": "Driver response time, tau",
-   "default": ".1",
-   "values": "Tau .1 (default) | scalar",
-   "group": "Control"
+   "default": ".1"
   },
   {
    "name": "Preview distance, L",
-   "default": "2",
-   "values": "距离 2 (default) | scalar",
-   "group": "Control"
+   "default": "2"
   },
   {
    "name": "Rolling resistance coefficient, aR",
-   "default": "200",
-   "values": "电阻 200 (default) | scalar",
-   "group": "Control"
+   "default": "200"
   },
   {
    "name": "Rolling and driveline resistance coefficient, bR",
-   "default": "2.5",
-   "values": "电阻 2.5 (default) | scalar",
-   "group": "Control"
+   "default": "2.5"
   },
   {
    "name": "Aerodynamic drag coefficient, cR",
-   "default": ".5",
-   "values": "阻力 .5 (default) | scalar",
-   "group": "Control"
+   "default": ".5"
   },
   {
    "name": "Gravitational constant, g",
-   "default": "9.81",
-   "values": "重力常数 9.81 (default) | scalar",
-   "group": "Control"
+   "default": "9.81"
   },
   {
    "name": "Initial gear, GearInit",
-   "default": "0",
-   "values": "初始挡位 0 (default) | scalar",
-   "group": "Shift"
+   "default": "0"
   },
   {
    "name": "Time required to shift, tShift",
-   "default": ".1",
-   "values": "时间 .1 (default) | scalar",
-   "group": "Shift"
+   "default": ".1"
   },
   {
    "name": "Up and down shift accelerator pedal positions, pdlVec",
-   "default": "0.9]",
-   "values": "踏板位置断点 [0.1 0.4 0.5 0.9] (default) | [1-by-m] vector",
-   "group": "Shift"
+   "default": "0.9]"
   },
   {
    "name": "Upshift velocity data table, upShftTbl",
-   "default": "",
-   "values": "表 [m-by-n] array",
-   "group": "Shift"
+   "default": ""
   },
   {
    "name": "Downshift velocity data table, dwnShftTbl",
-   "default": "",
-   "values": "表 [m-by-n] array",
-   "group": "Shift"
+   "default": ""
   },
   {
    "name": "Time required to shift, tClutch",
-   "default": ".5",
-   "values": "时间 .5 (default) | scalar",
-   "group": "Shift"
+   "default": ".5"
   },
   {
    "name": "Time required to engage reverse from neutral, tRev",
-   "default": ".5",
-   "values": "时间 .5 (default) | scalar",
-   "group": "Shift"
+   "default": ".5"
   },
   {
    "name": "Time required to engage park from neutral, tPark",
-   "default": "120",
-   "values": "时间 120 (default) | scalar",
-   "group": "Shift"
+   "default": "120"
   }
  ]
 }

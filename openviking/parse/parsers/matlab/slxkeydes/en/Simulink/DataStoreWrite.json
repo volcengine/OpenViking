@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Data store name",
-   "default": "A",
-   "values": "Name of data store to which block writes A (default) | name of data store",
-   "group": "Parameters"
+   "default": "A"
   },
   {
    "name": "Data store memory block",
-   "default": "",
-   "values": "Data Store Memory block name Read-only: block path",
-   "group": "Parameters"
+   "default": ""
   },
   {
    "name": "Corresponding Data Store Read blocks",
-   "default": "",
-   "values": "List of corresponding Data Store Read blocks Read-only: block path",
-   "group": "Parameters"
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | scalar | vector",
-   "group": "Parameters"
+   "default": "-1"
   },
   {
    "name": "Elements in the array (Signals in the bus)",
-   "default": "",
-   "values": "Elements in associated data store string | character vector",
-   "group": "Element Assignment"
+   "default": ""
   },
   {
    "name": "Specify element(s) to assign",
-   "default": "",
-   "values": "MATLAB expression defining the elements to assign string | character vector",
-   "group": "Element Assignment"
+   "default": ""
   },
   {
    "name": "Assigned element(s)",
-   "default": "",
-   "values": "List of selected elements string | character vector",
-   "group": "Element Assignment"
+   "default": ""
   },
   {
    "name": "Enable indexing",
-   "default": "off",
-   "values": "Enable indexing to specify subelements of data store element to write off (default) | on",
-   "group": "Element Assignment"
+   "default": "off"
   },
   {
    "name": "Number of dimensions",
-   "default": "1",
-   "values": "Number of dimensions of data store element 1 (default) | positive integer",
-   "group": "Element Assignment"
+   "default": "1"
   },
   {
    "name": "Index mode",
-   "default": "One-based",
-   "values": "Index mode One-based (default) | Zero-based",
-   "group": "Element Assignment"
+   "default": "One-based"
   },
   {
    "name": "Index Option",
-   "default": "(dialog)",
-   "values": "Index method for subelements Index vector (dialog) (default) | Select all | Index vector (port) | Starting index (dialog) | Starting index (port)",
-   "group": "Element Assignment"
+   "default": "(dialog)"
   },
   {
    "name": "Index",
-   "default": "1",
-   "values": "Indices or starting index of subelements 1 (default) | integer | vector of integers",
-   "group": "Element Assignment"
+   "default": "1"
   }
  ]
 }

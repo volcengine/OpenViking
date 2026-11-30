@@ -68,117 +68,79 @@
  "params": [
   {
    "name": "Capacity",
-   "default": "1",
-   "values": "Specify the capacity of the server 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Service time source",
-   "default": "Dialog",
-   "values": "Choose the source to specify the service time Dialog (default) | Signal port | Attribute | MATLAB action",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Service time attribute name",
-   "default": "ServiceTime",
-   "values": "Specify service time source attribute name ServiceTime (default) | character vector",
-   "group": ""
+   "default": "ServiceTime"
   },
   {
    "name": "Service time value",
-   "default": "1",
-   "values": "Specify the value of the service time 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Service time action",
-   "default": "rand(1,1)",
-   "values": "Specify service time dt = rand(1,1) (default) | MATLAB code",
-   "group": ""
+   "default": "rand(1,1)"
   },
   {
    "name": "Event action",
-   "default": "Entry",
-   "values": "Specify the behavior of the entity in certain events Entry (default) | Service complete | Exit | Blocked | Preempt",
-   "group": ""
+   "default": "Entry"
   },
   {
    "name": "Permit preemption based on attribute",
-   "default": "off",
-   "values": "Enable preemption of entities off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sorting attribute name",
-   "default": "",
-   "values": "Specify the name of the attribute used to determine the priority entity | entitySys.priority | character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sorting direction",
-   "default": "Ascending",
-   "values": "Choose the direction of sorting the entities Ascending (default) | Descending",
-   "group": ""
+   "default": "Ascending"
   },
   {
    "name": "Write residual time to attribute",
-   "default": "off",
-   "values": "Save the residual service time from a preempted entity to an attribute off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Residual time attribute name",
-   "default": "ResidualTime",
-   "values": "Specify the name of the attribute to contain the residual service time of a preempted entity ResidualTime (default) | character vector",
-   "group": ""
+   "default": "ResidualTime"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off",
-   "values": "Outputs the number of entities that have departed the block off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off",
-   "values": "Outputs the number of entities present in the block, that are yet to depart off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off",
-   "values": "Pending entities off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of pending entities, np",
-   "default": "off",
-   "values": "Number of Pending entities off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Average wait, w",
-   "default": "off",
-   "values": "Outputs the average wait time off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Utilization, util",
-   "default": "off",
-   "values": "Outputs the average time the server is occupied off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities preempted, p",
-   "default": "off",
-   "values": "Outputs the number of preempted entities off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off",
-   "values": "Number of entities extracted from this block off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

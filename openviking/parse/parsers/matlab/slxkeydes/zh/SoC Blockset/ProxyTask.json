@@ -18,15 +18,11 @@
  "params": [
   {
    "name": "Type",
-   "default": "Timer-driven",
-   "values": "任务类型 Timer-driven (default) | Event-driven",
-   "group": ""
+   "default": "Timer-driven"
   },
   {
    "name": "Sample Time",
-   "default": "1",
-   "values": "采样时间 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

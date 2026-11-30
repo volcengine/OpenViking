@@ -19,39 +19,27 @@
  "params": [
   {
    "name": "Config name",
-   "default": "",
-   "values": "Specify XCP CAN FD session name select from list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Event name",
-   "default": "",
-   "values": "Select an event select from list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "All Measurements",
-   "default": "",
-   "values": "List all measurements available for event measurements list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Selected Measurements",
-   "default": "",
-   "values": "List selected measurements measurement names",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Block Input Settings",
-   "default": "conversion)",
-   "values": "Set the port input as Compu method conversion values or raw values Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)",
-   "group": ""
+   "default": "conversion)"
   },
   {
    "name": "Enable Timestamp",
-   "default": "off",
-   "values": "Enable sending Simulink timestamp in STIM DTO packets off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

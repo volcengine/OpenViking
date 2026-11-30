@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "允许两个输入具有不同大小(产生可变大小的输出信号)",
-   "default": "off",
-   "values": "允许不同大小的输入 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1",
-   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

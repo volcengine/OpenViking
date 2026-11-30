@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "FFT implementation",
-   "default": "Auto",
-   "values": "FFT implementation Auto (default) | Radix-2 | FFTW",
-   "group": "Main"
+   "default": "Auto"
   },
   {
    "name": "Output in bit-reversed order",
-   "default": "off",
-   "values": "Bit-reversed output off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Scale result by FFT length",
-   "default": "off",
-   "values": "Scale output data off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Data type override off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

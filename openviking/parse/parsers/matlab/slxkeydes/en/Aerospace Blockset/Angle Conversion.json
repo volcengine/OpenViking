@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "deg",
-   "values": "Input units deg (default) | rad | rev",
-   "group": ""
+   "default": "deg"
   },
   {
    "name": "Final unit",
-   "default": "rad",
-   "values": "Output units rad (default) | deg | rev",
-   "group": ""
+   "default": "rad"
   }
  ]
 }

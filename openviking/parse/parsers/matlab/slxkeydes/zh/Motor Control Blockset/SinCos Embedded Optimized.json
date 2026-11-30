@@ -28,45 +28,31 @@
  "params": [
   {
    "name": "Optimize for selected embedded target hardware",
-   "default": "off",
-   "values": "针对所选硬件优化模块 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Approximation method",
-   "default": "Lookup",
-   "values": "用于计算正弦和余弦信号的近似方法 Lookup (default) | None | CORDIC | TI IQMATH",
-   "group": ""
+   "default": "Lookup"
   },
   {
    "name": "Theta units",
-   "default": "Per-unit",
-   "values": "θ e 的单位 Per-unit (default) | Radians | Degrees",
-   "group": ""
+   "default": "Per-unit"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024",
-   "values": "查找表数组大小 1024 (default) | scalar",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Table data type",
-   "default": "input",
-   "values": "查找表数组的数据类型 Inherit: Inherit via input (default) | double | single | fixdt(1,16,0) |",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Number of iterations",
-   "default": "11",
-   "values": "CORDIC 算法的迭代次数 11 (default) | positive integer, less than or equal to word length of fixed-point input",
-   "group": ""
+   "default": "11"
   },
   {
    "name": "Theta data type",
-   "default": "fixdt([],16,0)",
-   "values": "查找表数组的数据类型 fixdt([],16,0) (default) | double | single |",
-   "group": ""
+   "default": "fixdt([],16,0)"
   }
  ]
 }

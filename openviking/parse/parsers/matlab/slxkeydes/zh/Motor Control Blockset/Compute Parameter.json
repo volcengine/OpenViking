@@ -173,21 +173,15 @@
  "params": [
   {
    "name": "Relative path of compatible block that needs functional extension",
-   "default": "blank",
-   "values": "兼容模块的相对路径 blank (default) | string",
-   "group": ""
+   "default": "blank"
   },
   {
    "name": "Get a list of supported block paths in the model",
-   "default": "",
-   "values": "获取兼容模块路径列表 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Supported block paths",
-   "default": "",
-   "values": "兼容模块路径列表 display cell",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -29,45 +29,31 @@
  "params": [
   {
    "name": "Modulation type of input signal",
-   "default": "QAM",
-   "values": "Modulation type QAM (default) | 8PSK | BPSK | OQPSK | PAM | QPSK",
-   "group": ""
+   "default": "QAM"
   },
   {
    "name": "Estimation algorithm",
-   "default": "FFT-based",
-   "values": "Algorithm used to estimate frequency offset FFT-based (default) | Correlation-based",
-   "group": ""
+   "default": "FFT-based"
   },
   {
    "name": "Frequency resolution (Hz)",
-   "default": "100",
-   "values": "Frequency resolution 100 (default) | positive scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Samples per symbol",
-   "default": "4",
-   "values": "Number of samples per symbol 4 (default) | even integer greater than or equal to 4",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Maximum frequency offset (Hz)",
-   "default": "5e3",
-   "values": "Maximum measurable frequency offset 5e3 (default) | positive scalar",
-   "group": ""
+   "default": "5e3"
   },
   {
    "name": "Estimated frequency offset output port",
-   "default": "on",
-   "values": "Option to add estimated frequency offset output port on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

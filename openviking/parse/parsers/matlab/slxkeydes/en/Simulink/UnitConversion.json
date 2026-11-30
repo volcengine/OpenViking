@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation",
-   "group": ""
+   "default": "rule"
   }
  ]
 }

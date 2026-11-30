@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Startup Duration",
-   "default": "1",
-   "values": "Select startup steps for ignoring CPU overloads 1 (default) | int",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Source",
-   "default": "Parameter",
-   "values": "Selects CPU overload input during startup Tunable Parameter (default) | Input Port",
-   "group": ""
+   "default": "Parameter"
   },
   {
    "name": "Max Overloads",
-   "default": "0",
-   "values": "Select maximum CPU overloads 0 (default) | int",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable TET Output",
-   "default": "off",
-   "values": "Enable output TET data off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

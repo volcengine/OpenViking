@@ -53,27 +53,19 @@
  "params": [
   {
    "name": "Proportional gain",
-   "default": "1",
-   "values": "Controller proportional gain, K p 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Integral gain",
-   "default": "5",
-   "values": "Integral gain, K i 5 (default) | positive scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Anti-windup gain",
-   "default": "1",
-   "values": "Anti-windup gain, K aw 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

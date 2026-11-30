@@ -23,69 +23,47 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Adapt",
-   "values": "CTLE operating mode Adapt (default) | Off | Fixed",
-   "group": ""
+   "default": "Adapt"
   },
   {
    "name": "Slice select",
-   "default": "0",
-   "values": "Select which corner of 3D GPZ matrix to use 0 (default) | nonegative scalar integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Configuration select",
-   "default": "0",
-   "values": "Select which member of transfer function to apply in fixed mode 0 (default) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Specification",
-   "default": "Gain’",
-   "values": "Input specification for CTLE response ’DC Gain and Peaking Gain’ (default) | ’DC Gain and AC Gain’ | ’AC Gain and Peaking Gain’ | ’GPZ Matrix’",
-   "group": ""
+   "default": "Gain’"
   },
   {
    "name": "DC gain (dB)",
-   "default": "[0:-1:-8]",
-   "values": "Gain at zero frequency [0:-1:-8] (default) | scalar | vector",
-   "group": ""
+   "default": "[0:-1:-8]"
   },
   {
    "name": "Peaking gain (dB)",
-   "default": "[0:8]",
-   "values": "Difference between AC and DC gain [0:8] (default) | scalar | vector",
-   "group": ""
+   "default": "[0:8]"
   },
   {
    "name": "AC gain (dB)",
-   "default": "0",
-   "values": "Gain at peaking frequency 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Peaking frequency (Hz)",
-   "default": "5e9",
-   "values": "Approximate frequency at which CTLE transfer function peaks 5e9 (default) | scalar | vector",
-   "group": ""
+   "default": "5e9"
   },
   {
    "name": "Gain pole zero matrix",
-   "default": "",
-   "values": "Gain pole zero matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Visualize Response",
-   "default": "",
-   "values": "Plot CTLE response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Launch CTLE Fitter App",
-   "default": "",
-   "values": "Launch CTLE Fitter app button",
-   "group": ""
+   "default": ""
   }
  ]
 }

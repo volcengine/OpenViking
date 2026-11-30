@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "R",
-   "values": "Input units R (default) | F | C | K",
-   "group": ""
+   "default": "R"
   },
   {
    "name": "Final unit",
-   "default": "K",
-   "values": "Output units K (default) | F | C | R",
-   "group": ""
+   "default": "K"
   }
  ]
 }

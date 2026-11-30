@@ -18,45 +18,31 @@
  "params": [
   {
    "name": "MIDI device",
-   "default": "Default",
-   "values": "MIDI control surface your block listens to Default (default) | Specify other",
-   "group": ""
+   "default": "Default"
   },
   {
    "name": "MIDI device name",
-   "default": "",
-   "values": "Device name of MIDI control surface your block listens to character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "MIDI controls",
-   "default": "control",
-   "values": "Specify if block responds to all controllers or specific controllers on MIDI surface Respond to any control (default) | Respond to specified controls",
-   "group": ""
+   "default": "control"
   },
   {
    "name": "MIDI control numbers",
-   "default": "0",
-   "values": "Control numbers associated with MIDI surface controllers that your block responds to 0 (default) | integer | array of integers",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial values",
-   "default": "0",
-   "values": "Control numbers associated with MIDI surface controllers that your block responds to 0 (default) | scalar | array",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Send initial values to device at start",
-   "default": "off",
-   "values": "Synchronize MIDI surface with values specified initial values off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output Mode",
-   "default": "(0-1)",
-   "values": "Output mode for MIDI control value Normalized (0-1) (default) | RAW MIDI (0-127)",
-   "group": ""
+   "default": "(0-1)"
   }
  ]
 }

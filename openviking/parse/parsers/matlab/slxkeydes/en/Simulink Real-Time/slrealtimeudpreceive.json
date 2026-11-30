@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "Use host-target connection",
-   "default": "’off’",
-   "values": "Use Ethernet connection between development and target computers ’off’ (default) | ’on’",
-   "group": "General Parameters"
+   "default": "’off’"
   },
   {
    "name": "Local IP address",
-   "default": "connection",
-   "values": "Destination IP address for receiving data Use host-target connection (default)",
-   "group": "General Parameters"
+   "default": "connection"
   },
   {
    "name": "Local port",
-   "default": "",
-   "values": "Destination UDP port to receive data 1–65535",
-   "group": "General Parameters"
+   "default": ""
   },
   {
    "name": "Receive width",
-   "default": "",
-   "values": "Width of Data output vector 1–65504",
-   "group": "General Parameters"
+   "default": ""
   },
   {
    "name": "Receive from any source",
-   "default": "on",
-   "values": "Causes receiver to accept data from any IP address on (default) | off",
-   "group": "General Parameters"
+   "default": "on"
   },
   {
    "name": "From IP address",
-   "default": "",
-   "values": "Source from which to receive data x.x.x.x",
-   "group": "General Parameters"
+   "default": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric",
-   "group": "General Parameters"
+   "default": "-1"
   },
   {
    "name": "Enable Simulink messages",
-   "default": "off",
-   "values": "Data as messages off (default) | on",
-   "group": "General Parameters"
+   "default": "off"
   },
   {
    "name": "Maximum messages per timestep",
-   "default": "1",
-   "values": "Limits messages 1 (default) | int",
-   "group": "General Parameters"
+   "default": "1"
   }
  ]
 }

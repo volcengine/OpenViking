@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Fundamental frequency",
-   "default": "Hz",
-   "values": "Fundamental frequency in Hz 60 Hz (default)",
-   "group": ""
+   "default": "Hz"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

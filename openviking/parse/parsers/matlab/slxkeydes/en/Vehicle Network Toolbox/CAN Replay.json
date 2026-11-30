@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "File name",
-   "default": "untitled.mat",
-   "values": "Path and name of MAT-file with messages untitled.mat (default) | file name",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "Variable name",
-   "default": "ans",
-   "values": "Variable in MAT-file holding messages ans (default) | variable",
-   "group": ""
+   "default": "ans"
   },
   {
    "name": "Number of times to replay messages",
-   "default": "Inf",
-   "values": "Repeat value Inf (default) | integer",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Replay messages to",
-   "default": "Bus",
-   "values": "Specify output location CAN Bus (default) | Output port",
-   "group": ""
+   "default": "Bus"
   },
   {
    "name": "Device",
-   "default": "",
-   "values": "CAN device and channel device list option",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "0.01",
-   "values": "Block execution rate 0.01 (default) | numeric",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Output as bus",
-   "default": "off",
-   "values": "Enable signal bus output off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "分母",
-   "default": "10",
-   "values": "除数 10 (默认) | 标量",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "舍入方法",
-   "default": "向下",
-   "values": "要使用的舍入方法 向下 (默认) | 向上 | 最邻近值 | 零 | 收敛",
-   "group": ""
+   "default": "向下"
   }
  ]
 }

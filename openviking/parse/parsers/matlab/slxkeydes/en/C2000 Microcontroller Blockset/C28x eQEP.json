@@ -106,333 +106,223 @@
  "params": [
   {
    "name": "Module",
-   "default": "eQEP1",
-   "values": "eQEP module to obtain position, direction, and speed eQEP1 (default) | eQEP2 | eQEP3",
-   "group": "General"
+   "default": "eQEP1"
   },
   {
    "name": "Position counter mode",
-   "default": "Quadrature-count",
-   "values": "Mode that matches how input to eQEP peripheral is encoded Quadrature-count (default) | Direction-count | Up-count | Down-count",
-   "group": "General"
+   "default": "Quadrature-count"
   },
   {
    "name": "Positive rotation",
-   "default": "Clockwise",
-   "values": "Direction of rotation Clockwise (default) | Counterclockwise",
-   "group": "General"
+   "default": "Clockwise"
   },
   {
    "name": "External clock rate",
-   "default": "edge",
-   "values": "Measurement resolution 2x resolution: Count the rising/falling edge (default) | 1x resolution: Count the rising edge only",
-   "group": "General"
+   "default": "edge"
   },
   {
    "name": "Quadrature direction flag output port",
-   "default": "off",
-   "values": "Creates port for direction flag off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Invert input QEPxX polarity",
-   "default": "off",
-   "values": "Inverts polarity of eQEP input off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Index pulse gating option",
-   "default": "off",
-   "values": "Enables gating of index pulse with strobe input off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "0.0001",
-   "values": "Frequency at which block reads position counter 0.0001 (default) | -1 | scalar",
-   "group": "General"
+   "default": "0.0001"
   },
   {
    "name": "Output position counter",
-   "default": "on",
-   "values": "Outputs position counter signal on (default) | off",
-   "group": "Position counter"
+   "default": "on"
   },
   {
    "name": "Maximum position counter value (0~4294967295)",
-   "default": "4294967295",
-   "values": "Specifies maximum position counter value 4294967295 (default) | integer in [0, 4,294,967,295]",
-   "group": "Position counter"
+   "default": "4294967295"
   },
   {
    "name": "Enable set to init value on index event",
-   "default": "off",
-   "values": "Enables option to set initialization value for position counter off (default) | on",
-   "group": "Position counter"
+   "default": "off"
   },
   {
    "name": "Set to init value on index event",
-   "default": "edge",
-   "values": "Initialization value for position counter Rising edge (default) | Falling edge",
-   "group": "Position counter"
+   "default": "edge"
   },
   {
    "name": "Enable set to init value on strobe event",
-   "default": "off",
-   "values": "Enables option to set initialization value for position counter off (default) | on",
-   "group": "Position counter"
+   "default": "off"
   },
   {
    "name": "Set to init value on strobe event",
-   "default": "edge",
-   "values": "Sets initialization value for position counter Rising edge (default) | Depending on direction",
-   "group": "Position counter"
+   "default": "edge"
   },
   {
    "name": "Enable software initialization",
-   "default": "off",
-   "values": "Enables option to set initialization value for position counter off (default) | on",
-   "group": "Position counter"
+   "default": "off"
   },
   {
    "name": "Software initialization source",
-   "default": "port",
-   "values": "Specifies initialization source of position counter Input port (default) | Set to init value at start up",
-   "group": "Position counter"
+   "default": "port"
   },
   {
    "name": "Initialization value (0~4294967295)",
-   "default": "",
-   "values": "Initialization value for position counter 2147483648 | integer in [0, 4,294,967,295]",
-   "group": "Position counter"
+   "default": ""
   },
   {
    "name": "Position counter reset mode",
-   "default": "event",
-   "values": "Resets position counter Reset on an index event (default) | Reset on the maximum position | Reset on the first index event | Reset on a time unit event",
-   "group": "Position counter"
+   "default": "event"
   },
   {
    "name": "Output position counter error flag",
-   "default": "off",
-   "values": "Outputs position counter error flag on error off (default) | on",
-   "group": "Position counter"
+   "default": "off"
   },
   {
    "name": "Output latch position counter on index event",
-   "default": "off",
-   "values": "Latches position counter on index event off (default) | on",
-   "group": "Position counter"
+   "default": "off"
   },
   {
    "name": "Index event latch of position counter",
-   "default": "edge",
-   "values": "Configures position counter to latch on an event Rising edge (default) | Falling edge | Software index marker via input port",
-   "group": "Position counter"
+   "default": "edge"
   },
   {
    "name": "Output latch position counter on strobe event",
-   "default": "off",
-   "values": "Latches position counter on strobe event off (default) | on",
-   "group": "Position counter"
+   "default": "off"
   },
   {
    "name": "Strobe event of latched position counter",
-   "default": "edge",
-   "values": "Configures position counter to latch on strobe Rising edge (default) | Depending on direction",
-   "group": "Position counter"
+   "default": "edge"
   },
   {
    "name": "Enable QEP capture",
-   "default": "off",
-   "values": "Enables edge capture unit off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "Output capture timer",
-   "default": "off",
-   "values": "Outputs capture timer off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "Output capture period timer",
-   "default": "off",
-   "values": "Outputs capture period off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "eQEP capture timer prescaler",
-   "default": "128",
-   "values": "Prescales capture timer clock frequency 128 (default) | 1 | 2 | 4 | 8 | 16 | 32 | 64",
-   "group": "Speed calculation"
+   "default": "128"
   },
   {
    "name": "Unit position event prescaler",
-   "default": "128",
-   "values": "Prescales quadrature clock 128 (default) | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 256 | 512 | 1024 | 2048",
-   "group": "Speed calculation"
+   "default": "128"
   },
   {
    "name": "Enable and output overflow error flag",
-   "default": "off",
-   "values": "Outputs overflow error flag when capture timer overflows off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "Enable and output direction change error flag",
-   "default": "off",
-   "values": "Outputs direction change error flag off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "Capture timer and position",
-   "default": "read",
-   "values": "QEP capture latch mode On position counter read (default) | On unit time-out event",
-   "group": "Speed calculation"
+   "default": "read"
   },
   {
    "name": "Unit timer period (0~4294967295)",
-   "default": "100000000",
-   "values": "Sets unit timer period 100000000 (default) | value in the range [0, 4,294,967,295]",
-   "group": "Speed calculation"
+   "default": "100000000"
   },
   {
    "name": "Output capture timer latched value",
-   "default": "off",
-   "values": "Outputs capture timer latched value off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "Output capture timer period latched value",
-   "default": "off",
-   "values": "Outputs capture timer period latched value off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "Output position counter latched value",
-   "default": "off",
-   "values": "Outputs position counter latched value off (default) | on",
-   "group": "Speed calculation"
+   "default": "off"
   },
   {
    "name": "Enable position-compare sync signal output",
-   "default": "off",
-   "values": "Enables position compare sync signal output off (default) | on",
-   "group": "Compare output"
+   "default": "off"
   },
   {
    "name": "Sync output pin selection",
-   "default": "output",
-   "values": "GPIO pin used for sync signal Index pin is used for sync output (default) | Strobe pin is used for sync output",
-   "group": "Compare output"
+   "default": "output"
   },
   {
    "name": "Compare value source",
-   "default": "dialog",
-   "values": "Source of value for position comparison Specify via dialog (default) | Input port",
-   "group": "Compare output"
+   "default": "dialog"
   },
   {
    "name": "Position compare shadow load mode",
-   "default": "QPOSCNT=0",
-   "values": "Shadow mode for generating position compare sync signal Load on QPOSCNT=0 (default) | Shadow disabled(load immediate) | Load on QPOSCNT=QPOSCMP",
-   "group": "Compare output"
+   "default": "QPOSCNT=0"
   },
   {
    "name": "Position compare value (0~4294967295)",
-   "default": "4294967295",
-   "values": "Value for comparing postiton 4294967295 (default) | value in the range [0, 4,294,967,295]",
-   "group": "Compare output"
+   "default": "4294967295"
   },
   {
    "name": "Sync output pulse width (1~4096)",
-   "default": "1",
-   "values": "Pulse width of position compare sync output signal 1 (default) | value in the range [0, 4,096]",
-   "group": "Compare output"
+   "default": "1"
   },
   {
    "name": "Polarity of sync output",
-   "default": "high",
-   "values": "Polarity of sync output Active high (default) | Active low",
-   "group": "Compare output"
+   "default": "high"
   },
   {
    "name": "Watchdog timer enable",
-   "default": "off",
-   "values": "Enables watchdog time-out flag off (default) | on",
-   "group": "Watchdog unit"
+   "default": "off"
   },
   {
    "name": "Watchdog timer",
-   "default": "65535",
-   "values": "Time-out value for watchdog timer 65535 (default) | value in the range [0, 65,535]",
-   "group": "Watchdog unit"
+   "default": "65535"
   },
   {
    "name": "Position counter error interrupt enable",
-   "default": "off",
-   "values": "Enables position counter error interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Quadrature phase error interrupt enable",
-   "default": "off",
-   "values": "Enables quadrature phase error interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Quadrature direction change interrupt enable",
-   "default": "off",
-   "values": "Enables quadrature direction change interrupt off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Watchdog timeout interrupt enable",
-   "default": "off",
-   "values": "Enables watchdog timeout interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Position counter underflow interrupt enable",
-   "default": "off",
-   "values": "Enables position counter underflow interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Position counter overflow interrupt enable",
-   "default": "off",
-   "values": "Enables position counter overflow interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Position-compare ready interrupt enable",
-   "default": "off",
-   "values": "Enables position compare ready interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Position-compare match interrupt enable",
-   "default": "off",
-   "values": "Enables position compare match interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Strobe event latch interrupt enable",
-   "default": "off",
-   "values": "Enables strobe event latch interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Index event latch interrupt enable",
-   "default": "off",
-   "values": "Enables index event latch interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Unit timeout interrupt enable",
-   "default": "off",
-   "values": "Enables unit timeout interrupts off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   }
  ]
 }

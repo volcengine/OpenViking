@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Task number",
-   "default": "1",
-   "values": "Task identification number 1 (default) | integer from 1 to 8",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Trigger condition",
-   "default": "edge",
-   "values": "Condition to trigger an event Rising edge (default) | Input high",
-   "group": ""
+   "default": "edge"
   },
   {
    "name": "Trigger type",
-   "default": "Trig",
-   "values": "Trigger type Trig (default) | TrigAndWait(codegen)",
-   "group": ""
+   "default": "Trig"
   }
  ]
 }

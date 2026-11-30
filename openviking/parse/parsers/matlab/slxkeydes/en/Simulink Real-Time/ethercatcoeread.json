@@ -23,51 +23,35 @@
  "params": [
   {
    "name": "Index",
-   "default": "",
-   "values": "Index of CANopen register integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Subindex",
-   "default": "",
-   "values": "Subindex of CANopen register integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "Data type of CANopen register double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "Dimension of CANopen register 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Network Device Index",
-   "default": "0",
-   "values": "EtherCAT network identifier 0 (default) | 0-11",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "SubDevice Name",
-   "default": "",
-   "values": "Name of device that contains CANopen register character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Timeout",
-   "default": "",
-   "values": "Time to wait for response from subordinate device numeric",
-   "group": ""
+   "default": ""
   }
  ]
 }

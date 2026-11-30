@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "输入连接数",
-   "default": "one",
-   "values": "要串联的电气节点数组的数量 one (默认) | two | three | four |...",
-   "group": ""
+   "default": "one"
   },
   {
    "name": "节点 k 中的元素数",
-   "default": "1",
-   "values": "连接节点 k 中的元素数 1 (默认)",
-   "group": ""
+   "default": "1"
   }
  ]
 }

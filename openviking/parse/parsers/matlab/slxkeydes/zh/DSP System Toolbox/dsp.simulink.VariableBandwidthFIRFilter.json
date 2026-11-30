@@ -38,93 +38,63 @@
  "params": [
   {
    "name": "FIR filter order",
-   "default": "30",
-   "values": "FIR 滤波器阶数 30 (default) | positive integer",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Filter type",
-   "default": "Lowpass",
-   "values": "滤波器类型 Lowpass (default) | Highpass | Bandpass | Bandstop",
-   "group": ""
+   "default": "Lowpass"
   },
   {
    "name": "Specify cutoff frequency from input port",
-   "default": "off",
-   "values": "从输入端口指定截止频率 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter cutoff frequency",
-   "default": "512",
-   "values": "滤波器截止频率 512 (default) | positive scalar",
-   "group": ""
+   "default": "512"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off",
-   "values": "从输入端口指定中心频率 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter center frequency",
-   "default": "44100/4",
-   "values": "滤波器中心频率 44100/4 (default) | positive scalar",
-   "group": ""
+   "default": "44100/4"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off",
-   "values": "从输入端口指定带宽 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter bandwidth",
-   "default": "7680",
-   "values": "滤波器带宽 7680 (default) | positive scalar",
-   "group": ""
+   "default": "7680"
   },
   {
    "name": "Window function",
-   "default": "Hann",
-   "values": "窗函数 Hann (default) | Hamming | Chebyshev | Kaiser",
-   "group": ""
+   "default": "Hann"
   },
   {
    "name": "Chebyshev window sidelobe attenuation (dB)",
-   "default": "60",
-   "values": "Chebyshev 窗旁瓣衰减 60 (default) | positive scalar",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Kaiser window parameter",
-   "default": "0.5",
-   "values": "Kaiser 窗参数 0.5 (default) | real scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "输入采样率 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "查看滤波器响应 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

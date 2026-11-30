@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Sample rate of input signal (Hz)",
-   "default": "48e3",
-   "values": "输入信号的采样率（Hz） 48e3 (default) | positive scalar",
-   "group": ""
+   "default": "48e3"
   },
   {
    "name": "Overlap percentage (%)",
-   "default": "90",
-   "values": "连续频谱图之间的重叠百分比 90 (default) | [0 100)",
-   "group": ""
+   "default": "90"
   },
   {
    "name": "Spectrum type",
-   "default": "bands)",
-   "values": "频谱类型 Mel (128 bands) (default) | Mel (256 bands) | Linear",
-   "group": ""
+   "default": "bands)"
   }
  ]
 }

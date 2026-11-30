@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | boolean | Fixed-point | Inherit via back propagation",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Signed",
-   "default": "on",
-   "values": "有符号输出 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "字长 16 (default) | scalar",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "小数长度 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

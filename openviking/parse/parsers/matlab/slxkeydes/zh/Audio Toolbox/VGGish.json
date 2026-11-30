@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Mini-batch size",
-   "default": "128",
-   "values": "小批量的大小 128 (default) | positive integer",
-   "group": ""
+   "default": "128"
   }
  ]
 }

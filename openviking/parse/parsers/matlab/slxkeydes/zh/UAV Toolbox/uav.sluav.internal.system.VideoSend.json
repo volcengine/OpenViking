@@ -33,45 +33,31 @@
  "params": [
   {
    "name": "Format",
-   "default": "RGB",
-   "values": "输入视频流信号格式 RGB (default) | Grayscale | Grayscale (16-bit)",
-   "group": ""
+   "default": "RGB"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "RGB 图像输入信号的性质 One multidimensional signal (default) | Separate color signals",
-   "group": ""
+   "default": "signal"
   },
   {
    "name": "Compression",
-   "default": "JPEG",
-   "values": "视频流的压缩格式 JPEG (default) | VP8 | VP9",
-   "group": ""
+   "default": "JPEG"
   },
   {
    "name": "Quality",
-   "default": "85",
-   "values": "视频流的质量 85 (default) | 0 - 100",
-   "group": ""
+   "default": "85"
   },
   {
    "name": "Max frame time (ms)",
-   "default": "30",
-   "values": "每帧最大时间 30 (default) | non-negative integer",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Remote address",
-   "default": "127.0.0.1",
-   "values": "远程 IP 地址 127.0.0.1 (default) | character vector",
-   "group": ""
+   "default": "127.0.0.1"
   },
   {
    "name": "Remote port",
-   "default": "5004",
-   "values": "远程 IP 端口 5004 (default) | 0-65535",
-   "group": ""
+   "default": "5004"
   }
  ]
 }

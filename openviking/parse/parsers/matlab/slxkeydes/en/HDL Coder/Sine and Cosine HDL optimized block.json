@@ -34,33 +34,23 @@
  "params": [
   {
    "name": "Output formula",
-   "default": "",
-   "values": "Select the signal(s) to output cos(2*pi*u) | sin(2*pi*u) | exp(j*2*pi*u) | sin(2*pi*u) and cos(2*pi*u)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of data points",
-   "default": "64",
-   "values": "Specify the number of data points to retrieve from the lookup table 64 (default) | integer, greater than or equal to 2",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Table data type",
-   "default": "fixdt(0,16,15)",
-   "values": "Specify the table data type fixdt(0,16,15) (default) | fixed point expression",
-   "group": ""
+   "default": "fixdt(0,16,15)"
   },
   {
    "name": "Data type assistant",
-   "default": "point",
-   "values": "Select the mode of data type specification Fixed point (default) | Expression",
-   "group": ""
+   "default": "point"
   },
   {
    "name": "Simulate RAM Delay",
-   "default": "off",
-   "values": "Insert a unit delay off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

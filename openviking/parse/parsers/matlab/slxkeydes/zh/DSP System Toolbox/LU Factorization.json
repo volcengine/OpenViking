@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Show singularity status",
-   "default": "off",
-   "values": "显示奇异性状态 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "输出数据类型 Inherit: Same as input (default) | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "模块可以输出的最小值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "模块可以输出的最大值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

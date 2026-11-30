@@ -58,33 +58,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Theta",
-   "default": "on",
-   "values": "Relative temperature ratio on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Square root of theta",
-   "default": "on",
-   "values": "Square root of relative temperature ratio on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Delta",
-   "default": "on",
-   "values": "Relative pressure ratio on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sigma",
-   "default": "on",
-   "values": "Relative density ratio on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

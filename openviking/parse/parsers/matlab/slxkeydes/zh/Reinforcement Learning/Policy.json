@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Policy block data MAT file",
-   "default": "blockAgentData.mat",
-   "values": "Policy 模块数据 MAT 文件 blockAgentData.mat (default) | file name",
-   "group": ""
+   "default": "blockAgentData.mat"
   },
   {
    "name": "Policy parameter inputs",
-   "default": "off",
-   "values": "添加策略参数输入端口并创建总线对象和参数结构体 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Policy parameter bus name",
-   "default": "policy_param_bus",
-   "values": "策略参数总线对象的名称 policy_param_bus (default) | file name",
-   "group": ""
+   "default": "policy_param_bus"
   },
   {
    "name": "Generate IC blocks",
-   "default": "",
-   "values": "生成包含策略参数初始条件的模块 button",
-   "group": ""
+   "default": ""
   }
  ]
 }

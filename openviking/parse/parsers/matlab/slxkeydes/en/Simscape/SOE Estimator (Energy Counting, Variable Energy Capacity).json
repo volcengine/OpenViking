@@ -38,21 +38,15 @@
  "params": [
   {
    "name": "Specify Current input as cell current(s)",
-   "default": "off",
-   "values": "Option to specify current input port as vector off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1",
-   "values": "Block sample time 1 (default) | 0 | -1 | integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto",
-   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |",
-   "group": ""
+   "default": "auto"
   }
  ]
 }

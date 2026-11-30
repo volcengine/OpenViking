@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Delay line size",
-   "default": "64",
-   "values": "Delay line size 64 (default) | positive integer",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "Initial conditions 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Allow directfeedthrough",
-   "default": "off",
-   "values": "Allow direct feed through off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show En_Out port for selectively enabling output",
-   "default": "off",
-   "values": "Show En_Out port for selectively enabling output off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Hold previous value when the output is disabled",
-   "default": "off",
-   "values": "Hold previous value when the output is disabled off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -18,9 +18,7 @@
  "params": [
   {
    "name": "采样时间",
-   "default": "1",
-   "values": "采样间隔 1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "1"
   }
  ]
 }

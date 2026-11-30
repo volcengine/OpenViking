@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "Specification method",
-   "default": "temperature",
-   "values": "Thermal noise specification method Noise temperature (default) | Noise figure | Noise factor",
-   "group": ""
+   "default": "temperature"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "290",
-   "values": "Noise temperature 290 (default) | scalar",
-   "group": ""
+   "default": "290"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "3.0103",
-   "values": "Receiver noise figure 3.0103 (default) | scalar",
-   "group": ""
+   "default": "3.0103"
   },
   {
    "name": "Noise factor",
-   "default": "2",
-   "values": "Receiver noise factor 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Add 290K antenna noise",
-   "default": "off",
-   "values": "Option to add 290 K antenna noise off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reference load (ohm)",
-   "default": "1",
-   "values": "Reference load 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Random number source",
-   "default": "stream",
-   "values": "Source for random number stream Global stream (default) | mt19937ar with seed",
-   "group": ""
+   "default": "stream"
   },
   {
    "name": "Initial seed",
-   "default": "67987",
-   "values": "Initial seed value 67987 (default) | scalar",
-   "group": ""
+   "default": "67987"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

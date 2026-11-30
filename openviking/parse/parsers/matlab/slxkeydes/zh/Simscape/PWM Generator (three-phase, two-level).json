@@ -33,39 +33,27 @@
  "params": [
   {
    "name": "PWM 模式",
-   "default": "(CPWM)",
-   "values": "脉冲宽度调制方法 连续 PWM (CPWM) (默认) | 不连续 PWM (DPWM)",
-   "group": ""
+   "default": "(CPWM)"
   },
   {
    "name": "连续 PWM",
-   "default": "PWM",
-   "values": "连续脉冲宽度调制方法 SPWM: 正弦 PWM (默认) | SVM: 空间矢量调制",
-   "group": ""
+   "default": "PWM"
   },
   {
    "name": "采样模式",
-   "default": "自然",
-   "values": "波采样方法 自然 (默认) | 不对称 | 对称",
-   "group": ""
+   "default": "自然"
   },
   {
    "name": "开关频率(Hz)",
-   "default": "1e3",
-   "values": "开关速率 1e3 (默认) | 正数",
-   "group": ""
+   "default": "1e3"
   },
   {
    "name": "采样时间(秒)",
-   "default": "5e-5",
-   "values": "模块采样时间 5e-5 (默认) | 正数",
-   "group": ""
+   "default": "5e-5"
   },
   {
    "name": "不连续 PWM (DPWM)",
-   "default": "PWM",
-   "values": "钳位方法 60 DPWM:60 度不连续 PWM (默认)",
-   "group": ""
+   "default": "PWM"
   }
  ]
 }

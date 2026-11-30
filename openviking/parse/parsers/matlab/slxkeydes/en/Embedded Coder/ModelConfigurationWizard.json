@@ -16,21 +16,15 @@
  "params": [
   {
    "name": "Configure the model for",
-   "default": "Custom",
-   "values": "Configuration objective Custom (default) | ERT (optimized for fixed-point) | ERT (optimized for floating-point) | GRT (optimized for fixed/floating-point) | GRT (debug for fixed/floating-point)",
-   "group": ""
+   "default": "Custom"
   },
   {
    "name": "Configuration function",
-   "default": "rtwsampleconfig",
-   "values": "Custom MATLAB script rtwsampleconfig (default)",
-   "group": ""
+   "default": "rtwsampleconfig"
   },
   {
    "name": "Invoke build process after configuration",
-   "default": "off",
-   "values": "Initiate build process off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

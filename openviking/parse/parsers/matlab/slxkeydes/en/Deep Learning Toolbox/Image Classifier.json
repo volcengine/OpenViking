@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "Network",
-   "default": "file",
-   "values": "Source for trained network Network from MAT file (default) | Network from MATLAB function",
-   "group": ""
+   "default": "file"
   },
   {
    "name": "File path",
-   "default": "untitled.mat",
-   "values": "MAT file containing trained network untitled.mat (default) | MAT file path or name",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "MATLAB function",
-   "default": "squeezenet",
-   "values": "MATLAB function name squeezenet (default) | MATLAB function name",
-   "group": ""
+   "default": "squeezenet"
   },
   {
    "name": "Mini-batch size",
-   "default": "128",
-   "values": "Size of mini-batches 128 (default) | positive integer",
-   "group": ""
+   "default": "128"
   },
   {
    "name": "Resize input",
-   "default": "on",
-   "values": "Resize input dimensions on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Classification",
-   "default": "on",
-   "values": "Output predicted label with highest score on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Predictions",
-   "default": "off",
-   "values": "Output all scores and associated labels off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Class names workspace variable",
-   "default": "classNames",
-   "values": "Workspace variable containing class names of the network output classNames (default) | categorical vector variable | string array variable | cell array of character vectors variable name",
-   "group": ""
+   "default": "classNames"
   }
  ]
 }

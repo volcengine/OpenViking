@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "参数和输出单位 Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Geopotential model",
-   "default": "EGM96",
-   "values": "重力场模型 EGM96 (default) | EGM2008 | Custom",
-   "group": ""
+   "default": "EGM96"
   },
   {
    "name": "Geopotential mat-file",
-   "default": "’geoidegm96grid’",
-   "values": "Geopotential MAT 文件 ’geoidegm96grid’ (default) | MAT-file",
-   "group": ""
+   "default": "’geoidegm96grid’"
   },
   {
    "name": "Data type",
-   "default": "double",
-   "values": "输入和输出信号的数据类型 double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning",
-   "values": "超出范围输入的行为 Warning (default) | Error | None",
-   "group": ""
+   "default": "Warning"
   }
  ]
 }

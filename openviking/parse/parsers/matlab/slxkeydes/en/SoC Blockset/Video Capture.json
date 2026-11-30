@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Image size",
-   "default": "160x120",
-   "values": "Image size 160x120 (default) | 320x240 | 640x480 | 800x600 | custom",
-   "group": ""
+   "default": "160x120"
   },
   {
    "name": "Image size ([width, height])",
-   "default": "240]",
-   "values": "Image size [320, 240] (default) | 2 -element vector of positive integers",
-   "group": ""
+   "default": "240]"
   },
   {
    "name": "Pixel format",
-   "default": "RGB",
-   "values": "Format of the pixel data RGB (default) | YCbCr 4:2:2",
-   "group": ""
+   "default": "RGB"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time in seconds -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

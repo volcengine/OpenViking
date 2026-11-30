@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "Generator polynomial",
-   "default": "1’",
-   "values": "生成多项式 ’z^6 + z + 1’ (default) | polynomial character vector | string scalar | binary-valued row vector | integer-valued row vector",
-   "group": ""
+   "default": "1’"
   },
   {
    "name": "Initial states",
-   "default": "1]",
-   "values": "初始状态 [0 0 0 0 0 1] (default) | binary-valued scalar | binary-valued row vector",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Sequence index(es)",
-   "default": "0",
-   "values": "序列索引 0 (default) | integer | vector of the form [ k m ]",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Shift",
-   "default": "0",
-   "values": "序列相对于起始点的偏移 0 (default) | integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off",
-   "values": "输出可变长度信号的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Maximum output size source",
-   "default": "parameter",
-   "values": "最大输出大小来源 Dialog parameter (default) | Inherit from reference port",
-   "group": ""
+   "default": "parameter"
   },
   {
    "name": "Maximum output size",
-   "default": "1]",
-   "values": "最大输出大小 [10 1] (default) | vector of the form [ n 1]",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "输出采样时间 1 (default) | -1 | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Reset on nonzero input",
-   "default": "off",
-   "values": "复位输出信号的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | boolean",
-   "group": ""
+   "default": "double"
   }
  ]
 }

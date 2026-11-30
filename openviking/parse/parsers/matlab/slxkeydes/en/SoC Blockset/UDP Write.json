@@ -24,27 +24,19 @@
  "params": [
   {
    "name": "Remote IP address (255.255.255.255 for broadcast)",
-   "default": "127.0.0.1",
-   "values": "IP address of remote host to which data is sent 127.0.0.1 (default) | dotted-quad expression",
-   "group": ""
+   "default": "127.0.0.1"
   },
   {
    "name": "Remote port",
-   "default": "25000",
-   "values": "IP port of remote host to which data is sent 25000 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Local port",
-   "default": "-1",
-   "values": "IP port number of application on target from which data is sent -1 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Byte order",
-   "default": "LittleEndian",
-   "values": "Byte order LittleEndian (default) | BigEndian",
-   "group": ""
+   "default": "LittleEndian"
   }
  ]
 }

@@ -43,81 +43,55 @@
  "params": [
   {
    "name": "CFAR algorithm",
-   "default": "CA",
-   "values": "CFAR algorithm CA (default) | GOCA | SOCA | OS",
-   "group": ""
+   "default": "CA"
   },
   {
    "name": "Number of guard cells",
-   "default": "2",
-   "values": "Number of guard cells 2 (default)",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Number of training cells",
-   "default": "2",
-   "values": "Number of training cells 2 (default)",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Rank of order statistic",
-   "default": "1",
-   "values": "Rank of order statistic 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Threshold factor method",
-   "default": "Auto",
-   "values": "Methods of obtaining threshold factor Auto (default) | Input port | Custom",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Probability of false alarm",
-   "default": "0.1",
-   "values": "Desired probability of false alarm 0.1 (default)",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Custom threshold factor",
-   "default": "1",
-   "values": "Custom threshold factor 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output format",
-   "default": "result",
-   "values": "Format of detection results CUT result (default) | Detection index",
-   "group": ""
+   "default": "result"
   },
   {
    "name": "Output detection threshold",
-   "default": "off",
-   "values": "Output detection threshold off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output estimated noise power",
-   "default": "off",
-   "values": "Output estimated noise power off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of the number of detections",
-   "default": "Auto",
-   "values": "Source of the number of detections Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Maximum number of detections",
-   "default": "1",
-   "values": "Maximum number of detections to report 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

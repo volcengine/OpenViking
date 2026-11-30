@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "函数名称",
-   "default": "",
-   "values": "函数名称 字符向量 | 字符串标量",
-   "group": ""
+   "default": ""
   },
   {
    "name": "端口设定",
-   "default": "",
-   "values": "端口属性 表",
-   "group": ""
+   "default": ""
   },
   {
    "name": "可用函数",
-   "default": "",
-   "values": "可用函数列表 元胞数组",
-   "group": ""
+   "default": ""
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "采样周期 -1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

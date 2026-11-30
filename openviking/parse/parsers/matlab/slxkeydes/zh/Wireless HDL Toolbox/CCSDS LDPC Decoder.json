@@ -63,39 +63,27 @@
  "params": [
   {
    "name": "Configuration type",
-   "default": "LDPC",
-   "values": "配置类型 (8160,7136) LDPC (default) | AR4JA LDPC",
-   "group": ""
+   "default": "LDPC"
   },
   {
    "name": "Decoding termination criteria",
-   "default": "Max",
-   "values": "终止条件 Max (default) | Early",
-   "group": ""
+   "default": "Max"
   },
   {
    "name": "Source for number of iterations",
-   "default": "Property",
-   "values": "迭代次数的来源选择 Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Number of iterations",
-   "default": "8",
-   "values": "解码迭代次数 8 (default) | integer in the range [1, 63]",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "8",
-   "values": "最大解码迭代次数 8 (default) | integer in the range [1, 63]",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Enable parity check output port",
-   "default": "off",
-   "values": "奇偶校验状态 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

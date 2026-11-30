@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "FFT implementation",
-   "default": "Auto",
-   "values": "FFT implementation Auto (default) | Radix-2 | FFTW",
-   "group": "Main"
+   "default": "Auto"
   },
   {
    "name": "Input is in bit-reversed order",
-   "default": "off",
-   "values": "Bit-reversed input off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Input is conjugate symmetric",
-   "default": "on",
-   "values": "共轭对称输入 on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Divide output by product of FFT length in each input dimension",
-   "default": "on",
-   "values": "Scale output data on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "数据类型覆盖 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

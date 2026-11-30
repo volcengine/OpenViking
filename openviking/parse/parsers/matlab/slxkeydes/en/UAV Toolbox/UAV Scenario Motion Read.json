@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Platform or sensor name",
-   "default": "’UAV’",
-   "values": "Platform or sensor name ’UAV’ (default) | string",
-   "group": ""
+   "default": "’UAV’"
   },
   {
    "name": "Coordinate frame of output motion",
-   "default": "’ENU’",
-   "values": "Coordinate frame of output motion ’ENU’ (default) | ’NED’ | string",
-   "group": ""
+   "default": "’ENU’"
   },
   {
    "name": "Generate wind velocity and angular velocity samples",
-   "default": "off",
-   "values": "Generate wind velocity and angular velocities samples off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

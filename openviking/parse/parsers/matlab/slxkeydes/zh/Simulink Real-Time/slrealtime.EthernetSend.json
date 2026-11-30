@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Interface Name",
-   "default": "",
-   "values": "目标计算机接口名称 wm0 | wm1 | 字符向量",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Overwrite source MAC address",
-   "default": "off",
-   "values": "将源 MAC 地址替换为数据端口的 MAC 地址 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable Simulink messages",
-   "default": "off",
-   "values": "数据作为消息 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample Time",
-   "default": "-1",
-   "values": "模块采样时间 -1 (默认) | 数值",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

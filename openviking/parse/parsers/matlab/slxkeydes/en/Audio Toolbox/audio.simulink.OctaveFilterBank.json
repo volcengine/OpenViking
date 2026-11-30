@@ -23,81 +23,55 @@
  "params": [
   {
    "name": "Bandwidth (octaves)",
-   "default": "octave",
-   "values": "Bandwidth of filters specified in octaves 1 octave (default) | 2/3 octave | 1/2 octave | 1/3 octave | 1/6 octave | 1/12 octave | 1/24 octave | 1/48 octave",
-   "group": ""
+   "default": "octave"
   },
   {
    "name": "Frequency range (Hz)",
-   "default": "22050]",
-   "values": "Frequency range of filter bank (Hz) [22 22050] (default) | two-element row vector of positive monotonically increasing values",
-   "group": ""
+   "default": "22050]"
   },
   {
    "name": "Reference frequency (Hz)",
-   "default": "1000",
-   "values": "Reference frequency of filter bank (Hz) 1000 (default) | positive integer scalar",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Filter order",
-   "default": "12",
-   "values": "Order of octave filters 12 (default) | positive even integer",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Octave ratio",
-   "default": "preferred)",
-   "values": "Distance between filters Base ten (ANSI S1.11 preferred) (default) | Base two (musical scale)",
-   "group": ""
+   "default": "preferred)"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off",
-   "values": "Allow sample rate to be set by input signal off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate of input 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Bands as separate output ports",
-   "default": "off",
-   "values": "One output port per filter band off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   },
   {
    "name": "View filter response",
-   "default": "",
-   "values": "Open plot to visualize magnitude response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Variable name",
-   "default": "myFilt",
-   "values": "Variable name of exported filter bank myFilt (default) | valid variable name",
-   "group": ""
+   "default": "myFilt"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on",
-   "values": "Overwrite variable if it already exists on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Export filter to workspace",
-   "default": "",
-   "values": "Export filter bank to workspace button",
-   "group": ""
+   "default": ""
   }
  ]
 }

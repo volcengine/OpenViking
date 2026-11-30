@@ -21,21 +21,15 @@
  "params": [
   {
    "name": "Numeric display format",
-   "default": "short",
-   "values": "Format to display numeric input data short (default) | long | short_e | long_e | bank | hex (Stored Integer) | binary (Stored Integer) | decimal (Stored Integer) | octal (Stored Integer)",
-   "group": ""
+   "default": "short"
   },
   {
    "name": "Decimation",
-   "default": "1",
-   "values": "Display rate 1 (default) | integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Floating display",
-   "default": "off",
-   "values": "Floating display off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

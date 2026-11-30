@@ -33,9 +33,7 @@
  "params": [
   {
    "name": "Table data",
-   "default": "uint8(0:1:255)",
-   "values": "输入像素与输出像素之间的映射 uint8(0:1:255) (default) | vector",
-   "group": ""
+   "default": "uint8(0:1:255)"
   }
  ]
 }

@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Full mass",
-   "default": "2",
-   "values": "Mass 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Empty mass",
-   "default": "1",
-   "values": "Empty mass 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Full center of gravity",
-   "default": "1]’",
-   "values": "Full center of gravity [1 1 1]’ (default) | 3-element vector",
-   "group": ""
+   "default": "1]’"
   },
   {
    "name": "Empty center of gravity",
-   "default": "0.5]’",
-   "values": "Empty center of gravity [0.5 0.5 0.5]’ (default) | 3-element vector",
-   "group": ""
+   "default": "0.5]’"
   }
  ]
 }

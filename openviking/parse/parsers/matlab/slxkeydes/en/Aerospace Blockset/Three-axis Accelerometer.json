@@ -43,81 +43,55 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Accelerometer location",
-   "default": "0]",
-   "values": "Accelerometer location [0 0 0] (default) | three-element vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Subtract gravity",
-   "default": "on",
-   "values": "Subtract gravity on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Second order dynamics",
-   "default": "on",
-   "values": "Second-order dynamics on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Natural frequency (rad/sec)",
-   "default": "190",
-   "values": "Natural frequency 190 (default) | scalar",
-   "group": ""
+   "default": "190"
   },
   {
    "name": "Damping ratio",
-   "default": "0.707",
-   "values": "Damping ratio 0.707 (default) | scalar",
-   "group": ""
+   "default": "0.707"
   },
   {
    "name": "Scale factors and cross-coupling",
-   "default": "1]",
-   "values": "Scale factors and cross coupling [1 0 0; 0 1 0; 0 0 1] (default) | 3-by-3 matrix",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Measurement bias",
-   "default": "0]",
-   "values": "Measurement bias [0 0 0] (default) | three-element vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Update rate (sec)",
-   "default": "0",
-   "values": "Update rate 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Noise on",
-   "default": "on",
-   "values": "White noise on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Noise seeds",
-   "default": "23095]",
-   "values": "Noise seeds [23093 23094 23095] (default) | three-element vector",
-   "group": ""
+   "default": "23095]"
   },
   {
    "name": "Noise power",
-   "default": "0.001]",
-   "values": "Noise power [0.001 0.001 0.001] (default) | three-element vector",
-   "group": ""
+   "default": "0.001]"
   },
   {
    "name": "Lower and upper output limits",
-   "default": "inf]",
-   "values": "Minimum and maximum values of acceleration [-inf -inf -inf inf inf inf] (default) | six-element vector",
-   "group": ""
+   "default": "inf]"
   }
  ]
 }

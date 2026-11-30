@@ -20,15 +20,11 @@
  "params": [
   {
    "name": "Signal name, SigName",
-   "default": "mySignal",
-   "values": "Message signal name mySignal (default)",
-   "group": ""
+   "default": "mySignal"
   },
   {
    "name": "Sample time",
-   "default": "0.02",
-   "values": "Sample time 0.02 (default) | -1 | scalar",
-   "group": ""
+   "default": "0.02"
   }
  ]
 }

@@ -38,117 +38,79 @@
  "params": [
   {
    "name": "Filter specification",
-   "default": "attenuation",
-   "values": "滤波器设计参数 Transition width and stopband attenuation (default) | Filter order and stopband attenuation | Filter order and transition width | Coefficients",
-   "group": ""
+   "default": "attenuation"
   },
   {
    "name": "Transition width (Hz)",
-   "default": "4.1e3",
-   "values": "过渡带宽 4.1e3 (default) | positive scalar",
-   "group": ""
+   "default": "4.1e3"
   },
   {
    "name": "Filter order",
-   "default": "9",
-   "values": "IIR 半带滤波器的阶数 9 (default) | positive integer",
-   "group": ""
+   "default": "9"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80",
-   "values": "阻带中所需的最小衰减 80 (default) | positive real scalar",
-   "group": ""
+   "default": "80"
   },
   {
    "name": "Design method",
-   "default": "Elliptic",
-   "values": "设计方法 Elliptic (default) | Quasi-linear phase",
-   "group": ""
+   "default": "Elliptic"
   },
   {
    "name": "Internal allpass structure",
-   "default": "multiplier",
-   "values": "系数模式下的滤波器结构 Minimum multiplier (default) | Wave Digital Filter",
-   "group": ""
+   "default": "multiplier"
   },
   {
    "name": "Make the first branch a pure delay",
-   "default": "off",
-   "values": "将第一分支设为纯延迟 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Delay length in samples for branch 1",
-   "default": "1",
-   "values": "延迟长度 1 (default) | finite positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Specify coefficients from input port",
-   "default": "off",
-   "values": "从输入端口指定系数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Branch 1 allpass polynomial coefficients",
-   "default": "0.7906755]",
-   "values": "第一分支的全通多项式滤波器系数 [0.1284563; 0.7906755] (default) | N -by- 1 | N -by- 2",
-   "group": ""
+   "default": "0.7906755]"
   },
   {
    "name": "Branch 2 allpass polynomial coefficients",
-   "default": "[0.4295667]",
-   "values": "第二分支的全通多项式滤波器系数 [0.4295667] (default) | N -by- 1 | N -by- 2",
-   "group": ""
+   "default": "[0.4295667]"
   },
   {
    "name": "Branch 1 Wave Digital coefficients",
-   "default": "0.7906755]",
-   "values": "第一分支的波数字滤波器形式全通滤波器系数 [0.1284563; 0.7906755] (default) | N -by- 1 | N -by- 2",
-   "group": ""
+   "default": "0.7906755]"
   },
   {
    "name": "Branch 2 Wave Digital coefficients",
-   "default": "[0.4295667]",
-   "values": "第二分支的波数字滤波器形式全通滤波器系数 [0.4295667] (default) | N -by- 1 | N -by- 2",
-   "group": ""
+   "default": "[0.4295667]"
   },
   {
    "name": "Last section of branch 2 is first order",
-   "default": "off",
-   "values": "将第二分支的最后一节设为一阶 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input highpass subband",
-   "default": "off",
-   "values": "输入高通子带 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "22050",
-   "values": "输入信号的采样率 22050 (default) | positive real scalar",
-   "group": ""
+   "default": "22050"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "查看滤波器响应 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

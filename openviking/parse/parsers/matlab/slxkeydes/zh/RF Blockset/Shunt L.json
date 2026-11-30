@@ -12,87 +12,59 @@
  "params": [
   {
    "name": "Inductance (H)",
-   "default": "1e-9",
-   "values": "并联元件的电感 1e-9 (default) | scalar",
-   "group": "Main"
+   "default": "1e-9"
   },
   {
    "name": "Source of frequency data",
-   "default": "User-specified",
-   "values": "频率数据源 User-specified (default)",
-   "group": "Visualization"
+   "default": "User-specified"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "[1:1.0e5:4e6]",
-   "values": "频率数据范围 [1:1.0e5:4e6] (default) | vector",
-   "group": "Visualization"
+   "default": "[1:1.0e5:4e6]"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50",
-   "values": "参考阻抗 50 (default) | nonnegative scalar",
-   "group": "Visualization"
+   "default": "50"
   },
   {
    "name": "Plot type",
-   "default": "plane",
-   "values": "数据绘图类型 X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
-   "group": "Visualization"
+   "default": "plane"
   },
   {
    "name": "Y parameter1",
-   "default": "S11",
-   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y parameter2",
-   "default": "S11",
-   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y format1",
-   "default": "(decibels)",
-   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "Y format2",
-   "default": "(decibels)",
-   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "X parameter",
-   "default": "Freq",
-   "values": "频率图 Freq (default)",
-   "group": "Visualization"
+   "default": "Freq"
   },
   {
    "name": "X format",
-   "default": "Auto",
-   "values": "频率图格式 Auto (default) | Hz | kHz | MHz | GHz | THz",
-   "group": "Visualization"
+   "default": "Auto"
   },
   {
    "name": "Y scale",
-   "default": "Linear",
-   "values": "Y 轴刻度 Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "X scale",
-   "default": "Linear",
-   "values": "X 轴刻度 Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "Plot",
-   "default": "",
-   "values": "绘制指定数据 button",
-   "group": "Visualization"
+   "default": ""
   }
  ]
 }

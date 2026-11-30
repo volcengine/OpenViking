@@ -28,105 +28,71 @@
  "params": [
   {
    "name": "Speed reference (pu)",
-   "default": "1",
-   "values": "Speed reference 1 (default) | scalar",
-   "group": "General"
+   "default": "1"
   },
   {
    "name": "Initial torque (pu)",
-   "default": "0.45",
-   "values": "Initial torque 0.45 (default) | scalar",
-   "group": "General"
+   "default": "0.45"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": "General"
+   "default": "-1"
   },
   {
    "name": "Gate servomotor time constant, T_g (s)",
-   "default": "0.52",
-   "values": "Time constant for gate servomotor 0.52 (default) | scalar",
-   "group": "Governor"
+   "default": "0.52"
   },
   {
    "name": "Pilot value time constant, T_p (s)",
-   "default": "0.07",
-   "values": "Time constant for pilot value 0.07 (default) | scalar",
-   "group": "Governor"
+   "default": "0.07"
   },
   {
    "name": "Opening gate rate limit, U_o (pu/s)",
-   "default": "0.15",
-   "values": "Limit of opening gate rate 0.15 (default) | scalar",
-   "group": "Governor"
+   "default": "0.15"
   },
   {
    "name": "Closing gate rate limit, U_c (pu/s)",
-   "default": "-0.15",
-   "values": "Limit of closing gate rate -0.15 (default) | scalar",
-   "group": "Governor"
+   "default": "-0.15"
   },
   {
    "name": "Maximum gate position, on MVA capability, P_max (pu)",
-   "default": "0.75",
-   "values": "Maximum position of gate 0.75 (default) | scalar",
-   "group": "Governor"
+   "default": "0.75"
   },
   {
    "name": "Minimum gate position, on MVA capability, P_min (pu)",
-   "default": "0",
-   "values": "Minimum position of gate 0 (default) | scalar",
-   "group": "Governor"
+   "default": "0"
   },
   {
    "name": "Permanent speed droop coefficient, R_perm (pu)",
-   "default": "0.05",
-   "values": "Permanent speed droop coefficient 0.05 (default) | scalar",
-   "group": "Governor"
+   "default": "0.05"
   },
   {
    "name": "Transient speed droop coefficient, R_temp (pu)",
-   "default": "0.6",
-   "values": "Transient speed droop coefficient 0.6 (default) | scalar",
-   "group": "Governor"
+   "default": "0.6"
   },
   {
    "name": "Governor time constant, T_r (s)",
-   "default": "25",
-   "values": "Time constant of governor 25 (default) | scalar",
-   "group": "Governor"
+   "default": "25"
   },
   {
    "name": "Water starting time constant, T_w (s)",
-   "default": "5",
-   "values": "Water starting time constant 5 (default) | scalar",
-   "group": "Governor"
+   "default": "5"
   },
   {
    "name": "Penstock coefficient, a_11",
-   "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
-   "group": "Governor"
+   "default": "0.75"
   },
   {
    "name": "Penstock coefficient, a_13",
-   "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
-   "group": "Governor"
+   "default": "0.75"
   },
   {
    "name": "Penstock coefficient, a_21",
-   "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
-   "group": "Governor"
+   "default": "0.75"
   },
   {
    "name": "Penstock coefficient, a_23",
-   "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
-   "group": "Governor"
+   "default": "0.75"
   }
  ]
 }

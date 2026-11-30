@@ -18,33 +18,23 @@
  "params": [
   {
    "name": "Data Dictionary",
-   "default": "",
-   "values": "Associate a data dictionary string | char",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Topic",
-   "default": "",
-   "values": "Select a topic name string scalar | char vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Writer XML Path",
-   "default": "string",
-   "values": "Data writer XML path string (default)",
-   "group": ""
+   "default": "string"
   },
   {
    "name": "Writer QoS",
-   "default": "string",
-   "values": "Quality of service string (default)",
-   "group": ""
+   "default": "string"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

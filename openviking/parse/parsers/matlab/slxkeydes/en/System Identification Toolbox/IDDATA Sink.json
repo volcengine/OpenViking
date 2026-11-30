@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "IDDATA Name",
-   "default": "data",
-   "values": "Name of iddata object data (default) | variable name",
-   "group": ""
+   "default": "data"
   },
   {
    "name": "Sample Time",
-   "default": "0.1",
-   "values": "Sample time in seconds 0.1 (default) | finite positive number",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

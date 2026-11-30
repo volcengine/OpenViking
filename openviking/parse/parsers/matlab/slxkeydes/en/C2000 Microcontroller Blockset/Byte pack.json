@@ -25,15 +25,11 @@
  "params": [
   {
    "name": "Input port data types (cell array)",
-   "default": "{’double’}",
-   "values": "Data types of block input signals {’double’} (default) | cell array of Simulink ® data types",
-   "group": ""
+   "default": "{’double’}"
   },
   {
    "name": "Byte alignment",
-   "default": "1",
-   "values": "Byte boundary for data type alignment 1 (default) | 2 | 4 | 8",
-   "group": ""
+   "default": "1"
   }
  ]
 }

@@ -12,261 +12,175 @@
  "params": [
   {
    "name": "Source of conversion gain",
-   "default": "gain",
-   "values": "Source parameter of conversion gain Available power gain (default) | Open circuit voltage gain | Polynomial coefficients",
-   "group": "Main"
+   "default": "gain"
   },
   {
    "name": "Available power gain",
-   "default": "dB",
-   "values": "Ratio of power of SSB at output I branch to input power 0 dB (default) | scalar in dB or a unitless ratio",
-   "group": "Main"
+   "default": "dB"
   },
   {
    "name": "Open circuit voltage gain",
-   "default": "dB",
-   "values": "Open circuit voltage gain 0 dB (default) | scalar",
-   "group": "Main"
+   "default": "dB"
   },
   {
    "name": "Polynomial coefficients",
-   "default": "1]",
-   "values": "Coefficients of polynomial specifying voltage gain [0 1] (default) | vector",
-   "group": "Main"
+   "default": "1]"
   },
   {
    "name": "Local oscillator frequency",
-   "default": "Hz",
-   "values": "Local oscillator (LO) frequency 0 Hz (default) | scalar",
-   "group": "Main"
+   "default": "Hz"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50",
-   "values": "Input impedance of IQ demodulator 50 (default) | scalar",
-   "group": "Main"
+   "default": "50"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50",
-   "values": "Output impedance of IQ demodulator 50 (default) | scalar",
-   "group": "Main"
+   "default": "50"
   },
   {
    "name": "Add Image Reject filter",
-   "default": "off",
-   "values": "Image reject (IR) filter parameters off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Add Channel Select filters",
-   "default": "off",
-   "values": "Channel select (CS) filter parameters off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground and hide circuit terminals on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Edit System",
-   "default": "",
-   "values": "Break IQ demodulator block links and replace internal variables by appropriate values button",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "I/Q gain mismatch",
-   "default": "dB",
-   "values": "Gain difference between I and Q branches 0 dB (default) | scalar",
-   "group": "Impairments"
+   "default": "dB"
   },
   {
    "name": "I/Q phase mismatch",
-   "default": "degrees",
-   "values": "Phase difference between I and Q branches 0 degrees (default) | scalar in degrees or radians",
-   "group": "Impairments"
+   "default": "degrees"
   },
   {
    "name": "LO to RF isolation",
-   "default": "dB",
-   "values": "Ratio of magnitude between LO voltage to leaked RF voltage inf dB (default) | scalar",
-   "group": "Impairments"
+   "default": "dB"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0",
-   "values": "Signal-to-noise ratio (SNR) between outputs and input 0 (default) | scalar",
-   "group": "Impairments"
+   "default": "0"
   },
   {
    "name": "Add phase noise",
-   "default": "off",
-   "values": "Add phase noise off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "1",
-   "values": "Phase noise frequency offset 1 (default) | scalar | vector | matrix",
-   "group": "Impairments"
+   "default": "1"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-Inf",
-   "values": "Phase noise level -Inf (default) | scalar | vector | matrix",
-   "group": "Impairments"
+   "default": "-Inf"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on",
-   "values": "Automatically estimate impulse response duration on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Impulse response duration",
-   "default": "s",
-   "values": "Impulse response duration 1e-10 s (default) | scalar",
-   "group": "Impairments"
+   "default": "s"
   },
   {
    "name": "Plot phase noise characteristics",
-   "default": "",
-   "values": "Phase noise magnitude response button",
-   "group": "Impairments"
+   "default": ""
   },
   {
    "name": "Nonlinear polynomial type",
-   "default": "order",
-   "values": "Polynomial nonlinearity Even and odd order (default) | Odd order",
-   "group": "Nonlinearity"
+   "default": "order"
   },
   {
    "name": "Intercept points convention",
-   "default": "Input",
-   "values": "Intercept points convention Input (default) | Output",
-   "group": "Nonlinearity"
+   "default": "Input"
   },
   {
    "name": "IP2",
-   "default": "dBm",
-   "values": "Second-order intercept point inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "IP3",
-   "default": "dBm",
-   "values": "Third-order intercept point inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "1-dB gain compression power",
-   "default": "dBm",
-   "values": "1-dB gain compression power inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "Output saturation power",
-   "default": "dBm",
-   "values": "Output saturation power inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "Gain compression at saturation",
-   "default": "dBm",
-   "values": "Gain compression at saturation inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "Design method",
-   "default": "Ideal",
-   "values": "Simulation type Ideal (default) | Butterworth | Chebyshev",
-   "group": "IR Filter"
+   "default": "Ideal"
   },
   {
    "name": "Filter type",
-   "default": "Lowpass",
-   "values": "Filter type Lowpass (default) | Highpass | Bandpass | Bandstop",
-   "group": "IR Filter"
+   "default": "Lowpass"
   },
   {
    "name": "Implementation",
-   "default": "",
-   "values": "Implementation LC Tee | LC Pi | Transfer function | Constant per carrier | Frequency Domain",
-   "group": "IR Filter"
+   "default": ""
   },
   {
    "name": "Passband edge frequency",
-   "default": "GHz",
-   "values": "Passband edge frequency 2 GHz (default) | scalar",
-   "group": "IR Filter"
+   "default": "GHz"
   },
   {
    "name": "Implement using filter order",
-   "default": "on",
-   "values": "Implement using filter order on (default) | off",
-   "group": "IR Filter"
+   "default": "on"
   },
   {
    "name": "Filter order",
-   "default": "3",
-   "values": "Filter order 3 (default) | scalar",
-   "group": "IR Filter"
+   "default": "3"
   },
   {
    "name": "Passband frequency",
-   "default": "",
-   "values": "Passband frequency for lowpass and highpass filters scalar",
-   "group": "IR Filter"
+   "default": ""
   },
   {
    "name": "Passband frequencies",
-   "default": "GHz",
-   "values": "Passband frequencies for bandpass filters [2 3] GHz (default) | 2-tuple vector",
-   "group": "IR Filter"
+   "default": "GHz"
   },
   {
    "name": "Passband attenuation (dB)",
-   "default": "10*log10(2)",
-   "values": "Passband attenuation 10*log10(2) (default) | scalar",
-   "group": "IR Filter"
+   "default": "10*log10(2)"
   },
   {
    "name": "Stopband frequencies",
-   "default": "GHz",
-   "values": "Stopband frequencies for bandstop filters [2.1 2.9] GHz (default) | 2-tuple vector",
-   "group": "IR Filter"
+   "default": "GHz"
   },
   {
    "name": "Stopband edge frequencies",
-   "default": "GHz",
-   "values": "Stopband edge frequencies for ideal bandstop filters [2.1 2.9] GHz (default) | 2-tuple vector",
-   "group": "IR Filter"
+   "default": "GHz"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "40",
-   "values": "Stopband attenuation 40 (default) | scalar",
-   "group": "IR Filter"
+   "default": "40"
   },
   {
    "name": "Source impedance (Ohm)",
-   "default": "50",
-   "values": "Input source resistance 50 (default) | scalar",
-   "group": "IR Filter"
+   "default": "50"
   },
   {
    "name": "Load impedance (Ohm)",
-   "default": "50",
-   "values": "Output load resistance 50 (default) | scalar",
-   "group": "IR Filter"
+   "default": "50"
   },
   {
    "name": "Export",
-   "default": "",
-   "values": "Save filter design to a file button",
-   "group": "IR Filter"
+   "default": ""
   }
  ]
 }

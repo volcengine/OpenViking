@@ -12,63 +12,43 @@
  "params": [
   {
    "name": "Use Internal Configuration block",
-   "default": "on",
-   "values": "Use testbench internal configuration block on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Simulate noise (both stimulus and DUT internal)",
-   "default": "on",
-   "values": "Enable noise modeling in stimulus signal on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Input power amplitude (dBm)",
-   "default": "-30",
-   "values": "Input power to DUT -30 (default) | scalar",
-   "group": ""
+   "default": "-30"
   },
   {
    "name": "Input frequency (Hz)",
-   "default": "2.1e9",
-   "values": "Carrier frequency of DUT 2.1e9 (default) | scalar",
-   "group": ""
+   "default": "2.1e9"
   },
   {
    "name": "Output frequency (Hz)",
-   "default": "2.1e9",
-   "values": "Output frequency of DUT 2.1e9 (default) | scalar",
-   "group": ""
+   "default": "2.1e9"
   },
   {
    "name": "Baseband bandwidth (Hz)",
-   "default": "10e6",
-   "values": "Baseband bandwidth of input signal 10e6 (default) | scalar",
-   "group": ""
+   "default": "10e6"
   },
   {
    "name": "Source resistance (Ohm)",
-   "default": "50",
-   "values": "Source resistance to measure DUT 50 (default) | positive finite scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Load resistance (Ohm)",
-   "default": "50",
-   "values": "Load resistance to measure DUT 50 (default) | positive finite scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Show Response spectrum",
-   "default": "on",
-   "values": "View response spectrum using a spectrum scope during simulation on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Internally ground and hide RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

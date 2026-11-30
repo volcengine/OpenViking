@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "允许零脉冲宽度",
-   "default": "off",
-   "values": "允许输出信号的幅值为零 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "以固定时间间隔运行",
-   "default": "连续",
-   "values": "选择连续或离散时间行为 连续 (默认) | 离散",
-   "group": ""
+   "default": "连续"
   },
   {
    "name": "采样率",
-   "default": "0.1",
-   "values": "设置脉冲分辨率 0.1 (默认) | 标量",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

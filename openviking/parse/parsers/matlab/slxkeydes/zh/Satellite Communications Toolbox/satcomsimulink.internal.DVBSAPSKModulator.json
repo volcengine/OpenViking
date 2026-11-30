@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "DVB standard suffix",
-   "default": "S2",
-   "values": "标准后缀 S2 (default) | S2X | SH",
-   "group": ""
+   "default": "S2"
   },
   {
    "name": "Frame length",
-   "default": "Normal",
-   "values": "车架长度 Normal (default) | Short",
-   "group": ""
+   "default": "Normal"
   },
   {
    "name": "Modulation order",
-   "default": "16",
-   "values": "调制阶数 16 (default) | 8 | 32 | 64 | 256",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Code identifier",
-   "default": "",
-   "values": "代码标识符 2/3 | character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Constellation scaling",
-   "default": "1",
-   "values": "星座缩放 Outer radius as 1 (default) | Unit average power",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Input type",
-   "default": "Integer",
-   "values": "输入类型 Integer (default) | Bit",
-   "group": ""
+   "default": "Integer"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "View Constellation",
-   "default": "",
-   "values": "绘制参考星座 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

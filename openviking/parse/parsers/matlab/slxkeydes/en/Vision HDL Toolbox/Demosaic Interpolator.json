@@ -33,21 +33,15 @@
  "params": [
   {
    "name": "Interpolation algorithm",
-   "default": "linear",
-   "values": "Algorithm used to calculate missing pixel values Gradient-corrected linear (default) | Bilinear",
-   "group": ""
+   "default": "linear"
   },
   {
    "name": "Sensor alignment",
-   "default": "RGGB",
-   "values": "Color sequence of the pixels in the input stream RGGB (default) | GBRG | GRBG | BGGR",
-   "group": ""
+   "default": "RGGB"
   },
   {
    "name": "Line buffer size",
-   "default": "2048",
-   "values": "Size of line memory buffer 2048 (default) | integer",
-   "group": ""
+   "default": "2048"
   }
  ]
 }

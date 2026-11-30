@@ -35,9 +35,7 @@
  "params": [
   {
    "name": "Format",
-   "default": "%f\"",
-   "values": "Format operator for input \"%d %f\" (default) | format string | character vector",
-   "group": ""
+   "default": "%f\""
   }
  ]
 }

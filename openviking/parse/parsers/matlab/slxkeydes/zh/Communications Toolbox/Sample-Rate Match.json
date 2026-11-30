@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Input sample rate (Hz)",
-   "default": "2]*1e6",
-   "values": "每个输入信号的采样率 [1 2]*1e6 (default) | 2-element vector",
-   "group": ""
+   "default": "2]*1e6"
   },
   {
    "name": "Output samples per frame",
-   "default": "1000",
-   "values": "每帧输出的样本数 1000 (default) | positive integer",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Output sample rate options",
-   "default": "Auto",
-   "values": "输出采样率选项 Auto (default) | Specify via property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Output sample rate (Hz)",
-   "default": "2e6",
-   "values": "输出信号采样率 2e6 (default) | positive scalar",
-   "group": ""
+   "default": "2e6"
   }
  ]
 }

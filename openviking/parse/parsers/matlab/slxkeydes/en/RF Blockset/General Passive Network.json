@@ -12,105 +12,71 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file",
-   "values": "Data source that describes the passive device behaviour Data file (default) | RFDATA object",
-   "group": "Main"
+   "default": "file"
   },
   {
    "name": "Data file",
-   "default": "passive.s2p",
-   "values": "Name of file that contains passive device data passive.s2p (default) | string | character vector",
-   "group": "Main"
+   "default": "passive.s2p"
   },
   {
    "name": "RFDATA object",
-   "default": "’passive.s2p’)",
-   "values": "RF data object that contains passive device data read(rfdata.data, ’passive.s2p’) (default) | rfdata.data object",
-   "group": "Main"
+   "default": "’passive.s2p’)"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear",
-   "values": "Method to interpolate network parameters Linear (default) | Spline | Cubic",
-   "group": "Main"
+   "default": "Linear"
   },
   {
    "name": "Source of frequency data",
-   "default": "source",
-   "values": "Frequency data source Extracted from data source (default) | User-specified",
-   "group": "Visualization"
+   "default": "source"
   },
   {
    "name": "Frequency data",
-   "default": "[0.3e6:1e:6e9]",
-   "values": "Frequency data range [0.3e6:1e:6e9] (default) | vector",
-   "group": "Visualization"
+   "default": "[0.3e6:1e:6e9]"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50",
-   "values": "Reference impedance 50 (default) | nonnegative scalar",
-   "group": "Visualization"
+   "default": "50"
   },
   {
    "name": "Plot type",
-   "default": "plane",
-   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
-   "group": "Visualization"
+   "default": "plane"
   },
   {
    "name": "Y parameter1",
-   "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y parameter2",
-   "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y format1",
-   "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "Y format2",
-   "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "X parameter",
-   "default": "Freq",
-   "values": "Frequency plot Freq (default)",
-   "group": "Visualization"
+   "default": "Freq"
   },
   {
    "name": "X format",
-   "default": "Hz",
-   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz",
-   "group": "Visualization"
+   "default": "Hz"
   },
   {
    "name": "Y scale",
-   "default": "Linear",
-   "values": "Y-axis scale Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "X scale",
-   "default": "Linear",
-   "values": "X-axis scale Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "Plot",
-   "default": "",
-   "values": "Plot specified data button",
-   "group": "Visualization"
+   "default": ""
   }
  ]
 }

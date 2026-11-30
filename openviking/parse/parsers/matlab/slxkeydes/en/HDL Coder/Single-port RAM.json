@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "Address port width",
-   "default": "8",
-   "values": "Address bit width 8 (default)",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Output data during write",
-   "default": "data",
-   "values": "Controls output data New data (default) | Old data",
-   "group": ""
+   "default": "data"
   }
  ]
 }

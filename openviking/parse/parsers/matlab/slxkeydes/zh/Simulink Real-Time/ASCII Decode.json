@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Format string",
-   "default": "%d\\r",
-   "values": "用于解析输入向量的格式指定符 %d\\r (默认) | %c | %i | %o | %u | %x | %e | %f | %g",
-   "group": ""
+   "default": "%d\\r"
   },
   {
    "name": "Number of variables",
-   "default": "1",
-   "values": "此模块的输出端口数量 1 (默认) | 整数",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Variable types",
-   "default": "{’double’}",
-   "values": "Simulink 输出端口允许的数据类型 {’double’} (默认) | {’int8’} | {’uint8’} | {’int16} | {’uint16’} | {’int32’} | {’uint32’}",
-   "group": ""
+   "default": "{’double’}"
   }
  ]
 }

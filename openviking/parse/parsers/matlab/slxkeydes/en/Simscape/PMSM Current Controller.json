@@ -43,63 +43,43 @@
  "params": [
   {
    "name": "D-axis current proportional gain",
-   "default": "1",
-   "values": "D-axis proportional gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100",
-   "values": "D-axis integral gain 100 (default) | positive number",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1",
-   "values": "D-axis anti-windup gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1",
-   "values": "Q-axis proportional gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100",
-   "values": "Q-axis integral gain 100 (default) | positive number",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1",
-   "values": "Q-axis anti-windup gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | -1 or positive number",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Axis prioritization",
-   "default": "q-axis",
-   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence",
-   "group": ""
+   "default": "q-axis"
   },
   {
    "name": "Enable zero cancellation",
-   "default": "off",
-   "values": "Feedforward zero-cancellation off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable pre-control voltage",
-   "default": "on",
-   "values": "Pre-control voltage on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

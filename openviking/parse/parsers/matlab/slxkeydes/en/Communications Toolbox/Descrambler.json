@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Calculation base",
-   "default": "4",
-   "values": "Calculation base 4 (default) | nonnegative integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Scramble polynomial",
-   "default": "x^-4’",
-   "values": "Polynomial that defines connections in descrambler ’1 + x^-1 + x^-2 + x^-4’ (default) | character vector | integer vector | binary vector",
-   "group": ""
+   "default": "x^-4’"
   },
   {
    "name": "Initial states source",
-   "default": "Parameter",
-   "values": "Set the source for descrambler initial states Dialog Parameter (default) | Input port",
-   "group": ""
+   "default": "Parameter"
   },
   {
    "name": "Initial states",
-   "default": "3]",
-   "values": "Initial states of descrambler registers [0 1 2 3] (default) | nonnegative integer vector",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Reset on nonzero input via port",
-   "default": "off",
-   "values": "Reset descrambler via input port off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

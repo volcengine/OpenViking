@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "网络",
-   "default": "文件创建网络",
-   "values": "经过训练的循环神经网络的源 从 MAT 文件创建网络 (默认) | 从 MATLAB 函数创建网络",
-   "group": ""
+   "default": "文件创建网络"
   },
   {
    "name": "文件路径",
-   "default": "untitled.mat",
-   "values": "包含经过训练的循环神经网络的 MAT 文件 untitled.mat (默认) | MAT 文件名",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "MATLAB 函数",
-   "default": "untitled",
-   "values": "MATLAB 函数名称 untitled (默认) | MATLAB 函数名称",
-   "group": ""
+   "default": "untitled"
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "输出采样周期和可选时间偏移量 -1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "分类",
-   "default": "on",
-   "values": "输出具有最高分数的预测标签 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "预测",
-   "default": "off",
-   "values": "输出所有分数和相关联的标签 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "输入数据格式",
-   "default": "",
-   "values": "dlnetwork 的输入数据格式 字符向量 | 字符串",
-   "group": ""
+   "default": ""
   },
   {
    "name": "类名称工作区变量",
-   "default": "classNames",
-   "values": "包含网络输出类名称的工作区变量 classNames (默认) | 分类向量变量 | 字符串数组变量 | 字符向量元胞数组变量名称",
-   "group": ""
+   "default": "classNames"
   }
  ]
 }

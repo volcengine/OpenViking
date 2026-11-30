@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Device name",
-   "default": "/dev/mwipcore",
-   "values": "IP 核设备的路径和文件名 /dev/mwipcore (default) | character array",
-   "group": ""
+   "default": "/dev/mwipcore"
   },
   {
    "name": "Offset address",
-   "default": "hex2dec(’0100’)",
-   "values": "从 IP 核基地址到寄存器的偏移量 hex2dec(’0100’) (default) | positive integer",
-   "group": ""
+   "default": "hex2dec(’0100’)"
   },
   {
    "name": "Output data type",
-   "default": "uint32",
-   "values": "IP 核使用的数据类型 uint32 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean | fixed-point",
-   "group": ""
+   "default": "uint32"
   },
   {
    "name": "Output vector size",
-   "default": "1",
-   "values": "来自 IP 核的数据向量大小 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "采样时间 0.1 (default) | positive number",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

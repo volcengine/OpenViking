@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "deg",
-   "values": "输入单位 deg (default) | rad | rev",
-   "group": ""
+   "default": "deg"
   },
   {
    "name": "Final unit",
-   "default": "rad",
-   "values": "输出单位 rad (default) | deg | rev",
-   "group": ""
+   "default": "rad"
   }
  ]
 }

@@ -78,75 +78,51 @@
  "params": [
   {
    "name": "Text",
-   "default": "’Text’",
-   "values": "Text to insert ’Text’ (default) | character vector | cell array of character vectors",
-   "group": "Main"
+   "default": "’Text’"
   },
   {
    "name": "Color value source",
-   "default": "dialog",
-   "values": "Source of text color Specify via dialog (default) | Input port",
-   "group": "Main"
+   "default": "dialog"
   },
   {
    "name": "Color value",
-   "default": "0]",
-   "values": "Text color value [0 0 0] (default) | scalar | vector | matrix",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Location source",
-   "default": "dialog",
-   "values": "Source of location indices Specify via dialog (default) | Input port",
-   "group": "Main"
+   "default": "dialog"
   },
   {
    "name": "Location [x y]",
-   "default": "[1,1]",
-   "values": "Text location index [1,1] (default) | vector | matrix",
-   "group": "Main"
+   "default": "[1,1]"
   },
   {
    "name": "Opacity source",
-   "default": "dialog",
-   "values": "Source of opacity factor Specify via dialog (default) | Input port",
-   "group": "Main"
+   "default": "dialog"
   },
   {
    "name": "Opacity",
-   "default": "1",
-   "values": "Opacity factor 1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "Input and output signal format One multidimensional signal (default) | Separate color signals",
-   "group": "Main"
+   "default": "signal"
   },
   {
    "name": "Input image is transposed (data order is row major)",
-   "default": "off",
-   "values": "Mirror text and text location off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Font face",
-   "default": "LucidaSansRegular",
-   "values": "Font of text LucidaSansRegular (default) | Agency FB | Agency FB Bold | Algerian | Ariel | Arial Black | Arial Bold | Arial Bold Italic |...",
-   "group": "Font"
+   "default": "LucidaSansRegular"
   },
   {
    "name": "Font size (points)",
-   "default": "12",
-   "values": "Font size 12 (default) | positive scalar",
-   "group": "Font"
+   "default": "12"
   },
   {
    "name": "Anti-aliased",
-   "default": "on",
-   "values": "Smooth text edges on (default) | off",
-   "group": "Font"
+   "default": "on"
   }
  ]
 }

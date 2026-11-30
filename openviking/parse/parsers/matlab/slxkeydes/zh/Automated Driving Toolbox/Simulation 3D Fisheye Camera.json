@@ -40,75 +40,51 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1",
-   "values": "唯一传感器标识符 1 (default) | positive integer",
-   "group": "Mounting"
+   "default": "1"
   },
   {
    "name": "Parent name",
-   "default": "Origin",
-   "values": "父车辆名称 Scene Origin (default) | vehicle name",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Mounting location",
-   "default": "Origin",
-   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Specify offset",
-   "default": "off",
-   "values": "指定相对于安装位置的偏移 off (default) | on",
-   "group": "Mounting"
+   "default": "off"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "相对于安装位置的平移偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]",
-   "values": "相对于安装位置的旋转偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": "Mounting"
+   "default": "-1"
   },
   {
    "name": "Distortion center (pixels)",
-   "default": "360]",
-   "values": "畸变中心 [640, 360] (default) | real-valued 1-by-2 vector",
-   "group": "Parameters"
+   "default": "360]"
   },
   {
    "name": "Image size (pixels)",
-   "default": "1280]",
-   "values": "相机生成的图像大小 [720, 1280] (default) | real-valued 1-by-2 vector of positive integers",
-   "group": "Parameters"
+   "default": "1280]"
   },
   {
    "name": "Mapping coefficients",
-   "default": "0]",
-   "values": "投影函数的多项式系数 [320, 0, 0, 0] (default) | real-valued 1-by-4 vector",
-   "group": "Parameters"
+   "default": "0]"
   },
   {
    "name": "Stretch matrix",
-   "default": "1]",
-   "values": "将点从传感器平面变换到相机平面 [1, 0; 0, 1] (default) | real-valued 2-by-2 matrix",
-   "group": "Parameters"
+   "default": "1]"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off",
-   "values": "输出传感器的位置和方向 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   }
  ]
 }

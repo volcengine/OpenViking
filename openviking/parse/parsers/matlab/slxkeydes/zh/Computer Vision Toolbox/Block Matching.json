@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "Estimate motion between",
-   "default": "back",
-   "values": "估计图像或帧之间的运动 Current frame and N-th frame back (default) | Two images",
-   "group": ""
+   "default": "back"
   },
   {
    "name": "N",
-   "default": "1",
-   "values": "帧数 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Search method",
-   "default": "Exhaustive",
-   "values": "块匹配搜索方法 Exhaustive (default) | Three-step",
-   "group": ""
+   "default": "Exhaustive"
   },
   {
    "name": "Block matching criteria",
-   "default": "(MSE)",
-   "values": "块匹配准则 Mean square error (MSE) (default) | Mean absolute difference (MAD)",
-   "group": ""
+   "default": "(MSE)"
   },
   {
    "name": "Block size [height width]",
-   "default": "17]",
-   "values": "块大小 [17 17] (default) | two-element vector",
-   "group": ""
+   "default": "17]"
   },
   {
    "name": "Overlap size [r c]",
-   "default": "0]",
-   "values": "块重叠 [0 0] (default) | two-element vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Maximum displacement [r c]",
-   "default": "7]",
-   "values": "最大位移 [7 7] (default) | two-element vector",
-   "group": ""
+   "default": "7]"
   },
   {
    "name": "Velocity output",
-   "default": "Magnitude-squared",
-   "values": "速度输出 Magnitude-squared (default) | Horizontal and vertical components in complex form",
-   "group": ""
+   "default": "Magnitude-squared"
   }
  ]
 }

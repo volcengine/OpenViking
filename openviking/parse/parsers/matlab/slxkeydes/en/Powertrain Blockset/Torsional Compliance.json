@@ -49,45 +49,31 @@
  "params": [
   {
    "name": "Port Configuration",
-   "default": "Simulink",
-   "values": "Specify configuration Simulink (default) | Two-way connection",
-   "group": ""
+   "default": "Simulink"
   },
   {
    "name": "Output Info bus",
-   "default": "off",
-   "values": "Selection off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Torsional stiffness, k",
-   "default": "1e4",
-   "values": "Inertia 1e4 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "1e4"
   },
   {
    "name": "Torsional damping, b",
-   "default": "1e2",
-   "values": "Damping 1e2 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "1e2"
   },
   {
    "name": "Initial deflection, theta_o",
-   "default": "0",
-   "values": "Angular 0 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial velocity difference, domega_o",
-   "default": "0",
-   "values": "Angular 0 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Damping cut-off frequency, omega_c",
-   "default": "3000",
-   "values": "Frequency 3000 (default) | positive scalar",
-   "group": ""
+   "default": "3000"
   }
  ]
 }

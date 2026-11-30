@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Left base point a",
-   "default": "-8",
-   "values": "梯形的左底脚 -8 (default) | scalar",
-   "group": ""
+   "default": "-8"
   },
   {
    "name": "Left top point b",
-   "default": "-4",
-   "values": "梯形的左肩部 -4 (default) | scalar",
-   "group": ""
+   "default": "-4"
   },
   {
    "name": "Right top point c",
-   "default": "2",
-   "values": "梯形的右肩部 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Right base point d",
-   "default": "9",
-   "values": "梯形的右底脚 9 (default) | scalar",
-   "group": ""
+   "default": "9"
   }
  ]
 }

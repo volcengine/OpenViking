@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Correlation window length (samples)",
-   "default": "200",
-   "values": "样本数 200 (default) | positive integer",
-   "group": ""
+   "default": "200"
   },
   {
    "name": "Include \"change signal\" output port",
-   "default": "off",
-   "values": "向模块添加 chg 端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Disable recurring updates",
-   "default": "off",
-   "values": "选择此项以设置延迟计算的停止条件 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of constant delay outputs to disable updates",
-   "default": "3",
-   "values": "在经过此数量的延迟值不变计算后禁用更新 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   }
  ]
 }

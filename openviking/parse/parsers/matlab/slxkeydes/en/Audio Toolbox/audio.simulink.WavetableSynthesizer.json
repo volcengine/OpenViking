@@ -38,57 +38,39 @@
  "params": [
   {
    "name": "Single-cycle waveform",
-   "default": "sin(2*pi*(0:511)/512)",
-   "values": "Wavetable sin(2*pi*(0:511)/512) (default) | vector of real values",
-   "group": ""
+   "default": "sin(2*pi*(0:511)/512)"
   },
   {
    "name": "Output wave frequency (Hz)",
-   "default": "100",
-   "values": "Frequency of generated signal 100 (default) | nonnegative scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Output wave amplitude",
-   "default": "1",
-   "values": "Amplitude of generated signal 1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output wave phase offset",
-   "default": "0",
-   "values": "Normalized phase offset of generated signal 0 (default) | scalar in the range [0,1]",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output wave DC offset",
-   "default": "0",
-   "values": "Value added to each element of generated signal 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Samples per frame",
-   "default": "512",
-   "values": "Number of samples per frame output from block 512 (default) | positive integer scalar",
-   "group": ""
+   "default": "512"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate of generated signal 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Data type of generated signal double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

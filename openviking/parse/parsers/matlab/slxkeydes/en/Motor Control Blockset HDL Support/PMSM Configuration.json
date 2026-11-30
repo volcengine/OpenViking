@@ -18,63 +18,43 @@
  "params": [
   {
    "name": "Mechanical input configuration",
-   "default": "Torque",
-   "values": "Select port configuration Torque (default) | Speed",
-   "group": "Block Options"
+   "default": "Torque"
   },
   {
    "name": "Sample Time (Ts)",
-   "default": "1e-6",
-   "values": "Sample time after which block executes again 1e-6 (default) | scalar",
-   "group": "Block Options"
+   "default": "1e-6"
   },
   {
    "name": "Number of pole pairs",
-   "default": "4",
-   "values": "Pole pairs 4 (default) | scalar",
-   "group": "Parameters"
+   "default": "4"
   },
   {
    "name": "Stator resistance per phase (Ohm)",
-   "default": "0.02",
-   "values": "Resistance of stator 0.02 (default) | scalar",
-   "group": "Parameters"
+   "default": "0.02"
   },
   {
    "name": "Stator d-axis inductance (H)",
-   "default": "1.7e-3",
-   "values": "d -axis inductance 1.7e-3 (default) | scalar",
-   "group": "Parameters"
+   "default": "1.7e-3"
   },
   {
    "name": "Stator q-axis inductance (H)",
-   "default": "3.2e-3",
-   "values": "q -axis inductance 3.2e-3 (default) | scalar",
-   "group": "Parameters"
+   "default": "3.2e-3"
   },
   {
    "name": "Permanent flux linkage constant (Wb)",
-   "default": "0.2205",
-   "values": "Flux linkage constant 0.2205 (default) | scalar",
-   "group": "Parameters"
+   "default": "0.2205"
   },
   {
    "name": "Inertia (kgm^2)",
-   "default": "0.0027",
-   "values": "Physical inertia 0.0027 (default) | scalar",
-   "group": "Parameters"
+   "default": "0.0027"
   },
   {
    "name": "Viscous damping (Nm/rad/s)",
-   "default": "4.924e-4",
-   "values": "Viscous damping 4.924e-4 (default) | scalar",
-   "group": "Parameters"
+   "default": "4.924e-4"
   },
   {
    "name": "Static friction (Nm)",
-   "default": "0",
-   "values": "Static friction 0 (default) | scalar",
-   "group": "Parameters"
+   "default": "0"
   }
  ]
 }

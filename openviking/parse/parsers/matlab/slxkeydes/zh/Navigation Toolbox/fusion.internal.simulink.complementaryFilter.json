@@ -39,39 +39,27 @@
  "params": [
   {
    "name": "Reference frame",
-   "default": "NED",
-   "values": "导航参考坐标系 NED (default) | ENU",
-   "group": ""
+   "default": "NED"
   },
   {
    "name": "Orientation format",
-   "default": "quaternion",
-   "values": "姿态输出格式 quaternion (default) | Rotation matrix",
-   "group": ""
+   "default": "quaternion"
   },
   {
    "name": "Accelerometer gain",
-   "default": "0.01",
-   "values": "加速度计增益 0.01 (default) | real scalar in range [0, 1]",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Enable Magnetometer input",
-   "default": "on",
-   "values": "接受磁力计读数输入 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Magnetometer gain",
-   "default": "0.01",
-   "values": "磁力计增益 0.01 (default) | real scalar in range [0, 1]",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "要运行的仿真类型 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

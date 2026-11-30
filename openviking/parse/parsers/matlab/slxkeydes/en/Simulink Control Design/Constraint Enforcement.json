@@ -53,75 +53,51 @@
  "params": [
   {
    "name": "Number of constraints",
-   "default": "1",
-   "values": "Number of constraints 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of actions",
-   "default": "1",
-   "values": "Number of actions 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Constraint bound",
-   "default": "0",
-   "values": "Constraint bounds 0 (default) | finite scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Use external source",
-   "default": "off",
-   "values": "Add external constraint bound input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use external source for upper bound",
-   "default": "off",
-   "values": "Add upper action bound input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use external source for lower bound",
-   "default": "off",
-   "values": "Add lower action bound input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Optimization sample time 0.1 (default) | positive scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum iterations",
-   "default": "200",
-   "values": "Maximum optimization iterations 200 (default) | positive integer",
-   "group": ""
+   "default": "200"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6",
-   "values": "Tolerance for constraint violations 1e-6 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1e-6"
   },
   {
    "name": "Optimization status",
-   "default": "off",
-   "values": "Add exit flag output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Ignore constraints when QP is infeasible",
-   "default": "off",
-   "values": "Disable constraints when optimization is infeasible off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Ignore action bounds when QP is infeasible",
-   "default": "off",
-   "values": "Disable action bounds when optimization is infeasible off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

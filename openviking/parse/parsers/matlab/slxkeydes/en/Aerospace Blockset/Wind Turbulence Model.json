@@ -46,69 +46,47 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Wind speed units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Specification",
-   "default": "MIL-F-8785C",
-   "values": "Military reference MIL-F-8785C (default) | MIL-HDBK-1797 | MIL-HDBK-1797B",
-   "group": ""
+   "default": "MIL-F-8785C"
   },
   {
    "name": "Model type",
-   "default": "-r)",
-   "values": "Turbulence model Continuous Dryden (+q -r) (default) | Continuous Von Karman (+q +r) | Continuous Von Karman (-q +r) | Continuous Von Karman (+q -r) | Continuous Dryden (+q +r) | Continuous Dryden (-q +r) | Discrete Dryden (+q -r) | Discrete Dryden (+q +r) | Discrete Dryden (-q +r)",
-   "group": ""
+   "default": "-r)"
   },
   {
    "name": "Wind speed at 6 m defines the low altitude intensity",
-   "default": "15",
-   "values": "Measured wind speed 15 (default) | real scalar",
-   "group": ""
+   "default": "15"
   },
   {
    "name": "Wind direction at 6 m (degrees clockwise from north)",
-   "default": "0",
-   "values": "Measured wind direction 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Probability of exceedance of high-altitude intensity",
-   "default": "Light",
-   "values": "Turbulence intensity 10^-2 - Light (default) | 10^-1 | 2x10^-1 | 10^-3 - Moderate | 10^-4 | 10^-5 - Severe | 10^-6",
-   "group": ""
+   "default": "Light"
   },
   {
    "name": "Scale length at medium/high altitudes (m)",
-   "default": "533.4",
-   "values": "Turbulence scale length 533.4 (default) | real scalar",
-   "group": ""
+   "default": "533.4"
   },
   {
    "name": "Wingspan",
-   "default": "10",
-   "values": "Wingspan 10 (default) | real scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Band limited noise sample time (seconds)",
-   "default": "0.1",
-   "values": "Noise sample time 0.1 (default) | real scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Random noise seeds",
-   "default": "23344]",
-   "values": "Noise seeds [ug vg wg pg] [23341 23342 23343 23344] (default) | four-element vector",
-   "group": ""
+   "default": "23344]"
   },
   {
    "name": "Turbulence on",
-   "default": "on",
-   "values": "Turbulence signals on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

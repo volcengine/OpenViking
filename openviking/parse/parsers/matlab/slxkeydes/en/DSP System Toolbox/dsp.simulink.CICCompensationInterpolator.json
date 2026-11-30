@@ -23,99 +23,67 @@
  "params": [
   {
    "name": "Rate change factor",
-   "default": "2",
-   "values": "Rate-change factor of the CIC filter 2 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "2"
   },
   {
    "name": "Number of sections",
-   "default": "2",
-   "values": "Number of sections in the CIC filter being compensated 2 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "2"
   },
   {
    "name": "Differential delay",
-   "default": "1",
-   "values": "Differential delay of the CIC filter 1 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Interpolation factor",
-   "default": "2",
-   "values": "Interpolation factor of compensation filter 2 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "2"
   },
   {
    "name": "Minimum order filter design",
-   "default": "on",
-   "values": "Design compensation filter of minimum order or of specified order on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Filter order",
-   "default": "12",
-   "values": "Order of compensation filter 12 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "12"
   },
   {
    "name": "Passband edge frequency (Hz)",
-   "default": "100000",
-   "values": "Passband edge frequency of compensation filter 100000 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "100000"
   },
   {
    "name": "Stopband edge frequency (Hz)",
-   "default": "400000",
-   "values": "Stopband edge frequency of compensation filter 400000 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "400000"
   },
   {
    "name": "Passband ripple (dB)",
-   "default": "0.1",
-   "values": "Passband ripple of compensation filter 0.1 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "0.1"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "60",
-   "values": "Stopband attenuation of compensation filter 60 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "60"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": "Main Tab"
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "600000",
-   "values": "Sample rate of input signal 600000 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "600000"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View Filter Response button",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": "Main Tab"
+   "default": "execution"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for output fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Coefficients",
-   "default": "fixdt(1,16)",
-   "values": "Word and fraction lengths of coefficients fixdt(1,16) (default) | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "fixdt(1,16)"
   }
  ]
 }

@@ -48,87 +48,59 @@
  "params": [
   {
    "name": "Conveyor length",
-   "default": "100",
-   "values": "Length of surface 100 (default) | numeric",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Conveyor speed",
-   "default": "1000",
-   "values": "Speed of the conveyor surface 1000 (default) | numeric",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Minimum distance between entities",
-   "default": "0",
-   "values": "Minimum physical separation 0 (default) | numeric",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Entity length source",
-   "default": "Dialog",
-   "values": "Entity length source Dialog (default) | Attribute",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Entity length value",
-   "default": "1",
-   "values": "Length of entities 1 (default) | numeric",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Entity length attribute name",
-   "default": "Length",
-   "values": "Name of entity length attribute Length (default) | character vector",
-   "group": ""
+   "default": "Length"
   },
   {
    "name": "Blocked output behavior",
-   "default": "Accumulate",
-   "values": "Behavior when the output is blocked Accumulate (default) | Pause | Error",
-   "group": ""
+   "default": "Accumulate"
   },
   {
    "name": "Error if conveyor full",
-   "default": "on",
-   "values": "Conveyor behavior when the maximum number of entities is reached on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Variable conveyor speed",
-   "default": "off",
-   "values": "Constant or variable conveyor speed off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off",
-   "values": "Number of entities departed off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off",
-   "values": "Number of existing entities off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off",
-   "values": "Pending entities off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off",
-   "values": "Number of entities extracted from this block off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Conveyor speed, s",
-   "default": "off",
-   "values": "Speed of the conveyor for the duration of the simulation off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

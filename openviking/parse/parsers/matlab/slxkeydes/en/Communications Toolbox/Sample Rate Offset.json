@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Sample rate offset",
-   "default": "10",
-   "values": "Sample rate offset 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

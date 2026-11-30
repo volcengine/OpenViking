@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Type",
-   "default": "CubeSat",
-   "values": "Spacecraft type CubeSat (default) | SmallSat",
-   "group": ""
+   "default": "CubeSat"
   },
   {
    "name": "Path to CubeSat mesh",
-   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/CubeSat/Mesh/SK_CubeSat.SK_CubeSat",
-   "values": "Path to CubeSat mesh /MathWorksAerospaceContent/Vehicles/Spacecraft/CubeSat/Mesh/SK_CubeSat.SK_CubeSat (default) | character vector",
-   "group": ""
+   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/CubeSat/Mesh/SK_CubeSat.SK_CubeSat"
   },
   {
    "name": "Path to SmallSat mesh",
-   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/SmallSat/Mesh/SK_SmallSat.SK_SmallSat",
-   "values": "Path to SmallSat mesh /MathWorksAerospaceContent/Vehicles/Spacecraft/SmallSat/Mesh/SK_SmallSat.SK_SmallSat (default) | character vector",
-   "group": ""
+   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/SmallSat/Mesh/SK_SmallSat.SK_SmallSat"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1",
-   "values": "Spacecraft name SimulinkVehicle1 (default) | character vector",
-   "group": ""
+   "default": "SimulinkVehicle1"
   },
   {
    "name": "Initial translation (m)",
-   "default": "zeros(10,3)",
-   "values": "Initial translation of spacecraft zeros(10,3) (default) | 10-by-3 array | 20-by-3 array",
-   "group": ""
+   "default": "zeros(10,3)"
   },
   {
    "name": "Initial rotation (rad)",
-   "default": "zeros(10,3)",
-   "values": "Initial rotation of spacecraft zeros(10,3) (default) | 10-by-3 array | 20-by-3 array",
-   "group": ""
+   "default": "zeros(10,3)"
   },
   {
    "name": "Scale source",
-   "default": "Dialog",
-   "values": "Scale source Dialog (default) | Port",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Initial scale",
-   "default": "1]",
-   "values": "Initial mesh scale [1 1 1] (default) | 1-by-3 array",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Scale",
-   "default": "1]",
-   "values": "Mesh scale [1 1 1] (default) | 1-by-3 array",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Sample time",
-   "default": "0.02",
-   "values": "Sample time 0.02 (default) | real scalar",
-   "group": ""
+   "default": "0.02"
   }
  ]
 }

@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Initial value",
-   "default": "1",
-   "values": "Initial value 1 (default) | real, finite scalar, vector, matrix, or N-D array",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

@@ -49,39 +49,27 @@
  "params": [
   {
    "name": "Port Configuration",
-   "default": "Simulink",
-   "values": "指定配置 Simulink (default) | Two-way connection",
-   "group": ""
+   "default": "Simulink"
   },
   {
    "name": "Output Info bus",
-   "default": "off",
-   "values": "选择 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "External inertia input",
-   "default": "off",
-   "values": "输入转动惯量 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Rotational inertia, J",
-   "default": ".01",
-   "values": "惯性 .01 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".01"
   },
   {
    "name": "Torsional damping, b",
-   "default": ".001",
-   "values": "阻尼 .001 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Initial velocity, omega_o",
-   "default": "0",
-   "values": "角度 0 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "0"
   }
  ]
 }

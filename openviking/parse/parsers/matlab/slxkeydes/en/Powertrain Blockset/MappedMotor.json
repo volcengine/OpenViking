@@ -54,219 +54,147 @@
  "params": [
   {
    "name": "Port configuration",
-   "default": "Torque",
-   "values": "Port configuration Torque (default) | Speed",
-   "group": ""
+   "default": "Torque"
   },
   {
    "name": "Import Torque Limits Calibration",
-   "default": "",
-   "values": "Method to directly import torque limits calibration tables selection",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Calibrate Maps",
-   "default": "",
-   "values": "Method to calibrate loss table with measured data selection",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Import Loss Calibration",
-   "default": "",
-   "values": "Method to directly import loss calibration table selection",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Import Efficiency Calibration",
-   "default": "",
-   "values": "Method to directly import efficiency calibration table selection",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Parameterized by",
-   "default": "envelope",
-   "values": "Parameterization method for torque envelope Tabulated torque-speed envelope (default) | Maximum torque and power | Tabulated torque-speed-voltage envelope",
-   "group": ""
+   "default": "envelope"
   },
   {
    "name": "Speed breakpoints for maximum torque, w_t",
-   "default": "800]",
-   "values": "Rotational speeds [0 375 750 800] (default) | vector",
-   "group": ""
+   "default": "800]"
   },
   {
    "name": "Maximum torque values, T_t",
-   "default": "0]",
-   "values": "Torque [0.09 0.08 0.07 0] (default) | vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Maximum torque, torque_max",
-   "default": "0.1",
-   "values": "Torque 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum power, power_max",
-   "default": "30",
-   "values": "Power 30 (default) | scalar",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Torque control time constant, Tc",
-   "default": "0.02",
-   "values": "Time constant 0.02 (default) | scalar",
-   "group": ""
+   "default": "0.02"
   },
   {
    "name": "Maximum torque as a function of speed and voltage, Tmax_w_V",
-   "default": "0]",
-   "values": "Torque [0.09 0.09 0.09;0.08 0.08 0.08;0.07 0.07 0.07;0 0 0] (default) | vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Speed breakpoints for maximum torque, w_Tmax_bp",
-   "default": "]",
-   "values": "Rotational speeds [ 0 375 750 800 ] (default) | vector",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Voltage breakpoints for maximum torque, V_Tmax_bp",
-   "default": "]",
-   "values": "Voltage [ 500 750 900 ] (default) | vector",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Minimum torque as a function of speed and voltage, Tmin_w_V",
-   "default": "0]",
-   "values": "Torque [-0.09 -0.09 -0.09;-0.08 -0.08 -0.08;-0.07 -0.07 -0.07;0 0 0] (default) | vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Speed breakpoints for minimum torque, w_Tmin_bp",
-   "default": "]",
-   "values": "Rotational speeds [ 0 375 750 800 ] (default) | vector",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Voltage breakpoints for minimum torque, V_Tmin_bp",
-   "default": "]",
-   "values": "Voltage [ 500 750 900 ] (default) | vector",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Parameterize losses by",
-   "default": "measurement",
-   "values": "Parameterization method for electrical losses Single efficiency measurement (default) | Tabulated loss data | Tabulated loss data with temperature | Tabulated loss data with temperature and voltage | Tabulated efficiency data | Tabulated efficiency data with temperature | Tabulated efficiency data with temperature and voltage",
-   "group": ""
+   "default": "measurement"
   },
   {
    "name": "Motor and drive overall efficiency, eff",
-   "default": "100",
-   "values": "Combined efficiency η 0 of the motor and motor drive, measured at the efficiency setpoint, in percent 100 (default) | scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Speed at which efficiency is measured, w_eff",
-   "default": "375",
-   "values": "Speed 375 (default) | scalar",
-   "group": ""
+   "default": "375"
   },
   {
    "name": "Torque at which efficiency is measured, T_eff",
-   "default": "0.08",
-   "values": "Torque 0.08 (default) | scalar",
-   "group": ""
+   "default": "0.08"
   },
   {
    "name": "Iron losses, Piron",
-   "default": "0",
-   "values": "Power 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Fixed losses independent of torque and speed, Pbase",
-   "default": "0",
-   "values": "Power 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Speed breakpoints for losses, w_eff_bp",
-   "default": "800]",
-   "values": "Breakpoints [-800 -400 0 400 800] (default) | 1 -by- M vector",
-   "group": ""
+   "default": "800]"
   },
   {
    "name": "Torque breakpoints for losses, T_eff_bp",
-   "default": "0.09]",
-   "values": "Breakpoints [0 0.03 0.06 0.09] (default) | 1 -by- N vector",
-   "group": ""
+   "default": "0.09]"
   },
   {
    "name": "Temperature breakpoints for losses, Temp_eff_bp",
-   "default": "373.15]",
-   "values": "Breakpoints [233.15 293.15 373.15] (default) | 1 -by- L vector",
-   "group": ""
+   "default": "373.15]"
   },
   {
    "name": "Voltage breakpoints for losses, V_eff_bp",
-   "default": "900]",
-   "values": "Breakpoints [500 700 900] (default) | 1 -by- K vector",
-   "group": ""
+   "default": "900]"
   },
   {
    "name": "Loss table, losses_table",
-   "default": "",
-   "values": "2-D lookup table M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Loss table, losses_table_3d",
-   "default": "",
-   "values": "3-D lookup table M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Loss table, losses_table_4d",
-   "default": "",
-   "values": "4-D lookup table N -by- M -by- K -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Efficiency table, efficiency_table",
-   "default": "",
-   "values": "2-D lookup table M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Efficiency table, efficiency_table_3d",
-   "default": "",
-   "values": "3-D lookup table M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Efficiency table, efficiency_table_4d",
-   "default": "",
-   "values": "4-D lookup table N -by- M -by- K -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Rotor inertia, J",
-   "default": "5e-6",
-   "values": "Inertia 5e-6 (default) | scalar",
-   "group": ""
+   "default": "5e-6"
   },
   {
    "name": "Rotor damping, b",
-   "default": "1e-5",
-   "values": "Damping 1e-5 (default) | scalar",
-   "group": ""
+   "default": "1e-5"
   },
   {
    "name": "Initial rotor speed, omega_o",
-   "default": "0",
-   "values": "Speed 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

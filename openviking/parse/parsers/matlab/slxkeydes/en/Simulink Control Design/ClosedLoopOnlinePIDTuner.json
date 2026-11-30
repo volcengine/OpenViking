@@ -83,141 +83,95 @@
  "params": [
   {
    "name": "Type",
-   "default": "PI",
-   "values": "PID controller actions PI (default) | PID | PIDF |...",
-   "group": ""
+   "default": "PI"
   },
   {
    "name": "Form",
-   "default": "Parallel",
-   "values": "PID controller form Parallel (default) | Ideal",
-   "group": ""
+   "default": "Parallel"
   },
   {
    "name": "Time Domain",
-   "default": "discrete-time",
-   "values": "PID controller time domain discrete-time (default) | continuous-time",
-   "group": ""
+   "default": "discrete-time"
   },
   {
    "name": "Controller sample time (sec)",
-   "default": "0.1",
-   "values": "Sample time of PID controller 0.1 (default) | positive scalar | –1",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Tune at different sample time",
-   "default": "off",
-   "values": "Enable tuning at different sample time from PID controller and experiment off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Tuning sample time (sec)",
-   "default": "0.2",
-   "values": "Sample time of tuning algorithm 0.2 (default) | positive scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Experiment sample time (sec)",
-   "default": "0.02",
-   "values": "Sample time for experiment 0.02 (default) | positive scalar",
-   "group": ""
+   "default": "0.02"
   },
   {
    "name": "Integrator method",
-   "default": "Euler",
-   "values": "Discrete integration formula for integrator term Forward Euler (default) | Backward Euler | Trapezoidal",
-   "group": ""
+   "default": "Euler"
   },
   {
    "name": "Filter method",
-   "default": "Euler",
-   "values": "Discrete integration formula for derivative filter term Forward Euler (default) | Backward Euler | Trapezoidal",
-   "group": ""
+   "default": "Euler"
   },
   {
    "name": "Target bandwidth (rad/sec)",
-   "default": "1",
-   "values": "Target crossover frequency of tuned response 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Target phase margin (degrees)",
-   "default": "60",
-   "values": "Target minimum phase margin of open-loop response 60 (default) | scalar in range 0–90",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Experiment Mode",
-   "default": "Superposition",
-   "values": "Perturbation signal type Superposition (default) | Sinestream | PRBS (since R2023b)",
-   "group": ""
+   "default": "Superposition"
   },
   {
    "name": "Plant Type",
-   "default": "Stable",
-   "values": "Stability of plant Stable (default) | Integrating",
-   "group": ""
+   "default": "Stable"
   },
   {
    "name": "Plant Sign",
-   "default": "Positive",
-   "values": "Sign of plant Positive (default) | Negative",
-   "group": ""
+   "default": "Positive"
   },
   {
    "name": "Signal Amplitudes",
-   "default": "1",
-   "values": "Amplitude of perturbations 1 (default) | scalar | vector of length 5",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Reduce memory and avoid task overrun (external mode only)",
-   "default": "off",
-   "values": "Deploy tuning algorithm only off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Configure block for PLC Coder",
-   "default": "off",
-   "values": "Configure block for code generation with Simulink PLC Coder off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output Signal Configuration",
-   "default": "perturbation",
-   "values": "Provide control signal plus perturbation or perturbation only control action + perturbation (default) | perturbation only",
-   "group": ""
+   "default": "perturbation"
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "Floating point precision double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Clicking \"Update PID Block\" writes tuned gains to the PID block connected to \"u\" port",
-   "default": "on",
-   "values": "Automatically detect target for writing tuned PID coefficients on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Specify PID block path",
-   "default": "[]",
-   "values": "Target PID controller block for writing tuned coefficients [] (default) | block path",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Update PID Block",
-   "default": "",
-   "values": "Write tuned PID gains to target controller block button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Export to MATLAB",
-   "default": "",
-   "values": "Send experiment and tuning results to MATLAB ® workspace button",
-   "group": ""
+   "default": ""
   }
  ]
 }

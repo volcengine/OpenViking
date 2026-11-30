@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Number of transmit antennas",
-   "default": "2",
-   "values": "发射天线数量 2 (default) | 3 | 4",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Rate",
-   "default": "3/4",
-   "values": "符号率 3/4 (default) | 1/2",
-   "group": ""
+   "default": "3/4"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

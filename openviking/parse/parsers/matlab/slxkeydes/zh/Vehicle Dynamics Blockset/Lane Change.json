@@ -48,93 +48,63 @@
  "params": [
   {
    "name": "Lane change type, changeType",
-   "default": "3888-1)",
-   "values": "要执行的换道类型 Double lane change (ISO 3888-1) (default) | Obstacle avoidance (ISO 3888-2) | Obstacle avoidance truck-trailer (SAE J2179)",
-   "group": ""
+   "default": "3888-1)"
   },
   {
    "name": "Maneuver start time, tStart [s]",
-   "default": "3",
-   "values": "开始时间 3 (default) | positive scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Inertial longitudinal position of gate extrance, XGate [m]",
-   "default": "176",
-   "values": "门入口起点的全局纵向位置 176 (default) | scalar",
-   "group": ""
+   "default": "176"
   },
   {
    "name": "Longitudinal entrance velocity setpoint, velRef",
-   "default": "35",
-   "values": "目标速度 35 (default) | positive scalar",
-   "group": ""
+   "default": "35"
   },
   {
    "name": "Longitudinal entrance velocity setpoint units, velRefUnit []",
-   "default": "mph",
-   "values": "单位 mph (default)",
-   "group": ""
+   "default": "mph"
   },
   {
    "name": "Distance after target speed to begin reference, xStart [m]",
-   "default": "2",
-   "values": "纵向偏移 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Vehicle width, vehWidth [m]",
-   "default": "2",
-   "values": "标称车辆宽度 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Lateral offset, nomLatOffset [m]",
-   "default": "0",
-   "values": "标称横向偏移 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Lateral reference position breakpoints, latRefbp [m]",
-   "default": "vector",
-   "values": "纵向路径断点 1-by- n vector (default)",
-   "group": ""
+   "default": "vector"
   },
   {
    "name": "Lateral reference data, latRef [m]",
-   "default": "vector",
-   "values": "横向路径参考点 1-by-7 vector (default)",
-   "group": ""
+   "default": "vector"
   },
   {
    "name": "Use reference data",
-   "default": "on",
-   "values": "使用参考数据的选项 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Stop simulation on course exit",
-   "default": "off",
-   "values": "退出赛道时停止仿真的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output info bus",
-   "default": "off",
-   "values": "输出信息总线的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Instantiate 3D cones (Simulation 3D Scene Configuration required)",
-   "default": "off",
-   "values": "用于实例化 3D 锥桶的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show Maneuver Plot",
-   "default": "",
-   "values": "可视化机动的选项 button",
-   "group": ""
+   "default": ""
   }
  ]
 }

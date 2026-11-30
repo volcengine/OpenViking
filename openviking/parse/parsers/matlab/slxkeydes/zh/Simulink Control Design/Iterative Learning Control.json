@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.01",
-   "values": "ILC 采样时间 0.01 (default) | positive scalar",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Iteration duration (Tspan)",
-   "default": "1",
-   "values": "迭代持续时间 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "数据类型 double (default) | single |",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "ILC Algorithm",
-   "default": "ILC",
-   "values": "ILC 算法 Model free ILC (default) | Model based ILC",
-   "group": ""
+   "default": "ILC"
   },
   {
    "name": "P-gain (gamma_p)",
-   "default": "1",
-   "values": "无模型 ILC 中的比例增益 1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "D-gain (gamma_d)",
-   "default": "0",
-   "values": "无模型 ILC 中的微分增益 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "State Space Model",
-   "default": "time",
-   "values": "模型时域 Continuous time (default) | Discrete time (Ts)",
-   "group": ""
+   "default": "time"
   },
   {
    "name": "A",
-   "default": "1",
-   "values": "状态空间模型矩阵 1 (default) | matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "ILC methods",
-   "default": "based",
-   "values": "基于模型的 ILC 方法 Gradient based (default) | Inverse-model based",
-   "group": ""
+   "default": "based"
   },
   {
    "name": "ILC Gain (gamma_gradient)",
-   "default": "1",
-   "values": "基于梯度的 ILC 增益 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "ILC Gain (gamma_inverse)",
-   "default": "1",
-   "values": "基于逆模型的 ILC 增益 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable first-order low-pass filter",
-   "default": "off",
-   "values": "启用一阶低通滤波器 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter time constant (tau)",
-   "default": "1",
-   "values": "滤波器时间常数 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

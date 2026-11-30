@@ -43,75 +43,51 @@
  "params": [
   {
    "name": "Voltage constant, Kv",
-   "default": ".1",
-   "values": "Constant .1 (default) | scalar",
-   "group": ""
+   "default": ".1"
   },
   {
    "name": "Field winding resistance, Rf",
-   "default": "0.2",
-   "values": "Resistance 0.2 (default) | scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Field winding inductance, Lf",
-   "default": "0.002",
-   "values": "Inductance 0.002 (default) | scalar",
-   "group": ""
+   "default": "0.002"
   },
   {
    "name": "Stator winding resistance, Rs",
-   "default": "0.01",
-   "values": "Resistance 0.01 (default) | scalar",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Diode voltage drop, Vd",
-   "default": "0.7",
-   "values": "Voltage 0.7 (default) | scalar",
-   "group": ""
+   "default": "0.7"
   },
   {
    "name": "Regulator bandwidth, Fv",
-   "default": "2000",
-   "values": "Bandwidth 2000 (default) | scalar",
-   "group": ""
+   "default": "2000"
   },
   {
    "name": "Current filter bandwidth, Fc",
-   "default": "1000",
-   "values": "Bandwidth 1000 (default) | scalar",
-   "group": ""
+   "default": "1000"
   },
   {
    "name": "Field voltage max, Vfmax",
-   "default": "100",
-   "values": "Maximum field voltage 100 (default) | scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Field voltage min, Vfmin",
-   "default": "-100",
-   "values": "Minimum field voltage -100 (default) | scalar",
-   "group": ""
+   "default": "-100"
   },
   {
    "name": "Coulomb friction, Kc",
-   "default": "0",
-   "values": "Friction 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Viscous friction, Kb",
-   "default": "0",
-   "values": "Friction 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Windage, Kw",
-   "default": "0",
-   "values": "Windage 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

@@ -115,183 +115,123 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": "Main"
+   "default": "(MKS)"
   },
   {
    "name": "Mass type",
-   "default": "Variable",
-   "values": "Mass type Simple Variable (default) | Fixed | Custom Variable",
-   "group": "Main"
+   "default": "Variable"
   },
   {
    "name": "Initial position in geodetic latitude, longitude and altitude [mu,l,h]",
-   "default": "0]",
-   "values": "Initial location of rigid body [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial velocity in body axes [U,v,w]",
-   "default": "0]",
-   "values": "Velocity in body axes [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial Euler orientation [roll, pitch, yaw]",
-   "default": "0]",
-   "values": "Initial Euler orientation [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial body rotation rates [p,q,r]",
-   "default": "0]",
-   "values": "Initial body rotation [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial mass",
-   "default": "1.0",
-   "values": "Initial mass 1.0 (default) | scalar",
-   "group": "Main"
+   "default": "1.0"
   },
   {
    "name": "Empty mass",
-   "default": "0.5",
-   "values": "Empty mass 0.5 (default) | scalar",
-   "group": "Main"
+   "default": "0.5"
   },
   {
    "name": "Full mass",
-   "default": "2.0",
-   "values": "Full mass of body 2.0 (default) | scalar",
-   "group": "Main"
+   "default": "2.0"
   },
   {
    "name": "Inertia",
-   "default": "eye(3)",
-   "values": "Inertia eye(3) (default) | scalar",
-   "group": "Main"
+   "default": "eye(3)"
   },
   {
    "name": "Empty inertia",
-   "default": "eye(3)",
-   "values": "Empty inertia matrix eye(3) (default) | 3-by-3 matrix",
-   "group": "Main"
+   "default": "eye(3)"
   },
   {
    "name": "Full inertia",
-   "default": "2*eye(3)",
-   "values": "Full inertia of body 2*eye(3) (default) | 3-by-3 matrix",
-   "group": "Main"
+   "default": "2*eye(3)"
   },
   {
    "name": "Include mass flow relative velocity",
-   "default": "off",
-   "values": "Mass flow relative velocity port off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Include inertial acceleration",
-   "default": "off",
-   "values": "Include inertial acceleration port off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Planet model",
-   "default": "(WGS84)",
-   "values": "Planet model Earth (WGS84) (default) | Custom",
-   "group": "Planet"
+   "default": "(WGS84)"
   },
   {
    "name": "Equatorial radius",
-   "default": "6378137",
-   "values": "Radius of planet at equator 6378137 (default) | scalar",
-   "group": "Planet"
+   "default": "6378137"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563",
-   "values": "Flattening of planet 1/298.257223563 (default) | scalar",
-   "group": "Planet"
+   "default": "1/298.257223563"
   },
   {
    "name": "Rotational rate",
-   "default": "7292115e-11",
-   "values": "Rotational rate 7292115e-11 (default) | scalar",
-   "group": "Planet"
+   "default": "7292115e-11"
   },
   {
    "name": "Celestial longitude of Greenwich source",
-   "default": "Internal",
-   "values": "Source of Greenwich meridian initial celestial longitude Internal (default) | External",
-   "group": "Planet"
+   "default": "Internal"
   },
   {
    "name": "Celestial longitude of Greenwich [deg]",
-   "default": "0",
-   "values": "Initial angle 0 (default) | scalar",
-   "group": "Planet"
+   "default": "0"
   },
   {
    "name": "Celestial longitude of prime meridian source",
-   "default": "Internal",
-   "values": "Source of prime meridian initial celestial longitude Internal (default) | External",
-   "group": "Planet"
+   "default": "Internal"
   },
   {
    "name": "Celestial longitude of prime meridian [deg]",
-   "default": "0",
-   "values": "Initial angle 0 (default) | scalar",
-   "group": "Planet"
+   "default": "0"
   },
   {
    "name": "Quaternion vector: e.g., {’qr’,’qi’,’qj’,’qk’}",
-   "default": "’’",
-   "values": "Quaternion vector state name ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Body rotation rates: e.g., {’p’,’q’,’r’}",
-   "default": "’’",
-   "values": "Body rotation state names ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Velocity: e.g., {’U’,’v’,’w’}",
-   "default": "’’",
-   "values": "Velocity state name ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Fixed frame position: e.g., {’Xff’, ’Yff’, ’Zff’}",
-   "default": "’’",
-   "values": "ECEF position state name ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Inertial position: e.g., {’Xinertial’, ’Yinertial’, ’Zinertial’}",
-   "default": "’’",
-   "values": "Inertial position state names ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Celestial longitude of Greenwich: e.g., ’LG’",
-   "default": "’’",
-   "values": "Celestial longitude state name ’’ (default) | character vector",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Celestial longitude of prime meridian: e.g., ’LPM’",
-   "default": "’’",
-   "values": "Celestial longitude prime meridian ’’ (default) | character vector",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Mass: e.g., ’mass’",
-   "default": "’’",
-   "values": "Mass state name ’’ (default) | character vector",
-   "group": "State Attributes"
+   "default": "’’"
   }
  ]
 }

@@ -98,141 +98,95 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": "Main"
+   "default": "(MKS)"
   },
   {
    "name": "Mass type",
-   "default": "Variable",
-   "values": "质量类型 Simple Variable (default) | Fixed | Custom Variable",
-   "group": "Main"
+   "default": "Variable"
   },
   {
    "name": "Representation",
-   "default": "Quaternion",
-   "values": "运动方程表示 Quaternion (default) | Wind Angles",
-   "group": "Main"
+   "default": "Quaternion"
   },
   {
    "name": "Initial position in inertial axes [Xe,Ye,Ze]",
-   "default": "0]",
-   "values": "惯性坐标轴中的位置 [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial airspeed, angle of attack, and sideslip angle [V,alpha,beta]",
-   "default": "0]",
-   "values": "初始空速、迎角和侧滑角 [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial wind orientation [bank angle,flight path angle,heading angle]",
-   "default": "0]",
-   "values": "初始风朝向 [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial body rotation rates [p,q,r]",
-   "default": "0]",
-   "values": "初始机体旋转 [0 0 0] (default) | three-element vector",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Initial mass",
-   "default": "1.0",
-   "values": "初始质量 1.0 (default) | scalar",
-   "group": "Main"
+   "default": "1.0"
   },
   {
    "name": "Empty mass",
-   "default": "0.5",
-   "values": "空载质量 0.5 (default) | scalar",
-   "group": "Main"
+   "default": "0.5"
   },
   {
    "name": "Full mass",
-   "default": "2.0",
-   "values": "机体的满载质量 2.0 (default) | scalar",
-   "group": "Main"
+   "default": "2.0"
   },
   {
    "name": "Inertia in body axis",
-   "default": "eye(3)",
-   "values": "机体惯性 eye(3) (default) | scalar",
-   "group": "Main"
+   "default": "eye(3)"
   },
   {
    "name": "Empty inertia matrix in body axis",
-   "default": "eye(3)",
-   "values": "空载惯量的惯性张量矩阵 eye(3) (default) | 3-by-3 matrix",
-   "group": "Main"
+   "default": "eye(3)"
   },
   {
    "name": "Full inertia matrix in body axis",
-   "default": "2*eye(3)",
-   "values": "满载惯量的惯性张量矩阵 2*eye(3) (default) | 3-by-3 matrix",
-   "group": "Main"
+   "default": "2*eye(3)"
   },
   {
    "name": "Include mass flow relative velocity",
-   "default": "off",
-   "values": "质量流相对速度端口 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Include inertial acceleration",
-   "default": "off",
-   "values": "包括惯性加速度端口 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Position: e.g., {’Xe’,’Ye’,’Ze’}",
-   "default": "’’",
-   "values": "位置状态名称 ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Velocity: e.g., ’V’",
-   "default": "’’",
-   "values": "速度状态名称 ’’ (default) | character vector",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Incidence angle e.g., ’alpha’",
-   "default": "’’",
-   "values": "入射角状态名称 ’’ (default) | character vector",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Sideslip angle e.g., ’beta’",
-   "default": "’’",
-   "values": "侧滑角状态名称 ’’ (default) | character vector",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Wind orientation e.g., {’mu’, ’gamma’, ’chi’}",
-   "default": "’’",
-   "values": "风朝向状态名称 ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Quaternion vector: e.g., {’qr’,’qi’,’qj’,’qk’}",
-   "default": "’’",
-   "values": "四元数向量状态名称 ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Body rotation rates: e.g., {’p’,’q’,’r’}",
-   "default": "’’",
-   "values": "机体旋转状态名称 ’’ (default) | comma-separated list surrounded by braces",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "Mass: e.g., ’mass’",
-   "default": "’’",
-   "values": "质量状态名称 ’’ (default) | character vector",
-   "group": "State Attributes"
+   "default": "’’"
   }
  ]
 }

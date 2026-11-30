@@ -28,135 +28,91 @@
  "params": [
   {
    "name": "Measurement",
-   "default": "DC",
-   "values": "Select whether to measure DC or AC performance metrics DC (default) | AC",
-   "group": ""
+   "default": "DC"
   },
   {
    "name": "Recommended min. simulation stop time (s)",
-   "default": "2.048e-02",
-   "values": "Minimum time simulation must run for meaningful result 2.048e-02 (default) | positive real scalar",
-   "group": ""
+   "default": "2.048e-02"
   },
   {
    "name": "Set as model stop time",
-   "default": "",
-   "values": "Automatically set recommended min. simulation stop time as model stop time button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Endpoint",
-   "default": "on",
-   "values": "Measure DNL, INL using endpoint method on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Best fit",
-   "default": "on",
-   "values": "Measure DNL, INL using best fit method on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Plot DC analysis result",
-   "default": "",
-   "values": "Plot DC analysis result button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Export measurement result",
-   "default": "",
-   "values": "Store detailed test results to base workspace button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Digital input frequency (Hz)",
-   "default": "1e4",
-   "values": "Frequency of digital input signal to DAC 1e4 (default) | positive real scalar",
-   "group": "Stimulus"
+   "default": "1e4"
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "1e6",
-   "values": "Frequency of internal start-conversion clock 1e6 (default) | positive real scalar",
-   "group": "Stimulus"
+   "default": "1e6"
   },
   {
    "name": "Error tolerance (LSB)",
-   "default": "0.1",
-   "values": "Maximum difference between successive samples of digital signal 0.1 (default) | positive scalar in the range ( 0, 1 ]",
-   "group": "Stimulus"
+   "default": "0.1"
   },
   {
    "name": "Autofill setup parameters",
-   "default": "",
-   "values": "Automatically propagate setup parameters from DAC button",
-   "group": "Setup"
+   "default": ""
   },
   {
    "name": "Number of bits",
-   "default": "10",
-   "values": "Number of bits in input word 10 (default) | positive real integer",
-   "group": "Setup"
+   "default": "10"
   },
   {
    "name": "Input polarity",
-   "default": "Bipolar",
-   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar",
-   "group": "Setup"
+   "default": "Bipolar"
   },
   {
    "name": "Reference (V)",
-   "default": "1",
-   "values": "Reference voltage 1 (default) | real scalar",
-   "group": "Setup"
+   "default": "1"
   },
   {
    "name": "Bias (V)",
-   "default": "0",
-   "values": "Bias voltage added to output 0 (default) | real scalar",
-   "group": "Setup"
+   "default": "0"
   },
   {
    "name": "Settling time (s)",
-   "default": "0.25/1e-6",
-   "values": "Time required for output to settle 0.25/1e-6 (default) | nonnegative real scalar",
-   "group": "Setup"
+   "default": "0.25/1e-6"
   },
   {
    "name": "Settling time tolerance (LSB)",
-   "default": "0.5",
-   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar",
-   "group": "Setup"
+   "default": "0.5"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0",
-   "values": "Delay before measurement analysis 0 (default) | nonnegative real scalar",
-   "group": "Setup"
+   "default": "0"
   },
   {
    "name": "Show spectrum analyzer during simulation",
-   "default": "off",
-   "values": "Displays Spectrum Analyzer during simulation off (default) | on",
-   "group": "Setup"
+   "default": "off"
   },
   {
    "name": "Autofill target metric",
-   "default": "",
-   "values": "Automatically propagate target metrics from DAC button",
-   "group": "Target Metric"
+   "default": ""
   },
   {
    "name": "Offset error",
-   "default": "LSB",
-   "values": "Shifts quantization steps by specific value 0 LSB (default) | real scalar",
-   "group": "Target Metric"
+   "default": "LSB"
   },
   {
    "name": "Gain error",
-   "default": "LSB",
-   "values": "Error in slope of DAC transfer curve 0 LSB (default) | real scalar",
-   "group": "Target Metric"
+   "default": "LSB"
   }
  ]
 }

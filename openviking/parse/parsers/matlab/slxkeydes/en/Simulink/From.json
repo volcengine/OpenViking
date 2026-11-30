@@ -19,27 +19,19 @@
  "params": [
   {
    "name": "Goto Tag",
-   "default": "A",
-   "values": "Tag of the Goto block that forwards its signal to this block A (default) | <More Tags...> |...",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Update Tags",
-   "default": "",
-   "values": "Update list of visible tags button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Goto Source",
-   "default": "",
-   "values": "Path to connected Goto block block path",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Icon Display",
-   "default": "",
-   "values": "Text to display on block icon Tag | Tag and signal name | Signal name",
-   "group": ""
+   "default": ""
   }
  ]
 }

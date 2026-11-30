@@ -68,159 +68,107 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1",
-   "values": "Initial output voltage 1 (default) | real number",
-   "group": "General"
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": "General"
+   "default": "-1"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0",
-   "values": "Compensation resistance 0 (default) | positive number",
-   "group": "Pre-Control"
+   "default": "0"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0",
-   "values": "Compensation reactance 0 (default) | positive number",
-   "group": "Pre-Control"
+   "default": "0"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0.02",
-   "values": "Regulator time constant 0.02 (default) | positive number",
-   "group": "Pre-Control"
+   "default": "0.02"
   },
   {
    "name": "Regulator output gain, K_A (pu)",
-   "default": "210",
-   "values": "Regulator gain 210 (default) | positive number",
-   "group": "Control"
+   "default": "210"
   },
   {
    "name": "Regulator output time constant, T_A (s)",
-   "default": "0",
-   "values": "Regulator time constant 0 (default) | positive number",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Regulator denominator (lag) time constant, T_B (s)",
-   "default": "1",
-   "values": "Regulator lag time constant for first lead-lag block 1 (default) | positive number",
-   "group": "Control"
+   "default": "1"
   },
   {
    "name": "Regulator numerator (lead) time constant, T_C (s)",
-   "default": "1",
-   "values": "Regulator lead time constant for first lead-lag block 1 (default) | positive number",
-   "group": "Control"
+   "default": "1"
   },
   {
    "name": "Regulator denominator (lag) time constant, T_B 1(s)",
-   "default": "0",
-   "values": "Regulator lag time constant for second lead-lag block 0 (default) | positive number",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Regulator numerator (lead) time constant, T_C1 (s)",
-   "default": "0",
-   "values": "Regulator lead time constant for second lead-lag block 0 (default) | positive number",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Rate feedback gain, K_F (pu)",
-   "default": "0",
-   "values": "Rate feedback gain 0 (default) | positive number",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Rate feedback time constant, T_F (s)",
-   "default": "1",
-   "values": "Rate feedback time constant 1 (default) | positive number",
-   "group": "Control"
+   "default": "1"
   },
   {
    "name": "Maximum regulator output, V_Amax (pu)",
-   "default": "6.43",
-   "values": "Upper limit of the regolator output 6.43 (default) | real number",
-   "group": "Control"
+   "default": "6.43"
   },
   {
    "name": "Minimum regulator output, V_Amin (pu)",
-   "default": "-6",
-   "values": "Lower limit of the regolator output -6 (default) | real number",
-   "group": "Control"
+   "default": "-6"
   },
   {
    "name": "Maximum voltage error (regulator input), V_Imax (pu)",
-   "default": "99",
-   "values": "Voltage upper limit 99 (default) | real number",
-   "group": "Control"
+   "default": "99"
   },
   {
    "name": "Minimum voltage error (regulator input), V_Imin (pu)",
-   "default": "-99",
-   "values": "Voltage lower limit -99 (default) | real number",
-   "group": "Control"
+   "default": "-99"
   },
   {
    "name": "Alternate PSS input locations (V_S)",
-   "default": "error",
-   "values": "PSS input location Summation point at voltage error (default) | Summation point at voltage regulator output",
-   "group": "Control"
+   "default": "error"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused",
-   "values": "OEL input location Unused (default) | Summation point at voltage error | Take-over at voltage error | Take-over at voltage regulator output",
-   "group": "Control"
+   "default": "Unused"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused",
-   "values": "UEL input location Unused (default) | Summation point at voltage error | Take-over at voltage error | Take-over at voltage regulator output",
-   "group": "Control"
+   "default": "Unused"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused",
-   "values": "SCL input location Unused (default) | Summation point at voltage error | Take-over at voltage error | Take-over at voltage regulator output",
-   "group": "Control"
+   "default": "Unused"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0.038",
-   "values": "Rectifier loading factor 0.038 (default) | positive number",
-   "group": "Exciter"
+   "default": "0.038"
   },
   {
    "name": "Exciter output current limiter gain, K_LR (pu)",
-   "default": "4.54",
-   "values": "Exciter output current limiter gain 4.54 (default) | real number",
-   "group": "Exciter"
+   "default": "4.54"
   },
   {
    "name": "Exciter output current limit reference, I_LR (pu)",
-   "default": "4.4",
-   "values": "Exciter output current limit reference 4.4 (default) | real number",
-   "group": "Exciter"
+   "default": "4.4"
   },
   {
    "name": "Maximum exciter output, V_Rmax (pu)",
-   "default": "6.43",
-   "values": "Exciter upper limit 6.43 (default) | real number",
-   "group": "Exciter"
+   "default": "6.43"
   },
   {
    "name": "Minimum exciter output, V_Rmin (pu)",
-   "default": "-6",
-   "values": "Exciter lower limit -6 (default) | real number",
-   "group": "Exciter"
+   "default": "-6"
   }
  ]
 }

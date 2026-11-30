@@ -53,39 +53,27 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Airspeed input",
-   "default": "TAS",
-   "values": "Airspeed input type TAS (default) | EAS | CAS",
-   "group": ""
+   "default": "TAS"
   },
   {
    "name": "Airspeed output",
-   "default": "EAS",
-   "values": "Airspeed output type EAS (default) | CAS | TAS",
-   "group": ""
+   "default": "EAS"
   },
   {
    "name": "Method",
-   "default": "Lookup",
-   "values": "Method for computing conversion factor Table Lookup (default) | Equation",
-   "group": ""
+   "default": "Lookup"
   },
   {
    "name": "Subsonic airspeeds only",
-   "default": "off",
-   "values": "用于亚声速空速 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "超出范围时的模块行为 None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

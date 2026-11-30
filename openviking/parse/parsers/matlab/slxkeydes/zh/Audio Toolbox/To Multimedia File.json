@@ -55,75 +55,51 @@
  "params": [
   {
    "name": "File name",
-   "default": "output.wav",
-   "values": "文件名 output.wav (default) | character vector",
-   "group": ""
+   "default": "output.wav"
   },
   {
    "name": "File type",
-   "default": "WAV",
-   "values": "多媒体文件的文件类型 WAV (default) | AVI MJ2000 | WMA | WMV | MPEG4 | FLAC | MP3 | OGG | OPUS",
-   "group": ""
+   "default": "WAV"
   },
   {
    "name": "Write",
-   "default": "only",
-   "values": "多媒体类型 Audio only (default) | Video and audio | Video only",
-   "group": ""
+   "default": "only"
   },
   {
    "name": "Audio Quality (0-100)",
-   "default": "75",
-   "values": "音频文件质量 75 (default) | integer in range [0 100]",
-   "group": ""
+   "default": "75"
   },
   {
    "name": "Audio Bit Rate (kb/s)",
-   "default": "128",
-   "values": "音频压缩器 128 (default) | 64 | 96 | 160 | 192 | 256 | 320",
-   "group": ""
+   "default": "128"
   },
   {
    "name": "Audio compressor",
-   "default": "(uncompressed)",
-   "values": "音频压缩器 None (uncompressed) (default) | character vector",
-   "group": ""
+   "default": "(uncompressed)"
   },
   {
    "name": "Audio data type",
-   "default": "integer",
-   "values": "音频数据类型 16-bit integer (default) | Determine from input data type | 8-bit integer | 24-bit integer | 32-bit integer | 32-bit float | 64-bit float",
-   "group": ""
+   "default": "integer"
   },
   {
    "name": "Video compressor",
-   "default": "(uncompressed)",
-   "values": "视频压缩器 None (uncompressed) (default) | character vector",
-   "group": ""
+   "default": "(uncompressed)"
   },
   {
    "name": "Compression Factor (>1)",
-   "default": "10",
-   "values": "压缩因子大于 1) 10 (default) | integer > 1",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "File color format",
-   "default": "RGB",
-   "values": "文件颜色格式 RGB (default) | YCbCr 4:2:2",
-   "group": ""
+   "default": "RGB"
   },
   {
    "name": "Image signal",
-   "default": "signals",
-   "values": "图像信号 Separate color signals (default) | One multidimensional signal",
-   "group": ""
+   "default": "signals"
   },
   {
    "name": "Video Quality (0-100)",
-   "default": "75",
-   "values": "视频质量 75 (default) | integer in range [0 100]",
-   "group": ""
+   "default": "75"
   }
  ]
 }

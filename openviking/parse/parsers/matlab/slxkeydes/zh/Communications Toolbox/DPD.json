@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Polynomial type",
-   "default": "polynomial",
-   "values": "多项式类型 Memory polynomial (default) | Cross-term memory polynomial",
-   "group": ""
+   "default": "polynomial"
   },
   {
    "name": "Coefficient source",
-   "default": "Property",
-   "values": "记忆多项式系数的来源 Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Coefficients",
-   "default": "0])",
-   "values": "记忆多项式系数 complex([1 0 0 0 0; 0 0 0 0 0; 0 0 0 0 0]) (default) | matrix",
-   "group": ""
+   "default": "0])"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

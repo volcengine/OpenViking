@@ -18,45 +18,31 @@
  "params": [
   {
    "name": "Probability of zero",
-   "default": "0.5",
-   "values": "Probability of generating zero at output 0.5 (default) | scalar in the range [0, 1] | vector of scalars in the range [0, 1]",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Source of initial seed",
-   "default": "Auto",
-   "values": "Source of initial seed for random number generator Auto (default) | Parameter",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Initial seed",
-   "default": "",
-   "values": "Initial seed for random number generator nonnegative integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Sample time of output signal 1 (default) | -1 | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame of output signal 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Data type of output signal double (default) | single | uint8 | uint16 | uint32 | boolean",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

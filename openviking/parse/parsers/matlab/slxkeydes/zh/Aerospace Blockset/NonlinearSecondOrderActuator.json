@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "Natural frequency",
-   "default": "1",
-   "values": "自然频率 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Damping ratio",
-   "default": "0.3",
-   "values": "阻尼比 0.3 (default) | scalar",
-   "group": ""
+   "default": "0.3"
   },
   {
    "name": "Maximum deflection",
-   "default": "20*pi/180",
-   "values": "允许的最大执行器位置 20*pi/180 (default) | scalar",
-   "group": ""
+   "default": "20*pi/180"
   },
   {
    "name": "Minimum deflection",
-   "default": "-20*pi/180",
-   "values": "允许的最小执行器位置 -20*pi/180 (default) | scalar",
-   "group": ""
+   "default": "-20*pi/180"
   },
   {
    "name": "Rate limit",
-   "default": "500*pi/180",
-   "values": "允许的最快速度 500*pi/180 (default) | scalar",
-   "group": ""
+   "default": "500*pi/180"
   },
   {
    "name": "Initial position",
-   "default": "0",
-   "values": "初始位置 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial velocity",
-   "default": "0",
-   "values": "初始速度 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

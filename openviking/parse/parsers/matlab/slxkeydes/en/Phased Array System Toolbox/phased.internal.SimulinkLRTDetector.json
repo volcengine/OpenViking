@@ -43,27 +43,19 @@
  "params": [
   {
    "name": "Probability of false alarm",
-   "default": "0.1",
-   "values": "Probability of false alarm 0.1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Output format",
-   "default": "result",
-   "values": "Format of output data Detection result (default) | Detection index",
-   "group": ""
+   "default": "result"
   },
   {
    "name": "Output detection statistics and threshold",
-   "default": "false",
-   "values": "Output detection statistics and threshold false (default) | true",
-   "group": ""
+   "default": "false"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

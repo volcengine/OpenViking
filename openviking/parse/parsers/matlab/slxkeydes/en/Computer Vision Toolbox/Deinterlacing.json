@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "Method",
-   "default": "repetition",
-   "values": "Deinterlacing method Line repetition (default) | Linear interpolation | Vertical temporal median filtering",
-   "group": ""
+   "default": "repetition"
   },
   {
    "name": "Input image is transposed (data order is row major)",
-   "default": "off",
-   "values": "Specify data order off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for calculating fixed-point value Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "on",
-   "values": "Specify overflow mode on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Accumulator",
-   "default": "scaling",
-   "values": "Accumulator data type Binary point scaling (default) | Same as input",
-   "group": ""
+   "default": "scaling"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "Data type for output Same as input (default) | Binary point scaling",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Data type override off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

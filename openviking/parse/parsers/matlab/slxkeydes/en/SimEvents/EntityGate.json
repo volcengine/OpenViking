@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Operating mode",
-   "default": "gate",
-   "values": "Select the mode of operation Enable gate (default) | Release gate | Selection gate",
-   "group": ""
+   "default": "gate"
   },
   {
    "name": "Matching attribute",
-   "default": "Attribute1",
-   "values": "Specify name of the attribute that matches the value from the control port Attribute1 (default) | character vector",
-   "group": ""
+   "default": "Attribute1"
   },
   {
    "name": "Initial value from the control port",
-   "default": "NaN",
-   "values": "Specify initial value from the control port to match the matching attribute NaN (default) | scalar",
-   "group": ""
+   "default": "NaN"
   },
   {
    "name": "Open gate at simulation start",
-   "default": "off",
-   "values": "Opening the gate at the start off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

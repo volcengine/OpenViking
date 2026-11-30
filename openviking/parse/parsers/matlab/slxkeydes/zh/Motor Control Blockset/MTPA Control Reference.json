@@ -38,93 +38,63 @@
  "params": [
   {
    "name": "电机类型",
-   "default": "PMSM",
-   "values": "PMSM 的类型 内置式 PMSM (默认) | 表贴式 PMSM",
-   "group": "电机参数"
+   "default": "PMSM"
   },
   {
    "name": "极对数",
-   "default": "4",
-   "values": "可用极对数 4 (默认) | 标量",
-   "group": "电机参数"
+   "default": "4"
   },
   {
    "name": "每相定子电阻(欧姆)",
-   "default": "0.36",
-   "values": "定子相绕组的电阻（欧姆） 0.36 (默认) | 标量",
-   "group": "电机参数"
+   "default": "0.36"
   },
   {
    "name": "定子 d 轴电感(H)",
-   "default": "0.2e-3",
-   "values": "d 轴定子绕组电感 0.2e-3 (默认) | 标量",
-   "group": "电机参数"
+   "default": "0.2e-3"
   },
   {
    "name": "定子 q 轴电感(H)",
-   "default": "0.4e-3",
-   "values": "q 轴定子绕组电感 0.4e-3 (默认) | 标量",
-   "group": "电机参数"
+   "default": "0.4e-3"
   },
   {
    "name": "永磁磁链(Wb)",
-   "default": "6.4e-3",
-   "values": "永磁体的磁通链 6.4e-3 (默认) | 标量",
-   "group": "电机参数"
+   "default": "6.4e-3"
   },
   {
    "name": "最大电流(A)",
-   "default": "7.1",
-   "values": "电机的相电流最大限值（安培） 7.1 (默认) | 标量",
-   "group": "电机参数"
+   "default": "7.1"
   },
   {
    "name": "Vdc 输入方法",
-   "default": "通过对话框指定",
-   "values": "Vdc 的输入方法 通过对话框指定 (默认) | 输入端口",
-   "group": "电机参数"
+   "default": "通过对话框指定"
   },
   {
    "name": "DC 电压(V)",
-   "default": "24",
-   "values": "DC 总线电压（伏特） 24 (默认) | 标量",
-   "group": "电机参数"
+   "default": "24"
   },
   {
    "name": "输入信号单位",
-   "default": "标幺(PU)",
-   "values": "模块输入值的单位 标幺(PU) (默认) | SI 单位",
-   "group": "输入单位"
+   "default": "标幺(PU)"
   },
   {
    "name": "基转速(rpm)",
-   "default": "4107",
-   "values": "电机的基转速 (rpm) 4107 (默认) | 标量",
-   "group": "输入单位"
+   "default": "4107"
   },
   {
    "name": "基电流(A)",
-   "default": "19.3",
-   "values": "标幺转换的基电流（安培） 19.3 (默认) | 标量",
-   "group": "输入单位"
+   "default": "19.3"
   },
   {
    "name": "基转矩(Nm)",
-   "default": "0.74112",
-   "values": "标幺转换的基转矩 (Nm) 0.74112 (默认) | 标量",
-   "group": "输入单位"
+   "default": "0.74112"
   },
   {
    "name": "基电压(V)",
-   "default": "24/sqrt(3)",
-   "values": "标幺转换的基电压（伏特） 24/sqrt(3) (默认) | 标量",
-   "group": "输入单位"
+   "default": "24/sqrt(3)"
   },
   {
    "name": "优先执行时间",
-   "default": "on",
-   "values": "缩减计算量以减少算法执行时间 on (默认) | off",
-   "group": "实现"
+   "default": "on"
   }
  ]
 }

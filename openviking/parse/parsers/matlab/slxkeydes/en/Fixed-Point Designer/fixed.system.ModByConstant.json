@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Denominator for Modulo Problem",
-   "default": "10",
-   "values": "Divisor 10 (default) | real-valued scalar | vector | matrix | multidimensional array",
-   "group": ""
+   "default": "10"
   }
  ]
 }

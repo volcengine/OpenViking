@@ -43,45 +43,31 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Planet model",
-   "default": "(WGS84)",
-   "values": "行星模型 Earth (WGS84) (default) | Custom",
-   "group": ""
+   "default": "(WGS84)"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563",
-   "values": "行星扁率 1/298.257223563 (default) | scalar",
-   "group": ""
+   "default": "1/298.257223563"
   },
   {
    "name": "Equatorial radius of planet",
-   "default": "6378137",
-   "values": "行星赤道半径 6378137 (default) | scalar",
-   "group": ""
+   "default": "6378137"
   },
   {
    "name": "Input reference position and orientation",
-   "default": "off",
-   "values": "将参考位置和方向作为端口输入 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reference geodetic latitude and longitude (deg)",
-   "default": "10]",
-   "values": "初始大地纬度和经度 [0 10] (default) | 2-by-1 vector",
-   "group": ""
+   "default": "10]"
   },
   {
    "name": "Direction of local tangent plane x-axis (degrees clockwise from north)",
-   "default": "0",
-   "values": "角度 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

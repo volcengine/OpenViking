@@ -48,69 +48,47 @@
  "params": [
   {
    "name": "Running mean",
-   "default": "off",
-   "values": "Running mean values off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Find the mean value over",
-   "default": "input",
-   "values": "Dimension along which mean is computed Entire input (default) | Each row | Each column | Specified dimension",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "Custom dimension 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off",
-   "values": "Compute mean value within ROI off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "ROI type",
-   "default": "Rectangles",
-   "values": "Type of ROI Rectangles (default) | Lines | Label matrix | Binary mask",
-   "group": ""
+   "default": "Rectangles"
   },
   {
    "name": "ROI portion to process",
-   "default": "ROI",
-   "values": "Portion of ROI for which to compute mean Entire ROI (default) | ROI perimeter",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output",
-   "default": "ROI",
-   "values": "Compute individual or universal mean for ROIs Individual statistics for each ROI (default) | Single statistic for all ROIs",
-   "group": ""
+   "default": "ROI"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off",
-   "values": "Enable flag output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output flag indicating if input label numbers are valid",
-   "default": "off",
-   "values": "Enable flag output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

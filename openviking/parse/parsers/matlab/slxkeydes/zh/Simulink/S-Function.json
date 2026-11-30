@@ -26,21 +26,15 @@
  "params": [
   {
    "name": "S-Function 名称",
-   "default": "system",
-   "values": "S-Function 的名称 system (默认) | S-Function 名称",
-   "group": ""
+   "default": "system"
   },
   {
    "name": "S-Function 参数",
-   "default": "",
-   "values": "其他 S-Function 参数。 MATLAB 表达式 | 以逗号分隔的变量",
-   "group": ""
+   "default": ""
   },
   {
    "name": "S-Function 模块",
-   "default": "’’",
-   "values": "用于代码生成的其他文件 ’’ (默认) | 文件名",
-   "group": ""
+   "default": "’’"
   }
  ]
 }

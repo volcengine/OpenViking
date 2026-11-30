@@ -33,39 +33,27 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters",
-   "values": "Filter coefficient source Dialog parameters (default) | Input ports | Filter object",
-   "group": ""
+   "default": "parameters"
   },
   {
    "name": "Numerator coefficients of filter",
-   "default": "]",
-   "values": "Numerator coefficients [ 0.07795634 0 -0.15591268 0 0.07795634; 0.06188520 0 -0.12377039 0 0.06188520 ] (default) | P -by-5 matrix",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Denominator coefficients of filter",
-   "default": "]",
-   "values": "Denominator coefficients [ 1 0 1.32091343 0 0.63273879; 1 0 1.04859957 0 0.29614035 ] (default) | P -by-5 matrix | P -by-4 matrix",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Filter",
-   "default": "",
-   "values": "Filter object dsp.FourthOrderSectionFilter object",
-   "group": ""
+   "default": ""
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "Visualize frequency response gui button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

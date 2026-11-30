@@ -28,75 +28,51 @@
  "params": [
   {
    "name": "Variant control mode",
-   "default": "expression",
-   "values": "变体控制模式 expression (default) | label | sim codegen switching",
-   "group": ""
+   "default": "expression"
   },
   {
    "name": "Variant activation time",
-   "default": "diagram",
-   "values": "软件选择活动变体选择的时间 update diagram (default) | update diagram analyze all choices | code compile | startup | inherit from Simulink.VariantControl",
-   "group": ""
+   "default": "diagram"
   },
   {
    "name": "Port and associated conditions",
-   "default": "table",
-   "values": "变体选择、变体控制和条件的表格 empty table (default)",
-   "group": ""
+   "default": "table"
   },
   {
    "name": "Port",
-   "default": "",
-   "values": "已连接输入端口数 no default",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Variant control label",
-   "default": "false",
-   "values": "label 模式下的选择名称 true or false (default) | string",
-   "group": ""
+   "default": "false"
   },
   {
    "name": "Variant control switch",
-   "default": "",
-   "values": "用于仿真和代码生成工作流的变体选择 (sim) | (codegen)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Variant control expression",
-   "default": "false",
-   "values": "确定活动选择的条件表达式 true or false (default) | boolean condition expression | a Simulink.VariantExpression object representing a boolean condition expression | (default)",
-   "group": ""
+   "default": "false"
   },
   {
    "name": "Condition (read-only)",
-   "default": "N/A",
-   "values": "Simulink.VariantExpression 对象中的条件表达式 Read-only: N/A (default)",
-   "group": ""
+   "default": "N/A"
   },
   {
    "name": "Label mode active choice",
-   "default": "(Subsystem)",
-   "values": "标签模式下活动选择的名称 true (Subsystem) (default) | false (Subsystem1)",
-   "group": ""
+   "default": "(Subsystem)"
   },
   {
    "name": "Allow zero active variant controls",
-   "default": "off",
-   "values": "在没有活动变体选择的情况下仿真模型 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output function call",
-   "default": "off",
-   "values": "接收并输出函数调用信号 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show variant condition on block",
-   "default": "off",
-   "values": "标注模块端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

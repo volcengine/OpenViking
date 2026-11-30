@@ -18,39 +18,27 @@
  "params": [
   {
    "name": "文件名",
-   "default": "untitled.mat",
-   "values": "日志文件位置和名称 untitled.mat (默认) | 文件名",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "变量名称",
-   "default": "ans",
-   "values": "日志文件中 CAN 报文的变量名称 ans (默认) | 变量名称",
-   "group": ""
+   "default": "ans"
   },
   {
    "name": "要记录的最大报文数",
-   "default": "10000",
-   "values": "限制报文数量 10000 (默认) | 数值",
-   "group": ""
+   "default": "10000"
   },
   {
    "name": "记录来自以下位置的报文",
-   "default": "Bus",
-   "values": "报文来源 CAN Bus (默认) | Input port",
-   "group": ""
+   "default": "Bus"
   },
   {
    "name": "设备",
-   "default": "",
-   "values": "CAN 设备和通道 列表选项",
-   "group": ""
+   "default": ""
   },
   {
    "name": "采样时间",
-   "default": "0.01",
-   "values": "仿真中的模块采样时间 0.01 (默认) | 数值",
-   "group": ""
+   "default": "0.01"
   }
  ]
 }

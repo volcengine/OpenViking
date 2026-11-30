@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "Output size",
-   "default": "Economy",
-   "values": "输出大小 Economy (default) | Full",
-   "group": ""
+   "default": "Economy"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

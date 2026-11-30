@@ -28,9 +28,7 @@
  "params": [
   {
    "name": "Estimation order",
-   "default": "4",
-   "values": "AR 模型阶数 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   }
  ]
 }

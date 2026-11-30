@@ -23,63 +23,43 @@
  "params": [
   {
    "name": "Scale",
-   "default": "0.01",
-   "values": "Scale factor for negative inputs 0.01 (default) | numeric scalar",
-   "group": "Main"
+   "default": "0.01"
   },
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Keep LSB | Inherit: Inherit via back propagation | Inherit: Same as first input | Inherit: Same as accumulator |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Output integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point output cast operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Output saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action for output cast operation off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Internal integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for internal fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Internal saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action for internal block operations off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar",
-   "group": "Execution"
+   "default": "-1"
   }
  ]
 }

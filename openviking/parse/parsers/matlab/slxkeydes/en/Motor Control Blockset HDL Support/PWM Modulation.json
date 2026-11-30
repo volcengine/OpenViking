@@ -54,15 +54,11 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Valphabeta",
-   "values": "Block input type Valphabeta (default) | Vabc | Degrees",
-   "group": ""
+   "default": "Valphabeta"
   },
   {
    "name": "Modulation method",
-   "default": "modulation",
-   "values": "Pulse-width modulation (PWM) methods SVM: space vector modulation (default) | SPWM: sinusoidal PWM | 60 DPWM:60 degree discontinuous PWM | 60 DPWM (+30 degree shift):+30 degree shift from 60 DPWM | 60 DPWM (-30 degree shift):-30 degree shift from 60 DPWM | 30 DPWM: 30 degree discontinuous PWM | 120 DPWM: positive DC component | 120 DPWM: negative DC component",
-   "group": ""
+   "default": "modulation"
   }
  ]
 }

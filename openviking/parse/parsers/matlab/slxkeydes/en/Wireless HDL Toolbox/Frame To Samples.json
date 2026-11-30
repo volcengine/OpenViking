@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Idle cycles between samples",
-   "default": "0",
-   "values": "Number of idle cycles to insert after each sample 0 (default) | integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Idle cycles between frames",
-   "default": "0",
-   "values": "Number of idle cycles to insert at the end of each frame 0 (default) | integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output size",
-   "default": "1",
-   "values": "Number of values representing each sample 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Compose output from interleaved input samples",
-   "default": "off",
-   "values": "Order of output samples relative to input order off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

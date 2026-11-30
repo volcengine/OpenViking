@@ -24,27 +24,19 @@
  "params": [
   {
    "name": "Remote IP address (255.255.255.255 for broadcast)",
-   "default": "127.0.0.1",
-   "values": "数据发送到的远程主机的 IP 地址 127.0.0.1 (default) | dotted-quad expression",
-   "group": ""
+   "default": "127.0.0.1"
   },
   {
    "name": "Remote port",
-   "default": "25000",
-   "values": "数据发送到的远程主机的 IP 端口 25000 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Local port",
-   "default": "-1",
-   "values": "数据从其发送的目标上应用程序的 IP 端口号 -1 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Byte order",
-   "default": "LittleEndian",
-   "values": "字节顺序 LittleEndian (default) | BigEndian",
-   "group": ""
+   "default": "LittleEndian"
   }
  ]
 }

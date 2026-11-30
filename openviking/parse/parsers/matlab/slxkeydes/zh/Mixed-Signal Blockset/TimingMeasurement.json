@@ -53,69 +53,47 @@
  "params": [
   {
    "name": "Period",
-   "default": "on",
-   "values": "测量输入信号的周期 on (default) | off",
-   "group": "Selection"
+   "default": "on"
   },
   {
    "name": "Frequency",
-   "default": "off",
-   "values": "测量输入信号的频率 off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Rise Time",
-   "default": "off",
-   "values": "测量输入信号的上升时间 off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Fall Time",
-   "default": "off",
-   "values": "测量输入信号的下降时间 off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Duty Cycle",
-   "default": "off",
-   "values": "测量输入信号的占空比 off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Delay",
-   "default": "off",
-   "values": "测量输入信号的延迟 off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Use same reference threshold for all measurements",
-   "default": "on",
-   "values": "使用同一参考阈值测量所有时序指标 on (default) | off",
-   "group": "Configuration"
+   "default": "on"
   },
   {
    "name": "Reference threshold (V)",
-   "default": "0",
-   "values": "用于测量时序指标的参考阈值 0 (default) | scalar",
-   "group": "Configuration"
+   "default": "0"
   },
   {
    "name": "Input range (V)",
-   "default": "1]",
-   "values": "输入信号的峰峰值 [-1 1] (default) | 2-element row vector",
-   "group": "Configuration"
+   "default": "1]"
   },
   {
    "name": "Type",
-   "default": "80%/20%",
-   "values": "用于测量上升/下降时间的输入阈值电平 80%/20% (default) | 90%/10%",
-   "group": "Configuration"
+   "default": "80%/20%"
   },
   {
    "name": "Test threshold (V)",
-   "default": "0",
-   "values": "用于测量延迟的测试信号中的阈值电压电平 0 (default) | scalar",
-   "group": "Configuration"
+   "default": "0"
   }
  ]
 }

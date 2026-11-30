@@ -48,81 +48,55 @@
  "params": [
   {
    "name": "Filter coefficients",
-   "default": "]",
-   "values": "多相滤波器系数 [ -0.032, 0.121, 0.318, 0.482, 0.546, 0.482, 0.318, 0.121, -0.032 ] (default) | vector of real or complex numeric values",
-   "group": "Main"
+   "default": "]"
   },
   {
    "name": "Filter structure",
-   "default": "transposed",
-   "values": "HDL 滤波器架构 Direct form transposed (default) | Direct form systolic",
-   "group": "Main"
+   "default": "transposed"
   },
   {
    "name": "Number of frequency bands (FFT length)",
-   "default": "8",
-   "values": "FFT 长度 8 (default) | integer power of two",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "Complex multiplication",
-   "default": "adders",
-   "values": "复数乘法器的 HDL 实现 Use 4 multipliers and 2 adders (default) | Use 3 multipliers and 5 adders",
-   "group": "Main"
+   "default": "adders"
   },
   {
    "name": "Output vector size",
-   "default": "bands",
-   "values": "输出数据的大小 Same as number of frequency bands (default) | Same as input size",
-   "group": "Main"
+   "default": "bands"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "on",
-   "values": "FFT 缩放 on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "用于内部定点计算的舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "内部定点计算的溢出处理 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Coefficients",
-   "default": "input",
-   "values": "滤波器系数的数据类型 Inherit: Same word length as input (default) | data type expression",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Filter output",
-   "default": "input",
-   "values": "多相滤波器输出的数据类型 Inherit: Same word length as input (default) | Inherit: via internal rule | data type expression",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Enable reset input port",
-   "default": "off",
-   "values": "可选复位信号 off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   },
   {
    "name": "Enable start output port",
-   "default": "off",
-   "values": "指示数据开始的可选控制信号 off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   },
   {
    "name": "Enable end output port",
-   "default": "off",
-   "values": "指示数据结束的可选控制信号 off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   }
  ]
 }

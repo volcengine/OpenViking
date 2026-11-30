@@ -12,243 +12,163 @@
  "params": [
   {
    "name": "Source of conversion gain",
-   "default": "gain",
-   "values": "转换增益的源参数 Available power gain (default) | Open circuit voltage gain | Polynomial coefficients",
-   "group": "Main"
+   "default": "gain"
   },
   {
    "name": "Available power gain",
-   "default": "dB",
-   "values": "输出端 SSB 的功率与输入功率之比 0 dB (default) | scalar in dB or a unitless ratio",
-   "group": "Main"
+   "default": "dB"
   },
   {
    "name": "Open circuit voltage gain",
-   "default": "dB",
-   "values": "开路电压增益 0 dB (default) | scalar",
-   "group": "Main"
+   "default": "dB"
   },
   {
    "name": "Polynomial coefficients",
-   "default": "1]",
-   "values": "用于指定电压增益的多项式系数 [0 1] (default) | vector",
-   "group": "Main"
+   "default": "1]"
   },
   {
    "name": "Local oscillator frequency",
-   "default": "Hz",
-   "values": "本振 (LO) 频率 0 Hz (default) | scalar",
-   "group": "Main"
+   "default": "Hz"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50",
-   "values": "调制器的输入阻抗 50 (default) | scalar",
-   "group": "Main"
+   "default": "50"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50",
-   "values": "调制器的输出阻抗 50 (default) | scalar",
-   "group": "Main"
+   "default": "50"
   },
   {
    "name": "Add Image Reject filter",
-   "default": "off",
-   "values": "镜像抑制 (IR) 滤波器参数 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Add Channel Select filter",
-   "default": "off",
-   "values": "通道选择 (CS) 滤波器参数 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "将负端子接地并隐藏 on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Edit System",
-   "default": "",
-   "values": "断开调制器模块链接，并用适当的值替换内部变量 button",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "LO to Out isolation",
-   "default": "dB",
-   "values": "LO 电压幅度与输出端口 (RF) 处泄漏电压幅度之比 inf dB (default) | scalar",
-   "group": "Impairments"
+   "default": "dB"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0",
-   "values": "输出与输入之间的信噪比 (SNR) 0 (default) | scalar",
-   "group": "Impairments"
+   "default": "0"
   },
   {
    "name": "Add phase noise",
-   "default": "off",
-   "values": "添加相位噪声 off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "1",
-   "values": "相位噪声频率偏移 1 (default) | scalar | vector | matrix",
-   "group": "Impairments"
+   "default": "1"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-Inf",
-   "values": "相位噪声电平 -Inf (default) | scalar | vector | matrix",
-   "group": "Impairments"
+   "default": "-Inf"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on",
-   "values": "自动估计冲激响应持续时间 on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Impulse response duration",
-   "default": "s",
-   "values": "冲激响应持续时间 1e-10 s (default) | scalar",
-   "group": "Impairments"
+   "default": "s"
   },
   {
    "name": "Plot phase noise characteristics",
-   "default": "",
-   "values": "相位噪声幅值响应 button",
-   "group": "Impairments"
+   "default": ""
   },
   {
    "name": "Nonlinear polynomial type",
-   "default": "order",
-   "values": "多项式非线性 Even and odd order (default) | Odd order",
-   "group": "Nonlinearity"
+   "default": "order"
   },
   {
    "name": "Intercept points convention",
-   "default": "Output",
-   "values": "截点约定 Output (default) | Input",
-   "group": "Nonlinearity"
+   "default": "Output"
   },
   {
    "name": "IP2",
-   "default": "dBm",
-   "values": "二阶截点 inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "IP3",
-   "default": "dBm",
-   "values": "三阶截点 inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "1-dB gain compression power",
-   "default": "dBM",
-   "values": "1-dB gain compression power inf dBM (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBM"
   },
   {
    "name": "Gain compression at saturation",
-   "default": "dBm",
-   "values": "Gain compression at saturation inf dBm (default) | scalar",
-   "group": "Nonlinearity"
+   "default": "dBm"
   },
   {
    "name": "Design method",
-   "default": "Ideal",
-   "values": "仿真类型 Ideal (default) | Butterworth | Chebyshev",
-   "group": "IR Filter"
+   "default": "Ideal"
   },
   {
    "name": "Filter type",
-   "default": "Lowpass",
-   "values": "滤波器类型 Lowpass (default) | Highpass | Bandpass | Bandstop",
-   "group": "IR Filter"
+   "default": "Lowpass"
   },
   {
    "name": "Implementation",
-   "default": "",
-   "values": "实现 LC Tee | LC Pi | Transfer function | Constant per carrier | Frequency Domain",
-   "group": "IR Filter"
+   "default": ""
   },
   {
    "name": "Passband edge frequency",
-   "default": "GHz",
-   "values": "通带边缘频率 2 GHz (default) | scalar",
-   "group": "IR Filter"
+   "default": "GHz"
   },
   {
    "name": "Implement using filter order",
-   "default": "on",
-   "values": "使用滤波器阶数实现 on (default) | off",
-   "group": "IR Filter"
+   "default": "on"
   },
   {
    "name": "Filter order",
-   "default": "3",
-   "values": "滤波器阶数 3 (default) | scalar",
-   "group": "IR Filter"
+   "default": "3"
   },
   {
    "name": "Passband frequency",
-   "default": "",
-   "values": "低通和高通滤波器的通带频率 scalar",
-   "group": "IR Filter"
+   "default": ""
   },
   {
    "name": "Passband frequencies",
-   "default": "GHz",
-   "values": "带通滤波器的通带频率 [2 3] GHz (default) | 2-tuple vector",
-   "group": "IR Filter"
+   "default": "GHz"
   },
   {
    "name": "Passband attenuation (dB)",
-   "default": "10*log10(2)",
-   "values": "通带衰减 10*log10(2) (default) | scalar",
-   "group": "IR Filter"
+   "default": "10*log10(2)"
   },
   {
    "name": "Stopband frequencies",
-   "default": "2.9]GHz",
-   "values": "带阻滤波器的阻带频率 [2.1 2.9]GHz (default) | 2-tuple vector",
-   "group": "IR Filter"
+   "default": "2.9]GHz"
   },
   {
    "name": "Stopband edge frequencies",
-   "default": "2.9]GHz",
-   "values": "理想带阻滤波器的阻带边缘频率 [2.1 2.9]GHz (default) | 2-tuple vector",
-   "group": "IR Filter"
+   "default": "2.9]GHz"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "40",
-   "values": "阻带衰减 40 (default) | scalar",
-   "group": "IR Filter"
+   "default": "40"
   },
   {
    "name": "Source impedance (Ohm)",
-   "default": "50",
-   "values": "输入源电阻 50 (default) | scalar",
-   "group": "IR Filter"
+   "default": "50"
   },
   {
    "name": "Load impedance (Ohm)",
-   "default": "50",
-   "values": "输出负载电阻 50 (default) | scalar",
-   "group": "IR Filter"
+   "default": "50"
   },
   {
    "name": "Export",
-   "default": "",
-   "values": "将滤波器设计保存到文件 button",
-   "group": "IR Filter"
+   "default": ""
   }
  ]
 }

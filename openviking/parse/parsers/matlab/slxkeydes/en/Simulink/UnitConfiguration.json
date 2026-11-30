@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Disallowed unit systems",
-   "default": "",
-   "values": "Disallowed unit systems SI | English | SI (extended) | CGS",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Allowed unit systems",
-   "default": "",
-   "values": "Allowed unit systems SI | English | SI (extended) | CGS",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Allow all unit systems",
-   "default": "on",
-   "values": "Allow all unit systems on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

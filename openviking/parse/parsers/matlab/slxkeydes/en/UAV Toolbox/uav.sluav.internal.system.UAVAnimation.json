@@ -38,63 +38,43 @@
  "params": [
   {
    "name": "Number of UAVs",
-   "default": "1",
-   "values": "Number of UAV to display 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable dynamic UAV mesh configuration",
-   "default": "off",
-   "values": "Dynamic UAV mesh configuration off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "UAV Type",
-   "default": "Multirotor",
-   "values": "Type of UAV mesh to display Multirotor (default) | FixedWing",
-   "group": ""
+   "default": "Multirotor"
   },
   {
    "name": "UAV size",
-   "default": "1",
-   "values": "Size of frames and attached meshes 1 (default) | positive numeric scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "UAV mesh color",
-   "default": "0]",
-   "values": "Color of UAV meshes [1 0 0] (default) | RGB triplet",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "UAV mesh and trajectory alpha",
-   "default": "1",
-   "values": "Transparency of UAV mesh and trajectory 1 (default) | positive numeric scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Inertial frame z-axis direction",
-   "default": "Down",
-   "values": "Direction of positive z -axis of inertial frame Down (default) | Up",
-   "group": ""
+   "default": "Down"
   },
   {
    "name": "Rotation format",
-   "default": "Quaternion",
-   "values": "Format of rotation input Quaternion (default) | Euler ZYX",
-   "group": ""
+   "default": "Quaternion"
   },
   {
    "name": "Draw marker",
-   "default": "off",
-   "values": "Enable markers off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "–1",
-   "values": "Interval between outputs –1 (default) | scalar",
-   "group": ""
+   "default": "–1"
   }
  ]
 }

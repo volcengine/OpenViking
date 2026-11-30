@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Allow the two inputs to differ in size (Results in variable-size output signal)",
-   "default": "off",
-   "values": "Allow inputs of different sizes off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

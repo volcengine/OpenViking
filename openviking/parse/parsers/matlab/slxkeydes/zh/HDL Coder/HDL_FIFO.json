@@ -53,57 +53,39 @@
  "params": [
   {
    "name": "Register size",
-   "default": "10",
-   "values": "条目数 10 (default)",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Mode",
-   "default": "’Classic’",
-   "values": "操作模式 ’Classic’ (default) | ’FWFT’",
-   "group": ""
+   "default": "’Classic’"
   },
   {
    "name": "The ratio of output sample time to input sample time",
-   "default": "1",
-   "values": "采样率比 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Push onto full register",
-   "default": "’Warning’",
-   "values": "溢出条件 ’Warning’ (default) | ’Ignore’ | ’Error’",
-   "group": ""
+   "default": "’Warning’"
   },
   {
    "name": "Pop empty register",
-   "default": "’Warning’",
-   "values": "下溢条件 ’Warning’ (default) | ’Ignore’ | ’Error’",
-   "group": ""
+   "default": "’Warning’"
   },
   {
    "name": "Show empty register indicator port (Empty)",
-   "default": "on",
-   "values": "可选的 Empty 端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Show full register indicator port (Full)",
-   "default": "on",
-   "values": "可选的 Full 端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Show number of register entries port (Num)",
-   "default": "on",
-   "values": "可选的 Num 端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Local reset port",
-   "default": "off",
-   "values": "可选的复位端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

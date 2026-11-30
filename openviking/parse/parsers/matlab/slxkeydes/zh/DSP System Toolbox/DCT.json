@@ -23,63 +23,43 @@
  "params": [
   {
    "name": "Sine and cosine computation",
-   "default": "lookup",
-   "values": "正弦和余弦计算 Table lookup (default) | Trigonometric fcn",
-   "group": "Main Tab"
+   "default": "lookup"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Sine table",
-   "default": "input",
-   "values": "正弦表 Inherit: Same word length as input (default) | fixdt(1,16)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "Product output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "Accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "rule",
-   "values": "输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "输出最小值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "输出最大值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

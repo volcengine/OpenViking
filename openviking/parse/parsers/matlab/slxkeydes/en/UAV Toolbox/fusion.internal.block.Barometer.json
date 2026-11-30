@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "Constant bias",
-   "default": "0",
-   "values": "Constant measurement bias 0 (default) | finite scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Noise density",
-   "default": "1",
-   "values": "White noise standard variance 1 (default) | nonnegative finite scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Bias instability",
-   "default": "1",
-   "values": "Correlated noise standard variance 1 (default) | nonnegative finite scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Decay factor",
-   "default": "0.99",
-   "values": "Correlated noise decay factor 0.99 (default) | positive scalar in the range (0,1)",
-   "group": ""
+   "default": "0.99"
   },
   {
    "name": "Seed",
-   "default": "67",
-   "values": "Random number initial seed 67 (default) | nonnegative integer scalar",
-   "group": ""
+   "default": "67"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

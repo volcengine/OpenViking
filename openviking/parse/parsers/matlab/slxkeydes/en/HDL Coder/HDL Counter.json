@@ -48,93 +48,63 @@
  "params": [
   {
    "name": "Counter type",
-   "default": "running",
-   "values": "Counter behavior Free running (default) | Count limited | Modulo",
-   "group": ""
+   "default": "running"
   },
   {
    "name": "Initial value",
-   "default": "0",
-   "values": "Counter value after reset 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Step value",
-   "default": "1",
-   "values": "Step value for count 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Count to value",
-   "default": "25",
-   "values": "Threshold count value 25 (default)",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Count from",
-   "default": "value",
-   "values": "Criteria for count from value Initial value (default) | Specify",
-   "group": ""
+   "default": "value"
   },
   {
    "name": "Count from value",
-   "default": "0",
-   "values": "Initial value to count from 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Local reset port",
-   "default": "off",
-   "values": "Local port to reset counter off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Load ports",
-   "default": "off",
-   "values": "Port for load value off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Count enable port",
-   "default": "off",
-   "values": "Port to enable counting off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Count direction port",
-   "default": "off",
-   "values": "Port for count direction off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Count hit output port",
-   "default": "off",
-   "values": "Port for count limit off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Counter output data is",
-   "default": "Unsigned",
-   "values": "Output data type signedness Unsigned (default) | Signed",
-   "group": ""
+   "default": "Unsigned"
   },
   {
    "name": "Word length",
-   "default": "8",
-   "values": "Counter word length 8 (default)",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "Counter fraction length 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Counter sample time 1 (default)",
-   "group": ""
+   "default": "1"
   }
  ]
 }

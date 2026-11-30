@@ -63,93 +63,63 @@
  "params": [
   {
    "name": "Alignment",
-   "default": "off",
-   "values": "Determine initial rotor position by checking rotor alignment off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Alignment -> Open-loop run",
-   "default": "off",
-   "values": "Determine rotor position by starting the motor in open-loop off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Alignment -> Open-loop run -> Controlled commutation",
-   "default": "on",
-   "values": "Determine rotor position by running the motor in closed-loop on (default) | of",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Number of motor pole pairs",
-   "default": "4",
-   "values": "Number of motor pole pairs 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "Alignment duty cycle",
-   "default": "0.3",
-   "values": "Duty cycle of voltage to be applied between phases A and B 0.3 (default) | scalar",
-   "group": ""
+   "default": "0.3"
   },
   {
    "name": "Alignment time",
-   "default": "0.5",
-   "values": "Duration to apply the voltage between phase A and B 0.5 (default) | scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Open-loop duty cycle (range: [0,1])",
-   "default": "0.4",
-   "values": "Duty cycle of voltage to be applied to all three phases 0.4 (default) | scalar",
-   "group": ""
+   "default": "0.4"
   },
   {
    "name": "Target open-loop speed (RPM)",
-   "default": "800",
-   "values": "Target speed (RPM) to be achieved to generate a sufficient back-EMF during open-loop run 800 (default) | scalar",
-   "group": ""
+   "default": "800"
   },
   {
    "name": "Ramp up time to reach target open-loop speed (s)",
-   "default": "0.7",
-   "values": "Ramp up time (s) to achieve the RPM value specified for Target open-loop speed 0.7 (default) | scalar",
-   "group": ""
+   "default": "0.7"
   },
   {
    "name": "Open-loop speed to initiate transition to controlled commutation (RPM)",
-   "default": "500",
-   "values": "Speed at which the algorithm starts motor phase voltage acquisition process during open-loop phase 500 (default) | scalar",
-   "group": ""
+   "default": "500"
   },
   {
    "name": "Speed samples required to complete transition to controlled commutation",
-   "default": "10",
-   "values": "Minimum number of speed samples to be considered before transitioning to controlled commutation phase 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Compensation for filter delay (Tf) and demagnetization time (Td)",
-   "default": "dialog",
-   "values": "Specify one of the two methods to define compensation for T f and T d Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Time delay due to voltage sense filter, Tf (s)",
-   "default": "450e-6",
-   "values": "Time delay to compensate for delay due to a hardware or software filter used for voltage measurement 450e-6 (default) | scalar",
-   "group": ""
+   "default": "450e-6"
   },
   {
    "name": "Demagnetization time, Td (s)",
-   "default": "175e-6",
-   "values": "Time during which the demagnetization of winding is occurring and voltage signals need not be acquired 175e-6 (default) | scalar",
-   "group": ""
+   "default": "175e-6"
   }
  ]
 }

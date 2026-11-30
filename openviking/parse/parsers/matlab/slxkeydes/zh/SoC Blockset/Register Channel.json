@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Registers",
-   "default": "",
-   "values": "编辑寄存器名称、方向、数据类型、维度和初始值 table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Register write sample time",
-   "default": "-1",
-   "values": "寄存器访问的采样时间 -1 (default) | two element vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

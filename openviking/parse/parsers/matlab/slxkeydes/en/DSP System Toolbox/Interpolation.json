@@ -28,45 +28,31 @@
  "params": [
   {
    "name": "Source of interpolation points",
-   "default": "dialog",
-   "values": "Interpolation point input method Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Interpolation points",
-   "default": "3.2]’",
-   "values": "Interpolation points [1.1 4.8 2.67 1.6 3.2]’ (default) | scalar | vector | matrix | N -D array",
-   "group": ""
+   "default": "3.2]’"
   },
   {
    "name": "Interpolation mode",
-   "default": "Linear",
-   "values": "Interpolation mode Linear (default) | FIR",
-   "group": ""
+   "default": "Linear"
   },
   {
    "name": "Interpolation filter half-length",
-   "default": "3",
-   "values": "Half length of FIR interpolation filter 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Interpolation points per input sample",
-   "default": "3",
-   "values": "Interpolation points per sample 3 (default)",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Normalized input bandwidth",
-   "default": "0.5",
-   "values": "Normalized input bandwidth 0.5 (default) | scalar in (0 1]",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Out of range interpolation points",
-   "default": "Clip",
-   "values": "Error handling for out-of-range points Clip (default) | Clip and warn | Error",
-   "group": ""
+   "default": "Clip"
   }
  ]
 }

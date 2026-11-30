@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Planet model",
-   "default": "(WGS84)",
-   "values": "行星模型 Earth (WGS84) (default) | Custom",
-   "group": ""
+   "default": "(WGS84)"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563",
-   "values": "行星扁率 1/298.257223563 (default) | scalar",
-   "group": ""
+   "default": "1/298.257223563"
   },
   {
    "name": "Equatorial radius of planet",
-   "default": "6378137",
-   "values": "行星赤道半径 6378137 (default) | scalar",
-   "group": ""
+   "default": "6378137"
   }
  ]
 }

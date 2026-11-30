@@ -28,75 +28,51 @@
  "params": [
   {
    "name": "Running mean",
-   "default": "off",
-   "values": "用于选择运行均值的选项 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Find the mean value over",
-   "default": "column",
-   "values": "模块计算均值所沿的维度 Each column (default) | Entire input | Each row | Specified dimension",
-   "group": "Main Tab"
+   "default": "column"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "自定义维度 1 (default) | scalar",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "在运行模式下处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": "Main Tab"
+   "default": "based)"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": "Main Tab"
+   "default": "None"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Accumulator",
-   "default": "input",
-   "values": "累加器数据类型 Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "输出数据类型 Inherit: Same as accumulator (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "accumulator"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "模块可以输出的最小值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "模块可输出的最大值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

@@ -49,45 +49,31 @@
  "params": [
   {
    "name": "Specify desired linear velocity from input port",
-   "default": "off",
-   "values": "Enable input port for desired linear velocities off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Desired linear velocity (m/s)",
-   "default": "0.1",
-   "values": "Linear velocity 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum angular velocity (rad/s)",
-   "default": "1.0",
-   "values": "Angular velocity 1.0 (default) | scalar",
-   "group": ""
+   "default": "1.0"
   },
   {
    "name": "Specify lookahead distance from input port",
-   "default": "off",
-   "values": "Enable input port for look-ahead distances off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Lookahead distance (m)",
-   "default": "1.0",
-   "values": "Look-ahead distance 1.0 (default) | scalar",
-   "group": ""
+   "default": "1.0"
   },
   {
    "name": "Show Target Direction output port",
-   "default": "off",
-   "values": "Target direction indicator off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

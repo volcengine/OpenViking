@@ -69,81 +69,55 @@
  "params": [
   {
    "name": "OFDM parameters source",
-   "default": "Property",
-   "values": "OFDM 参数的来源 Property (default) | Input port",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Maximum FFT length",
-   "default": "64",
-   "values": "FFT 长度的最大长度 64 (default) | power of 2 in range from 8 to 65,536",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "FFT length",
-   "default": "64",
-   "values": "FFT 长度 64 (default) | power of 2 in range from 8 to 65, 536",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "Cyclic prefix length",
-   "default": "16",
-   "values": "循环前缀长度 16 (default) | integer in range from 0 to FFTLength",
-   "group": "Main"
+   "default": "16"
   },
   {
    "name": "Number of left guard subcarriers",
-   "default": "6",
-   "values": "OFDM 符号最左侧的保护频带子载波数量 6 (default) | integer in range from 0 to ( FFTLength /2) – 1",
-   "group": "Main"
+   "default": "6"
   },
   {
    "name": "Number of right guard subcarriers",
-   "default": "5",
-   "values": "OFDM 符号最右侧的保护频带子载波数量 5 (default) | integer in range from 0 to ( FFTLength /2) – 1",
-   "group": "Main"
+   "default": "5"
   },
   {
    "name": "Insert DC Null",
-   "default": "on",
-   "values": "插入 DC 空位的选项 on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Enable reset input port",
-   "default": "off",
-   "values": "重置信号 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Windowing",
-   "default": "off",
-   "values": "频谱增长降低 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Window length",
-   "default": "4",
-   "values": "窗长度 4 (default) | even integer in range from 1 to Cyclic prefix length",
-   "group": "Main"
+   "default": "4"
   },
   {
    "name": "Maximum window length",
-   "default": "8",
-   "values": "窗的最大长度 8 (default) | integer in the range from 1 to CPLen",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "on",
-   "values": "将 FFT 蝶形输出除以 2 on (default) | off",
-   "group": "IFFT Parameters"
+   "default": "on"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor",
-   "values": "内部定点计算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "IFFT Parameters"
+   "default": "Floor"
   }
  ]
 }

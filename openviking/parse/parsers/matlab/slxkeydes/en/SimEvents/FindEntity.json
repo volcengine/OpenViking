@@ -53,69 +53,47 @@
  "params": [
   {
    "name": "Resource",
-   "default": "Resource1",
-   "values": "Specify the name of the reference resource the entities use Resource1 (default) | character vector",
-   "group": "Main"
+   "default": "Resource1"
   },
   {
    "name": "Extract found entities",
-   "default": "off",
-   "values": "Extract and reroute found entities off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Additional filtering condition",
-   "default": "off",
-   "values": "Add optional filtering condition off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Matching condition",
-   "default": "true;",
-   "values": "Define the matching condition match = true; (default)",
-   "group": "Main"
+   "default": "true;"
   },
   {
    "name": "Event actions",
-   "default": "OnFound",
-   "values": "Specify the event action OnFound (default) | Entry | Exit | Blocked",
-   "group": "Event Actions"
+   "default": "OnFound"
   },
   {
    "name": "Number of entities found, f",
-   "default": "off",
-   "values": "Outputs the number of entities that are found off (default) | on",
-   "group": "Statistics"
+   "default": "off"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off",
-   "values": "Outputs the number of entities that have departed the block off (default) | on",
-   "group": "Statistics"
+   "default": "off"
   },
   {
    "name": "Number of found entities in block, n",
-   "default": "off",
-   "values": "Outputs the number of found entities that are yet to depart off (default) | on",
-   "group": "Statistics"
+   "default": "off"
   },
   {
    "name": "Average wait, w",
-   "default": "off",
-   "values": "Outputs the average wait time off (default) | on",
-   "group": "Statistics"
+   "default": "off"
   },
   {
    "name": "Average queue length, l",
-   "default": "off",
-   "values": "Outputs the average length of the entity queue off (default) | on",
-   "group": "Statistics"
+   "default": "off"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off",
-   "values": "Number of entities extracted from this block off (default) | on",
-   "group": "Statistics"
+   "default": "off"
   }
  ]
 }

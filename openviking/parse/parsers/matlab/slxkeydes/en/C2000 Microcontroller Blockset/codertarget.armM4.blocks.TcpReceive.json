@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Connection mode",
-   "default": "Server",
-   "values": "Set the block as server or client Server (default) | Client",
-   "group": ""
+   "default": "Server"
   },
   {
    "name": "Local IP Port",
-   "default": "25000",
-   "values": "IP port on receiving host from which data is received 25000 (default) | positive integer in the range [1,65535]",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Server IP Address",
-   "default": "192.168.1.10",
-   "values": "Remote IP address of server from which data is received 192.168.1.10 (default) | any valid IP address",
-   "group": ""
+   "default": "192.168.1.10"
   },
   {
    "name": "Server IP Port",
-   "default": "25002",
-   "values": "Remote IP port on server from which data is received 25002 (default) | positive integer in the range [1,65535]",
-   "group": ""
+   "default": "25002"
   },
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "Data type of received data uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Enable variable length",
-   "default": "off",
-   "values": "Enable to receive variable data length off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Data size (N)",
-   "default": "1",
-   "values": "Number of data bytes in received data 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Maximum data size (N)",
-   "default": "1",
-   "values": "Maximum length of data 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Wait until data received",
-   "default": "on",
-   "values": "Wait until requested data is available on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Interval at which block reads data from sending host 0.1 (default) | nonnegative value",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

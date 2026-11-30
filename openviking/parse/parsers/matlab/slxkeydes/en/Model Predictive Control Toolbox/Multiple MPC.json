@@ -118,141 +118,95 @@
  "params": [
   {
    "name": "Cell Array of MPC Controllers",
-   "default": "",
-   "values": "Candidate controllers cell array of mpc objects | cell array of strings | cell array of character vectors",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Cell Array of Initial Controller States",
-   "default": "",
-   "values": "Initial state cell array of mpcstate objects | cell array of strings | cell array of character vectors",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Measured disturbances",
-   "default": "on",
-   "values": "Add measured disturbance input port on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "External manipulated variable",
-   "default": "off",
-   "values": "Add external manipulated variable input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Targets for manipulated variables",
-   "default": "off",
-   "values": "Add manipulated variable target input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Optimal cost",
-   "default": "off",
-   "values": "Add optimal cost output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Optimization status",
-   "default": "off",
-   "values": "Add optimization status output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Estimated controller states",
-   "default": "off",
-   "values": "Add estimated states output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Optimal control sequence",
-   "default": "off",
-   "values": "Add optimal control sequence output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Optimal state sequence",
-   "default": "off",
-   "values": "Add optimal state sequence output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Optimal output sequence",
-   "default": "off",
-   "values": "Add optimal output sequence output port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use custom state estimation instead of using the built-in Kalman filter",
-   "default": "off",
-   "values": "Use custom state estimate input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Lower OV limits",
-   "default": "off",
-   "values": "Add minimum OV constraint input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Upper OV limits",
-   "default": "off",
-   "values": "Add maximum OV constraint input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Lower MV limits",
-   "default": "off",
-   "values": "Add minimum MV constraint input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Upper MV limits",
-   "default": "off",
-   "values": "Add maximum MV constraint input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Custom constraints",
-   "default": "off",
-   "values": "Add custom constraints input ports off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "OV weights",
-   "default": "off",
-   "values": "Add OV tuning weights input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "MV weights",
-   "default": "off",
-   "values": "Add MV tuning weights input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "MVRate weights",
-   "default": "off",
-   "values": "Add MV rate tuning weights input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Slack variable weight",
-   "default": "off",
-   "values": "Add ECR tuning weight input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Block data type",
-   "default": "double",
-   "values": "Specify data type of manipulated variables double (default) | single | data type expression",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Inherit sample time",
-   "default": "off",
-   "values": "Inherit block sample time from parent subsystem off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

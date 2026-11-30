@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "Generator polynomial",
-   "default": "1’",
-   "values": "Generator polynomial ’z^6 + z + 1’ (default) | polynomial character vector | string scalar | binary-valued row vector | integer-valued row vector",
-   "group": ""
+   "default": "1’"
   },
   {
    "name": "Initial states",
-   "default": "1]",
-   "values": "Initial states [0 0 0 0 0 1] (default) | binary-valued scalar | binary-valued row vector",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Sequence index(es)",
-   "default": "0",
-   "values": "Sequence index 0 (default) | integer | vector of the form [ k m ]",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Shift",
-   "default": "0",
-   "values": "Sequence offset from starting point 0 (default) | integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off",
-   "values": "Option to output variable-length signals off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Maximum output size source",
-   "default": "parameter",
-   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port",
-   "group": ""
+   "default": "parameter"
   },
   {
    "name": "Maximum output size",
-   "default": "1]",
-   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Output sample time 1 (default) | -1 | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Reset on nonzero input",
-   "default": "off",
-   "values": "Option to reset output signal off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | boolean",
-   "group": ""
+   "default": "double"
   }
  ]
 }

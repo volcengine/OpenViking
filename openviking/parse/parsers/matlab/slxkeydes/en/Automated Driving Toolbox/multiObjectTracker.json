@@ -53,111 +53,75 @@
  "params": [
   {
    "name": "Tracker identifier",
-   "default": "0",
-   "values": "Unique tracker identifier 0 (default) | nonnegative integer",
-   "group": "Tracker Management"
+   "default": "0"
   },
   {
    "name": "Filter initialization function name",
-   "default": "initcvkf",
-   "values": "Kalman filter initialization function initcvkf (default) | function name",
-   "group": "Tracker Management"
+   "default": "initcvkf"
   },
   {
    "name": "Threshold for assigning detections to tracks",
-   "default": "30.0",
-   "values": "Detection assignment threshold 30.0 (default) | positive real scalar",
-   "group": "Tracker Management"
+   "default": "30.0"
   },
   {
    "name": "M and N for the M-out-of-N confirmation",
-   "default": "[2,3]",
-   "values": "Confirmation parameters for track creation [2,3] (default) | two-element vector of positive integers",
-   "group": "Tracker Management"
+   "default": "[2,3]"
   },
   {
    "name": "P and R for the P-out-of-R deletion",
-   "default": "5]",
-   "values": "Track deletion threshold [5 5] (default) | real-valued 1-by-2 vector of positive integers",
-   "group": "Tracker Management"
+   "default": "5]"
   },
   {
    "name": "Maximum number of tracks",
-   "default": "200",
-   "values": "Maximum number of tracks 200 (default) | positive integer",
-   "group": "Tracker Management"
+   "default": "200"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "20",
-   "values": "Maximum number of sensors 20 (default) | positive integer",
-   "group": "Tracker Management"
+   "default": "20"
   },
   {
    "name": "Out-of-sequence measurements handling",
-   "default": "Terminate",
-   "values": "Out-of-sequence measurements handling Terminate (default) | neglect",
-   "group": "Tracker Management"
+   "default": "Terminate"
   },
   {
    "name": "Track state parameters",
-   "default": "",
-   "values": "Parameters of track state reference frame structure | structure array",
-   "group": "Tracker Management"
+   "default": ""
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off",
-   "values": "Update track state parameters with time off (default) | on",
-   "group": "Tracker Management"
+   "default": "off"
   },
   {
    "name": "Prediction time source",
-   "default": "port",
-   "values": "Source for prediction time Input port (default) | Auto",
-   "group": "Inputs and Outputs"
+   "default": "port"
   },
   {
    "name": "Enable cost matrix input",
-   "default": "off",
-   "values": "Enable input port for cost matrix off (default) | on",
-   "group": "Inputs and Outputs"
+   "default": "off"
   },
   {
    "name": "Enable detectable track IDs input",
-   "default": "off",
-   "values": "Enable detectable track IDs input off (default) | on",
-   "group": "Inputs and Outputs"
+   "default": "off"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto",
-   "values": "Source of output bus name Auto (default) | Property",
-   "group": "Inputs and Outputs"
+   "default": "Auto"
   },
   {
    "name": "Specify an output bus name",
-   "default": "",
-   "values": "Name of output bus no default",
-   "group": "Inputs and Outputs"
+   "default": ""
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off",
-   "values": "Enable output port for tentative tracks off (default) | on",
-   "group": "Inputs and Outputs"
+   "default": "off"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off",
-   "values": "Enable output port for all tracks off (default) | on",
-   "group": "Inputs and Outputs"
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": "Inputs and Outputs"
+   "default": "execution"
   }
  ]
 }

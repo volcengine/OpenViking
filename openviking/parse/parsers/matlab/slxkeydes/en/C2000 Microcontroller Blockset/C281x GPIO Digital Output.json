@@ -18,21 +18,15 @@
  "params": [
   {
    "name": "GPIO Group",
-   "default": "GPIO0-GPIO7",
-   "values": "GPIO pins you want to configure GPIO0-GPIO7 (default) | GPIO8-GPIO15 GPIO16-GPIO23 …",
-   "group": ""
+   "default": "GPIO0-GPIO7"
   },
   {
    "name": "GPIO pins for output",
-   "default": "GPIO0",
-   "values": "GPIO pins you want to configure GPIO0 (default) | GPIO8 GPIO16 …",
-   "group": ""
+   "default": "GPIO0"
   },
   {
    "name": "Toggle GPIO#",
-   "default": "GPIO0",
-   "values": "GPIO pins you want to configure Toggle GPIO0 (default) | Toggle GPIO1 …",
-   "group": ""
+   "default": "GPIO0"
   }
  ]
 }

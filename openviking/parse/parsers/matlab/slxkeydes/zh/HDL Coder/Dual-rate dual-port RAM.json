@@ -53,9 +53,7 @@
  "params": [
   {
    "name": "Address port width",
-   "default": "8",
-   "values": "地址位宽 8 (default)",
-   "group": ""
+   "default": "8"
   }
  ]
 }

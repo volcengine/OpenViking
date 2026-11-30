@@ -23,63 +23,43 @@
  "params": [
   {
    "name": "Multiply over",
-   "default": "Columns",
-   "values": "进行相乘的维度 Columns (default) | Rows | Entire input",
-   "group": "Main Tab"
+   "default": "Columns"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Intermediate product",
-   "default": "input",
-   "values": "中间乘积数据类型 Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "output",
-   "values": "输出数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "output"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "输出最小值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "输出最大值 [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

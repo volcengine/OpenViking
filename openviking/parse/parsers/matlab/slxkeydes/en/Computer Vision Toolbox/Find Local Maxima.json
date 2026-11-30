@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "Maximum number of local maxima",
-   "default": "2",
-   "values": "Maximum number of local maxima to detect 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Neighborhood size",
-   "default": "]",
-   "values": "Size of neighborhood region [ 5 7 ] (default) | two-element vector",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Source of threshold value",
-   "default": "dialog",
-   "values": "Source to enter the threshold value Specify via dialog (default) | Input port",
-   "group": ""
+   "default": "dialog"
   },
   {
    "name": "Threshold",
-   "default": "10",
-   "values": "Threshold for detecting local maxima 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Input is Hough matrix spanning full theta range",
-   "default": "off",
-   "values": "Whether input is a Hough matrix off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Index output data type",
-   "default": "uint32",
-   "values": "Data type for coordinates of local maximums uint32 (default) | double | single | uint8 | uint16",
-   "group": ""
+   "default": "uint32"
   },
   {
    "name": "Output variable size signal",
-   "default": "on",
-   "values": "Support input signals of varying length on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Count output data type",
-   "default": "uint32",
-   "values": "Data type for number of local maximums uint32 (default) | double | single | uint8 | uint16",
-   "group": ""
+   "default": "uint32"
   }
  ]
 }

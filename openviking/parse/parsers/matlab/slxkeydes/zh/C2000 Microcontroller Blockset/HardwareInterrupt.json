@@ -20,45 +20,31 @@
  "params": [
   {
    "name": "Interrupt group",
-   "default": "(EXTI)",
-   "values": "选择外设 ISR External interrupts (EXTI) (default) | Analog to digital converter (ADC) | Pulse width modulation (PWM) | Direct memory access (DMA)",
-   "group": ""
+   "default": "(EXTI)"
   },
   {
    "name": "Interrupt name",
-   "default": "EXTI0_IRQHandler",
-   "values": "选择 ISR EXTI0_IRQHandler (default) | ADC_IRQHandler | TIM1_BRK_TIM9_IRQHandler | DMA0_Stream0_IRQHandler",
-   "group": ""
+   "default": "EXTI0_IRQHandler"
   },
   {
    "name": "Interrupt number",
-   "default": "21",
-   "values": "ISR 在中断表中的位置 21 (default) | 33 | 71 | …",
-   "group": ""
+   "default": "21"
   },
   {
    "name": "Events to serve",
-   "default": "Event",
-   "values": "选择事件 EXTI0 Event (default) | ADC1 OVR | Stream0 TC | …",
-   "group": ""
+   "default": "Event"
   },
   {
    "name": "Simulink task priority",
-   "default": "30",
-   "values": "设置所选 ISR 的优先级 30 (default) | positive integer or nonnegative integer",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Run interrupt service routine as atomic unit",
-   "default": "off",
-   "values": "选择此项以禁用中断抢占 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Clear status after servicing each event",
-   "default": "off",
-   "values": "选择此项以清除中断状态标志 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

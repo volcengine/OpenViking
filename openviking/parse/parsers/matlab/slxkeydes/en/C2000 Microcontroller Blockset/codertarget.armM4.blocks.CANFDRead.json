@@ -63,39 +63,27 @@
  "params": [
   {
    "name": "MCAN module",
-   "default": "A",
-   "values": "CAN module A (default) | B",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Read source",
-   "default": "Buffers",
-   "values": "CAN receive message source Buffers (default) | FIFO 0 | FIFO 1",
-   "group": ""
+   "default": "Buffers"
   },
   {
    "name": "Buffer number (0-63)",
-   "default": "0",
-   "values": "Buffer number 0 (default) | 1 | 2...",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output Type",
-   "default": "Packed",
-   "values": "Message output type Packed (default) | Unpacked",
-   "group": ""
+   "default": "Packed"
   },
   {
    "name": "Output Status",
-   "default": "off",
-   "values": "Enable output status off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample Time",
-   "default": "0.1",
-   "values": "Time interval to read message 0.1 (default) | -1 | nonnegative real value",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

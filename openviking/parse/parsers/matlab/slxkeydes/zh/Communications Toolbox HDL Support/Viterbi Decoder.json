@@ -35,111 +35,75 @@
  "params": [
   {
    "name": "Trellis structure",
-   "default": "133])",
-   "values": "卷积码的网格描述 poly2trellis(7,[171 133]) (default)",
-   "group": ""
+   "default": "133])"
   },
   {
    "name": "numInputSymbols",
-   "default": "",
-   "values": "输入到编码器的符号数 2 K",
-   "group": ""
+   "default": ""
   },
   {
    "name": "numOutputSymbols",
-   "default": "",
-   "values": "从编码器输出的符号数 2 N",
-   "group": ""
+   "default": ""
   },
   {
    "name": "numStates",
-   "default": "",
-   "values": "编码器中的状态数 power of 2",
-   "group": ""
+   "default": ""
   },
   {
    "name": "nextStates",
-   "default": "",
-   "values": "下一状态 matrix of integers",
-   "group": ""
+   "default": ""
   },
   {
    "name": "outputs",
-   "default": "",
-   "values": "输出 matrix of octal numbers",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Punctured code",
-   "default": "off",
-   "values": "启用代码打孔指定的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Puncture vector",
-   "default": "1]",
-   "values": "打孔模式向量 [1; 1; 0; 1; 0; 1] (default) | vector",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Enable erasures input port",
-   "default": "off",
-   "values": "用于启用删除输入端口的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Decision type",
-   "default": "Unquantized",
-   "values": "解码器判决类型 Unquantized (default) | Hard decision | Soft decision",
-   "group": ""
+   "default": "Unquantized"
   },
   {
    "name": "Number of soft decision bits",
-   "default": "4",
-   "values": "Soft input word length 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Error if quantized input values are out of range",
-   "default": "off",
-   "values": "Option to error if quantized input values are out of range off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Traceback depth",
-   "default": "34",
-   "values": "Traceback depth 34 (default) | positive integer",
-   "group": ""
+   "default": "34"
   },
   {
    "name": "Operation mode",
-   "default": "Continuous",
-   "values": "编码帧的终止方法 Continuous (default) | Truncated | Terminated",
-   "group": ""
+   "default": "Continuous"
   },
   {
    "name": "Enable reset input port",
-   "default": "off",
-   "values": "Option to add reset input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Delay reset action to next time step",
-   "default": "off",
-   "values": "将复位操作延迟到下一时间步的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "State metric word length",
-   "default": "16",
-   "values": "State metric word length 16 (default) | positive integer",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": ""
+   "default": "rule"
   }
  ]
 }

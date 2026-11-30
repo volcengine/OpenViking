@@ -43,39 +43,27 @@
  "params": [
   {
    "name": "Vehicle inputs",
-   "default": "Speeds",
-   "values": "Type of speed and directional inputs for vehicle Wheel Speeds (default) | Vehicle Speed & Heading Angular Velocity",
-   "group": ""
+   "default": "Speeds"
   },
   {
    "name": "Wheel radius",
-   "default": "0.05",
-   "values": "Wheel radius of vehicle 0.05 (default) | positive numeric scalar",
-   "group": ""
+   "default": "0.05"
   },
   {
    "name": "Wheel speed range",
-   "default": "Inf]",
-   "values": "Minimum and maximum vehicle speeds [-Inf Inf] (default) | two-element vector",
-   "group": ""
+   "default": "Inf]"
   },
   {
    "name": "Track width",
-   "default": "0.2",
-   "values": "Track length of vehicle from wheel to wheel 0.2 (default) | numeric scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Initial state",
-   "default": "[0;0;0]",
-   "values": "Initial pose of the vehicle [0;0;0] (default) | three-element vector",
-   "group": ""
+   "default": "[0;0;0]"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

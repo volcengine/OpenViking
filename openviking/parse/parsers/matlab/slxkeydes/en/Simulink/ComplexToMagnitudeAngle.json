@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Output",
-   "default": "angle",
-   "values": "Magnitude and/or phase angle output specification Magnitude and angle (default) | Magnitude | Angle",
-   "group": ""
+   "default": "angle"
   },
   {
    "name": "Approximation method",
-   "default": "None",
-   "values": "Approximation method None (default) | CORDIC",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Number of iterations",
-   "default": "11",
-   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input",
-   "group": ""
+   "default": "11"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

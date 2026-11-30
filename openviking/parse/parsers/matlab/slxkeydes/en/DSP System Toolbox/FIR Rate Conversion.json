@@ -23,117 +23,79 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Auto",
-   "values": "Mode of operation Auto (default) | Dialog parameters | Filter object",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Interpolation factor",
-   "default": "3",
-   "values": "Interpolation factor 3 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "3"
   },
   {
    "name": "FIR filter coefficients",
-   "default": "designMultirateFIR(3,2)",
-   "values": "FIR filter coefficients designMultirateFIR(3,2) (default) | vector",
-   "group": "Main Tab"
+   "default": "designMultirateFIR(3,2)"
   },
   {
    "name": "Decimation factor",
-   "default": "2",
-   "values": "Decimation factor 2 (default) | positive integer",
-   "group": "Main Tab"
+   "default": "2"
   },
   {
    "name": "Rate options",
-   "default": "processing",
-   "values": "Enforce single-rate or allow multirate processing Enforce single-rate processing (default) | Allow multirate processing",
-   "group": "Main Tab"
+   "default": "processing"
   },
   {
    "name": "Filter object",
-   "default": "FRC",
-   "values": "Filter object FRC (default) | dsp.FIRRateConverter System object",
-   "group": "Main Tab"
+   "default": "FRC"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "Visualize filter response button",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding method Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Overflow handling method off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Coefficients",
-   "default": "input",
-   "values": "Coefficients data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Coefficients Minimum",
-   "default": "[]",
-   "values": "Minimum value of filter coefficients [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Coefficients Maximum",
-   "default": "[]",
-   "values": "Maximum value of filter coefficients [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": "Data Types Tab"
+   "default": "accumulator"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "Minimum value the block can output [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "Maximum value block can output [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

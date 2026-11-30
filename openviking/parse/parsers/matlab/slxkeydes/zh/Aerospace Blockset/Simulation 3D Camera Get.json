@@ -20,63 +20,43 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "0",
-   "values": "用于标识唯一传感器的编号 0 (default) | positive integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Parent name",
-   "default": "Origin",
-   "values": "父级名称 Scene Origin (default) | character vector",
-   "group": ""
+   "default": "Origin"
   },
   {
    "name": "Mounting location",
-   "default": "Origin",
-   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center",
-   "group": ""
+   "default": "Origin"
   },
   {
    "name": "Specify offset",
-   "default": "off",
-   "values": "指定相对于安装位置的偏移 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Relative translation [X, Y, Z]",
-   "default": "[0,0,0]",
-   "values": "相对于安装位置的平移偏移 [0,0,0] (default) | real-valued 1-by-3 vector",
-   "group": ""
+   "default": "[0,0,0]"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw]",
-   "default": "[0,0,0]",
-   "values": "相对于安装位置的旋转偏移 [0,0,0] (default) | real-valued 1-by-3 vector",
-   "group": ""
+   "default": "[0,0,0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Horizontal resolution",
-   "default": "uint32(1280)",
-   "values": "像素 uint32(1280) (default) | scalar",
-   "group": ""
+   "default": "uint32(1280)"
   },
   {
    "name": "Vertical resolution",
-   "default": "uint32(720)",
-   "values": "像素 uint32(720) (default) | scalar",
-   "group": ""
+   "default": "uint32(720)"
   },
   {
    "name": "Horizontal field of view",
-   "default": "single(60)",
-   "values": "视场 single(60) (default) | scalar",
-   "group": ""
+   "default": "single(60)"
   }
  ]
 }

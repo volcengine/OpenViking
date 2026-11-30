@@ -50,21 +50,15 @@
  "params": [
   {
    "name": "Power Invariant",
-   "default": "off",
-   "values": "启用功率不变性 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use block for embedded implementation (requires Motor Control Blockset™)",
-   "default": "off",
-   "values": "使用模块进行嵌入式实现的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of inputs",
-   "default": "inputs",
-   "values": "模块输入数 Two inputs (default) | Three inputs",
-   "group": ""
+   "default": "inputs"
   }
  ]
 }

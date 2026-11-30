@@ -33,21 +33,15 @@
  "params": [
   {
    "name": "Format",
-   "default": "%f\"",
-   "values": "Format input data \"%d %f\" (default) | format string | character vector",
-   "group": ""
+   "default": "%f\""
   },
   {
    "name": "Output data type",
-   "default": "string",
-   "values": "Output data type string (default) |",
-   "group": ""
+   "default": "string"
   },
   {
    "name": "Mode",
-   "default": "string",
-   "values": "Category of data string (default) | scalar",
-   "group": ""
+   "default": "string"
   }
  ]
 }

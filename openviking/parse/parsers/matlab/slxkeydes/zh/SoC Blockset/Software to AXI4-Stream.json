@@ -43,87 +43,59 @@
  "params": [
   {
    "name": "Memory simulation",
-   "default": "accurate",
-   "values": "设置仿真时序精度 Burst accurate (default) | Protocol accurate | Behavioral",
-   "group": ""
+   "default": "accurate"
   },
   {
    "name": "Memory selection",
-   "default": "memory",
-   "values": "在内存区域之间选择 PS memory (default) | PL memory",
-   "group": "Main"
+   "default": "memory"
   },
   {
    "name": "Region size (bytes)",
-   "default": "",
-   "values": "所分配存储器区域的大小，以字节为单位 Read-only: calculated",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Number of buffers",
-   "default": "8",
-   "values": "区域中的缓冲区数量 8 (default) | integer",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "Burst length",
-   "default": "256",
-   "values": "存储器事务的突发长度 256 (default) | scalar",
-   "group": "Main"
+   "default": "256"
   },
   {
    "name": "FIFO depth (number of bursts)",
-   "default": "8",
-   "values": "数据 FIFO 的深度 8 (default) | scalar",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "FIFO almost full depth (number of bursts)",
-   "default": "6",
-   "values": "断言背压时的 FIFO 深度 6 (default) | scalar",
-   "group": "Main"
+   "default": "6"
   },
   {
    "name": "Clock frequency (MHz)",
-   "default": "100",
-   "values": "管理器数据通路的互连频率 100 (default)",
-   "group": "Main"
+   "default": "100"
   },
   {
    "name": "Data width (bits)",
-   "default": "64",
-   "values": "管理器数据通路的数据宽度 64 (default) | scalar",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "Dimensions",
-   "default": "1024",
-   "values": "软件数据的维度 1024 (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "1024"
   },
   {
    "name": "Data type",
-   "default": "uint32",
-   "values": "软件数据的数据类型 uint32 (default) | uint16 | uint64 | fixdt(1,16,0)",
-   "group": "Signal Attributes"
+   "default": "uint32"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "采样时间间隔 1 (default) | positive scalar | vector",
-   "group": "Signal Attributes"
+   "default": "1"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off",
-   "values": "在信号的最后一个维度上打包数据 off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "View performance plots",
-   "default": "",
-   "values": "显示性能指标 button",
-   "group": "Performance"
+   "default": ""
   }
  ]
 }

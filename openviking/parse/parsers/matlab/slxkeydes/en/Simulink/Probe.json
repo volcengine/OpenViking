@@ -43,51 +43,35 @@
  "params": [
   {
    "name": "Probe width",
-   "default": "on",
-   "values": "Output width of the input signal on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Probe sample time",
-   "default": "on",
-   "values": "Output sample time of input signal on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Detect complex signal",
-   "default": "on",
-   "values": "Indicate the complexity of input signal on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Probe signal dimensions",
-   "default": "on",
-   "values": "Output dimensions of input signal on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Data type for width",
-   "default": "double",
-   "values": "Data type of signal width output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | Same as input",
-   "group": "Signal Attributes"
+   "default": "double"
   },
   {
    "name": "Data type for sample time",
-   "default": "double",
-   "values": "Data type of sample time output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | Same as input",
-   "group": "Signal Attributes"
+   "default": "double"
   },
   {
    "name": "Data type for signal complexity",
-   "default": "double",
-   "values": "Data type of complexity output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean | Same as input",
-   "group": "Signal Attributes"
+   "default": "double"
   },
   {
    "name": "Data type for signal dimensions",
-   "default": "double",
-   "values": "Data type for signal dimension output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | Same as input",
-   "group": "Signal Attributes"
+   "default": "double"
   }
  ]
 }

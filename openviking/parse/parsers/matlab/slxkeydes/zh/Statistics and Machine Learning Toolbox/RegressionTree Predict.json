@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "选择经过训练的机器学习模型",
-   "default": "treeMdl",
-   "values": "回归树模型 treeMdl (默认) | RegressionTree 对象 | CompactRegressionTree 对象",
-   "group": "主要"
+   "default": "treeMdl"
   },
   {
    "name": "整数舍入模式",
-   "default": "向下",
-   "values": "定点运算的舍入模式 向下 (默认) | 向上 | 收敛 | 最邻近值 | 舍入 | 最简 | 零",
-   "group": "数据类型"
+   "default": "向下"
   },
   {
    "name": "对整数溢出进行饱和处理",
-   "default": "off",
-   "values": "溢出操作的方法 off (默认) | on",
-   "group": "数据类型"
+   "default": "off"
   },
   {
    "name": "锁定输出数据类型设置以防止被定点工具更改",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (默认) | on",
-   "group": "数据类型"
+   "default": "off"
   },
   {
    "name": "输出数据类型",
-   "default": "auto",
-   "values": "yfit 输出的数据类型 Inherit: auto (默认) | 双精度 | 单精度 | 半精度 | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | 布尔型 | fixdt(1,16,0) | fixdt(1,16,2^0,0) | <数据类型表达式>",
-   "group": "数据类型"
+   "default": "auto"
   },
   {
    "name": "输出数据类型最小值",
-   "default": "[]",
-   "values": "范围检查的 yfit 输出最小值 [] (默认) | 标量",
-   "group": "数据类型"
+   "default": "[]"
   },
   {
    "name": "输出数据类型最大值",
-   "default": "[]",
-   "values": "范围检查的 yfit 输出最大值 [] (默认) | 标量",
-   "group": "数据类型"
+   "default": "[]"
   }
  ]
 }

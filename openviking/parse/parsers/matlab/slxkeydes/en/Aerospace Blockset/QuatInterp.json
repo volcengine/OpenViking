@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "Methods",
-   "default": "SLERP",
-   "values": "Quaternion interpolation method SLERP (default) | LERP | NLERP",
-   "group": ""
+   "default": "SLERP"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

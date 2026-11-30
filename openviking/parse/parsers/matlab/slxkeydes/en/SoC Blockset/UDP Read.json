@@ -29,39 +29,27 @@
  "params": [
   {
    "name": "Local port",
-   "default": "25000",
-   "values": "IP port number of local host 25000 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "Data type of received data uint8 (default) | single | double | int8 | int16 | int32 | uint16 | uint32",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Maximum data length (elements)",
-   "default": "1",
-   "values": "Maximum length of output UDP packet 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Receive buffer size (bytes)",
-   "default": "65535",
-   "values": "Number of data bytes in received data 65535 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "65535"
   },
   {
    "name": "Enable event-based execution",
-   "default": "off",
-   "values": "Enable or disable event-based task execution off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

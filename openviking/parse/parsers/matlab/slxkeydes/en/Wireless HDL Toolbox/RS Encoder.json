@@ -38,51 +38,35 @@
  "params": [
   {
    "name": "Codeword length (N)",
-   "default": "7",
-   "values": "Length of codeword 7 (default) | integer in the range from 7 to 65,535",
-   "group": ""
+   "default": "7"
   },
   {
    "name": "Message length (K)",
-   "default": "3",
-   "values": "Length of message 3 (default) | integer in the range from 3 to ( Codeword length (N) – 2 )",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Source of primitive polynomial",
-   "default": "Auto",
-   "values": "Primitive polynomial source Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Primitive polynomial",
-   "default": "1]",
-   "values": "Primitive polynomial [1 0 1 1] (default) | binary row vector",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Source of B, the starting power for roots of the primitive polynomial",
-   "default": "Auto",
-   "values": "Source of starting power for roots of primitive polynomial Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "B value",
-   "default": "1",
-   "values": "Starting power for roots of primitive polynomial 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable puncturing",
-   "default": "off",
-   "values": "Puncture pattern source off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Puncture pattern vector",
-   "default": "0]",
-   "values": "Puncture vector [1; 1; 0; 0] (default) | binary column vector",
-   "group": ""
+   "default": "0]"
   }
  ]
 }

@@ -53,21 +53,15 @@
  "params": [
   {
    "name": "Range Measurement",
-   "default": "range",
-   "values": "Range measurement type Bistatic range (default) | Range sum",
-   "group": ""
+   "default": "range"
   },
   {
    "name": "Enable known variance input",
-   "default": "on",
-   "values": "Enable known variance inputs on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output covariances of position estimates",
-   "default": "off",
-   "values": "Output covariances of position estimates off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

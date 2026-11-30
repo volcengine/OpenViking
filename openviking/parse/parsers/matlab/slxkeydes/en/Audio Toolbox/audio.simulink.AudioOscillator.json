@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "Signal type",
-   "default": "sine",
-   "values": "Type of generated waveform sine (default) | square | sawtooth",
-   "group": ""
+   "default": "sine"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "100",
-   "values": "Frequency of generated waveform 100 (default) | nonnegative scalar | vector of nonnegative values",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Amplitude",
-   "default": "1",
-   "values": "Amplitude of generated waveform 1 (default) | nonnegative scalar | vector of nonnegative values",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Phase offset",
-   "default": "0",
-   "values": "Normalized phase offset of generated waveform 0 (default) | scalar in the range [0, 1] | vector with values in the range [0, 1]",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "DC offset",
-   "default": "0",
-   "values": "Value added to each element of generated waveform 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Duty cycle",
-   "default": "0.5",
-   "values": "Square waveform duty cycle 0.5 (default) | scalar in the range [0, 1]",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Width",
-   "default": "1",
-   "values": "Sawtooth width 1 (default) | scalar in the range [0, 1]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "512",
-   "values": "Number of samples per frame 512 (default) | positive integer",
-   "group": ""
+   "default": "512"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate of generated waveform 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Data type of generated waveform double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

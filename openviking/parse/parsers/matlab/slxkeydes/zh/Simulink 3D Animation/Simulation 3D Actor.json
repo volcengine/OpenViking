@@ -23,69 +23,47 @@
  "params": [
   {
    "name": "Actor Name",
-   "default": "Sim3dActor1",
-   "values": "角色名称 Sim3dActor1 (default) | string",
-   "group": "Main"
+   "default": "Sim3dActor1"
   },
   {
    "name": "Parent Name",
-   "default": "Origin",
-   "values": "角色的父级 Scene Origin (default) | string",
-   "group": "Main"
+   "default": "Origin"
   },
   {
    "name": "Operation",
-   "default": "setup",
-   "values": "模块的操作模式 Create at setup (default) | Create at step | Reference by name | Reference by instance number",
-   "group": "Main"
+   "default": "setup"
   },
   {
    "name": "Path to source file",
-   "default": "",
-   "values": "角色来源文件 string",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Initialization script",
-   "default": "",
-   "values": "用于初始化角色的代码 MATLAB script",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | scalar",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "Translation",
-   "default": "[0,0,0]",
-   "values": "相对平移 [0,0,0] (default) | real 1-by-3 vector",
-   "group": "Transform"
+   "default": "[0,0,0]"
   },
   {
    "name": "Rotation",
-   "default": "[0,0,0]",
-   "values": "相对旋转 [0,0,0] (default) | real 1-by-3 vector",
-   "group": "Transform"
+   "default": "[0,0,0]"
   },
   {
    "name": "Scale",
-   "default": "[1,1,1]",
-   "values": "相对缩放 [1,1,1] (default) | real 1-by-3 vector",
-   "group": "Transform"
+   "default": "[1,1,1]"
   },
   {
    "name": "Input ports",
-   "default": "",
-   "values": "用户选择的输入端口列表 text area",
-   "group": "Inputs"
+   "default": ""
   },
   {
    "name": "Output ports",
-   "default": "",
-   "values": "用户选择的输出端口列表 text area",
-   "group": "Outputs"
+   "default": ""
   }
  ]
 }

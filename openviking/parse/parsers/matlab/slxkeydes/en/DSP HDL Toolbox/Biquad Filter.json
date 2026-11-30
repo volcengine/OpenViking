@@ -40,147 +40,99 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters",
-   "values": "Mode of operation Dialog parameters (default) | Input port(s) | Filter object",
-   "group": "Main Tab"
+   "default": "parameters"
   },
   {
    "name": "Filter",
-   "default": "BQF",
-   "values": "Name of filter object BQF (default) | dsp.BiquadFilter System object name",
-   "group": "Main Tab"
+   "default": "BQF"
   },
   {
    "name": "Filter structure",
-   "default": "transposed",
-   "values": "Filter structure Direct form II transposed (default) | Direct form I | Direct form I transposed | Direct form II",
-   "group": "Main Tab"
+   "default": "transposed"
   },
   {
    "name": "SOS Matrix (Mx6)",
-   "default": "0.2]",
-   "values": "SOS matrix [1 0.3 0.4 1 0.1 0.2] (default) | M -by-6 matrix",
-   "group": "Main Tab"
+   "default": "0.2]"
   },
   {
    "name": "Scale values",
-   "default": "1",
-   "values": "Scale values 1 (default) | scalar | vector",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "Initial conditions 0 (default) | scalar | vector",
-   "group": "Main Tab"
+   "default": "0"
   },
   {
    "name": "Initial conditions on zeros side",
-   "default": "0",
-   "values": "Initial conditions on zeros side 0 (default) | scalar | vector",
-   "group": "Main Tab"
+   "default": "0"
   },
   {
    "name": "Initial conditions on poles side",
-   "default": "0",
-   "values": "Initial conditions on poles side 0 (default) | scalar | vector",
-   "group": "Main Tab"
+   "default": "0"
   },
   {
    "name": "Scale values mode",
-   "default": "(g)",
-   "values": "Mode to specify scale values Specify via input port (g) (default) | Assume all are unity and optimize",
-   "group": "Main Tab"
+   "default": "(g)"
   },
   {
    "name": "Action when the a0 values of the SOS matrix are not one",
-   "default": "Warning",
-   "values": "Action when a0 values of SOS matrix are not one Warning (default) | None | Error",
-   "group": "Main Tab"
+   "default": "Warning"
   },
   {
    "name": "Optimize unity scale values",
-   "default": "on",
-   "values": "Optimize unity scale values on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Input processing Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": "Main Tab"
+   "default": "based)"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View filter response button",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Section input",
-   "default": "input",
-   "values": "Section input data type Same as input (default) | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Section output",
-   "default": "input",
-   "values": "Section output data type Same as section input (default) | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Multiplicand",
-   "default": "output",
-   "values": "Multiplicand data type Same as output (default) | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "output"
   },
   {
    "name": "Coefficients",
-   "default": "input",
-   "values": "Coefficients data type Same word length as input (default) | Specify word length | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "input",
-   "values": "Product output data type Same as input (default) | Inherit via internal rule | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Accumulator",
-   "default": "output",
-   "values": "Accumulator data type Same as product output (default) | Same as input | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "output"
   },
   {
    "name": "States",
-   "default": "accumulator",
-   "values": "States data type Same as accumulator (default) | Same as input | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "accumulator"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "Output data type Same as accumulator (default) | Same as input | Binary point scaling",
-   "group": "Data Types Tab"
+   "default": "accumulator"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Lock data type settings off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

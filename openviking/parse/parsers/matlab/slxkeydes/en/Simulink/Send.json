@@ -29,9 +29,7 @@
  "params": [
   {
    "name": "Show enable port",
-   "default": "off",
-   "values": "Display the enable port off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -38,93 +38,63 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree",
-   "values": "刚体树模型 twoJointRigidBodyTree (default) | rigidBodyTree object",
-   "group": "Block Parameters"
+   "default": "twoJointRigidBodyTree"
   },
   {
    "name": "End effector",
-   "default": "",
-   "values": "末端执行器名称 ’tool’ | Select body",
-   "group": "Block Parameters"
+   "default": ""
   },
   {
    "name": "Show solution diagnostic outputs",
-   "default": "on",
-   "values": "启用 Info 端口 on (default) | off",
-   "group": "Block Parameters"
+   "default": "on"
   },
   {
    "name": "Solver",
-   "default": "Projection",
-   "values": "求解逆运动学的算法 BFGS Gradient Projection (default) | Levenberg-Marquardt | fminconsqp",
-   "group": "Solver Parameters"
+   "default": "Projection"
   },
   {
    "name": "Enforce joint limits",
-   "default": "on",
-   "values": "强制实施刚体树关节限位 on (default) | off",
-   "group": "Solver Parameters"
+   "default": "on"
   },
   {
    "name": "Maximum iterations",
-   "default": "1500",
-   "values": "最大迭代次数 1500 (default) | positive integer",
-   "group": "Solver Parameters"
+   "default": "1500"
   },
   {
    "name": "Maximum time",
-   "default": "10",
-   "values": "最大秒数 10 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "10"
   },
   {
    "name": "Gradient tolerance",
-   "default": "1e-7",
-   "values": "代价函数梯度的阈值 1e-7 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-7"
   },
   {
    "name": "Solution tolerance",
-   "default": "1e-6",
-   "values": "位姿误差阈值 1e-6 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-6"
   },
   {
    "name": "Step tolerance",
-   "default": "1e-14",
-   "values": "最小步长 1e-14 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-14"
   },
   {
    "name": "Error change tolerance",
-   "default": "1e-12",
-   "values": "位姿误差变化阈值 1e-12 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-12"
   },
   {
    "name": "Use error damping",
-   "default": "on",
-   "values": "启用误差阻尼 on (default) | off",
-   "group": "Solver Parameters"
+   "default": "on"
   },
   {
    "name": "Damping bias",
-   "default": "0.0025",
-   "values": "代价函数上的阻尼 0.0025 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "0.0025"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6",
-   "values": "约束违反量阈值 1e-6 (default) | nonnegative numeric scalar",
-   "group": "Solver Parameters"
+   "default": "1e-6"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": "Solver Parameters"
+   "default": "execution"
   }
  ]
 }

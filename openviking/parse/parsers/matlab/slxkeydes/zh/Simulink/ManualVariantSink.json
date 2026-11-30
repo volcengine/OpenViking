@@ -28,9 +28,7 @@
  "params": [
   {
    "name": "选择项的数量",
-   "default": "2",
-   "values": "输出选择项的数量 2 (默认) | 标量",
-   "group": ""
+   "default": "2"
   }
  ]
 }

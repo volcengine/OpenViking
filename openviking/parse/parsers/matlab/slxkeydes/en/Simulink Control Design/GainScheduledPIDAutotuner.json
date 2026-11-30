@@ -83,255 +83,171 @@
  "params": [
   {
    "name": "Controller type",
-   "default": "PIDN",
-   "values": "PID controller actions PIDN (default) | P | I | PI | PD | PDN | PID |...",
-   "group": "Controller Settings"
+   "default": "PIDN"
   },
   {
    "name": "Form",
-   "default": "Parallel",
-   "values": "PID controller form Parallel (default) | Ideal",
-   "group": "Controller Settings"
+   "default": "Parallel"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "0.1",
-   "values": "Sample time of PID controller 0.1 (default) | positive scalar | –1",
-   "group": "Controller Settings"
+   "default": "0.1"
   },
   {
    "name": "Data Type",
-   "default": "double",
-   "values": "Floating point precision double (default) | single",
-   "group": "Controller Settings"
+   "default": "double"
   },
   {
    "name": "Tune at different sample time",
-   "default": "off",
-   "values": "Enable tuning at different sample time from PID controller and experiment off (default) | on",
-   "group": "Autotuner Tab"
+   "default": "off"
   },
   {
    "name": "Tuning sample time (sec)",
-   "default": "0.2",
-   "values": "Sample time of tuning algorithm 0.2 (default) | positive scalar",
-   "group": "Autotuner Tab"
+   "default": "0.2"
   },
   {
    "name": "Integrator method",
-   "default": "Euler",
-   "values": "Discrete integration formula for integrator term Forward Euler (default) | Backward Euler | Trapezoidal",
-   "group": "Autotuner Tab"
+   "default": "Euler"
   },
   {
    "name": "Filter method",
-   "default": "Euler",
-   "values": "Discrete integration formula for derivative filter term Forward Euler (default) | Backward Euler | Trapezoidal",
-   "group": "Autotuner Tab"
+   "default": "Euler"
   },
   {
    "name": "Target bandwidth (rad/sec)",
-   "default": "1",
-   "values": "Target crossover frequency of tuned response 1 (default) | positive scalar",
-   "group": "Autotuner Tab"
+   "default": "1"
   },
   {
    "name": "Target phase margin (degrees)",
-   "default": "60",
-   "values": "Target minimum phase margin of open-loop response 60 (default) | scalar in range 0–90",
-   "group": "Autotuner Tab"
+   "default": "60"
   },
   {
    "name": "Experiment Mode",
-   "default": "Superposition",
-   "values": "Perturbation signal type Superposition (default) | Sinestream | PRBS",
-   "group": "Autotuner Tab"
+   "default": "Superposition"
   },
   {
    "name": "Plant Type",
-   "default": "Stable",
-   "values": "Stability of plant Stable (default) | Integrating",
-   "group": "Autotuner Tab"
+   "default": "Stable"
   },
   {
    "name": "Plant Sign",
-   "default": "Positive",
-   "values": "Sign of plant Positive (default) | Negative",
-   "group": "Autotuner Tab"
+   "default": "Positive"
   },
   {
    "name": "Signal Amplitudes",
-   "default": "1",
-   "values": "Amplitude of perturbations 1 (default) | scalar | vector of length 5",
-   "group": "Autotuner Tab"
+   "default": "1"
   },
   {
    "name": "Breakpoints",
-   "default": "3]",
-   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector",
-   "group": "Gain Scheduling Tab"
+   "default": "3]"
   },
   {
    "name": "Use external signal",
-   "default": "off",
-   "values": "Specify breakpoints from input port off (default) | on",
-   "group": "Gain Scheduling Tab"
+   "default": "off"
   },
   {
    "name": "Number of breakpoints",
-   "default": "3",
-   "values": "Number of breakpoints 3 (default) | positive scalar",
-   "group": "Gain Scheduling Tab"
+   "default": "3"
   },
   {
    "name": "Gain index tolerance",
-   "default": "1e-3",
-   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar",
-   "group": "Gain Scheduling Tab"
+   "default": "1e-3"
   },
   {
    "name": "Use y as scheduling variable",
-   "default": "on",
-   "values": "Schedule breakpoints using plant output on (default) | off",
-   "group": "Gain Scheduling Tab"
+   "default": "on"
   },
   {
    "name": "Method of storing gains",
-   "default": "block",
-   "values": "Method of storing gains Internal to block (default) | Data store memory",
-   "group": "Gain Scheduling Tab"
+   "default": "block"
   },
   {
    "name": "P Gain initial conditions",
-   "default": "0",
-   "values": "Proportional gain initial value 0 (default) | scalar | vector",
-   "group": "Gain Scheduling Tab"
+   "default": "0"
   },
   {
    "name": "P Gain Parameter Name",
-   "default": "PGain",
-   "values": "Proportional gain data name PGain (default) | string",
-   "group": "Gain Scheduling Tab"
+   "default": "PGain"
   },
   {
    "name": "I Gain initial conditions",
-   "default": "0",
-   "values": "Integral gain initial value 0 (default) | scalar | vector",
-   "group": "Gain Scheduling Tab"
+   "default": "0"
   },
   {
    "name": "I Gain Parameter Name",
-   "default": "IGain",
-   "values": "Integral gain data name IGain (default) | string",
-   "group": "Gain Scheduling Tab"
+   "default": "IGain"
   },
   {
    "name": "D Gain initial conditions",
-   "default": "0",
-   "values": "Derivative gain initial value 0 (default) | scalar | vector",
-   "group": "Gain Scheduling Tab"
+   "default": "0"
   },
   {
    "name": "D Gain Parameter Name",
-   "default": "DGain",
-   "values": "Derivative gain data name DGain (default) | string",
-   "group": "Gain Scheduling Tab"
+   "default": "DGain"
   },
   {
    "name": "N Gain initial conditions",
-   "default": "100",
-   "values": "Filter gain initial value 100 (default) | scalar | vector",
-   "group": "Gain Scheduling Tab"
+   "default": "100"
   },
   {
    "name": "N Gain Parameter Name",
-   "default": "NGain",
-   "values": "Filter gain data name NGain (default) | string",
-   "group": "Gain Scheduling Tab"
+   "default": "NGain"
   },
   {
    "name": "Save breakpoints in gain array",
-   "default": "off",
-   "values": "Save breakpoints along with PID gains off (default) | on",
-   "group": "Gain Scheduling Tab"
+   "default": "off"
   },
   {
    "name": "Method to trigger gain update",
-   "default": "gains",
-   "values": "Update trigger method Detect change in PID gains (default) | External trigger",
-   "group": "Gain Scheduling Tab"
+   "default": "gains"
   },
   {
    "name": "Number of samples to delay update",
-   "default": "1",
-   "values": "Number of samples to delay update 1 (default) | nonnegative scalar",
-   "group": "Gain Scheduling Tab"
+   "default": "1"
   },
   {
    "name": "P gain lookup method",
-   "default": "Values",
-   "values": "Proportional gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
-   "group": "Gain Scheduling Tab"
+   "default": "Values"
   },
   {
    "name": "I gain lookup method",
-   "default": "Values",
-   "values": "Integral gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
-   "group": "Gain Scheduling Tab"
+   "default": "Values"
   },
   {
    "name": "D gain lookup method",
-   "default": "Values",
-   "values": "Derivative gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
-   "group": "Gain Scheduling Tab"
+   "default": "Values"
   },
   {
    "name": "N gain lookup method",
-   "default": "Values",
-   "values": "Derivative filter gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
-   "group": "Gain Scheduling Tab"
+   "default": "Values"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Gain Scheduling Tab"
+   "default": "off"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
-   "group": "Gain Scheduling Tab"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Gain Scheduling Tab"
+   "default": "Floor"
   },
   {
    "name": "Output Signal Configuration",
-   "default": "perturbation",
-   "values": "Provide control signal plus perturbation or perturbation only control action + perturbation (default) | perturbation only",
-   "group": "Block Tab"
+   "default": "perturbation"
   },
   {
    "name": "Display Bode plot",
-   "default": "off",
-   "values": "Plot estimated frequency response off (default) | on",
-   "group": "Visualization Tab"
+   "default": "off"
   },
   {
    "name": "Baseline plant model",
-   "default": "[]",
-   "values": "Baseline model for Bode plot [] (default) | LTI model",
-   "group": "Visualization Tab"
+   "default": "[]"
   },
   {
    "name": "Display gain surface plot",
-   "default": "off",
-   "values": "Display gain surface plot off (default) | on",
-   "group": "Visualization Tab"
+   "default": "off"
   }
  ]
 }

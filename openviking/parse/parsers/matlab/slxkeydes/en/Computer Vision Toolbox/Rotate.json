@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Output size",
-   "default": "image",
-   "values": "Size of rotated image Expanded to fit rotated input image (default) | Same as input image",
-   "group": "Main"
+   "default": "image"
   },
   {
    "name": "Rotation angle source",
-   "default": "dialog",
-   "values": "Rotation angle source Specify via dialog (default) | Input port",
-   "group": "Main"
+   "default": "dialog"
   },
   {
    "name": "Angle (radians)",
-   "default": "pi/6",
-   "values": "Rotation angle pi/6 (default) | numeric scalar",
-   "group": "Main"
+   "default": "pi/6"
   },
   {
    "name": "Maximum angle (enter pi radians to accommodate all positive and negative angles)",
-   "default": "pi",
-   "values": "Maximum angle of rotation pi (default) | nonnegative scalar less than or equal to pi",
-   "group": "Main"
+   "default": "pi"
   },
   {
    "name": "Display rotated image in",
-   "default": "corner",
-   "values": "Position of output image Top-left corner (default) | Center",
-   "group": "Main"
+   "default": "corner"
   },
   {
    "name": "Sine value computation method",
-   "default": "lookup",
-   "values": "Sine value computation method Table lookup (default) | Trigonometric function",
-   "group": "Main"
+   "default": "lookup"
   },
   {
    "name": "Background fill value",
-   "default": "",
-   "values": "Background fill value numeric scalar | three-element numeric vector",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear",
-   "values": "Interpolation method Bilinear (default) | Nearest neighbor | Bicubic",
-   "group": "Main"
+   "default": "Bilinear"
   },
   {
    "name": "Angle values",
-   "default": "input",
-   "values": "Fixed-point parameter for angle values Same word length as input (default) | Specify word length | Binary point scaling",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

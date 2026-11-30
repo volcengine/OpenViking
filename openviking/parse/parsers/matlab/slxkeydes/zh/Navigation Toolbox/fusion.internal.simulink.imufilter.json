@@ -34,63 +34,43 @@
  "params": [
   {
    "name": "Reference frame",
-   "default": "NED",
-   "values": "导航参考坐标系 NED (default) | ENU",
-   "group": ""
+   "default": "NED"
   },
   {
    "name": "Orientation format",
-   "default": "quaternion",
-   "values": "姿态输出格式 quaternion (default) | Rotation Matrix",
-   "group": ""
+   "default": "quaternion"
   },
   {
    "name": "Decimation factor",
-   "default": "1",
-   "values": "抽取因子 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial process noise",
-   "default": "imufilter.defaultProcessNoise",
-   "values": "初始过程噪声 imufilter.defaultProcessNoise (default) | 9-by-9 matrix of real numbers",
-   "group": ""
+   "default": "imufilter.defaultProcessNoise"
   },
   {
    "name": "Accelerometer noise ((m/s 2 ) 2 )",
-   "default": "0.0001924722",
-   "values": "加速度计信号噪声的方差 (m/s 2 ) 2 0.0001924722 (default) | positive real scalar",
-   "group": ""
+   "default": "0.0001924722"
   },
   {
    "name": "Gyroscope noise ((rad/s) 2 )",
-   "default": "9.1385e-5",
-   "values": "陀螺仪信号噪声的方差 (rad/s) 2 9.1385e-5 (default) | positive real scalar",
-   "group": ""
+   "default": "9.1385e-5"
   },
   {
    "name": "Gyroscope drift noise ((rad/s) 2 )",
-   "default": "3.0462e-13",
-   "values": "陀螺仪偏移漂移的方差 (rad/s) 2 3.0462e-13 (default) | positive real scalar",
-   "group": ""
+   "default": "3.0462e-13"
   },
   {
    "name": "Linear acceleration noise ((m/s 2 ) 2 )",
-   "default": "0.0096236100000000012",
-   "values": "线性加速度噪声的方差 (m/s 2 ) 2 0.0096236100000000012 (default) | positive real scalar",
-   "group": ""
+   "default": "0.0096236100000000012"
   },
   {
    "name": "Linear acceleration decay factor",
-   "default": "0.5",
-   "values": "线性加速度漂移的衰减因子 0.5 (default) | scalar in the range [0 1)",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

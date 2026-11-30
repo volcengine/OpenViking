@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Overflow handling method off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt([],16,0)",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt([],16,0)",
-   "group": "Data Types"
+   "default": "accumulator"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "Minimum value that block can output [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "Maximum value that block can output [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

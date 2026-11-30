@@ -24,57 +24,39 @@
  "params": [
   {
    "name": "Driver",
-   "default": "DirectSound",
-   "values": "Driver used to access your audio device DirectSound (default) | ASIO | WASAPI",
-   "group": ""
+   "default": "DirectSound"
   },
   {
    "name": "Device",
-   "default": "device",
-   "values": "Device used to play audio samples default audio device (default)",
-   "group": ""
+   "default": "device"
   },
   {
    "name": "Info",
-   "default": "",
-   "values": "View information about your audio output configuration button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on",
-   "values": "Specify source of input sample rate on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate used by device to play audio data 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Device bit depth",
-   "default": "integer",
-   "values": "Data type used by device to perform digital-to-analog conversion 16-bit integer (default) | 8-bit integer | 24-bit integer | 32-bit float",
-   "group": ""
+   "default": "integer"
   },
   {
    "name": "Use default channel mapping",
-   "default": "on",
-   "values": "Toggle channel mapping source on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Device output channels",
-   "default": "[1:MaximumOutputChannels]",
-   "values": "Specify nondefault channel mapping [1:MaximumOutputChannels] (default) | scalar | vector",
-   "group": ""
+   "default": "[1:MaximumOutputChannels]"
   },
   {
    "name": "Output number of samples underrun",
-   "default": "off",
-   "values": "Specify output port for number of samples underrun off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

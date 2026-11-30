@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Startup Duration",
-   "default": "1",
-   "values": "选择启动步骤以忽略 CPU 过载 1 (默认) | int",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Source",
-   "default": "Parameter",
-   "values": "启动时选择 CPU 过载输入 Tunable Parameter (默认) | Input Port",
-   "group": ""
+   "default": "Parameter"
   },
   {
    "name": "Max Overloads",
-   "default": "0",
-   "values": "选择最大 CPU 负载 0 (默认) | int",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable TET Output",
-   "default": "off",
-   "values": "启用输出 TET 数据 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

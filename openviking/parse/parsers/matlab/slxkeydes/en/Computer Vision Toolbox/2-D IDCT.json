@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Sine and cosine computation",
-   "default": "lookup",
-   "values": "How the block computes sine and cosine terms Table lookup (default) | Trigonometric fcn",
-   "group": ""
+   "default": "lookup"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off",
-   "values": "Data type override off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

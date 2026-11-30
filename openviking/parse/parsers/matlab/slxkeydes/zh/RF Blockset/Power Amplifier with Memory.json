@@ -12,39 +12,27 @@
  "params": [
   {
    "name": "Model",
-   "default": "polynomial",
-   "values": "模型类型 Memory polynomial (default) | Generalized Hammerstein | Cross-Term Memory | Cross-Term Hammerstein",
-   "group": ""
+   "default": "polynomial"
   },
   {
    "name": "Coefficient Matrix",
-   "default": "1",
-   "values": "系数矩阵 1 (default) | complex matrix | real matrix",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Measured interval of PA data (s)",
-   "default": "1e-6",
-   "values": "输入-输出数据的采样间隔 1e-6 (default) | real positive scalar",
-   "group": ""
+   "default": "1e-6"
   },
   {
    "name": "Rin (ohm)",
-   "default": "50",
-   "values": "输入电阻 50 (default) | real positive scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Rout (ohm)",
-   "default": "50",
-   "values": "输出电阻 50 (default) | real positive scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "RF 电路端子接地 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

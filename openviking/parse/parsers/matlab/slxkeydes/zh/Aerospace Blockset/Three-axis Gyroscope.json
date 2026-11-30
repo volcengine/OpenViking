@@ -28,69 +28,47 @@
  "params": [
   {
    "name": "Second order dynamics",
-   "default": "on",
-   "values": "二阶动态 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Natural frequency (rad/sec)",
-   "default": "190",
-   "values": "自然频率 190 (default) | scalar",
-   "group": ""
+   "default": "190"
   },
   {
    "name": "Damping ratio",
-   "default": "0.707",
-   "values": "阻尼比 0.707 (default) | scalar",
-   "group": ""
+   "default": "0.707"
   },
   {
    "name": "Scale factors and cross-coupling",
-   "default": "1]",
-   "values": "比例因子和交叉耦合 [1 0 0; 0 1 0; 0 0 1] (default) | 3-by-3 matrix",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Measurement bias",
-   "default": "0]",
-   "values": "测量偏置 [0 0 0] (default) | three-element vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "G-sensitive bias",
-   "default": "0]",
-   "values": "速率最大变化 [0 0 0] (default) | three-element vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Update rate (sec)",
-   "default": "0",
-   "values": "更新速率 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Noise on",
-   "default": "on",
-   "values": "白噪声 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Noise seeds",
-   "default": "23095]",
-   "values": "噪声种子 [23093 23094 23095] (default) | three-element vector",
-   "group": ""
+   "default": "23095]"
   },
   {
    "name": "Noise power",
-   "default": "0.0001]",
-   "values": "噪声功率 [0.0001 0.0001 0.0001] (default) | three-element vector",
-   "group": ""
+   "default": "0.0001]"
   },
   {
    "name": "Lower and upper output limits",
-   "default": "inf]",
-   "values": "角速率的最小值和最大值 [-inf -inf -inf inf inf inf] (default) | six-element vector",
-   "group": ""
+   "default": "inf]"
   }
  ]
 }

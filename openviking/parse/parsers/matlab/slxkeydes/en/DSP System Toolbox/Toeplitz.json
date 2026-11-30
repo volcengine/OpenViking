@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "Symmetric",
-   "default": "on",
-   "values": "Symmetric Toeplitz matrix output on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "on",
-   "values": "Saturate on integer overflow on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

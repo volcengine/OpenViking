@@ -12,63 +12,43 @@
  "params": [
   {
    "name": "Device",
-   "default": "",
-   "values": "CAN device and channel list option",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Arbitration Bus speed",
-   "default": "",
-   "values": "Arbitration bit rate numeric",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data Bus speed",
-   "default": "",
-   "values": "Data bit rate numeric",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Bus frequency",
-   "default": "",
-   "values": "PEAK-System bus rate numeric",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Arbitration/Data bit rate prescaler",
-   "default": "",
-   "values": "Bit rate prescaler integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Synchronization jump width",
-   "default": "",
-   "values": "Maximum allowed time adjustment integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Time segment 1",
-   "default": "",
-   "values": "Number of time quanta before sample integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Time segment 2",
-   "default": "",
-   "values": "Number of time quanta after sample integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Verify bit parameter settings validity",
-   "default": "",
-   "values": "Check validity of settings",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Acknowledge mode",
-   "default": "Normal",
-   "values": "Control channel activity on CAN bus Normal (default) | Silent",
-   "group": ""
+   "default": "Normal"
   }
  ]
 }

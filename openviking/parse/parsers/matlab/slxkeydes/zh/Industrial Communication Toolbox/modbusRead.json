@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Client",
-   "default": "",
-   "values": "选择 Modbus 客户端 drop-down list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Server ID",
-   "default": "1",
-   "values": "服务器的地址 1 (default) | nonnegative integer in the range [0, 255]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Registers",
-   "default": "",
-   "values": "Modbus 寄存器列表 table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Block sample time",
-   "default": "-1",
-   "values": "读取操作的采样时间 -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

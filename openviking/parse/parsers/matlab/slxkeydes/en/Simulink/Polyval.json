@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Polynomial coefficients",
-   "default": "]",
-   "values": "Coefficients of polynomial to be evaluated [ +2.081618890e-019, -1.441693666e-014, +4.719686976e-010, -8.536869453e-006, +1.621573104e-001, -8.087801117e+001 ] (default) | real array",
-   "group": ""
+   "default": "]"
   }
  ]
 }

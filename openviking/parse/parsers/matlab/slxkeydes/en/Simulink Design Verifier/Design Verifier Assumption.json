@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Enable",
-   "default": "on",
-   "values": "Whether block is enabled on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Type",
-   "default": "on",
-   "values": "Whether the block behaves as a Proof Assumption or Test Condition block on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Values",
-   "default": "scalar",
-   "values": "Proof Assumption scalar (default) | cell array",
-   "group": ""
+   "default": "scalar"
   },
   {
    "name": "Display values",
-   "default": "on",
-   "values": "Display the contents of values parameter on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Pass through style(show Outport)",
-   "default": "on",
-   "values": "Whether block displays an output port in the Simulink Editor on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Window length",
-   "default": "11",
-   "values": "Length of sliding window 11 (default) | positive odd scalar integer",
-   "group": ""
+   "default": "11"
   },
   {
    "name": "Specify threshold from input port",
-   "default": "off",
-   "values": "Flag to specify threshold off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Threshold for outlier detection (standard deviations)",
-   "default": "3",
-   "values": "Threshold 3 (default) | real scalar greater than or equal to 0",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Output outlier status",
-   "default": "off",
-   "values": "Flag to output the outlier status off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

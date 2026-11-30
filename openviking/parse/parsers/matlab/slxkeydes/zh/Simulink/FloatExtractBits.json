@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Output mode",
-   "default": "bits",
-   "values": "要输出的数据部分 All bits (default) | Range of bits | Sign | Mantissa | Exponent",
-   "group": ""
+   "default": "bits"
   },
   {
    "name": "Bit range ([start end], 0-based relative to LSB)",
-   "default": "15]",
-   "values": "要返回的位范围 [0 15] (default) | vector",
-   "group": ""
+   "default": "15]"
   }
  ]
 }

@@ -18,15 +18,11 @@
  "params": [
   {
    "name": "Variable name",
-   "default": "Variable1",
-   "values": "Name of persistent variable Variable1 (default) | character vector | string",
-   "group": ""
+   "default": "Variable1"
   },
   {
    "name": "Default value",
-   "default": "0",
-   "values": "Starting value of persistent variable when variable does not exist on target computer 0 (default) | supports same data types as Data port",
-   "group": ""
+   "default": "0"
   }
  ]
 }

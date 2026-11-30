@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "启用",
-   "default": "on",
-   "values": "是否启用模块 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "类型",
-   "default": "Condition",
-   "values": "该模块是否表现为测试条件或 Proof Assumption 模块 Test Condition (默认) | Assumption",
-   "group": ""
+   "default": "Condition"
   },
   {
    "name": "值",
-   "default": "",
-   "values": "测试条件 标量 | 元胞数组",
-   "group": ""
+   "default": ""
   },
   {
    "name": "显示值",
-   "default": "on",
-   "values": "显示 values 参数的内容 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "直通模式(显示输出端口)",
-   "default": "on",
-   "values": "模块是否在 Simulink 编辑器中显示输出端口 on (默认) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

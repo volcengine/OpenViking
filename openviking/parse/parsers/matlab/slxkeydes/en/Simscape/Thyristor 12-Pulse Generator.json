@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Pulse ordering",
-   "default": "order",
-   "values": "Pulse ordering strategy Sequential device order (default) | Natural order of commutation",
-   "group": ""
+   "default": "order"
   },
   {
    "name": "Delta connection",
-   "default": "(Delta11)",
-   "values": "Delta sinusoidal phase variance model Leading (Delta11) (default) | Lagging (Delta1)",
-   "group": ""
+   "default": "(Delta11)"
   },
   {
    "name": "Pulse width (rad)",
-   "default": "rad",
-   "values": "Pulse width 5*pi/6 rad (default) | positive scalar in range [0, pi]",
-   "group": ""
+   "default": "rad"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1e-5",
-   "values": "Block sample time 1e-5 (default) | positive scalar",
-   "group": ""
+   "default": "1e-5"
   }
  ]
 }

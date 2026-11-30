@@ -18,45 +18,31 @@
  "params": [
   {
    "name": "Set size",
-   "default": "8",
-   "values": "Set size 8 (default) | positive integer | row vector of positive integers",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Source of initial seed",
-   "default": "Auto",
-   "values": "初始种子的来源 Auto (default) | Parameter",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Initial seed",
-   "default": "0",
-   "values": "初始种子值 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "采样时间 1 (default) | -1 | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single | uint8 | uint16 | uint32 | boolean",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

@@ -54,15 +54,11 @@
  "params": [
   {
    "name": "输入类型",
-   "default": "Valphabeta",
-   "values": "模块输入类型 Valphabeta (默认) | Vabc | 度",
-   "group": ""
+   "default": "Valphabeta"
   },
   {
    "name": "调制方法",
-   "default": "空间矢量调制",
-   "values": "脉冲宽度调制 (PWM) 方法 SVM: 空间矢量调制 (默认) | SPWM: 正弦 PWM | 60 DPWM:60 度不连续 PWM | 60 DPWM (+30 度相移):从 60 DPWM +30 度相移 | 60 DPWM (-30 度相移):从 60 DPWM -30 度相移 | 30 DPWM:30 度不连续 PWM | 120 DPWM: 正 DC 分量 | 120 DPWM: 负 DC 分量",
-   "group": ""
+   "default": "空间矢量调制"
   }
  ]
 }

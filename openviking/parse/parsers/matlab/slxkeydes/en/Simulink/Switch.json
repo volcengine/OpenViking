@@ -37,69 +37,47 @@
  "params": [
   {
    "name": "Criteria for passing first input",
-   "default": "Threshold",
-   "values": "Selection criteria to pass first data input u2 > Threshold (default) | u2 >= Threshold | u2 ~= 0",
-   "group": "Main"
+   "default": "Threshold"
   },
   {
    "name": "Threshold",
-   "default": "0",
-   "values": "Threshold used in criteria 0 (default) | scalar",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Require all data port inputs to have the same data type",
-   "default": "off",
-   "values": "Require data ports to have the same data type off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "[]"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first input | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) | string | Enum: | | Simulink.ImageType(480,640,3)",
-   "group": "Signal Attributes"
+   "default": "rule"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Signal Attributes"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Allow different data input sizes",
-   "default": "off",
-   "values": "Allow different data input sizes off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   }
  ]
 }

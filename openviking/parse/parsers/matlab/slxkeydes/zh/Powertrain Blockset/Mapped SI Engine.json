@@ -39,285 +39,191 @@
  "params": [
   {
    "name": "Include turbocharger lag effect",
-   "default": "off",
-   "values": "增大时间常数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input engine temperature",
-   "default": "off",
-   "values": "创建输入端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Calibrate Maps",
-   "default": "",
-   "values": "使用测量数据校准表 selection",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Breakpoints for commanded torque, f_tbrake_t_bpt",
-   "default": "",
-   "values": "断点 1 -by- M vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Breakpoints for engine speed input, f_tbrake_n_bpt",
-   "default": "",
-   "values": "断点 1 -by- N vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Breakpoints for temperature input, f_tbrake_engtmp_bpt",
-   "default": "373.15]",
-   "values": "断点 [233.15 273.15 373.15] (default) | 1 -by- L vector",
-   "group": ""
+   "default": "373.15]"
   },
   {
    "name": "Number of cylinders, NCyl",
-   "default": "4",
-   "values": "数量 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Crank revolutions per power stroke, Cps",
-   "default": "2",
-   "values": "曲轴转数 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Total displaced volume, Vd",
-   "default": "0.0015",
-   "values": "体积 0.0015 (default) | scalar",
-   "group": ""
+   "default": "0.0015"
   },
   {
    "name": "Fuel lower heating value, Lhv",
-   "default": "45e6",
-   "values": "热值 45e6 (default) | scalar",
-   "group": ""
+   "default": "45e6"
   },
   {
    "name": "Fuel specific gravity, Sg",
-   "default": "0.745",
-   "values": "比重 0.745 (default) | scalar",
-   "group": ""
+   "default": "0.745"
   },
   {
    "name": "Ideal gas constant air, Rair",
-   "default": "287",
-   "values": "常量 287 (default) | scalar",
-   "group": ""
+   "default": "287"
   },
   {
    "name": "Air standard pressure, Pstd",
-   "default": "101325",
-   "values": "压力 101325 (default) | scalar",
-   "group": ""
+   "default": "101325"
   },
   {
    "name": "Air standard temperature, Tstd",
-   "default": "293.15",
-   "values": "温度 293.15 (default) | scalar",
-   "group": ""
+   "default": "293.15"
   },
   {
    "name": "Boost torque line, f_tbrake_bst",
-   "default": "",
-   "values": "增压迟滞 1 -by- M vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Time constant below boost line, tau_thr",
-   "default": "0.2",
-   "values": "下方时间常数 0.2 (default) | scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Rising torque boost time constant, tau_bst_rising",
-   "default": "1.5",
-   "values": "上升时间常数 1.5 (default) | scalar",
-   "group": ""
+   "default": "1.5"
   },
   {
    "name": "Falling torque boost time constant, tau_bst_falling",
-   "default": "1",
-   "values": "下降时间常数 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Brake torque map, f_tbrake",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot brake torque map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Brake torque map, f_tbrake_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Air mass flow map, f_air",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot air mass map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Air mass flow map, f_air_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Fuel flow map, f_fuel",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot fuel flow map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Fuel flow map, f_fuel_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Exhaust temperature map, f_texh",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot exhaust temperature map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Exhaust temperature map, f_texh_3d",
-   "default": "",
-   "values": "三维查找表 array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "BSFC map, f_eff",
-   "default": "",
-   "values": "二维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot BSFC map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "BSFC map, f_eff_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO HC map, f_hc",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot EO HC map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO HC map, f_hc_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO CO map, f_co",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot EO CO map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO NOx map, f_nox",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot EO NOx map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO NOx map, f_nox_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO CO2 map, f_co2",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot CO2 map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO CO2 map, f_co2_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO PM map, f_pm",
-   "default": "",
-   "values": "二维查找表 M -by- N matrix",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Plot EO PM map",
-   "default": "",
-   "values": "绘制表格 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "EO PM map, f_pm_3d",
-   "default": "",
-   "values": "三维查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   }
  ]
 }

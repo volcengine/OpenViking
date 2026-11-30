@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Gain, dB",
-   "default": "-40",
-   "values": "Gain -40 (default) | scalar | matrix",
-   "group": ""
+   "default": "-40"
   },
   {
    "name": "Input signal",
-   "default": "Amplitude",
-   "values": "Input signal Amplitude (default) | Power",
-   "group": ""
+   "default": "Amplitude"
   }
  ]
 }

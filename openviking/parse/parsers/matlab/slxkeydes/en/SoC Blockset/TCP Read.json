@@ -28,51 +28,35 @@
  "params": [
   {
    "name": "Network role",
-   "default": "Client",
-   "values": "Set block as client or server Client (default) | Server",
-   "group": ""
+   "default": "Client"
   },
   {
    "name": "Remote address",
-   "default": "127.0.0.1",
-   "values": "IP address of remote server from which TCP/IP packets are received 127.0.0.1 (default) | dotted-quad expression",
-   "group": ""
+   "default": "127.0.0.1"
   },
   {
    "name": "Remote port",
-   "default": "25000",
-   "values": "IP port on remote server from which TCP/IP packets are received 25000 (default) | integer from 1 to 65535",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Local port",
-   "default": "-1",
-   "values": "IP port of host on which data is received -1 (default) | integer from 1 to 65,535",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "Data type of TCP/IP packets received uint8 (default) | single | double | int8 | int16 | int32 | uint16 | uint32",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Maximum data length (elements)",
-   "default": "1",
-   "values": "Maximum length of output TCP/IP packet 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Enable event-based execution",
-   "default": "off",
-   "values": "Enable event-based task execution off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

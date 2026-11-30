@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Switch count, N",
-   "default": "8",
-   "values": "Switch count 8 (default) | nonnegative integer",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Reset input",
-   "default": "off",
-   "values": "Reset input off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Trigger type",
-   "default": "edge",
-   "values": "触发类型 Rising edge (default) | Falling edge | Either edge | Non-zero sample",
-   "group": ""
+   "default": "edge"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "采样时间 0.1 (default) | positive scalar",
-   "group": ""
+   "default": "0.1"
   }
  ]
 }

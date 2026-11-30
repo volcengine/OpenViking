@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Source",
-   "default": "",
-   "values": "指定服务名称的来源 Select from ROS network | Specify your own",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Name",
-   "default": "",
-   "values": "服务名称 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "",
-   "values": "服务类型 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Connection timeout",
-   "default": "5",
-   "values": "服务服务器连接超时 5 (default) | positive numeric scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on",
-   "values": "启用错误代码输出端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "History",
-   "default": "last",
-   "values": "在队列中存储请求的模式 Keep last (default) | Keep all",
-   "group": ""
+   "default": "last"
   },
   {
    "name": "Depth",
-   "default": "1",
-   "values": "请求队列的大小 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Reliability",
-   "default": "Reliable",
-   "values": "请求的传递保证 Reliable (default) | Best effort",
-   "group": ""
+   "default": "Reliable"
   },
   {
    "name": "Durability",
-   "default": "Volatile",
-   "values": "请求的持久性 Volatile (default) | Transient local",
-   "group": ""
+   "default": "Volatile"
   },
   {
    "name": "Deadline",
-   "default": "Inf",
-   "values": "发送服务请求与接收响应之间允许的最长时间 Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Lifespan",
-   "default": "Inf",
-   "values": "服务请求被视为有效的时间长度 Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Liveliness",
-   "default": "automatic",
-   "values": "模块提供的并且期望服务服务器提供的活跃性报告级别 automatic (default)",
-   "group": ""
+   "default": "automatic"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf",
-   "values": "连接的服务服务器必须在此之前声明活跃性的最大时间量 Inf (default) | positive scalar",
-   "group": ""
+   "default": "Inf"
   }
  ]
 }

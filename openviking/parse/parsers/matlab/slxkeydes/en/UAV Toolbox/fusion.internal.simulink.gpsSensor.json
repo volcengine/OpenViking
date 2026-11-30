@@ -45,57 +45,39 @@
  "params": [
   {
    "name": "Reference frame",
-   "default": "NED",
-   "values": "Reference frame NED (default) | ENU",
-   "group": ""
+   "default": "NED"
   },
   {
    "name": "Position input format",
-   "default": "Local",
-   "values": "Position coordinate input format Local (default) | Geodetic",
-   "group": ""
+   "default": "Local"
   },
   {
    "name": "Reference location",
-   "default": "[0,0,0]",
-   "values": "Origin of local navigation reference frame [0,0,0] (default) | three-element vector",
-   "group": ""
+   "default": "[0,0,0]"
   },
   {
    "name": "Horizontal position accuracy",
-   "default": "1.6",
-   "values": "Horizontal position accuracy (m) 1.6 (default) | nonnegative real scaler",
-   "group": ""
+   "default": "1.6"
   },
   {
    "name": "Vertical position accuracy",
-   "default": "3",
-   "values": "Vertical position accuracy (m) 3 (default) | nonnegative real scaler",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Velocity accuracy",
-   "default": "0.1",
-   "values": "Velocity accuracy (m/s) 0.1 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Decay factor",
-   "default": "0.999",
-   "values": "Global position noise decay factor 0.999 (default) | scalar in range [0, 1]",
-   "group": ""
+   "default": "0.999"
   },
   {
    "name": "Seed",
-   "default": "67",
-   "values": "Initial seed 67 (default) | nonnegative integer",
-   "group": ""
+   "default": "67"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

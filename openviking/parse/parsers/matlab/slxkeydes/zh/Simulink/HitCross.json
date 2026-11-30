@@ -46,33 +46,23 @@
  "params": [
   {
    "name": "穿越偏移量",
-   "default": "0",
-   "values": "检测的穿越值 0 (默认) | 实数值",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "穿越方向",
-   "default": "任一沿",
-   "values": "输入信号的穿越方向 任一沿 (默认) | 下降沿 | 上升沿",
-   "group": ""
+   "default": "任一沿"
   },
   {
    "name": "显示输出端口",
-   "default": "off",
-   "values": "显示输出端口 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "输出类型",
-   "default": "",
-   "values": "选择信号、消息或函数调用输出 信号 （Simulink ® 的默认值） | 消息 （SimEvents 的默认值） | 函数调用",
-   "group": ""
+   "default": ""
   },
   {
    "name": "启用过零检测",
-   "default": "on",
-   "values": "启用过零检测 on (默认) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

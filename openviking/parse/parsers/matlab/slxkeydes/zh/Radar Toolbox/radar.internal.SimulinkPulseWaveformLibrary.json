@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6",
-   "values": "输出波形的采样率 1e6 (default) | positive scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Specification of each waveform in the library",
-   "default": "{{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}}",
-   "values": "库中的脉冲波形 {{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}} (default) | cell array",
-   "group": ""
+   "default": "{{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}}"
   },
   {
    "name": "Source of simulation sample time",
-   "default": "parameters",
-   "values": "仿真采样时间的来源 Derive from waveform parameters (default) | Inherit from Simulink engine",
-   "group": ""
+   "default": "parameters"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

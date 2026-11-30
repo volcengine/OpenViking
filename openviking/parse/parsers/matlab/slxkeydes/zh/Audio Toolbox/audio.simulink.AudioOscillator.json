@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "Signal type",
-   "default": "sine",
-   "values": "所生成波形的类型 sine (default) | square | sawtooth",
-   "group": ""
+   "default": "sine"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "100",
-   "values": "所生成波形的频率 100 (default) | nonnegative scalar | vector of nonnegative values",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Amplitude",
-   "default": "1",
-   "values": "所生成波形的幅值 1 (default) | nonnegative scalar | vector of nonnegative values",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Phase offset",
-   "default": "0",
-   "values": "所生成波形的归一化相位偏移 0 (default) | scalar in the range [0, 1] | vector with values in the range [0, 1]",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "DC offset",
-   "default": "0",
-   "values": "加到所生成波形每个元素上的值 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Duty cycle",
-   "default": "0.5",
-   "values": "方波占空比 0.5 (default) | scalar in the range [0, 1]",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Width",
-   "default": "1",
-   "values": "锯齿波宽度 1 (default) | scalar in the range [0, 1]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "512",
-   "values": "每帧样本数 512 (default) | positive integer",
-   "group": ""
+   "default": "512"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100",
-   "values": "所生成波形的采样率 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "所生成波形的数据类型 double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

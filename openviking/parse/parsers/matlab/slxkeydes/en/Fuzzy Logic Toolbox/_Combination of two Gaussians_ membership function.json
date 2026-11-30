@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Standard deviation for left curve sigma1",
-   "default": "3",
-   "values": "Left Gaussian standard deviation 3 (default) | scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Mean for left curve c1",
-   "default": "-1",
-   "values": "Left Gaussian mean -1 (default) | scalar",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Standard deviation for right curve sigma2",
-   "default": "1",
-   "values": "Right Gaussian standard deviation 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Mean for right curve c2",
-   "default": "5",
-   "values": "Right Gaussian mean 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   }
  ]
 }

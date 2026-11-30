@@ -12,9 +12,7 @@
  "params": [
   {
    "name": "State control",
-   "default": "Synchronous",
-   "values": "Select the state control type Synchronous (default) | Classic",
-   "group": ""
+   "default": "Synchronous"
   }
  ]
 }

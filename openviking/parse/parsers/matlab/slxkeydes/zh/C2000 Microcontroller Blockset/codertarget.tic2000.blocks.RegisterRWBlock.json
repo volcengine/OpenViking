@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "Device family",
-   "default": "None",
-   "values": "选择 TI C2000 器件系列 None (default) | F2804x | F280x | F281x | F2833x | F2844x | F280013x | F280015x | F28002x | F28003x | F28004x | F2802x | F2803x | F2805x | F2806x | F2807x | F2837xS | F2837xD_CPU1 | F2837xD_CPU2 | F2838x_CPU1 | F2838x_CPU2 | F2838x_CORTEXM4 | F28M35x | F28M35x | F28M35x | F28p65x_CPU1 | F28p65x_CPU2",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Register group",
-   "default": "Unspecified",
-   "values": "选择所需的寄存器组 Unspecified (default)",
-   "group": ""
+   "default": "Unspecified"
   },
   {
    "name": "Register name",
-   "default": "Unspecified",
-   "values": "选择寄存器名称 Unspecified (default)",
-   "group": ""
+   "default": "Unspecified"
   },
   {
    "name": "Register field",
-   "default": "Unspecified",
-   "values": "选择寄存器字段 Unspecified (default)",
-   "group": ""
+   "default": "Unspecified"
   },
   {
    "name": "Access register using",
-   "default": "bits",
-   "values": "选择寄存器访问 Specified bits (default) | Custom bits",
-   "group": ""
+   "default": "bits"
   },
   {
    "name": "Operation",
-   "default": "Read",
-   "values": "选择读或写操作 Read (default) | Write",
-   "group": ""
+   "default": "Read"
   },
   {
    "name": "Insert code before/after",
-   "default": "None",
-   "values": "在之前或之后插入代码 None (default) | EALLOW/EDIS",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Bit to process",
-   "default": "{[15,0]}|",
-   "values": "指定自定义位 {[15,0]}| (default)",
-   "group": ""
+   "default": "{[15,0]}|"
   },
   {
    "name": "Register bit fields",
-   "default": "All",
-   "values": "选择要访问的位字段 All (default)",
-   "group": ""
+   "default": "All"
   }
  ]
 }

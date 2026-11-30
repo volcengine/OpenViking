@@ -29,51 +29,35 @@
  "params": [
   {
    "name": "Modulation order",
-   "default": "16",
-   "values": "Modulation order 16 (default) | 32 | 64 | 256",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Constellation scaling",
-   "default": "standard",
-   "values": "Constellation scaling As specified in standard (default) | Unit average power",
-   "group": ""
+   "default": "standard"
   },
   {
    "name": "Output type",
-   "default": "Integer",
-   "values": "Input type Integer (default) | Bit",
-   "group": ""
+   "default": "Integer"
   },
   {
    "name": "Decision type",
-   "default": "decision",
-   "values": "Demodulation decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
-   "group": ""
+   "default": "decision"
   },
   {
    "name": "Noise variance source",
-   "default": "Property",
-   "values": "Noise variance source Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Noise variance",
-   "default": "1",
-   "values": "Noise variance 1 (default) | positive scalar | vector of positive values",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) |...",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

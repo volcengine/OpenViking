@@ -23,69 +23,47 @@
  "params": [
   {
    "name": "Sort algorithm",
-   "default": "sort",
-   "values": "Sort method Quick sort (default) | Insertion sort",
-   "group": "Main Tab"
+   "default": "sort"
   },
   {
    "name": "Find the median value over",
-   "default": "column",
-   "values": "Dimension over which the median is computed Each column (default) | Entire input | Each row | Specified dimension",
-   "group": "Main Tab"
+   "default": "column"
   },
   {
    "name": "Dimension",
-   "default": "1",
-   "values": "Custom dimension 1 (default) | scalar",
-   "group": "Main Tab"
+   "default": "1"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Product output",
-   "default": "input",
-   "values": "Product output data type Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Accumulator",
-   "default": "output",
-   "values": "Accumulator data type Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "output"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "accumulator"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "Minimum output value [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "Maximum output value [] (default) | scalar",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

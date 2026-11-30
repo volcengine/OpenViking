@@ -76,33 +76,23 @@
  "params": [
   {
    "name": "连接",
-   "default": "",
-   "values": "要连接和显示的信号 信号连接选项",
-   "group": ""
+   "default": ""
   },
   {
    "name": "状态",
-   "default": "",
-   "values": "信号值和颜色对组 标量和 RGB 向量",
-   "group": ""
+   "default": ""
   },
   {
    "name": "图标",
-   "default": "",
-   "values": "Lamp 模块外观 SVG 图像",
-   "group": ""
+   "default": ""
   },
   {
    "name": "标签",
-   "default": "Top",
-   "values": "模块标签位置 Top (默认) | Bottom | Hide",
-   "group": ""
+   "default": "Top"
   },
   {
    "name": "不透明度",
-   "default": "1",
-   "values": "模块不透明度 1 (默认) | 标量",
-   "group": ""
+   "default": "1"
   }
  ]
 }

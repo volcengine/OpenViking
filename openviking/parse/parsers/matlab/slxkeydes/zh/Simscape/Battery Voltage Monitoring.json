@@ -38,69 +38,47 @@
  "params": [
   {
    "name": "Undervoltage limit (V)",
-   "default": "2.5",
-   "values": "欠压限值 2.5 (default) | positive scalar",
-   "group": ""
+   "default": "2.5"
   },
   {
    "name": "Overvoltage limit (V)",
-   "default": "4.5",
-   "values": "过压限值 4.5 (default) | positive scalar",
-   "group": ""
+   "default": "4.5"
   },
   {
    "name": "Voltage sensor fault threshold (V)",
-   "default": "0.25",
-   "values": "电压传感器故障阈值 0.25 (default) | positive scalar",
-   "group": ""
+   "default": "0.25"
   },
   {
    "name": "Qualification time undervoltage (s)",
-   "default": "2",
-   "values": "欠压确认时间 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Disqualification time undervoltage (s)",
-   "default": "0",
-   "values": "欠压取消确认时间 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Qualification time overvoltage (s)",
-   "default": "2",
-   "values": "过压确认时间 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Disqualification time overvoltage (s)",
-   "default": "0",
-   "values": "过压取消确认时间 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Qualification time faulty sensor (s)",
-   "default": "2",
-   "values": "传感器故障确认时间 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Disqualification time faulty sensor (s)",
-   "default": "0",
-   "values": "传感器故障取消确认时间 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive integer",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto",
-   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |",
-   "group": ""
+   "default": "auto"
   }
  ]
 }

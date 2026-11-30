@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Remote address",
-   "default": "",
-   "values": "远程主机名或地址 远程主机名或 IP 地址",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Port",
-   "default": "80",
-   "values": "远程主机端口 80 (默认) | 远程主机端口",
-   "group": ""
+   "default": "80"
   },
   {
    "name": "Verify address and port connectivity",
-   "default": "",
-   "values": "远程机器连接验证 按钮",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data size",
-   "default": "[1,1]",
-   "values": "读取值的数量 [1,1] (默认) | 数值数组",
-   "group": ""
+   "default": "[1,1]"
   },
   {
    "name": "Source Data type",
-   "default": "uint8",
-   "values": "输出数据类型 uint8 (默认) | single | double | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | ASCII",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "ASCII format string",
-   "default": "%f",
-   "values": "字符串数据的格式 %f (默认) | 数字转换设定符",
-   "group": ""
+   "default": "%f"
   },
   {
    "name": "Terminator",
-   "default": "LF",
-   "values": "终止符 LF (默认) | CR | CR/LF | LF/CR | Custom terminator",
-   "group": ""
+   "default": "LF"
   },
   {
    "name": "Custom Terminator",
-   "default": "",
-   "values": "自定义终止符 数值数组 | 0 至 255 之间的整数",
-   "group": ""
+   "default": ""
   },
   {
    "name": "字节顺序",
-   "default": "big-endian",
-   "values": "字节的顺序 big-endian (默认) | little-endian",
-   "group": ""
+   "default": "big-endian"
   },
   {
    "name": "Enable blocking mode",
-   "default": "on",
-   "values": "模拟等待接收数据 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Timeout",
-   "default": "10",
-   "values": "完成操作所需的时间 10 (默认) | 正标量",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Block sample time",
-   "default": "0.01",
-   "values": "采样时间 0.01 (默认) | 正数",
-   "group": ""
+   "default": "0.01"
   }
  ]
 }

@@ -14,21 +14,15 @@
  "params": [
   {
    "name": "Inductance L1",
-   "default": "H",
-   "values": "第一个电感的电感值 1e-6 H (default) | positive scalar",
-   "group": ""
+   "default": "H"
   },
   {
    "name": "Inductance L2",
-   "default": "H",
-   "values": "第二个电感的电感值 1e-6 H (default) | positive scalar",
-   "group": ""
+   "default": "H"
   },
   {
    "name": "Coefficient of coupling",
-   "default": "0.9",
-   "values": "互感耦合系数 0.9 (default) | scalar",
-   "group": ""
+   "default": "0.9"
   }
  ]
 }

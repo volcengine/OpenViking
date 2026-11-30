@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Change detection",
-   "default": "edge",
-   "values": "Change in trigger signal Rising edge (default) | Falling edge | Either edge",
-   "group": ""
+   "default": "edge"
   },
   {
    "name": "Initial output",
-   "default": "0",
-   "values": "Flip-flop initial output 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Pulse duration (s)",
-   "default": "0.01",
-   "values": "Output pulse duration 0.01 (default) | positive scalar",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Sample time",
-   "default": "0.001",
-   "values": "Block sample time 0.001 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "0.001"
   }
  ]
 }

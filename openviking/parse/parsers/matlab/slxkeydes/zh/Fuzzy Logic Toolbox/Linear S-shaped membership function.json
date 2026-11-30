@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Left point a",
-   "default": "4",
-   "values": "过渡区域最左侧点 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Right point b",
-   "default": "6",
-   "values": "过渡区域最右侧点 6 (default) | scalar",
-   "group": ""
+   "default": "6"
   }
  ]
 }

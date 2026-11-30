@@ -38,93 +38,63 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree",
-   "values": "Rigid body tree model twoJointRigidBodyTree (default) | rigidBodyTree object",
-   "group": "Block Parameters"
+   "default": "twoJointRigidBodyTree"
   },
   {
    "name": "End effector",
-   "default": "",
-   "values": "End-effector name ’tool’ | Select body",
-   "group": "Block Parameters"
+   "default": ""
   },
   {
    "name": "Show solution diagnostic outputs",
-   "default": "on",
-   "values": "Enable info port on (default) | off",
-   "group": "Block Parameters"
+   "default": "on"
   },
   {
    "name": "Solver",
-   "default": "Projection",
-   "values": "Algorithm for solving inverse kinematics BFGS Gradient Projection (default) | Levenberg-Marquardt | fminconsqp",
-   "group": "Solver Parameters"
+   "default": "Projection"
   },
   {
    "name": "Enforce joint limits",
-   "default": "on",
-   "values": "Enforce rigid body tree joint limits on (default) | off",
-   "group": "Solver Parameters"
+   "default": "on"
   },
   {
    "name": "Maximum iterations",
-   "default": "1500",
-   "values": "Maximum number of iterations 1500 (default) | positive integer",
-   "group": "Solver Parameters"
+   "default": "1500"
   },
   {
    "name": "Maximum time",
-   "default": "10",
-   "values": "Maximum number of seconds 10 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "10"
   },
   {
    "name": "Gradient tolerance",
-   "default": "1e-7",
-   "values": "Threshold on gradient of cost function 1e-7 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-7"
   },
   {
    "name": "Solution tolerance",
-   "default": "1e-6",
-   "values": "Threshold on pose error 1e-6 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-6"
   },
   {
    "name": "Step tolerance",
-   "default": "1e-14",
-   "values": "Minimum step size 1e-14 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-14"
   },
   {
    "name": "Error change tolerance",
-   "default": "1e-12",
-   "values": "Threshold on change in pose error 1e-12 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "1e-12"
   },
   {
    "name": "Use error damping",
-   "default": "on",
-   "values": "Enable error damping on (default) | off",
-   "group": "Solver Parameters"
+   "default": "on"
   },
   {
    "name": "Damping bias",
-   "default": "0.0025",
-   "values": "Damping on cost function 0.0025 (default) | positive scalar",
-   "group": "Solver Parameters"
+   "default": "0.0025"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6",
-   "values": "Threshold of the constraint violations 1e-6 (default) | nonnegative numeric scalar",
-   "group": "Solver Parameters"
+   "default": "1e-6"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": "Solver Parameters"
+   "default": "execution"
   }
  ]
 }

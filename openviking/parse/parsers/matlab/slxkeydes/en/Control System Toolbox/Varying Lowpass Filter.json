@@ -28,9 +28,7 @@
  "params": [
   {
    "name": "Filter order",
-   "default": "1",
-   "values": "Lowpass filter order 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   }
  ]
 }

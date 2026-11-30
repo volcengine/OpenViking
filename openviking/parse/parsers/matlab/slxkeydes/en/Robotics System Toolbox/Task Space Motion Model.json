@@ -43,57 +43,39 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "object",
-   "values": "Rigid body tree twoJointRigidBodyTree object (default) | RigidBodyTree object",
-   "group": ""
+   "default": "object"
   },
   {
    "name": "End effector",
-   "default": "tool",
-   "values": "End effector body tool (default)",
-   "group": ""
+   "default": "tool"
   },
   {
    "name": "Proportional gain",
-   "default": "500*eye(6)",
-   "values": "Proportional gain for PD Control 500*eye(6) (default) | 6-by-6 matrix",
-   "group": ""
+   "default": "500*eye(6)"
   },
   {
    "name": "Derivative gain",
-   "default": "100*eye(6)",
-   "values": "Derivative gain for PD Control 100*eye(6) (default) | 6-by-6 matrix",
-   "group": ""
+   "default": "100*eye(6)"
   },
   {
    "name": "Joint damping",
-   "default": "1]",
-   "values": "Damping ratios [1 1] (default) | n -element vector | scalar",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Show external force input",
-   "default": "off",
-   "values": "Display FExt port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Initial joint configuration",
-   "default": "0",
-   "values": "Initial joint positions 0 (default) | n -element vector | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial joint velocities",
-   "default": "0",
-   "values": "Initial joint velocities 0 (default) | n -element vector | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

@@ -33,21 +33,15 @@
  "params": [
   {
    "name": "Output(s)",
-   "default": "A",
-   "values": "AR 模型系数的输出 A (default) | A and K | K",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Inherit estimation order from input dimensions",
-   "default": "on",
-   "values": "从输入维度继承估计阶数 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Estimation order",
-   "default": "4",
-   "values": "AR 模型阶数 4 (default) | nonnegative integer",
-   "group": ""
+   "default": "4"
   }
  ]
 }

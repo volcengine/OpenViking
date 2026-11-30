@@ -43,153 +43,103 @@
  "params": [
   {
    "name": "Number of inlet ports",
-   "default": "1",
-   "values": "端口数 1 (default) | 0 | 2 | 3 | 4",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of outlet ports",
-   "default": "1",
-   "values": "端口数 1 (default) | 0 | 2 | 3 | 4",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Heat transfer model",
-   "default": "Constant",
-   "values": "选择模型 Constant (default) | External input | External wall convection",
-   "group": ""
+   "default": "Constant"
   },
   {
    "name": "Image type",
-   "default": "Cold",
-   "values": "图标颜色 Cold (default) | Hot",
-   "group": ""
+   "default": "Cold"
   },
   {
    "name": "Chamber volume, Vch",
-   "default": "0.0029",
-   "values": "体积 0.0029 (default) | scalar",
-   "group": ""
+   "default": "0.0029"
   },
   {
    "name": "Initial chamber pressure, Pinit",
-   "default": "101325",
-   "values": "压力 101325 (default) | scalar",
-   "group": ""
+   "default": "101325"
   },
   {
    "name": "Initial chamber temperature, Tinit",
-   "default": "298",
-   "values": "温度 298 (default) | scalar",
-   "group": ""
+   "default": "298"
   },
   {
    "name": "Ideal gas constant, R",
-   "default": "287",
-   "values": "理想气体常数 287 (default) | scalar",
-   "group": ""
+   "default": "287"
   },
   {
    "name": "Specific heat capacity, cp",
-   "default": "1005",
-   "values": "比热 1005 (default) | scalar",
-   "group": ""
+   "default": "1005"
   },
   {
    "name": "Heat transfer rate, q_he",
-   "default": "0",
-   "values": "速率 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "External convection heat transfer coefficient, ext_tbl",
-   "default": "2000]",
-   "values": "歧管外部空气 [40 160 740 2000] (default) | vector",
-   "group": ""
+   "default": "2000]"
   },
   {
    "name": "External velocity breakpoints, ext_bpts",
-   "default": "linspace(0,180,4)",
-   "values": "歧管外部空气 linspace(0,180,4) (default) | vector",
-   "group": ""
+   "default": "linspace(0,180,4)"
   },
   {
    "name": "External convection area, Aext_conv",
-   "default": "0.125",
-   "values": "歧管外部空气 0.125 (default) | scalar",
-   "group": ""
+   "default": "0.125"
   },
   {
    "name": "Thermal mass, m_wall",
-   "default": "7",
-   "values": "歧管壁面通用 7 (default) | scalar",
-   "group": ""
+   "default": "7"
   },
   {
    "name": "Wall heat capacity, cp_wall",
-   "default": "900",
-   "values": "歧管壁面通用 900 (default) | scalar",
-   "group": ""
+   "default": "900"
   },
   {
    "name": "Initial mass temperature, Tmass",
-   "default": "293.15",
-   "values": "歧管壁面通用 293.15 (default) | scalar",
-   "group": ""
+   "default": "293.15"
   },
   {
    "name": "External wall thickness, Dext_cond",
-   "default": "0.004",
-   "values": "歧管壁面外部 0.004 (default) | scalar",
-   "group": ""
+   "default": "0.004"
   },
   {
    "name": "External conduction area, Aext_cond",
-   "default": "0.003",
-   "values": "歧管壁面外部 0.003 (default) | scalar",
-   "group": ""
+   "default": "0.003"
   },
   {
    "name": "External wall thermal conductivity, kext",
-   "default": "25",
-   "values": "歧管壁面外部 25 (default) | scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Internal wall thickness, Dint_cond",
-   "default": "0.004",
-   "values": "歧管壁内部 0.004 (default) | scalar",
-   "group": ""
+   "default": "0.004"
   },
   {
    "name": "Internal conduction area, Aint_cond",
-   "default": "0.003",
-   "values": "歧管壁内部 0.003 (default) | scalar",
-   "group": ""
+   "default": "0.003"
   },
   {
    "name": "Internal wall thermal conductivity, kint",
-   "default": "25",
-   "values": "歧管壁内部 25 (default) | scalar",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Internal convection heat transfer coefficient, int_tbl",
-   "default": "2000]",
-   "values": "歧管内空气 [40 160 740 2000] (default) | vector",
-   "group": ""
+   "default": "2000]"
   },
   {
    "name": "Internal mass flow rate breakpoints, int_bpts",
-   "default": "linspace(0.0020,0.1100,4)",
-   "values": "歧管内空气 linspace(0.0020,0.1100,4) (default) | vector",
-   "group": ""
+   "default": "linspace(0.0020,0.1100,4)"
   },
   {
    "name": "Internal flow convection area, Aint_conv",
-   "default": "0.125",
-   "values": "歧管内空气 0.125 (default) | scalar",
-   "group": ""
+   "default": "0.125"
   }
  ]
 }

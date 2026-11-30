@@ -43,27 +43,19 @@
  "params": [
   {
    "name": "Type of conversion",
-   "default": "LPC",
-   "values": "Type of conversion RC to LPC (default) | LPC to RC",
-   "group": ""
+   "default": "LPC"
   },
   {
    "name": "Output normalized prediction error power",
-   "default": "on",
-   "values": "Output normalized prediction error power on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output LPC filter stability",
-   "default": "off",
-   "values": "Output LPC filter stability off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "If first input value is not 1",
-   "default": "1",
-   "values": "Action to take if first input value is not 1 Replace it with 1 (default) | Normalize | Normalize and warn | Error",
-   "group": ""
+   "default": "1"
   }
  ]
 }

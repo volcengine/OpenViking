@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "Baseband file name",
-   "default": "example.bb",
-   "values": "Name of baseband file to read example.bb (default) | character vector",
-   "group": ""
+   "default": "example.bb"
   },
   {
    "name": "Inherit sample time from file",
-   "default": "on",
-   "values": "Select source of sample time on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time (s)",
-   "default": "1",
-   "values": "Block sample time 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "100",
-   "values": "Number of samples per output frame 100 (default) | positive integer scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Repeatedly read the file",
-   "default": "off",
-   "values": "Continuously loop data from file off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

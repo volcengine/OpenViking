@@ -43,57 +43,39 @@
  "params": [
   {
    "name": "A-matrix(v1,v2,v3)",
-   "default": "A",
-   "values": "状态空间实现的 A 矩阵 A (default) | array",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "B-matrix(v1,v2,v3)",
-   "default": "B",
-   "values": "状态空间实现的 B 矩阵 B (default) | array",
-   "group": ""
+   "default": "B"
   },
   {
    "name": "C-matrix(v1,v2,v3)",
-   "default": "C",
-   "values": "状态空间实现的 C 矩阵 C (default) | array",
-   "group": ""
+   "default": "C"
   },
   {
    "name": "D-matrix(v1,v2,v3)",
-   "default": "D",
-   "values": "状态空间实现的 D 矩阵 D (default) | array",
-   "group": ""
+   "default": "D"
   },
   {
    "name": "First scheduling variable (v1) breakpoints",
-   "default": "v1_vec",
-   "values": "第一个调度变量的断点 v1_vec (default) | vector",
-   "group": ""
+   "default": "v1_vec"
   },
   {
    "name": "Second scheduling variable (v2) breakpoints",
-   "default": "v2_vec",
-   "values": "第二个调度变量的断点 v2_vec (default) | vector",
-   "group": ""
+   "default": "v2_vec"
   },
   {
    "name": "Third scheduling variable (v3) breakpoints",
-   "default": "v3_vec",
-   "values": "第三个调度变量的断点 v3_vec (default) | vector",
-   "group": ""
+   "default": "v3_vec"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0",
-   "values": "初始状态 0 (default) | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Poles of A(v)-H(v)*C(v)",
-   "default": "-2]",
-   "values": "期望极点 [-5 -2] (default) | vector",
-   "group": ""
+   "default": "-2]"
   }
  ]
 }

@@ -28,153 +28,103 @@
  "params": [
   {
    "name": "Operation",
-   "default": "input",
-   "values": "Modes of operation Apply window to input (default) | Generate window | Generate and apply window",
-   "group": "Main"
+   "default": "input"
   },
   {
    "name": "Window type",
-   "default": "Hamming",
-   "values": "Type of window Hamming (default) | Bartlett | Blackman |...",
-   "group": "Main"
+   "default": "Hamming"
   },
   {
    "name": "Sampling",
-   "default": "Symmetric",
-   "values": "Type of sampling Symmetric (default) | Periodic",
-   "group": "Main"
+   "default": "Symmetric"
   },
   {
    "name": "Sample mode",
-   "default": "Continuous",
-   "values": "Sample mode Continuous (default) | Discrete",
-   "group": "Main"
+   "default": "Continuous"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Sample time 1 (default) | real scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Window length",
-   "default": "64",
-   "values": "Length of window 64 (default) | positive integer",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "Stopband attenuation in dB",
-   "default": "50",
-   "values": "Stopband attenuation in dB 50 (default) | nonnegative scalar",
-   "group": "Main"
+   "default": "50"
   },
   {
    "name": "Beta",
-   "default": "10",
-   "values": "Kaiser window β parameter 10 (default) | real scalar",
-   "group": "Main"
+   "default": "10"
   },
   {
    "name": "Number of sidelobes",
-   "default": "4",
-   "values": "Number of sidelobes 4 (default) | positive integer",
-   "group": "Main"
+   "default": "4"
   },
   {
    "name": "Maximum sidelobe level relative to mainlobe (dB)",
-   "default": "-30",
-   "values": "Maximum sidelobe level relative to mainlobe -30 (default) | scalar less than or equal to zero",
-   "group": "Main"
+   "default": "-30"
   },
   {
    "name": "Window function name",
-   "default": "hamming",
-   "values": "Window function name hamming (default) | character vector",
-   "group": "Main"
+   "default": "hamming"
   },
   {
    "name": "Specify additional arguments to the hamming function",
-   "default": "off",
-   "values": "Specify additional arguments to the window function off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Cell array of additional arguments",
-   "default": "{’symmetric’}",
-   "values": "Additional arguments {’symmetric’} (default) | cell array",
-   "group": "Main"
+   "default": "{’symmetric’}"
   },
   {
    "name": "Window data type",
-   "default": "double",
-   "values": "Window data type double (default) | single | Fixed-point | User-defined | Inherit via back propagation",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Signed",
-   "default": "on",
-   "values": "Window output is signed on (default) | off",
-   "group": "Data Types"
+   "default": "on"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Word length 16 (default) | positive integer in the range [2 128]",
-   "group": "Data Types"
+   "default": "16"
   },
   {
    "name": "User-defined data type (e.g. sfix(16), float(’single))",
-   "default": "sfix(16)",
-   "values": "user-defined data type sfix(16) (default) | built-in data type | fixed-point data type",
-   "group": "Data Types"
+   "default": "sfix(16)"
   },
   {
    "name": "Set fraction length in output to",
-   "default": "precision",
-   "values": "Scaling of fixed-point window data type Best precision (default) | User-defined",
-   "group": "Data Types"
+   "default": "precision"
   },
   {
    "name": "Fraction length",
-   "default": "15",
-   "values": "User-defined fraction length 15 (default) | integer",
-   "group": "Data Types"
+   "default": "15"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Overflow mode",
-   "default": "Wrap",
-   "values": "Overflow mode Wrap (default) | Saturate",
-   "group": "Data Types"
+   "default": "Wrap"
   },
   {
    "name": "Window",
-   "default": "input",
-   "values": "Window data type Same word length as input (default) | Specify word length | Binary point scaling | Slope and bias scaling",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "Product output data type Inherit via internal rule (default) | Same as input | Binary point scaling | Slope and bias scaling",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "output",
-   "values": "Output data type Same as product output (default) | Same as input | Binary point scaling | Slope and bias scaling",
-   "group": "Data Types"
+   "default": "output"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

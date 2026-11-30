@@ -72,201 +72,135 @@
  "params": [
   {
    "name": "Operating mode",
-   "default": "eCAP",
-   "values": "Select eCAP or APWM mode eCAP (default) | APWM",
-   "group": "General"
+   "default": "eCAP"
   },
   {
    "name": "eCAPx pin",
-   "default": "eCAP1",
-   "values": "Select capture unit pin eCAP1 (default) | eCAP2 | eCAP3 | eCAP4 | eCAP5 | eCAP6 | eCAP7",
-   "group": "General"
+   "default": "eCAP1"
   },
   {
    "name": "Counter phase offset value (0 ~ 4294967295)",
-   "default": "0",
-   "values": "Time base for event captures 0 (default) | integer in [0 4294967295]",
-   "group": "General"
+   "default": "0"
   },
   {
    "name": "Enable counter Sync-In mode",
-   "default": "off",
-   "values": "Enable TSCTR counter to load from CTRPHS register off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Enable software-forced counter synchronizing input",
-   "default": "off",
-   "values": "Synchronize one or more eCAP time bases off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Sync output selection",
-   "default": "Disabled",
-   "values": "Synchronize eCAP counter with other eCAP counters Disabled (default) | Pass through | CTR=PRD",
-   "group": "General"
+   "default": "Disabled"
   },
   {
    "name": "Sample time",
-   "default": "0.001",
-   "values": "Frequency at which block reads input pin value 0.001 (default)",
-   "group": "General"
+   "default": "0.001"
   },
   {
    "name": "Event prescaler (integer from 0 to 31)",
-   "default": "0",
-   "values": "Prescales input signal in multiples of 2 0 (default) | scalar integer in [0 31]",
-   "group": "eCAP"
+   "default": "0"
   },
   {
    "name": "Enable high resolution capture",
-   "default": "off",
-   "values": "Select to enable high resolution capture or HRCAP mode off (default) | on",
-   "group": "eCAP"
+   "default": "off"
   },
   {
    "name": "Enable continuous calibration mode",
-   "default": "off",
-   "values": "Select to enable continuous calibration mode off (default) | on",
-   "group": "eCAP"
+   "default": "off"
   },
   {
    "name": "Calibration period in seconds",
-   "default": "0.0016",
-   "values": "Specify calibration period 0.0016 (default) | on",
-   "group": "eCAP"
+   "default": "0.0016"
   },
   {
    "name": "Select mode control",
-   "default": "Continuous",
-   "values": "Mode of capture Continuous (default) | One-Shot",
-   "group": "eCAP"
+   "default": "Continuous"
   },
   {
    "name": "Enable One-Shot rearming control via input port",
-   "default": "off",
-   "values": "Re-arms a One-Shot capture sequence off (default) | on",
-   "group": "eCAP"
+   "default": "off"
   },
   {
    "name": "Stop value after",
-   "default": "1",
-   "values": "Number of capture events after which capture stops Capture Event 1 (default) | Capture Event 2 | Capture Event 3 | Capture Event 4",
-   "group": "eCAP"
+   "default": "1"
   },
   {
    "name": "Enable reset counter after capture event # time-stamp",
-   "default": "off",
-   "values": "Resets counter after capture event off (default) | on",
-   "group": "eCAP"
+   "default": "off"
   },
   {
    "name": "Select capture event # polarity",
-   "default": "Edge",
-   "values": "Start capture event on rising edge or falling edge Rising Edge (default) | Falling Edge",
-   "group": "eCAP"
+   "default": "Edge"
   },
   {
    "name": "Output type",
-   "default": "cycles",
-   "values": "Select output type for eCAP HRCLK/SYSCLK cycles (default) | Microseconds",
-   "group": "eCAP"
+   "default": "cycles"
   },
   {
    "name": "Time-Stamp counter data type",
-   "default": "uint32",
-   "values": "Data type of counter uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean",
-   "group": "eCAP"
+   "default": "uint32"
   },
   {
    "name": "Enable capture event status flag output",
-   "default": "off",
-   "values": "Output capture event status off (default) | on",
-   "group": "eCAP"
+   "default": "off"
   },
   {
    "name": "Capture flag data type",
-   "default": "uint32",
-   "values": "Data type of output port CF uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean",
-   "group": "eCAP"
+   "default": "uint32"
   },
   {
    "name": "Enable overflow status flag output",
-   "default": "off",
-   "values": "Output status of elements of FIFO buffer off (default) | on",
-   "group": "eCAP"
+   "default": "off"
   },
   {
    "name": "Overflow flag data type",
-   "default": "uint32",
-   "values": "Data type of output port OF uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean",
-   "group": "eCAP"
+   "default": "uint32"
   },
   {
    "name": "Waveform period units",
-   "default": "Seconds",
-   "values": "Units for measuring waveform period Seconds (default) | Clock cycles",
-   "group": "APWM"
+   "default": "Seconds"
   },
   {
    "name": "Waveform period source",
-   "default": "dialog",
-   "values": "Source from which waveform period value is obtained Specify via dialog (default) | Input port",
-   "group": "APWM"
+   "default": "dialog"
   },
   {
    "name": "Waveform period",
-   "default": "0.001",
-   "values": "Period of PWM waveform 0.001 (default)",
-   "group": "APWM"
+   "default": "0.001"
   },
   {
    "name": "Duty cycle units",
-   "default": "Percentages",
-   "values": "Units for measuring duty cycle Percentages (default) | Clock cycles",
-   "group": "APWM"
+   "default": "Percentages"
   },
   {
    "name": "Duty cycle source",
-   "default": "dialog",
-   "values": "Source from which duty cycle for PWM waveform is obtained Specify via dialog (default) | Input port",
-   "group": "APWM"
+   "default": "dialog"
   },
   {
    "name": "Duty cycle",
-   "default": "50",
-   "values": "Ratio of PWM waveform pulse duration to PWM waveform period 50 (default)",
-   "group": "APWM"
+   "default": "50"
   },
   {
    "name": "Output polarity select",
-   "default": "High",
-   "values": "Set active level for output Active High (default) | Active Low",
-   "group": "APWM"
+   "default": "High"
   },
   {
    "name": "Post interrupt on capture event #",
-   "default": "off",
-   "values": "Set interrupt source to capture event off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Post interrupt on counter overflow",
-   "default": "off",
-   "values": "Trigger interrupt on counter overflow off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Post interrupt on counter equal period match",
-   "default": "off",
-   "values": "Post interrupt when counter equals period register off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   },
   {
    "name": "Post interrupt on counter equal compare match",
-   "default": "off",
-   "values": "Post interrupt when counter equals compare register off (default) | on",
-   "group": "Interrupt"
+   "default": "off"
   }
  ]
 }

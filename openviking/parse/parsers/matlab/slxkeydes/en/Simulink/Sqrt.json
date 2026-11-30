@@ -33,75 +33,51 @@
  "params": [
   {
    "name": "Function",
-   "default": "",
-   "values": "Function the block performs sqrt | signedSqrt | rSqrt",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Output signal type",
-   "default": "auto",
-   "values": "Output signal type auto (default) | real | complex",
-   "group": "Main"
+   "default": "auto"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "Method",
-   "default": "Exact",
-   "values": "Method to compute reciprocal of square root Exact (default) | Newton-Raphson",
-   "group": "Algorithm"
+   "default": "Exact"
   },
   {
    "name": "Number of iterations",
-   "default": "3",
-   "values": "Number of iterations used for Newton Raphson algorithm 3 (default) | integer",
-   "group": "Algorithm"
+   "default": "3"
   },
   {
    "name": "Intermediate results data type",
-   "default": "rule",
-   "values": "Data type of intermediate results Inherit: Inherit via internal rule (default) | Inherit: Inherit from input | Inherit: Inherit from output | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "Output data type Inherit: Same as first input (default) | Inherit: Inherit via internal rule | Inherit: Inherit via back propagation | double | single | half | int8 | int32 | uint32 | int64 | uint64 | fixdt(1,16,2^0,0) | |...",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "on",
-   "values": "Method of overflow action on (default) | off",
-   "group": "Data Types"
+   "default": "on"
   }
  ]
 }

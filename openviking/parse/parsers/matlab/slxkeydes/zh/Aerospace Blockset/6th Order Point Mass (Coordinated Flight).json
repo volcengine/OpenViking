@@ -58,51 +58,35 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Initial flight path angle",
-   "default": "0",
-   "values": "初始航迹角 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial heading angle",
-   "default": "0",
-   "values": "初始航向角 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial airspeed",
-   "default": "100",
-   "values": "初始空速 100 (default) | scalar | vector",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Initial downrange [East]",
-   "default": "0",
-   "values": "初始下射程 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial crossrange [North]",
-   "default": "0",
-   "values": "初始横向距离 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial altitude [Up]",
-   "default": "0",
-   "values": "初始高度 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial mass",
-   "default": "1.0",
-   "values": "点质量 1.0 (default) | scalar | vector",
-   "group": ""
+   "default": "1.0"
   }
  ]
 }

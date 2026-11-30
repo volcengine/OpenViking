@@ -12,183 +12,123 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file",
-   "values": "Data source Data file (default) | Network-parameters | Rational model",
-   "group": ""
+   "default": "file"
   },
   {
    "name": "Data file",
-   "default": "simrfV2_unitygain.s2p",
-   "values": "Name of network parameter data file simrfV2_unitygain.s2p (default) | character vector",
-   "group": ""
+   "default": "simrfV2_unitygain.s2p"
   },
   {
    "name": "Network-parameter object",
-   "default": "off",
-   "values": "Network parameter objects as data source off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Network parameter type",
-   "default": "S-parameters",
-   "values": "Network parameter type S-parameters (default) | Y-parameters | Z-parameters",
-   "group": ""
+   "default": "S-parameters"
   },
   {
    "name": "Network-parameters",
-   "default": "0]",
-   "values": "Network parameter values [0 0;1 0] (default) | multidimensional array | scalar",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Frequency (dB)",
-   "default": "Hz",
-   "values": "Frequency of network parameters 1e9 Hz (default) | scalar | vector | Hz | kHz | MHz | GHz",
-   "group": ""
+   "default": "Hz"
   },
   {
    "name": "Reference Impedance(Ohm)",
-   "default": "50",
-   "values": "Reference impedance of network parameters 50 (default) | positive scalar | vector of positive scalars",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Use rational object",
-   "default": "off",
-   "values": "Rational object as data source off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Residues",
-   "default": "0",
-   "values": "Residues in order of rational model 0 (default) | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Poles",
-   "default": "0",
-   "values": "Residues in order of rational model 0 (default) | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Direct feedthrough",
-   "default": "0}",
-   "values": "Direct feedthrough {0 0:1 0} (default) | array of vectors",
-   "group": ""
+   "default": "0}"
   },
   {
    "name": "Simulate noise",
-   "default": "off",
-   "values": "Simulate thermal noise waves off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Modeling options",
-   "default": "domain",
-   "values": "Model S-parameters Time domain (default) | Frequency domain",
-   "group": ""
+   "default": "domain"
   },
   {
    "name": "Fitting options",
-   "default": "individually",
-   "values": "Rational fit fitting options Fit individually (default) | Share poles by column | Share all poles",
-   "group": ""
+   "default": "individually"
   },
   {
    "name": "Relative error desired (dB)",
-   "default": "-40",
-   "values": "Relative error acceptable for the rational fit -40 (default) | scalar",
-   "group": ""
+   "default": "-40"
   },
   {
    "name": "Maximum number of poles",
-   "default": "48",
-   "values": "Maximum number of poles 48 (default) | positive scalar",
-   "group": ""
+   "default": "48"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "",
-   "values": "Automatically calculate impulse response on | off",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Impulse response duration",
-   "default": "1e-10",
-   "values": "Impulse response duration 1e-10 (default) | scalar",
-   "group": ""
+   "default": "1e-10"
   },
   {
    "name": "Use only S-parameter magnitude with appropriate delay",
-   "default": "off",
-   "values": "Use only S-parameter magnitude with appropriate delay off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of frequency data",
-   "default": "source",
-   "values": "Frequency data source Extracted from data source (default) | User-defined",
-   "group": ""
+   "default": "source"
   },
   {
    "name": "Frequency data",
-   "default": "Hz",
-   "values": "Frequency data range [1e9:1e6:3e9] Hz (default) | vector | scalar",
-   "group": ""
+   "default": "Hz"
   },
   {
    "name": "Plot type",
-   "default": "plane",
-   "values": "Type of data plot X-Y plane (default) | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
-   "group": ""
+   "default": "plane"
   },
   {
    "name": "Parameter 1",
-   "default": "S11",
-   "values": "Type of S-Parameters to plot S11 (default) | SNN",
-   "group": ""
+   "default": "S11"
   },
   {
    "name": "Parameter 2",
-   "default": "None",
-   "values": "Type of S-Parameters to plot None (default) | SNN",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Format1",
-   "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Angle(degrees) | Real | Imaginary",
-   "group": ""
+   "default": "(decibels)"
   },
   {
    "name": "Format2",
-   "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Angle(degrees) | Real | Imaginary",
-   "group": ""
+   "default": "(decibels)"
   },
   {
    "name": "Y-axis scale",
-   "default": "Linear",
-   "values": "Y-axis scale Linear (default) | Logarithmic",
-   "group": ""
+   "default": "Linear"
   },
   {
    "name": "X-axis scale",
-   "default": "Linear",
-   "values": "X-axis scale Linear (default) | Logarithmic",
-   "group": ""
+   "default": "Linear"
   },
   {
    "name": "Plot",
-   "default": "",
-   "values": "Plot specified data button",
-   "group": ""
+   "default": ""
   }
  ]
 }

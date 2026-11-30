@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Input and output units Metric (MKS) (default) | English",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning",
-   "values": "Out-of-range input behavior Warning (default) | Error | None",
-   "group": ""
+   "default": "Warning"
   },
   {
    "name": "Central body model",
-   "default": "EGM2008",
-   "values": "Planetary model EGM2008 (default) | EGM96 | LP100K | LP165P | GMM2B | Custom | EIGENGL04C",
-   "group": ""
+   "default": "EGM2008"
   },
   {
    "name": "Degree",
-   "default": "120",
-   "values": "Degree of harmonic model 120 (default) | scalar",
-   "group": ""
+   "default": "120"
   },
   {
    "name": "Central body MAT-file",
-   "default": "’aerogmm2b.mat’",
-   "values": "Central body MAT-file ’aerogmm2b.mat’ (default)",
-   "group": ""
+   "default": "’aerogmm2b.mat’"
   }
  ]
 }

@@ -58,27 +58,19 @@
  "params": [
   {
    "name": "Dimension of matrix A",
-   "default": "n",
-   "values": "Dimension of square matrix A n (default) | positive integer-valued scalar",
-   "group": ""
+   "default": "n"
   },
   {
    "name": "Number of Jacobi iterations",
-   "default": "10",
-   "values": "Number of iterations of Jacobi algorithm 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Select outputs",
-   "default": "UsV",
-   "values": "Block outputs UsV (default) | Us | sV | s",
-   "group": ""
+   "default": "UsV"
   },
   {
    "name": "Signal type",
-   "default": "real",
-   "values": "Complexity of input matrix A real (default) | complex",
-   "group": ""
+   "default": "real"
   }
  ]
 }

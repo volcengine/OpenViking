@@ -24,33 +24,23 @@
  "params": [
   {
    "name": "右半闭区间",
-   "default": "on",
-   "values": "包含上限值 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "上限",
-   "default": "0.5",
-   "values": "区间的上限 0.5 (默认) | 标量 | 向量 | 矩阵 | N 维数组",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "左半闭区间",
-   "default": "on",
-   "values": "包含下限值 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "下限",
-   "default": "-0.5",
-   "values": "区间的下限 -0.5 (默认) | 标量 | 向量 | 矩阵 | N 维数组",
-   "group": ""
+   "default": "-0.5"
   },
   {
    "name": "输出数据类型",
-   "default": "boolean",
-   "values": "输出数据类型 boolean (默认) | uint8",
-   "group": ""
+   "default": "boolean"
   }
  ]
 }

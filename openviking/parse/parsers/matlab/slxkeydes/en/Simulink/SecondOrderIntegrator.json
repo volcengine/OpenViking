@@ -44,135 +44,91 @@
  "params": [
   {
    "name": "Initial condition source x",
-   "default": "internal",
-   "values": "Source of initial condition for state x internal (default) | external",
-   "group": "x"
+   "default": "internal"
   },
   {
    "name": "Initial condition x",
-   "default": "0.0",
-   "values": "Initial condition of state x 0.0 (default) | scalar | vector | matrix",
-   "group": "x"
+   "default": "0.0"
   },
   {
    "name": "Limit x",
-   "default": "",
-   "values": "Limit values of state x off | on",
-   "group": "x"
+   "default": ""
   },
   {
    "name": "Upper limit x",
-   "default": "",
-   "values": "Upper limit of state x 1 | inf | scalar | vector | matrix",
-   "group": "x"
+   "default": ""
   },
   {
    "name": "Lower limit x",
-   "default": "0",
-   "values": "Lower limit of state x 0 (default) | -inf | scalar | vector | matrix",
-   "group": "x"
+   "default": "0"
   },
   {
    "name": "Wrap x",
-   "default": "off",
-   "values": "Enable wrapping of x off (default) | on",
-   "group": "x"
+   "default": "off"
   },
   {
    "name": "Wrapped upper value x",
-   "default": "pi",
-   "values": "Upper value for wrapping x pi (default) | scalar | vector | matrix",
-   "group": "x"
+   "default": "pi"
   },
   {
    "name": "Wrapped lower value x",
-   "default": "-pi",
-   "values": "Lower value for wrapping x -pi (default) | scalar | vector | matrix",
-   "group": "x"
+   "default": "-pi"
   },
   {
    "name": "Absolute tolerance x",
-   "default": "auto",
-   "values": "Absolute tolerance for computing state x auto (default) | -1 | scalar | vector",
-   "group": "x"
+   "default": "auto"
   },
   {
    "name": "State name x",
-   "default": "’’",
-   "values": "Name for state x ’’ (default) | character vector | string",
-   "group": "x"
+   "default": "’’"
   },
   {
    "name": "Initial condition source dx/dt",
-   "default": "internal",
-   "values": "Source of initial condition for state dx/dt internal (default) | external",
-   "group": "dx/dt"
+   "default": "internal"
   },
   {
    "name": "Initial condition dx/dt",
-   "default": "0.0",
-   "values": "Initial condition of state dx/dt 0.0 (default) | scalar | vector | matrix",
-   "group": "dx/dt"
+   "default": "0.0"
   },
   {
    "name": "Limit dx/dt",
-   "default": "",
-   "values": "Limit values of state dx/dt off | on",
-   "group": "dx/dt"
+   "default": ""
   },
   {
    "name": "Upper limit dx/dt",
-   "default": "inf",
-   "values": "Upper limit of state dx/dt inf (default) | scalar | vector | matrix",
-   "group": "dx/dt"
+   "default": "inf"
   },
   {
    "name": "Lower limit dx/dt",
-   "default": "-inf",
-   "values": "Lower limit of state dx/dt -inf (default) | scalar | vector | matrix",
-   "group": "dx/dt"
+   "default": "-inf"
   },
   {
    "name": "Absolute tolerance dx/dt",
-   "default": "auto",
-   "values": "Absolute tolerance for computing state dx/dt auto (default) | -1 | scalar | vector",
-   "group": "dx/dt"
+   "default": "auto"
   },
   {
    "name": "State name dx/dt",
-   "default": "’",
-   "values": "Name for state dx/dt ’ ’ (default) | character vector | string",
-   "group": "dx/dt"
+   "default": "’"
   },
   {
    "name": "External reset",
-   "default": "none",
-   "values": "Reset states to their initial conditions none (default) | rising | falling | either",
-   "group": "Attributes"
+   "default": "none"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off",
-   "group": "Attributes"
+   "default": "on"
   },
   {
    "name": "Reinitialize dx/dt when x reaches saturation",
-   "default": "off",
-   "values": "Reset dx/dt when x reaches saturation off (default) | on",
-   "group": "Attributes"
+   "default": "off"
   },
   {
    "name": "Ignore state limits and the reset for linearization",
-   "default": "off",
-   "values": "Ignore state limits and external reset for linearization off (default) | on",
-   "group": "Attributes"
+   "default": "off"
   },
   {
    "name": "Show output",
-   "default": "both",
-   "values": "Output ports to display both (default) | x | dxdt",
-   "group": "Attributes"
+   "default": "both"
   }
  ]
 }

@@ -53,45 +53,31 @@
  "params": [
   {
    "name": "Match metric",
-   "default": "differences",
-   "values": "Match metric Sum of absolute differences (default) | Sum of squared differences | Maximum absolute difference",
-   "group": ""
+   "default": "differences"
   },
   {
    "name": "Output",
-   "default": "metric",
-   "values": "Match metric Match metric (default) | Best match location",
-   "group": ""
+   "default": "metric"
   },
   {
    "name": "Search method",
-   "default": "Exhaustive",
-   "values": "Search method Exhaustive (default) | Three-step",
-   "group": ""
+   "default": "Exhaustive"
   },
   {
    "name": "Output NxN matrix of metric values around best match",
-   "default": "on",
-   "values": "Output N -by- N matrix on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "N",
-   "default": "3",
-   "values": "Size of output matrix 3 (default) | integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Enable ROI processing",
-   "default": "on",
-   "values": "Enable ROI processing on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output flag indicating if ROI is valid",
-   "default": "off",
-   "values": "Valid ROI off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

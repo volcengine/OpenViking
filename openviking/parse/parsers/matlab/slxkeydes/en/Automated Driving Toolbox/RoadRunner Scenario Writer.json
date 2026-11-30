@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Topic Category",
-   "default": "Actor",
-   "values": "Topic category Actor (default) | Event | Diagnostics",
-   "group": ""
+   "default": "Actor"
   },
   {
    "name": "Actor Type",
-   "default": "Types",
-   "values": "Type of actor in scenario All Types (default) | Vehicle",
-   "group": ""
+   "default": "Types"
   },
   {
    "name": "Topic",
-   "default": "",
-   "values": "Actor or vehicle data Actor Pose | Actor Pose (Driving Scenario compatible) | Vehicle Pose",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Event Type",
-   "default": "Complete",
-   "values": "Type of event Action Complete (default) | User-Defined",
-   "group": ""
+   "default": "Complete"
   }
  ]
 }

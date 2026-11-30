@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Data type",
-   "default": "double",
-   "values": "Data type of ADC measurements received double (default) | single | uint8 | int8 | int16 | int32 | uint16 | uint32",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

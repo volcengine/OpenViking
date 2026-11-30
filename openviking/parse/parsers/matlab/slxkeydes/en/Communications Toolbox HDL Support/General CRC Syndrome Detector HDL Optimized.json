@@ -58,39 +58,27 @@
  "params": [
   {
    "name": "Polynomial",
-   "default": "1]",
-   "values": "Generator polynomial [1 0 0 0 1 0 0 0 0 0 0 1 0 0 0 0 1] (default) | binary vector",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Initial state",
-   "default": "0",
-   "values": "Initial conditions of shift register 0 (default) | binary scalar | binary vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Direct method",
-   "default": "off",
-   "values": "Method of calculating checksum off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reflect input",
-   "default": "off",
-   "values": "Input byte order off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Reflect CRC checksum",
-   "default": "off",
-   "values": "Checksum byte order off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Final XOR value",
-   "default": "0",
-   "values": "Checksum 0 (default) | binary scalar | binary vector",
-   "group": ""
+   "default": "0"
   }
  ]
 }

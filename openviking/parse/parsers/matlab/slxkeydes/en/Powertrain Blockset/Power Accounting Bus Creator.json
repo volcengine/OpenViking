@@ -33,51 +33,35 @@
  "params": [
   {
    "name": "Associated block",
-   "default": "Parent",
-   "values": "Associated block Parent (default) | Parent reference block",
-   "group": ""
+   "default": "Parent"
   },
   {
    "name": "Library block name",
-   "default": "",
-   "values": "Block name Block name",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Transferred power",
-   "default": "on",
-   "values": "Power transferred between blocks on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Not transferred power",
-   "default": "on",
-   "values": "Power crossing block boundary on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Stored power",
-   "default": "on",
-   "values": "Stored energy rate of change on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Signal name",
-   "default": "",
-   "values": "Name of signal char",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Associated Port",
-   "default": "",
-   "values": "Name of ports that transfer power {’PortA’,’PortB’,’PortC’}",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Description",
-   "default": "",
-   "values": "Signal description char",
-   "group": ""
+   "default": ""
   }
  ]
 }

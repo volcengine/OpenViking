@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "Inherited",
-   "values": "Source of sample time Inherited (default) | Fixed",
-   "group": ""
+   "default": "Inherited"
   },
   {
    "name": "Sample time value",
-   "default": "20e-12",
-   "values": "Actual value of sample time 20e-12 (default) | real scalar excluding zero",
-   "group": ""
+   "default": "20e-12"
   },
   {
    "name": "Minimum delay value",
-   "default": "1e-15",
-   "values": "Minimum propagation delay value 1e-15 (default) | positive scalar",
-   "group": ""
+   "default": "1e-15"
   },
   {
    "name": "Buffer size",
-   "default": "1",
-   "values": "Number of threshold crossings to buffer 1 (default) | positive integer scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

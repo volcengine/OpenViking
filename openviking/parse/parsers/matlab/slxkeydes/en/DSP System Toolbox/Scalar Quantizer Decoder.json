@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Action for out of range index value",
-   "default": "Clip",
-   "values": "Action for out of range index value Clip (default) | Clip and warn | Error",
-   "group": "Main Tab"
+   "default": "Clip"
   },
   {
    "name": "Source of codebook",
-   "default": "dialog",
-   "values": "Source of codebook Specify via dialog (default) | Input port",
-   "group": "Main Tab"
+   "default": "dialog"
   },
   {
    "name": "Codebook values",
-   "default": "[1:10]",
-   "values": "Codebook values [1:10] (default) | vector | matrix",
-   "group": "Main Tab"
+   "default": "[1:10]"
   },
   {
    "name": "Codebook and output data type",
-   "default": "double",
-   "values": "Codebook and output data type double (default) | Same as input | single | Inherit via back propagation | numeric type",
-   "group": "Data Types Tab"
+   "default": "double"
   }
  ]
 }

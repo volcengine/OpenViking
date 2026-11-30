@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Source",
-   "default": "",
-   "values": "Source for specifying the parameter name Select from ROS network | Specify your own",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Name",
-   "default": "",
-   "values": "Parameter name string",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data type",
-   "default": "",
-   "values": "Data type of your parameter double | int32 | boolean | uint8[] (string)",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -12,33 +12,23 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "连接到信号 signal name",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Minimum",
-   "default": "40",
-   "values": "最小刻度线值 40 (default) | finite | double | scalar",
-   "group": ""
+   "default": "40"
   },
   {
    "name": "Maximum",
-   "default": "400",
-   "values": "最大刻度标记值 400 (default) | finite | double | scalar",
-   "group": ""
+   "default": "400"
   },
   {
    "name": "Scale Colors",
-   "default": "0",
-   "values": "色带范围 0 (default) | double | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Label",
-   "default": "Top",
-   "values": "已连接信号的名称 Top (default) | Bottom | Hide",
-   "group": ""
+   "default": "Top"
   }
  ]
 }

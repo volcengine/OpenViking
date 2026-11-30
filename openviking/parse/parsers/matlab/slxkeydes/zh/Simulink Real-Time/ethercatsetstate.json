@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Network Device Index",
-   "default": "0",
-   "values": "EtherCAT 网络标识符 0 (default) | 0-11",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Timeout",
-   "default": "",
-   "values": "等待网络更改状态的时间 integer",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "模块的采样时间 -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

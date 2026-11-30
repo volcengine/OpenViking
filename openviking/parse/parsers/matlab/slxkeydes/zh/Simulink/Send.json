@@ -29,9 +29,7 @@
  "params": [
   {
    "name": "显示使能端口",
-   "default": "off",
-   "values": "显示使能端口 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

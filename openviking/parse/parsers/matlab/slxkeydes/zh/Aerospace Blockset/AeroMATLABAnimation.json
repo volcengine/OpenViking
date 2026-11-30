@@ -38,39 +38,27 @@
  "params": [
   {
    "name": "Vehicles",
-   "default": "1",
-   "values": "要制作动画的飞行器 1 (default) | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Geometries (use ’quotes’ on filenames)",
-   "default": "’astredwedge.mat’",
-   "values": "飞行器几何体 ’astredwedge.mat’ (default) | MAT-file",
-   "group": ""
+   "default": "’astredwedge.mat’"
   },
   {
    "name": "Bounding box coordinates",
-   "default": "[-50,50,-50,50,-50,50]",
-   "values": "边界坐标 [-50,50,-50,50,-50,50] (default) | six-element vector",
-   "group": ""
+   "default": "[-50,50,-50,50,-50,50]"
   },
   {
    "name": "Camera offset",
-   "default": "[-150,-50,0]",
-   "values": "从相机瞄准点到相机的距离 [-150,-50,0] (default) | three-element vector",
-   "group": ""
+   "default": "[-150,-50,0]"
   },
   {
    "name": "Camera view angle",
-   "default": "3",
-   "values": "相机视角 3 (default) | scalar",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Sample time",
-   "default": "0.2",
-   "values": "采样时间 0.2 (default) | scalar",
-   "group": ""
+   "default": "0.2"
   }
  ]
 }

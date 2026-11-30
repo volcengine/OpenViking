@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "MATLAB Function",
-   "default": "function",
-   "values": "Specify the function or expression function (default)",
-   "group": ""
+   "default": "function"
   },
   {
    "name": "Output dimensions",
-   "default": "",
-   "values": "Specify the dimensions of the block output signal scalar | matrix | vector | inherited",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output signal type",
-   "default": "auto",
-   "values": "Specify the block output signal type auto (default) | real | complex",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "Collapse 2-D results to 1-D",
-   "default": "off",
-   "values": "Output a 2-D array as a 1-D array off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "",
-   "values": "Specify sample time in the block scalar",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -33,27 +33,19 @@
  "params": [
   {
    "name": "Modulation index threshold",
-   "default": "1",
-   "values": "调制指数阈值 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Field-weakening controller integral gain",
-   "default": "100",
-   "values": "积分增益 100 (default) | positive number",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Integral anti-windup gain",
-   "default": "10",
-   "values": "抗积分饱和增益 10 (default) | positive number",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | -1 or positive number",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

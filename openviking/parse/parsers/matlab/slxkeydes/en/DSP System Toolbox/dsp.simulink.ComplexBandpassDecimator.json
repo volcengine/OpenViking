@@ -28,99 +28,67 @@
  "params": [
   {
    "name": "Filter specification",
-   "default": "factor",
-   "values": "Filter design parameters Decimation factor (default) | Bandwidth | Decimation factor and bandwidth",
-   "group": ""
+   "default": "factor"
   },
   {
    "name": "Decimation factor",
-   "default": "2",
-   "values": "Decimation factor 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Bandwidth",
-   "default": "0.2268",
-   "values": "Width of frequency band of interest 0.2268 (default) | real positive scalar",
-   "group": ""
+   "default": "0.2268"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off",
-   "values": "Specify source of center frequency off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Center frequency",
-   "default": "0",
-   "values": "Center frequency of desired band 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80",
-   "values": "Stopband attenuation in dB 80 (default) | positive scalar",
-   "group": ""
+   "default": "80"
   },
   {
    "name": "Passband ripple (dB)",
-   "default": "1",
-   "values": "Passband ripple in dB 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Transition width",
-   "default": "0.0045",
-   "values": "Transition width 0.0045 (default) | positive scalar",
-   "group": ""
+   "default": "0.0045"
   },
   {
    "name": "Reduce number of complex coefficients",
-   "default": "on",
-   "values": "Minimize number of complex coefficients on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Mix signal to baseband",
-   "default": "on",
-   "values": "Mix signal to baseband on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Input sample rate in Hz 44100 (default) | real positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "Visualize frequency response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "View Info",
-   "default": "",
-   "values": "View filter information button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

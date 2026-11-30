@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Number of channels",
-   "default": "2",
-   "values": "通道数 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   }
  ]
 }

@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "SDFM module",
-   "default": "1",
-   "values": "指示要使用的寄存器 1 (default) | 2",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Filter channel",
-   "default": "Filter1",
-   "values": "选择滤波器模块 Filter1 (default) | Filter2 | Filter3 | Filter4",
-   "group": ""
+   "default": "Filter1"
   },
   {
    "name": "Data representation",
-   "default": "16-bit",
-   "values": "内部 DAC 的来源 16-bit (default) | 32-bit",
-   "group": ""
+   "default": "16-bit"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "读取数据的频率 0.1 (default)",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Enable comparator filter output",
-   "default": "off",
-   "values": "启用比较器输出端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

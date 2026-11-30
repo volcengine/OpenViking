@@ -23,69 +23,47 @@
  "params": [
   {
    "name": "Specify using",
-   "default": "sensitivity",
-   "values": "Define how VCO output frequency is specified Voltage sensitivity (default) | Output frequency vs. control voltage",
-   "group": "Parameters"
+   "default": "sensitivity"
   },
   {
    "name": "Voltage sensitivity (Hz/V)",
-   "default": "100e6",
-   "values": "Measure of change in output frequency of VCO 100e6 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "100e6"
   },
   {
    "name": "Free running frequency (Hz)",
-   "default": "2.5e9",
-   "values": "VCO output frequency without control voltage 2.5e9 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "2.5e9"
   },
   {
    "name": "Control voltage (V)",
-   "default": "5]",
-   "values": "Control voltage values [-5 0 5] (default) | real valued vector",
-   "group": "Parameters"
+   "default": "5]"
   },
   {
    "name": "Output frequency (Hz)",
-   "default": "3e9]",
-   "values": "VCO output frequency values [2e9 2.5e9 3e9] (default) | positive real valued vector",
-   "group": "Parameters"
+   "default": "3e9]"
   },
   {
    "name": "Output amplitude (V)",
-   "default": "1",
-   "values": "Maximum amplitude of the VCO output voltage 1 (default) | positive real scalar",
-   "group": "Parameters"
+   "default": "1"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off",
-   "values": "Enable increased buffer size off (default) | on",
-   "group": "Parameters"
+   "default": "off"
   },
   {
    "name": "Buffer size",
-   "default": "10",
-   "values": "Number of samples of the input buffering available during simulation 10 (default) | positive integer scalar",
-   "group": "Parameters"
+   "default": "10"
   },
   {
    "name": "Add phase noise",
-   "default": "on",
-   "values": "Add phase noise as a function of frequency on (default) | off",
-   "group": "Impairments"
+   "default": "on"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "10e6]",
-   "values": "Frequency offsets of phase noise from carrier frequency [10e3 100e3 1e6 3e6 10e6] (default) | positive real valued vector",
-   "group": "Impairments"
+   "default": "10e6]"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-154]",
-   "values": "Phase noise power at specified frequency offsets relative to the carrier [-77 -108 -134 -145 -154] (default) | negative real valued vector",
-   "group": "Impairments"
+   "default": "-154]"
   }
  ]
 }

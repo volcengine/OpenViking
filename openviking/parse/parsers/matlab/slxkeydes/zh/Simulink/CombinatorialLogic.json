@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "真值表",
-   "default": "",
-   "values": "输出矩阵 矩阵",
-   "group": ""
+   "default": ""
   }
  ]
 }

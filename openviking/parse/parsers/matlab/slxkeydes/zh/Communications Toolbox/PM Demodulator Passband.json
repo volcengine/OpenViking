@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "300",
-   "values": "载波频率，以 Hz 为单位 300 (default) | positive scalar",
-   "group": ""
+   "default": "300"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0",
-   "values": "初始相位偏移，以弧度为单位 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Phase deviation (rad)",
-   "default": "pi/2",
-   "values": "载波频率的相位偏差，单位为弧度 pi/2 (default) | scalar",
-   "group": ""
+   "default": "pi/2"
   },
   {
    "name": "Hilbert transform filter order (must be even)",
-   "default": "100",
-   "values": "Hilbert 变换滤波器阶数 100 (default) | positive scalar",
-   "group": ""
+   "default": "100"
   }
  ]
 }

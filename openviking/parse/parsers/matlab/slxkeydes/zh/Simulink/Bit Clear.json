@@ -24,9 +24,7 @@
  "params": [
   {
    "name": "Index of bit",
-   "default": "0",
-   "values": "位的索引 0 (default) | scalar | vector",
-   "group": ""
+   "default": "0"
   }
  ]
 }

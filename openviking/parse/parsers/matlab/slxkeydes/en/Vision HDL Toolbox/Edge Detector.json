@@ -49,63 +49,43 @@
  "params": [
   {
    "name": "Method",
-   "default": "Sobel",
-   "values": "Edge detection algorithm Sobel (default) | Prewitt | Roberts",
-   "group": "Main"
+   "default": "Sobel"
   },
   {
    "name": "Output the binary image",
-   "default": "on",
-   "values": "Enable edge output port on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Output the gradient components",
-   "default": "off",
-   "values": "Enable gradient output ports off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Source of threshold value",
-   "default": "Property",
-   "values": "Source for gradient threshold that indicates an edge Property (default) | Input port",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Threshold value",
-   "default": "20",
-   "values": "Gradient threshold value that indicates an edge 20 (default) | scalar",
-   "group": "Main"
+   "default": "20"
   },
   {
    "name": "Line buffer size",
-   "default": "2048",
-   "values": "Size of the line memory buffer 2048 (default) | integer",
-   "group": "Main"
+   "default": "2048"
   },
   {
    "name": "Padding method",
-   "default": "Symmetric",
-   "values": "Method for padding Symmetric (default) | None",
-   "group": "Main"
+   "default": "Symmetric"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Overflow action for internal fixed-point calculations off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Gradient Data Type",
-   "default": "rule",
-   "values": "Data type for gradient output ports Inherit via internal rule (default) | data type expression",
-   "group": "Data Types"
+   "default": "rule"
   }
  ]
 }

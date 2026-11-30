@@ -48,249 +48,167 @@
  "params": [
   {
    "name": "Tracker identifier",
-   "default": "0",
-   "values": "Unique tracker identifier 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Maximum number of tracks",
-   "default": "100",
-   "values": "Maximum number of tracks 100 (default) | positive integer",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "20",
-   "values": "Maximum number of sensors 20 (default) | positive integer",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Sensor configurations",
-   "default": "100])",
-   "values": "Configurations of tracking sensors struct(’SensorIndex’,1,’IsValidTime’,true,’SensorLimits’,[-180 180; 0 100]) (default) | structure | structure array",
-   "group": ""
+   "default": "100])"
   },
   {
    "name": "Update sensor configurations with time",
-   "default": "off",
-   "values": "Update sensor configurations with time off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Track state parameters",
-   "default": "",
-   "values": "Parameters of track state reference frame structure",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off",
-   "values": "Update track state parameters with time off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable GPU computation",
-   "default": "off",
-   "values": "Enable GPU computation off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "X-dimension of grid",
-   "default": "100",
-   "values": "X-dimension of grid 100 (default) | positive scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Y-dimension of grid",
-   "default": "100",
-   "values": "Y-dimension of grid 100 (default) | positive scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Resolution of grid",
-   "default": "1",
-   "values": "Resolution of grid 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Grid origin",
-   "default": "-50]",
-   "values": "Origin of grid [-50 -50] (default) | positive scalar",
-   "group": ""
+   "default": "-50]"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "Type of simulation to run Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   },
   {
    "name": "Motion model for tracking",
-   "default": "constant-velocity",
-   "values": "Motion model for tracking constant-velocity (default) | constant-acceleration | constant-turnrate",
-   "group": ""
+   "default": "constant-velocity"
   },
   {
    "name": "Minimum and maximum velocity of objects (m/s)",
-   "default": "10]",
-   "values": "Minimum and maximum velocities of objects (m/s) [-10 10; -10 10] (default) | 2-by-2 matrix of scalar",
-   "group": ""
+   "default": "10]"
   },
   {
    "name": "Enable additive process noise",
-   "default": "false",
-   "values": "Enable additive process noise false (default) | true",
-   "group": ""
+   "default": "false"
   },
   {
    "name": "Process noise covariance matrix",
-   "default": "eye(2)",
-   "values": "Process noise covariance matrix eye(2) (default) | N -by- N matrix",
-   "group": ""
+   "default": "eye(2)"
   },
   {
    "name": "Number of persistent particles",
-   "default": "1e5",
-   "values": "Number of persistent particles 1e5 (default) | positive integer",
-   "group": ""
+   "default": "1e5"
   },
   {
    "name": "Number of new-born particles per step",
-   "default": "1e4",
-   "values": "Number of new-born particles per step 1e4 (default) | positive scalar",
-   "group": ""
+   "default": "1e4"
   },
   {
    "name": "Probability of birth in a cell per step",
-   "default": "0.01",
-   "values": "Probability of birth in a cell per step 0.01 (default) | scalar in range [0, 1)",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Death rate of targets per unit time",
-   "default": "1e-3",
-   "values": "Death rate of targets per unit time 1e-3 (default) | positive scalar",
-   "group": ""
+   "default": "1e-3"
   },
   {
    "name": "Confidence in free space prediction",
-   "default": "0.8",
-   "values": "Confidence in free space prediction 0.8 (default) | scalar",
-   "group": ""
+   "default": "0.8"
   },
   {
    "name": "Random number generation",
-   "default": "Repeatable",
-   "values": "Method of random number seed generation Repeatable (default) | Not repeatable | Specify seed",
-   "group": ""
+   "default": "Repeatable"
   },
   {
    "name": "Initial Seed",
-   "default": "0",
-   "values": "Initial seed for randomization 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Clustering method for new object extraction",
-   "default": "DBSCAN",
-   "values": "Clustering method for new object extraction DBSCAN (default) | Custom",
-   "group": ""
+   "default": "DBSCAN"
   },
   {
    "name": "Threshold for DBSCAN clustering",
-   "default": "5",
-   "values": "Threshold for DBSCAN clustering 5 (default) | positive scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Minimum number of cells per cluster for DBSCAN",
-   "default": "2",
-   "values": "Minimum number of cells per cluster for DBSCAN 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Name of ’Custom’ clustering function",
-   "default": "",
-   "values": "Name of custom clustering function function name",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Function to initialize tracks from grid cell sets",
-   "default": "trackerGridRFS.defaultTrackInitialization",
-   "values": "Function to initialize tracks from grid cell sets trackerGridRFS.defaultTrackInitialization (default) | function name",
-   "group": ""
+   "default": "trackerGridRFS.defaultTrackInitialization"
   },
   {
    "name": "Function to update existing tracks",
-   "default": "trackerGridRFS.defaultTrackUpdate",
-   "values": "Function to update existing tracks trackerGridRFS.defaultTrackUpdate (default) | function name",
-   "group": ""
+   "default": "trackerGridRFS.defaultTrackUpdate"
   },
   {
    "name": "Threshold for assigning dynamic grid cells to tracks",
-   "default": "30",
-   "values": "Threshold for assigning dynamic grid cells to tracks 30 (default) | positive scalar",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Confirmation threshold [M N]",
-   "default": "3]",
-   "values": "Threshold for track confirmation [2 3] (default) | 1-by-2 vector of positive integers",
-   "group": ""
+   "default": "3]"
   },
   {
    "name": "Deletion threshold [P Q]",
-   "default": "5]",
-   "values": "Threshold for track deletion [5 5] (default) | 1-by-2 vector of positive integers",
-   "group": ""
+   "default": "5]"
   },
   {
    "name": "Enable dynamic grid map visualization",
-   "default": "on",
-   "values": "Enable dynamic grid map visualization on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Plot velocity",
-   "default": "off",
-   "values": "Enable velocity plotting off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Fast update",
-   "default": "on",
-   "values": "Enable updating from previous map on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Invert colors",
-   "default": "off",
-   "values": "Enable inverted colors off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Prediction time source",
-   "default": "port",
-   "values": "Source of prediction time Input port (default) | Auto",
-   "group": ""
+   "default": "port"
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off",
-   "values": "Enable output port for tentative tracks off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off",
-   "values": "Enable output port for all tracks off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto",
-   "values": "Source of output track bus name Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   }
  ]
 }

@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Wind shear units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Flight phase",
-   "default": "Phase",
-   "values": "Flight phase Category C - Terminal Flight Phase (default) | Other",
-   "group": ""
+   "default": "Phase"
   },
   {
    "name": "Wind speed at 20 ft altitude (kts)",
-   "default": "15",
-   "values": "Wind speed 15 (default) | scalar",
-   "group": ""
+   "default": "15"
   },
   {
    "name": "Wind direction at 20 ft altitude (degrees clockwise from north)",
-   "default": "0",
-   "values": "Wind direction 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

@@ -48,39 +48,27 @@
  "params": [
   {
    "name": "Select input types",
-   "default": "Theta",
-   "values": "Input port types Vabc Iabc Theta (default) | Vdq Idq | Mag Angle",
-   "group": ""
+   "default": "Theta"
   },
   {
    "name": "Select reference frame",
-   "default": "Frame",
-   "values": "Reference frame for vectors Rotating Reference Frame (default) | Stationary Reference Frame",
-   "group": ""
+   "default": "Frame"
   },
   {
    "name": "Alpha (phase-a) axis alignment",
-   "default": "D-axis",
-   "values": "dq reference frame alignment D-axis (default) | Q-axis",
-   "group": ""
+   "default": "D-axis"
   },
   {
    "name": "Theta units",
-   "default": "Radians",
-   "values": "Unit of Theta input Radians (default) | Degrees | Per-unit",
-   "group": ""
+   "default": "Radians"
   },
   {
    "name": "Angle units",
-   "default": "Radians",
-   "values": "Unit of Angle input Radians (default) | Degrees | Per-unit",
-   "group": ""
+   "default": "Radians"
   },
   {
    "name": "Open plot at simulation start",
-   "default": "on",
-   "values": "Open vector plot at simulation start on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

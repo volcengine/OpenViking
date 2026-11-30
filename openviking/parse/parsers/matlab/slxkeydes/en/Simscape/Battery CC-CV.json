@@ -38,45 +38,31 @@
  "params": [
   {
    "name": "Specify CellVoltage input as [Min,Max]",
-   "default": "off",
-   "values": "Option to specify CellVoltage input as minimum and maximum values off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Cell voltage threshold (V)",
-   "default": "4.5",
-   "values": "Maximum allowable cell voltage 4.5 (default) | scalar",
-   "group": ""
+   "default": "4.5"
   },
   {
    "name": "Controller proportional gain",
-   "default": "100",
-   "values": "Proportional gain of PI controller 100 (default) | scalar",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Controller integral gain",
-   "default": "10",
-   "values": "Integral gain of PI controller 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Controller anti-windup gain",
-   "default": "1",
-   "values": "Anti-windup gain of PI controller 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Gain of signal-tracking feedback loop",
-   "default": "1",
-   "values": "Tracking coefficient of PI controller 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1",
-   "values": "Block sample time 1 (default) | 0 | -1 | positive integer",
-   "group": ""
+   "default": "1"
   }
  ]
 }

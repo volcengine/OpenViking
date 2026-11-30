@@ -12,81 +12,55 @@
  "params": [
   {
    "name": "Variable name",
-   "default": "myVariable",
-   "values": "Name for variable myVariable (default) | string | character vector",
-   "group": "Memory"
+   "default": "myVariable"
   },
   {
    "name": "Specify variable alignment",
-   "default": "off",
-   "values": "Variable alignment flag off (default) | on",
-   "group": "Memory"
+   "default": "off"
   },
   {
    "name": "Memory alignment boundary",
-   "default": "4",
-   "values": "Memory alignment for variable 4 (default) | 1 | 2 | 8",
-   "group": "Memory"
+   "default": "4"
   },
   {
    "name": "Data type",
-   "default": "uint32",
-   "values": "Data type for variable uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | int64 | uint64 | boolean",
-   "group": "Memory"
+   "default": "uint32"
   },
   {
    "name": "Specify data type qualifier",
-   "default": "off",
-   "values": "Data type qualifier flag off (default) | on",
-   "group": "Memory"
+   "default": "off"
   },
   {
    "name": "Data type qualifier",
-   "default": "volatile",
-   "values": "Data type qualifier for variable volatile (default) | sting | character vectory",
-   "group": "Memory"
+   "default": "volatile"
   },
   {
    "name": "Data dimension",
-   "default": "64",
-   "values": "Number of elements of variable data type 64 (default) | positive integer",
-   "group": "Memory"
+   "default": "64"
   },
   {
    "name": "Initialize memory",
-   "default": "off",
-   "values": "Memory initialization flag off (default) | on",
-   "group": "Memory"
+   "default": "off"
   },
   {
    "name": "Initial value",
-   "default": "0",
-   "values": "Initial value for variable 0 (default) | scalar | vector | matrix",
-   "group": "Memory"
+   "default": "0"
   },
   {
    "name": "Specify memory section",
-   "default": "off",
-   "values": "Memory section flag off (default) | on",
-   "group": "Section"
+   "default": "off"
   },
   {
    "name": "Memory section",
-   "default": "mySEC1",
-   "values": "Memory section for variable mySEC1 (default) | string | character vector",
-   "group": "Section"
+   "default": "mySEC1"
   },
   {
    "name": "Bind memory section",
-   "default": "off",
-   "values": "Bind memory section to start address flag off (default) | on",
-   "group": "Section"
+   "default": "off"
   },
   {
    "name": "Section start address",
-   "default": "hex2dec(’8000’)",
-   "values": "Start address of memory section for variable hex2dec(’8000’) (default) | memory address in decimal or hexadecimal form",
-   "group": "Section"
+   "default": "hex2dec(’8000’)"
   }
  ]
 }

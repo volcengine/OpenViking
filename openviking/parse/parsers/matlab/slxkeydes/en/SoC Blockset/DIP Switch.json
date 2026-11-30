@@ -23,45 +23,31 @@
  "params": [
   {
    "name": "Hardware board",
-   "default": "None",
-   "values": "View selected hardware None (default) | Supported Xilinx ® or Intel ® boards | Custom boards",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "View DIP switches location",
-   "default": "",
-   "values": "View DIP switches button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "IO logic",
-   "default": "None",
-   "values": "IO logic indicator None (default) | Active High | Active Low",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Specify DIP switches via",
-   "default": "Dialog",
-   "values": "DIP switch source Dialog (default) | InputPort",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Number of DIP switches",
-   "default": "1",
-   "values": "DIP switch selection 1 (default) | list of integers in the range [1, n]",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "DS n",
-   "default": "Off",
-   "values": "Selected DIP switches Off (default) | On",
-   "group": ""
+   "default": "Off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "System sample time -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

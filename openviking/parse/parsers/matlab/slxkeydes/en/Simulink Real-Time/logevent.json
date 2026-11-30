@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Channel",
-   "default": "0",
-   "values": "Event channel ID 0 (default) | int",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Code",
-   "default": "0",
-   "values": "Event code number 0 (default) | uint32",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Value",
-   "default": "0",
-   "values": "Event value number 0 (default) | uint32",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Trigger type",
-   "default": "Rising",
-   "values": "Selects trigger signal edge Rising (default) | Falling | Either",
-   "group": ""
+   "default": "Rising"
   }
  ]
 }

@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Client",
-   "default": "",
-   "values": "选择 MQTT 客户端 drop-down list",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Topics to subscribe",
-   "default": "",
-   "values": "MQTT 主题列表 table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Block sample time",
-   "default": "-1",
-   "values": "读取操作的采样时间 -1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

@@ -53,57 +53,39 @@
  "params": [
   {
    "name": "Stack depth",
-   "default": "8",
-   "values": "Number of entries stack can hold 8 (default) | positive integer",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Trigger type",
-   "default": "edge",
-   "values": "Trigger type Rising edge (default) | Falling edge | Either edge | Non-zero sample",
-   "group": ""
+   "default": "edge"
   },
   {
    "name": "Push full stack",
-   "default": "reallocation",
-   "values": "Push full stack Dynamic reallocation (default) | Ignore | Warning | Error",
-   "group": ""
+   "default": "reallocation"
   },
   {
    "name": "Pop empty stack",
-   "default": "Warning",
-   "values": "Pop empty stack Warning (default) | Ignore | Error",
-   "group": ""
+   "default": "Warning"
   },
   {
    "name": "Show empty stack indicator port (Empty)",
-   "default": "off",
-   "values": "Enable empty stack indicator port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show full stack indicator port (Full)",
-   "default": "off",
-   "values": "Enable full stack indicator port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show number of stack entries port (Num)",
-   "default": "off",
-   "values": "Enable number of stack entries port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show reset port (Rst) to clear internal stack buffer",
-   "default": "off",
-   "values": "Enable reset port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Clear output port on reset",
-   "default": "off",
-   "values": "Clear output port on reset off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

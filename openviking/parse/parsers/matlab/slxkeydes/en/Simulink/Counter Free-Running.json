@@ -19,15 +19,11 @@
  "params": [
   {
    "name": "Number of Bits",
-   "default": "16",
-   "values": "Number of bits 16 (default) | scalar",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

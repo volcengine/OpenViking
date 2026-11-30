@@ -28,75 +28,51 @@
  "params": [
   {
    "name": "Multiply input along",
-   "default": "product)",
-   "values": "Dimension to multiply input along Channels (running product) (default) | Columns | Rows",
-   "group": "Main Tab"
+   "default": "product)"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "输入处理 Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": "Main Tab"
+   "default": "based)"
   },
   {
    "name": "Reset port",
-   "default": "None",
-   "values": "Reset type None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
-   "group": "Main Tab"
+   "default": "None"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Intermediate product",
-   "default": "input",
-   "values": "Intermediate product Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "input",
-   "values": "Product output Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Accumulator",
-   "default": "input",
-   "values": "Accumulator Inherit: Same as input (default) | Inherit: Same as product output | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "输出 Inherit: Same as input (default) | Inherit: Same as product output | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "Minimum [] (default)",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "Maximum [] (default)",
-   "group": "Data Types Tab"
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

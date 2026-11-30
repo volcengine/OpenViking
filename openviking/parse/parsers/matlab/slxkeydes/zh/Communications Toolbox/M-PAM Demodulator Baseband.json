@@ -23,81 +23,55 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "4",
-   "values": "调制阶数 4 (default) | positive, even integer",
-   "group": "Main"
+   "default": "4"
   },
   {
    "name": "Output type",
-   "default": "Integer",
-   "values": "输出类型 Integer (default) | Bit",
-   "group": "Main"
+   "default": "Integer"
   },
   {
    "name": "Constellation ordering",
-   "default": "Binary",
-   "values": "符号的映射顺序 Binary (default) | Gray",
-   "group": "Main"
+   "default": "Binary"
   },
   {
    "name": "Normalization method",
-   "default": "symbols",
-   "values": "星座的缩放方法 Min. distance between symbols (default) | Average Power | Peak Power",
-   "group": "Main"
+   "default": "symbols"
   },
   {
    "name": "Minimum distance",
-   "default": "2",
-   "values": "两个最近星座点之间的距离 2 (default) | positive scalar",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "Average power, referenced to 1 ohm (watts)",
-   "default": "1",
-   "values": "平均功率 1 (default) | positive scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Peak power, referenced to 1 ohm (watts)",
-   "default": "1",
-   "values": "最大功率 1 (default) | positive scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Denormalization factor",
-   "default": "input",
-   "values": "反归一化因子数据类型 Inherit: Same word length as input (default) | fixdt(1,16) |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | fixdt(1,16) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Rounding mode",
-   "default": "Wrap",
-   "values": "定点运算的舍入模式 Wrap (default) | Saturate",
-   "group": "Data Types"
+   "default": "Wrap"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对整数溢出进行饱和的选项 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Sum",
-   "default": "rule",
-   "values": "求和数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as product output | fixdt(1,16) |",
-   "group": "Data Types"
+   "default": "rule"
   }
  ]
 }

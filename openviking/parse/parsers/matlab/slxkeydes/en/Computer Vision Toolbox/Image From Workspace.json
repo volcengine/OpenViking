@@ -33,63 +33,43 @@
  "params": [
   {
    "name": "Value",
-   "default": "rand(100,100,3)",
-   "values": "Image to be imported rand(100,100,3) (default) | vector | matrix | 3-D array | MATLAB workspace variable | MATLAB function",
-   "group": ""
+   "default": "rand(100,100,3)"
   },
   {
    "name": "Sample time",
-   "default": "inf",
-   "values": "Sample time for block execution inf (default) | positive scalar | Vector",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Image signal",
-   "default": "signal",
-   "values": "Signal returned by block One multidimensional signal (default) | Separate color signals",
-   "group": ""
+   "default": "signal"
   },
   {
    "name": "Output port labels",
-   "default": "R|G|B",
-   "values": "Output port labels R|G|B (default) | port names",
-   "group": ""
+   "default": "R|G|B"
   },
   {
    "name": "Output data type",
-   "default": "Value",
-   "values": "Data type of the output image Inherit from Value (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean | Fixed-point | User-defined | Inherit via back propagation |...",
-   "group": ""
+   "default": "Value"
   },
   {
    "name": "Signed",
-   "default": "on",
-   "values": "Signed fixed-point data type on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bits in fixed-point data type 16 (default) | positive scalar",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Set fraction length in output to",
-   "default": "User-defined",
-   "values": "Scaling factor of the fixed-point User-defined (default) | Best precision",
-   "group": ""
+   "default": "User-defined"
   },
   {
    "name": "Fractional length",
-   "default": "15",
-   "values": "Fractional bits 15 (default) | scalar",
-   "group": ""
+   "default": "15"
   },
   {
    "name": "User-defined data type",
-   "default": "sfix(16)",
-   "values": "User-defined fixed-point data type sfix(16) (default) | user-defined fixed-point data type",
-   "group": ""
+   "default": "sfix(16)"
   }
  ]
 }

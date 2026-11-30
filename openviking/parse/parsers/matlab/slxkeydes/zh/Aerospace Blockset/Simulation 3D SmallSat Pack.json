@@ -33,237 +33,159 @@
  "params": [
   {
    "name": "Antenna 1 translation",
-   "default": "off",
-   "values": "启用 Antenna1_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Antenna 1 rotation",
-   "default": "off",
-   "values": "启用 Antenna1_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Antenna 2 translation",
-   "default": "off",
-   "values": "启用 Antenna2_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Antenna 2 rotation",
-   "default": "off",
-   "values": "启用 Antenna2_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Antenna 3 translation",
-   "default": "off",
-   "values": "启用 Antenna3_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Antenna 3 rotation",
-   "default": "off",
-   "values": "启用 Antenna3_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Antenna 4 translation",
-   "default": "off",
-   "values": "用于启用 Antenna4_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Antenna 4 rotation",
-   "default": "off",
-   "values": "用于启用 Antenna4_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 1 translation",
-   "default": "off",
-   "values": "用于启用 Sensor1_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 1 rotation",
-   "default": "off",
-   "values": "用于启用 Sensor1_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 2 translation",
-   "default": "off",
-   "values": "用于启用 Sensor2_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 2 rotation",
-   "default": "off",
-   "values": "用于启用 Sensor2_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 3 translation",
-   "default": "off",
-   "values": "用于启用 Sensor3_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 3 rotation",
-   "default": "off",
-   "values": "用于启用 Sensor3_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 4 translation",
-   "default": "off",
-   "values": "用于启用 Sensor4_T 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Sensor 4 rotation",
-   "default": "off",
-   "values": "用于启用 Sensor4_R 输入端口的选项 off (default) | on",
-   "group": "Sensors"
+   "default": "off"
   },
   {
    "name": "Solar array 1 translation",
-   "default": "off",
-   "values": "启用 SolarArray1_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1 rotation",
-   "default": "off",
-   "values": "启用 SolarArray1_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1 translation",
-   "default": "off",
-   "values": "启用 SolarArray1_1_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1 rotation",
-   "default": "off",
-   "values": "启用 SolarArray1_1_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1.1 translation",
-   "default": "off",
-   "values": "用于启用 SolarArray1_1_1_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1.1 rotation",
-   "default": "off",
-   "values": "用于启用 SolarArray1_1_1_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1.1.1 translation",
-   "default": "off",
-   "values": "用于启用 SolarArray1_1_1_1_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1.1.1 rotation",
-   "default": "off",
-   "values": "用于启用 SolarArray1_1_1_1_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1.1.1.1 translation",
-   "default": "off",
-   "values": "用于启用 SolarArray1_1_1_1_1_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 1.1.1.1.1 rotation",
-   "default": "off",
-   "values": "用于启用 SolarArray1_1_1_1_1_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2 translation",
-   "default": "off",
-   "values": "启用 SolarArray2_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2 rotation",
-   "default": "off",
-   "values": "启用 SolarArray2_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2 translation",
-   "default": "off",
-   "values": "启用 SolarArray2_2_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2 rotation",
-   "default": "off",
-   "values": "启用 SolarArray2_2_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2.2 translation",
-   "default": "off",
-   "values": "用于启用 SolarArray2_2_2_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2.2 rotation",
-   "default": "off",
-   "values": "用于启用 SolarArray2_2_2_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2.2.2 translation",
-   "default": "off",
-   "values": "用于启用 SolarArray2_2_2_2_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2.2.2 rotation",
-   "default": "off",
-   "values": "用于启用 SolarArray2_2_2_2_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2.2.2.2 translation",
-   "default": "off",
-   "values": "用于启用 SolarArray2_2_2_2_2_T 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Solar array 2.2.2.2.2 rotation",
-   "default": "off",
-   "values": "用于启用 SolarArray2_2_2_2_2_R 输入端口的选项 off (default) | on",
-   "group": "Solar Arrays"
+   "default": "off"
   },
   {
    "name": "Thruster translation",
-   "default": "off",
-   "values": "启用 Thruster_T 输入端口的选项 off (default) | on",
-   "group": "Thrusters"
+   "default": "off"
   },
   {
    "name": "Thruster rotation",
-   "default": "off",
-   "values": "启用 Thruster_R 输入端口的选项 off (default) | on",
-   "group": "Thrusters"
+   "default": "off"
   },
   {
    "name": "Select input coordinate frame",
-   "default": "NED",
-   "values": "输入坐标系 NED (default) | Fixed-frame | ICRF",
-   "group": "Input"
+   "default": "NED"
   }
  ]
 }

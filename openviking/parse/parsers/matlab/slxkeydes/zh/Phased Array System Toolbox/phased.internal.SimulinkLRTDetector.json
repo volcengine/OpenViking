@@ -43,27 +43,19 @@
  "params": [
   {
    "name": "Probability of false alarm",
-   "default": "0.1",
-   "values": "虚警概率 0.1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Output format",
-   "default": "result",
-   "values": "输出数据的格式 Detection result (default) | Detection index",
-   "group": ""
+   "default": "result"
   },
   {
    "name": "Output detection statistics and threshold",
-   "default": "false",
-   "values": "输出检测统计量和阈值 false (default) | true",
-   "group": ""
+   "default": "false"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

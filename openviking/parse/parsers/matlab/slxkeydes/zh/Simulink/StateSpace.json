@@ -23,57 +23,39 @@
  "params": [
   {
    "name": "A",
-   "default": "1",
-   "values": "矩阵系数，A 1 (默认) | 标量 | 向量 | 矩阵 | 稀疏矩阵",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "B",
-   "default": "1",
-   "values": "矩阵系数，B 1 (默认) | 标量 | 向量 | 矩阵 | 稀疏矩阵",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "C",
-   "default": "1",
-   "values": "矩阵系数 C 1 (默认) | 标量 | 向量 | 矩阵 | 稀疏矩阵",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "D",
-   "default": "1",
-   "values": "矩阵系数 D 1 (默认) | 标量 | 向量 | 矩阵 | 稀疏矩阵",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "初始条件",
-   "default": "0",
-   "values": "初始状态向量 0 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "参数可调性",
-   "default": "Auto",
-   "values": "选择模块参数的可调表示 Auto (默认) | Optimized | Unconstrained",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "允许最初指定为零的 D 矩阵具有非零值",
-   "default": "off",
-   "values": "当 D = 0 时允许调整 D 矩阵 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "绝对容差",
-   "default": "auto",
-   "values": "用于计算模块状态的绝对容差 auto (默认) | 标量 | 向量",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "状态名称(例如，’position’)",
-   "default": "’’",
-   "values": "用于为各状态指定唯一名称的选项 ’’ (默认) | 字符向量 | 字符向量元胞数组 | MATLAB ® 变量 |...",
-   "group": ""
+   "default": "’’"
   }
  ]
 }

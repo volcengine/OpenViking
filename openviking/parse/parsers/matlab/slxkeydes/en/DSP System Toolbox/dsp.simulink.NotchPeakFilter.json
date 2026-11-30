@@ -28,99 +28,67 @@
  "params": [
   {
    "name": "Filter specification",
-   "default": "frequency",
-   "values": "Filter design specifications Bandwidth and center frequency (default) | Coefficients | Quality factor and center frequency",
-   "group": ""
+   "default": "frequency"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off",
-   "values": "Option to specify 3 dB bandwidth from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "3 dB bandwidth",
-   "default": "2205",
-   "values": "3-dB bandwidth 2205 (default) | positive scalar",
-   "group": ""
+   "default": "2205"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off",
-   "values": "Option to specify center frequency from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Center frequency of notch or peak",
-   "default": "11025",
-   "values": "Notch or peak center frequency 11025 (default) | positive scalar",
-   "group": ""
+   "default": "11025"
   },
   {
    "name": "Specify bandwidth coefficient from input port",
-   "default": "off",
-   "values": "Option to specify bandwidth coefficient from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Bandwidth coefficient",
-   "default": "0.72654",
-   "values": "Bandwidth coefficient 0.72654 (default) | real scalar in the range [− 1 1 ]",
-   "group": ""
+   "default": "0.72654"
   },
   {
    "name": "Specify center frequency coefficient from input port",
-   "default": "off",
-   "values": "Option to specify center frequency coefficient from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Center frequency coefficient",
-   "default": "0",
-   "values": "Center frequency coefficient 0 (default) | real scalar in the range [− 1 1 ]",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Specify quality factor from input port",
-   "default": "off",
-   "values": "Option to specify quality factor from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Quality factor",
-   "default": "5",
-   "values": "Quality factor for notch or peak filter 5 (default) | positive scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Filter output",
-   "default": "Peak",
-   "values": "Filter response to output Notch and Peak (default) | Notch | Peak",
-   "group": ""
+   "default": "Peak"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100",
-   "values": "Sample rate of input 44100 (default) | positive scalar",
-   "group": ""
+   "default": "44100"
   },
   {
    "name": "View Filter Response",
-   "default": "button",
-   "values": "View filter response button (default)",
-   "group": ""
+   "default": "button"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

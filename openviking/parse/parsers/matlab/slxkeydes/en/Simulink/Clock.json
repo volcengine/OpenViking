@@ -18,15 +18,11 @@
  "params": [
   {
    "name": "Display time",
-   "default": "off",
-   "values": "Display simulation time on block icon off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Decimation",
-   "default": "10",
-   "values": "Interval at which to update block icon 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   }
  ]
 }

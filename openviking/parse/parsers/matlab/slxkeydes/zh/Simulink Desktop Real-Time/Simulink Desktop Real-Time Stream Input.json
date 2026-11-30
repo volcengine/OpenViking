@@ -33,75 +33,51 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">",
-   "values": "注册板卡 < no board selected > (default)",
-   "group": ""
+   "default": ">"
   },
   {
    "name": "Delete current board",
-   "default": "",
-   "values": "删除当前板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Board setup",
-   "default": "",
-   "values": "设置板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "模块的采样时间 0.1 (default) | double",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10",
-   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’",
-   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’",
-   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Block output data types",
-   "default": "’double’",
-   "values": "发送到模块输出的数据的输出类型和分组 ’double’ (default) | character vector | cell array of character vector",
-   "group": ""
+   "default": "’double’"
   },
   {
    "name": "Format string",
-   "default": "’%f’",
-   "values": "从流中读取的数据项的格式 ’%f’ (default) | character vector",
-   "group": ""
+   "default": "’%f’"
   },
   {
    "name": "Message termination",
-   "default": "’\\n’}",
-   "values": "指定消息结束 {’\\r’, ’\\n’} (default) | character vector | cell array of character vector | integer",
-   "group": ""
+   "default": "’\\n’}"
   },
   {
    "name": "Show “Data Ready” port",
-   "default": "’off’",
-   "values": "添加端口 Data Ready，在有数据可用时信号为 1 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Show “Data Error” port",
-   "default": "’off’",
-   "values": "添加端口 Data Error，在发生错误时信号为 1 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   }
  ]
 }

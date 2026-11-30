@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Wrapped state upper limit",
-   "default": "2*pi",
-   "values": "State upper limit 2*pi (default) | real number",
-   "group": ""
+   "default": "2*pi"
   },
   {
    "name": "Wrapped state lower limit",
-   "default": "0",
-   "values": "State lower limit 0 (default) | real number",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "State initial value 0 (default) | real number",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

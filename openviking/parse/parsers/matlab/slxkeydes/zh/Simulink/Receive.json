@@ -29,57 +29,39 @@
  "params": [
   {
    "name": "Use internal queue",
-   "default": "",
-   "values": "选择以使用内部队列 on (default for SimEvents ® ) | off (default for Simulink ® )",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Overwrite the oldest element if queue is full",
-   "default": "",
-   "values": "指定队列覆盖策略 on (default for Simulink) | off (default for SimEvents)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Queue length",
-   "default": "16",
-   "values": "指定消息队列的长度 16 (default) | scalar",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Queue type",
-   "default": "FIFO",
-   "values": "指定消息队列排序策略 FIFO (default) | LIFO | Priority",
-   "group": ""
+   "default": "FIFO"
   },
   {
    "name": "Priority order",
-   "default": "Ascending",
-   "values": "指定消息队列优先级 Ascending (default) | Descending",
-   "group": ""
+   "default": "Ascending"
   },
   {
    "name": "Show receive status",
-   "default": "off",
-   "values": "显示是否接收到消息 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Initial value",
-   "default": "[](unspecified)",
-   "values": "设置初始数据值 [](unspecified) (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "[](unspecified)"
   },
   {
    "name": "Value source when queue is empty",
-   "default": "value",
-   "values": "空队列的值来源 Hold last value (default) | Use initial value",
-   "group": ""
+   "default": "value"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "指定采样之间的时间间隔 -1 (default) | scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

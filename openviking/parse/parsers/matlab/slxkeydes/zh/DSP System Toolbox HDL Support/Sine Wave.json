@@ -19,105 +19,71 @@
  "params": [
   {
    "name": "Amplitude",
-   "default": "1",
-   "values": "正弦波的幅值 1 (default) | scalar | vector",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "100",
-   "values": "每个正弦波的频率 100 (default) | scalar | vector",
-   "group": "Main"
+   "default": "100"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0",
-   "values": "相位偏移 0 (default) | scalar | vector",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Sample mode",
-   "default": "Discrete",
-   "values": "连续或离散采样模式 Discrete (default) | Continuous",
-   "group": "Main"
+   "default": "Discrete"
   },
   {
    "name": "Output complexity",
-   "default": "Real",
-   "values": "实数或复数波形 Real (default) | Complex",
-   "group": "Main"
+   "default": "Real"
   },
   {
    "name": "Computation method",
-   "default": "fcn",
-   "values": "计算离散时间正弦波的方法 Trigonometric fcn (default) | Table lookup | Differential",
-   "group": "Main"
+   "default": "fcn"
   },
   {
    "name": "Optimize table for",
-   "default": "Speed",
-   "values": "针对速度或内存进行优化 Speed (default) | Memory",
-   "group": "Main"
+   "default": "Speed"
   },
   {
    "name": "Sample time",
-   "default": "1/1000",
-   "values": "采样周期 1/1000 (default) | scalar",
-   "group": "Main"
+   "default": "1/1000"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Resetting states when re-enabled",
-   "default": "zero",
-   "values": "使能子系统内部的状态行为 Restart at time zero (default) | Catch up to simulation time",
-   "group": "Main"
+   "default": "zero"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single | fixdt(1,16) | fixdt(1,16,0) | | Inherit:Inherit via back propagation",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Mode",
-   "default": "in",
-   "values": "数据类型模式 Built in (default) | Inherit | Fixed point | Expression",
-   "group": "Data Type Assistant"
+   "default": "in"
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "定点数据的有符号性 Signed (default)",
-   "group": "Data Type Assistant"
+   "default": "Signed"
   },
   {
    "name": "Scaling",
-   "default": "precision",
-   "values": "定点数据的定标方法 Best precision (default) | Binary point",
-   "group": "Data Type Assistant"
+   "default": "precision"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "存放量化整数的字的位数 16 (default) | integer from 2 to 128",
-   "group": "Data Type Assistant"
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "定点数据类型的小数长度 0 (default) | integer scalar",
-   "group": "Data Type Assistant"
+   "default": "0"
   },
   {
    "name": "Data type override",
-   "default": "Inherit",
-   "values": "数据类型覆盖模式 Inherit (default) | Off",
-   "group": "Data Type Assistant"
+   "default": "Inherit"
   }
  ]
 }

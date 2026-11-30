@@ -53,165 +53,111 @@
  "params": [
   {
    "name": "离散步长(秒)",
-   "default": "50e-6",
-   "values": "采样时间，在此采样时间过后模块将再次执行 50e-6 (默认) | 标量",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "输入单位",
-   "default": "标幺",
-   "values": "模块输入的单位 标幺 (默认) | SI",
-   "group": ""
+   "default": "标幺"
   },
   {
    "name": "数据类型",
-   "default": "单精度",
-   "values": "输入和输出的数据类型 单精度 (默认) | 双精度 | 定点",
-   "group": ""
+   "default": "单精度"
   },
   {
    "name": "使用电机参数自动计算 PHF 参数",
-   "default": "off",
-   "values": "自动计算 PHF 参数 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "使用电机参数自动计算 DP 参数",
-   "default": "off",
-   "values": "自动计算 DP 参数 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "定子电阻(欧姆)",
-   "default": "0.1458",
-   "values": "电机电阻 0.1458 (默认) | 标量",
-   "group": "电机参数"
+   "default": "0.1458"
   },
   {
    "name": "定子 d 轴电感(H)",
-   "default": "0.00013016",
-   "values": "电机电感 0.00013016 (默认) | 标量",
-   "group": "电机参数"
+   "default": "0.00013016"
   },
   {
    "name": "定子 q 轴电感(H)",
-   "default": "0.00014098",
-   "values": "电机电感 0.00014098 (默认) | 标量",
-   "group": "电机参数"
+   "default": "0.00014098"
   },
   {
    "name": "基电压(V)",
-   "default": "13.8564",
-   "values": "额定电压 13.8564 (默认) | 标量",
-   "group": "电机参数"
+   "default": "13.8564"
   },
   {
    "name": "基电流(A)",
-   "default": "21.4286",
-   "values": "额定电流 21.4286 (默认) | 标量",
-   "group": "电机参数"
+   "default": "21.4286"
   },
   {
    "name": "计算 PHF 参数",
-   "default": "",
-   "values": "手动计算 PHF 参数 button",
-   "group": "电机参数"
+   "default": ""
   },
   {
    "name": "计算 DP 参数",
-   "default": "",
-   "values": "手动计算 DP 参数 按钮",
-   "group": "电机参数"
+   "default": ""
   },
   {
    "name": "PHF 峰值电压(PU)",
-   "default": "0.2",
-   "values": "PHF 的峰值电压 0.2 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "0.2"
   },
   {
    "name": "PHF 频率(Hz)",
-   "default": "2000",
-   "values": "PHF 电压频率 2000 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "2000"
   },
   {
    "name": "LP 滤波器截止频率(Hz)",
-   "default": "131.9037",
-   "values": "PHF 低通滤波器的截止频率 131.9037 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "131.9037"
   },
   {
    "name": "选择调节参数",
-   "default": "控制器增益",
-   "values": "选择手动调节的控制参数 控制器增益 (默认) | 时间响应变量",
-   "group": "PHF 参数"
+   "default": "控制器增益"
   },
   {
    "name": "比例增益",
-   "default": "1954.6647",
-   "values": "PHF 的 PI 控制器的比例增益 1954.6647 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "1954.6647"
   },
   {
    "name": "积分增益",
-   "default": "7392.5303",
-   "values": "PHF 的 PI 控制器的积分增益 7392.5303 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "7392.5303"
   },
   {
    "name": "预期稳定时间(秒)",
-   "default": "0.66794",
-   "values": "估计的位置的预期稳定时间 0.66794 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "0.66794"
   },
   {
    "name": "预期阻尼比",
-   "default": "0.99",
-   "values": "模块输出 θ est 的预期阻尼比 0.99 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "0.99"
   },
   {
    "name": "计算控制参数",
-   "default": "",
-   "values": "计算禁用的控制参数 按钮",
-   "group": "PHF 参数"
+   "default": ""
   },
   {
    "name": "开环持续时间(秒)",
-   "default": "0.0066794",
-   "values": "阶段 1 的 A 部分期间开环 PHF 注入的持续时间 0.0066794 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "0.0066794"
   },
   {
    "name": "闭环持续时间(秒)",
-   "default": "0.66794",
-   "values": "阶段 1 的 B 部分期间闭环 PHF 注入的持续时间 0.66794 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "0.66794"
   },
   {
    "name": "空闲时间(秒)",
-   "default": "0.0066794",
-   "values": "算法步骤之间的持续时间 0.0066794 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "0.0066794"
   },
   {
    "name": "误差阈值(rad)",
-   "default": "4e-4",
-   "values": "θ err 的最小误差阈值 4e-4 (默认) | 标量",
-   "group": "PHF 参数"
+   "default": "4e-4"
   },
   {
    "name": "脉冲电压(PU)",
-   "default": "0.5",
-   "values": "注入脉冲的振幅 0.5 (默认) | 标量",
-   "group": "DP 参数"
+   "default": "0.5"
   },
   {
    "name": "脉冲持续时间(秒)",
-   "default": "0.00066955",
-   "values": "注入脉冲的持续时间 0.00066955 (默认) | 标量",
-   "group": "DP 参数"
+   "default": "0.00066955"
   }
  ]
 }

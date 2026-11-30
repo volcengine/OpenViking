@@ -16,21 +16,15 @@
  "params": [
   {
    "name": "Configure the model for",
-   "default": "Custom",
-   "values": "配置目标 Custom (default) | ERT (optimized for fixed-point) | ERT (optimized for floating-point) | GRT (optimized for fixed/floating-point) | GRT (debug for fixed/floating-point)",
-   "group": ""
+   "default": "Custom"
   },
   {
    "name": "Configuration function",
-   "default": "rtwsampleconfig",
-   "values": "自定义 MATLAB 脚本 rtwsampleconfig (default)",
-   "group": ""
+   "default": "rtwsampleconfig"
   },
   {
    "name": "Invoke build process after configuration",
-   "default": "off",
-   "values": "启动构建过程 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

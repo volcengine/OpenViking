@@ -12,69 +12,47 @@
  "params": [
   {
    "name": "Use Internal Configuration block",
-   "default": "on",
-   "values": "使用测试台内部配置模块 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Simulate noise (both stimulus and DUT internal)",
-   "default": "on",
-   "values": "在激励信号中启用噪声建模 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Input power amplitude (dBm)",
-   "default": "-30",
-   "values": "DUT 的输入功率 -30 (default) | scalar",
-   "group": ""
+   "default": "-30"
   },
   {
    "name": "Input frequency (Hz)",
-   "default": "2.1e9",
-   "values": "DUT 的载波频率 2.1e9 (default) | scalar",
-   "group": ""
+   "default": "2.1e9"
   },
   {
    "name": "Output frequency (Hz)",
-   "default": "2.1e9",
-   "values": "DUT 的输出频率 2.1e9 (default) | scalar",
-   "group": ""
+   "default": "2.1e9"
   },
   {
    "name": "Baseband bandwidth (Hz)",
-   "default": "10e6",
-   "values": "输入信号的基带带宽 10e6 (default) | scalar",
-   "group": ""
+   "default": "10e6"
   },
   {
    "name": "Ratio of test tone frequency to baseband bandwidth",
-   "default": "1/8",
-   "values": "测试音调的位置 1/8 (default) | scalar",
-   "group": ""
+   "default": "1/8"
   },
   {
    "name": "Source resistance (Ohm)",
-   "default": "50",
-   "values": "用于测量 DUT 的源电阻 50 (default) | positive finite scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Load resistance (Ohm)",
-   "default": "50",
-   "values": "用于测量 DUT 的负载电阻 50 (default) | positive finite scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Show Response spectrum",
-   "default": "on",
-   "values": "在仿真期间使用频谱示波器查看响应频谱 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "在内部接地并隐藏 RF 电路端子 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

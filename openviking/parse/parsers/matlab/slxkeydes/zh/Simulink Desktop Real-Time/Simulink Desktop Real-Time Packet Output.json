@@ -33,99 +33,67 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">",
-   "values": "注册板卡 < no board selected > (default)",
-   "group": ""
+   "default": ">"
   },
   {
    "name": "Delete current board",
-   "default": "",
-   "values": "删除当前板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Board setup",
-   "default": "",
-   "values": "设置板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "模块的采样时间 0.1 (default) | double",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10",
-   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’",
-   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’",
-   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Packet identifier",
-   "default": "1",
-   "values": "数据包的标识符 1 (default) | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Extended identifier",
-   "default": "’off’",
-   "values": "数据包的扩展标识符（仅 CAN 板卡） ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Output packet size",
-   "default": "32",
-   "values": "每个输入数据包包含的字节数 32 (default) | integer",
-   "group": ""
+   "default": "32"
   },
   {
    "name": "Output packet field data types",
-   "default": "’4*double’",
-   "values": "发送到设备的数据包中数据的输出类型和分组方式 ’4*double’ (default) | character vector | cell array of character vector",
-   "group": ""
+   "default": "’4*double’"
   },
   {
    "name": "Output packet field byte order",
-   "default": "Endian",
-   "values": "发送到设备的数据包的字节顺序 Little Endian (default) | Big Endian",
-   "group": ""
+   "default": "Endian"
   },
   {
    "name": "Show “Data Ready” port",
-   "default": "’off’",
-   "values": "添加端口 Data Ready，在模块可以接受新数据时信号为 1 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Show “Data Error” port",
-   "default": "’off’",
-   "values": "添加端口 Data Error，在发生错误时信号为 1 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Initial value",
-   "default": "",
-   "values": "仿真开始时发送的数据 vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Final value",
-   "default": "",
-   "values": "仿真结束时发送的数据 vector",
-   "group": ""
+   "default": ""
   }
  ]
 }

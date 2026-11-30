@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "Block parameter value to connect parameter value connection options",
-   "group": ""
+   "default": ""
   },
   {
    "name": "States",
-   "default": "",
-   "values": "Pair values and labels scalar and character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Label",
-   "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide",
-   "group": ""
+   "default": "Top"
   }
  ]
 }

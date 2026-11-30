@@ -54,105 +54,71 @@
  "params": [
   {
    "name": "Port Configuration",
-   "default": "Simulink",
-   "values": "指定配置 Simulink (default) | Two-way connection",
-   "group": ""
+   "default": "Simulink"
   },
   {
    "name": "Efficiency factors",
-   "default": "Constant",
-   "values": "指定配置 Constant (default) | Driveshaft torque, speed and temperature",
-   "group": ""
+   "default": "Constant"
   },
   {
    "name": "Interpolation method",
-   "default": "",
-   "values": "方法 Flat | Nearest | Linear point-slope | Linear Lagrange | Cubic spline",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output shaft rotates in same direction as input",
-   "default": "off",
-   "values": "旋转 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input ambient temperature",
-   "default": "off",
-   "values": "创建输入端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input to output gear ratio, N",
-   "default": "2",
-   "values": "比值 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Input shaft inertia, J1",
-   "default": ".01",
-   "values": "惯性 .01 (default) | positive scalar",
-   "group": ""
+   "default": ".01"
   },
   {
    "name": "Output shaft inertia, J2",
-   "default": ".01",
-   "values": "惯性 .01 (default) | positive scalar",
-   "group": ""
+   "default": ".01"
   },
   {
    "name": "Input shaft damping, b1",
-   "default": ".001",
-   "values": "阻尼 .001 (default) | positive scalar",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Output shaft damping, b2",
-   "default": ".001",
-   "values": "阻尼 .001 (default) | positive scalar",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Input shaft initial velocity, w1_o",
-   "default": "0",
-   "values": "初始速度 0 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Constant efficiency factor, eta",
-   "default": "1",
-   "values": "效率 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Efficiency lookup table, eta_tbl",
-   "default": "",
-   "values": "查找表 M -by- N -by- L array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Efficiency torque breakpoints, Trq_bpts",
-   "default": "250]",
-   "values": "扭矩断点 [25, 50, 75, 100, 150, 200, 250] (default) | 1 -by- M vector",
-   "group": ""
+   "default": "250]"
   },
   {
    "name": "Efficiency speed breakpoints, omega_bpts",
-   "default": "524]",
-   "values": "速度断点 [52.4 78.5 105 131 157 183 209 262 314 419 524] (default) | 1 -by- N vector",
-   "group": ""
+   "default": "524]"
   },
   {
    "name": "Efficiency temperature breakpoints, Temp_bpts",
-   "default": "358]",
-   "values": "温度断点 [290 358] (default) | 1 -by- L vector",
-   "group": ""
+   "default": "358]"
   },
   {
    "name": "Air temperature, Tair",
-   "default": "297.15",
-   "values": "环境空气温度 297.15 (default) | scalar greater than 0",
-   "group": ""
+   "default": "297.15"
   }
  ]
 }

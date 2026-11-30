@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Topic",
-   "default": "",
-   "values": "Topic name to extract from log file string scalar | character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Interval between outputs -1 (default) | scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

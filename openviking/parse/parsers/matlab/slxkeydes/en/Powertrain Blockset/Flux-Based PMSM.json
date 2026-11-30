@@ -48,123 +48,83 @@
  "params": [
   {
    "name": "Simulation type",
-   "default": "Continuous",
-   "values": "Select simulation type Continuous (default) | Discrete",
-   "group": ""
+   "default": "Continuous"
   },
   {
    "name": "Sample time, Ts",
-   "default": "0.001",
-   "values": "Sample time for discrete integration 0.001 (default) | scalar",
-   "group": ""
+   "default": "0.001"
   },
   {
    "name": "Port Configuration",
-   "default": "Torque",
-   "values": "Select port configuration Torque (default) | Speed",
-   "group": ""
+   "default": "Torque"
   },
   {
    "name": "Enable memory optimized 2D LUT",
-   "default": "off",
-   "values": "Selection off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Vector of d-axis flux, flux_d",
-   "default": "",
-   "values": "Flux breakpoints 1 -by- M vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Resample storage size for flux_d, n1",
-   "default": "2",
-   "values": "Flux bit size 2 (default) | 4 | 8 | 16 | 32 | 64 | 128 | 256",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Vector of q-axis flux, flux_q",
-   "default": "",
-   "values": "Flux breakpoints 1 -by- N vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Resample storage size for flux_q, n2",
-   "default": "2",
-   "values": "Flux bit size 2 (default) | 4 | 8 | 16 | 32 | 64 | 128 | 256",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Corresponding d-axis current, id",
-   "default": "",
-   "values": "2D lookup table M -by- N array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Corresponding q-axis current, iq",
-   "default": "",
-   "values": "2D lookup table M -by- N array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "flux_d max endpoint, u1max",
-   "default": "0.22457",
-   "values": "Flux breakpoint 0.22457 (default) | scalar",
-   "group": ""
+   "default": "0.22457"
   },
   {
    "name": "flux_d min endpoint, u1min",
-   "default": "-0.22607",
-   "values": "Flux breakpoint -0.22607 (default) | scalar",
-   "group": ""
+   "default": "-0.22607"
   },
   {
    "name": "flux_q max endpoint, u2max",
-   "default": "0.42959",
-   "values": "Flux breakpoint 0.42959 (default) | scalar",
-   "group": ""
+   "default": "0.42959"
   },
   {
    "name": "flux_q min endpoint, u2min",
-   "default": "-0.4296",
-   "values": "Flux breakpoint -0.4296 (default) | scalar",
-   "group": ""
+   "default": "-0.4296"
   },
   {
    "name": "Stator phase resistance, Rs",
-   "default": "0.02",
-   "values": "Resistance 0.02 (default) | scalar",
-   "group": ""
+   "default": "0.02"
   },
   {
    "name": "Number of pole pairs, P",
-   "default": "4",
-   "values": "Pole pairs 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Initial flux, fluxdq0",
-   "default": "0]",
-   "values": "Flux [0 0] (default) | vector",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Initial mechanical position, theta_init",
-   "default": "0",
-   "values": "Angle 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial mechanical speed, omega_init",
-   "default": "0",
-   "values": "Speed 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Physical inertia, viscous damping, and static friction, mechanical",
-   "default": "0]",
-   "values": "Inertia, damping, friction [0.0027, 4.924e-4, 0] (default) | vector",
-   "group": ""
+   "default": "0]"
   }
  ]
 }

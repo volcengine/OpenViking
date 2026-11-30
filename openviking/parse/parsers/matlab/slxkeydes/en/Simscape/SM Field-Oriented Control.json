@@ -58,291 +58,195 @@
  "params": [
   {
    "name": "Control mode",
-   "default": "control",
-   "values": "Control mode strategy Velocity control (default) | Torque control",
-   "group": "General"
+   "default": "control"
   },
   {
    "name": "Nominal dc-link voltage (V)",
-   "default": "V",
-   "values": "Rated DC voltage 300 V (default) | positive number",
-   "group": "General"
+   "default": "V"
   },
   {
    "name": "Maximum power (W)",
-   "default": "W",
-   "values": "Maximum power 60000 W (default) | positive number",
-   "group": "General"
+   "default": "W"
   },
   {
    "name": "Maximum torque (N*m)",
-   "default": "N*m",
-   "values": "Maximum torque 250 N*m (default) | positive number",
-   "group": "General"
+   "default": "N*m"
   },
   {
    "name": "Maximum field current (A)",
-   "default": "A",
-   "values": "Maximum field current 25 A (default) | positive number",
-   "group": "General"
+   "default": "A"
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
-   "default": "V",
-   "values": "DC-link voltage threshold 100 V (default) | positive number",
-   "group": "General"
+   "default": "V"
   },
   {
    "name": "Number of rotor pole pairs",
-   "default": "4",
-   "values": "Pole pairs 4 (default) | positive integer",
-   "group": "General"
+   "default": "4"
   },
   {
    "name": "Fundamental sample time (s)",
-   "default": "5e-6",
-   "values": "Block sample time 5e-6 (default) | positive number",
-   "group": "General"
+   "default": "5e-6"
   },
   {
    "name": "Control Type",
-   "default": "control",
-   "values": "Control type strategy PI control (default) | P control | P-PI control",
-   "group": "Outer Loop"
+   "default": "control"
   },
   {
    "name": "Controller proportional gain",
-   "default": "1",
-   "values": "Proportional gain of PI controller 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "Controller integral gain",
-   "default": "1",
-   "values": "Integral gain of PI controller 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "P controller proportional gain",
-   "default": "1",
-   "values": "Proportional gain of P controller 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "Integral anti-windup gain",
-   "default": "1",
-   "values": "Anti-windup gain 1 (default) | positive number",
-   "group": "Outer Loop"
+   "default": "1"
   },
   {
    "name": "Current references",
-   "default": "control",
-   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based",
-   "group": "Outer Loop"
+   "default": "control"
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
-   "default": "rpm",
-   "values": "Rotor speed lookup vector [0, 3000] rpm (default) | positive monotonically increasing vector",
-   "group": "Outer Loop"
+   "default": "rpm"
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
-   "default": "N*m",
-   "values": "Torque reference lookup vector [-100, 0, 100] N*m (default) | positive monotonically increasing vector",
-   "group": "Outer Loop"
+   "default": "N*m"
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
-   "default": "V",
-   "values": "DC-link voltage lookup vector [300, 350] V (default) | positive monotonically increasing vector",
-   "group": "Outer Loop"
+   "default": "V"
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc) (A)",
-   "default": "A",
-   "values": "Reference d-axis current values zeros(2,3,2) A (default) | real matrix",
-   "group": "Outer Loop"
+   "default": "A"
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc) (A)",
-   "default": "A",
-   "values": "Reference q-axis current values zeros(2,3,2) A (default) | real matrix",
-   "group": "Outer Loop"
+   "default": "A"
   },
   {
    "name": "Field current reference matrix, if(wMechanical,TqRef,Vdc), (A)",
-   "default": "A",
-   "values": "Reference field current values zeros(2,3,2) A (default) | real matrix",
-   "group": "Outer Loop"
+   "default": "A"
   },
   {
    "name": "Torque constant",
-   "default": "N*m/A",
-   "values": "Motor torque constant 0.04 N*m/A (default) | positive scalar",
-   "group": "Outer Loop"
+   "default": "N*m/A"
   },
   {
    "name": "D-axis current proportional gain",
-   "default": "1",
-   "values": "D-axis proportional gain 1 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "1"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100",
-   "values": "D-axis integral gain 100 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "100"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1",
-   "values": "D-axis anti-windup gain 1 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "1"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1",
-   "values": "Q-axis proportional gain 1 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "1"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100",
-   "values": "Q-axis integral gain 100 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "100"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1",
-   "values": "Q-axis anti-windup gain 1 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "1"
   },
   {
    "name": "Field current proportional gain",
-   "default": "10",
-   "values": "Field winding proportional gain 10 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "10"
   },
   {
    "name": "Field current integral gain",
-   "default": "1000",
-   "values": "Field winding integral gain 1000 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "1000"
   },
   {
    "name": "Field current anti-windup gain",
-   "default": "1",
-   "values": "Field winding anti-windup gain 1 (default) | positive number",
-   "group": "Inner Loop"
+   "default": "1"
   },
   {
    "name": "Axis prioritization",
-   "default": "q-axis",
-   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence",
-   "group": "Inner Loop"
+   "default": "q-axis"
   },
   {
    "name": "Enable zero cancellation",
-   "default": "off",
-   "values": "Feedforward zero cancellation off (default) | on",
-   "group": "Inner Loop"
+   "default": "off"
   },
   {
    "name": "Enable pre-control voltage",
-   "default": "on",
-   "values": "pre-control voltage on (default) | off",
-   "group": "Inner Loop"
+   "default": "on"
   },
   {
    "name": "Machine parameters",
-   "default": "parameters",
-   "values": "Machine parameterization Constant parameters (default) | Lookup table based parameters",
-   "group": "Inner Loop"
+   "default": "parameters"
   },
   {
    "name": "D-axis inductance (H)",
-   "default": "0.00024",
-   "values": "Feedforward d-axis inductance 0.00024 (default) | positive scalar",
-   "group": "Inner Loop"
+   "default": "0.00024"
   },
   {
    "name": "Q-axis inductance (H)",
-   "default": "0.00029",
-   "values": "Feedforward q-axis inductance 0.00029 (default) | positive scalar",
-   "group": "Inner Loop"
+   "default": "0.00029"
   },
   {
    "name": "Mutual field armature inductance (H)",
-   "default": "0.007",
-   "values": "Mutual inductance between field and armature 0.007 (default)",
-   "group": "Inner Loop"
+   "default": "0.007"
   },
   {
    "name": "D-axis current vector, id (A)",
-   "default": "A",
-   "values": "D-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector",
-   "group": "Inner Loop"
+   "default": "A"
   },
   {
    "name": "Q-axis current vector, iq (A)",
-   "default": "A",
-   "values": "Q-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector",
-   "group": "Inner Loop"
+   "default": "A"
   },
   {
    "name": "Field current vector, if (A)",
-   "default": "A",
-   "values": "Field winding current vector [0,20] A (default) | monotonically increasing vector",
-   "group": "Inner Loop"
+   "default": "A"
   },
   {
    "name": "Ld matrix, Ld(id,iq) (H)",
-   "default": "H",
-   "values": "D-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix",
-   "group": "Inner Loop"
+   "default": "H"
   },
   {
    "name": "Lq matrix, Lq(id,iq) (H)",
-   "default": "H",
-   "values": "Q-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix",
-   "group": "Inner Loop"
+   "default": "H"
   },
   {
    "name": "Lmf matrix, Lmf(id,iq,if), (H)",
-   "default": "H",
-   "values": "Field-armature mutual inductance lookup 0.007 * ones(2,2,2) H (default) | positive matrix",
-   "group": "Inner Loop"
+   "default": "H"
   },
   {
    "name": "PWM method",
-   "default": "modulation",
-   "values": "Pulse width modulation method SVM: space vector modulation (default) | SPWM: sinusoidal PWM",
-   "group": "PWM"
+   "default": "modulation"
   },
   {
    "name": "Sampling mode",
-   "default": "Natural",
-   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric",
-   "group": "PWM"
+   "default": "Natural"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "Hz",
-   "values": "Switching rate 1000 Hz (default) | positive integer",
-   "group": "PWM"
+   "default": "Hz"
   },
   {
    "name": "Chopper type",
-   "default": "chopper",
-   "values": "DC-DC chopper type First and fourth quadrant chopper (default) | Four-quadrant chopper",
-   "group": "PWM"
+   "default": "chopper"
   },
   {
    "name": "Switching frequency excitation (Hz)",
-   "default": "Hz",
-   "values": "Excitation system switching frequency 1000 Hz (default) | positive integer",
-   "group": "PWM"
+   "default": "Hz"
   }
  ]
 }

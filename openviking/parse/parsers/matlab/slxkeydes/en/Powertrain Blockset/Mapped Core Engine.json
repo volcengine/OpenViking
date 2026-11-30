@@ -78,171 +78,115 @@
  "params": [
   {
    "name": "Engine Type",
-   "default": "(CI)",
-   "values": "Type of engine image Compression-ignition (CI) (default) | Spark-ignition (SI)",
-   "group": ""
+   "default": "(CI)"
   },
   {
    "name": "Load input port name",
-   "default": "TrqCmd",
-   "values": "Name TrqCmd (default)",
-   "group": ""
+   "default": "TrqCmd"
   },
   {
    "name": "Breakpoints for load input",
-   "default": "",
-   "values": "Breakpoints vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Speed input port name",
-   "default": "EngSpd",
-   "values": "Name EngSpd (default)",
-   "group": ""
+   "default": "EngSpd"
   },
   {
    "name": "Breakpoints for speed input",
-   "default": "",
-   "values": "Breakpoints vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Temperature input port name",
-   "default": "EngTemp",
-   "values": "Name EngTemp (default)",
-   "group": ""
+   "default": "EngTemp"
   },
   {
    "name": "Breakpoints for temperature input",
-   "default": "373.15]",
-   "values": "Breakpoints [233.15 273.15 373.15] (default) | vector",
-   "group": ""
+   "default": "373.15]"
   },
   {
    "name": "Output Configuration",
-   "default": "on",
-   "values": "Create output ports on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Power output port name",
-   "default": "EngTrq",
-   "values": "Power EngTrq (default)",
-   "group": ""
+   "default": "EngTrq"
   },
   {
    "name": "Power table",
-   "default": "",
-   "values": "Power array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Air output port name",
-   "default": "IntkAirMassFlw",
-   "values": "Air IntkAirMassFlw (default)",
-   "group": ""
+   "default": "IntkAirMassFlw"
   },
   {
    "name": "Air table",
-   "default": "",
-   "values": "Air array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Fuel output port name",
-   "default": "FuelMassFlw",
-   "values": "Fuel FuelMassFlw (default)",
-   "group": ""
+   "default": "FuelMassFlw"
   },
   {
    "name": "Fuel table",
-   "default": "",
-   "values": "Fuel array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Temperature output port name",
-   "default": "ExhManGasTemp",
-   "values": "Temperature ExhManGasTemp (default)",
-   "group": ""
+   "default": "ExhManGasTemp"
   },
   {
    "name": "Temperature table",
-   "default": "",
-   "values": "Temperature array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Efficiency output port name",
-   "default": "Bsfc",
-   "values": "Efficiency Bsfc (default)",
-   "group": ""
+   "default": "Bsfc"
   },
   {
    "name": "Efficiency table",
-   "default": "",
-   "values": "Efficiency array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "HC output port name",
-   "default": "EoHC",
-   "values": "Hydrocarbon EoHC (default)",
-   "group": ""
+   "default": "EoHC"
   },
   {
    "name": "HC table",
-   "default": "",
-   "values": "Hydrocarbon array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "CO output port name",
-   "default": "EoCO",
-   "values": "Carbon dioxide EoCO (default)",
-   "group": ""
+   "default": "EoCO"
   },
   {
    "name": "CO table",
-   "default": "",
-   "values": "Carbon dioxide array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "NOx output port name",
-   "default": "EoNOx",
-   "values": "Nitric oxide NO and nitrogen dioxide NO 2 EoNOx (default)",
-   "group": ""
+   "default": "EoNOx"
   },
   {
    "name": "NOx table",
-   "default": "",
-   "values": "Nitric oxide NO and nitrogen dioxide NO 2 array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "CO2 output port name",
-   "default": "EoCO2",
-   "values": "Carbon dioxide EoCO2 (default)",
-   "group": ""
+   "default": "EoCO2"
   },
   {
    "name": "CO2 table",
-   "default": "",
-   "values": "Carbon dioxide array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "PM output port name",
-   "default": "EoPm",
-   "values": "Particulate matter EoPm (default)",
-   "group": ""
+   "default": "EoPm"
   },
   {
    "name": "PM table",
-   "default": "",
-   "values": "Particulate matter array",
-   "group": ""
+   "default": ""
   }
  ]
 }

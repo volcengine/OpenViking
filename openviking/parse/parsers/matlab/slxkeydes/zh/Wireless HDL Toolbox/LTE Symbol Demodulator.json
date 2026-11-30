@@ -43,27 +43,19 @@
  "params": [
   {
    "name": "Modulation source",
-   "default": "Property",
-   "values": "调制类型来源 Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Modulation",
-   "default": "BPSK",
-   "values": "调制类型 BPSK (default) | QPSK | 16-QAM | 64-QAM | 256-QAM",
-   "group": ""
+   "default": "BPSK"
   },
   {
    "name": "Decision type",
-   "default": "Soft",
-   "values": "解映射类型 Soft (default) | Hard",
-   "group": ""
+   "default": "Soft"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor",
-   "values": "内部定点计算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": ""
+   "default": "Floor"
   }
  ]
 }

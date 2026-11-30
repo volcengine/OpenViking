@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Peak",
-   "default": "1",
-   "values": "Largest amplitude in encoded input 1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Bits",
-   "default": "3",
-   "values": "Number of bits 3 (default) | integer in the range [ 2, 32 ]",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Overflow mode",
-   "default": "Saturate",
-   "values": "Overflow mode Saturate (default) | Wrap",
-   "group": ""
+   "default": "Saturate"
   },
   {
    "name": "Output type",
-   "default": "Double",
-   "values": "Output data type Double (default) | Single",
-   "group": ""
+   "default": "Double"
   }
  ]
 }

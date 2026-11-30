@@ -12,9 +12,7 @@
  "params": [
   {
    "name": "External reset",
-   "default": "off",
-   "values": "specify whether the block can be reset off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Channel",
-   "default": "0",
-   "values": "事件通道 ID 0 (default) | int",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Code",
-   "default": "0",
-   "values": "事件代码编号 0 (default) | uint32",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Value",
-   "default": "0",
-   "values": "事件值编号 0 (default) | uint32",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Trigger type",
-   "default": "Rising",
-   "values": "选择触发信号边沿 Rising (default) | Falling | Either",
-   "group": ""
+   "default": "Rising"
   }
  ]
 }

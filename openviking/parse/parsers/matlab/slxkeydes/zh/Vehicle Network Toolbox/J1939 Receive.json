@@ -24,51 +24,35 @@
  "params": [
   {
    "name": "Config name",
-   "default": "ConfigX",
-   "values": "要关联的 J1939 网络配置的名称 ConfigX (default) | character vector",
-   "group": ""
+   "default": "ConfigX"
   },
   {
    "name": "Node name",
-   "default": "NodeX",
-   "values": "J1939 节点的名称 NodeX (default) | character vector",
-   "group": ""
+   "default": "NodeX"
   },
   {
    "name": "Parameter Group",
-   "default": "",
-   "values": "数据库中的参数组编号 (PGN) 和名称 character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Signals",
-   "default": "",
-   "values": "参数组中定义的信号 array of character vectors",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Source Address Filter",
-   "default": "all",
-   "values": "基于源地址过滤消息 Allow all (default) | Allow only",
-   "group": ""
+   "default": "all"
   },
   {
    "name": "Destination Address Filter",
-   "default": "specific",
-   "values": "基于目标地址筛选消息 global and node specific (default) | global only | node specific only",
-   "group": ""
+   "default": "specific"
   },
   {
    "name": "Sample time",
-   "default": "0.01",
-   "values": "仿真刷新率 0.01 (default) | double",
-   "group": ""
+   "default": "0.01"
   },
   {
    "name": "Output New Message Received status",
-   "default": "0",
-   "values": "创建 Msg Status 输出 0 (default) | 1",
-   "group": ""
+   "default": "0"
   }
  ]
 }

@@ -28,201 +28,135 @@
  "params": [
   {
    "name": "Power system stabilizer main gain, K_S1 (pu)",
-   "default": "50",
-   "values": "Power system stabilizer forward path gain 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Power system stabilizer gain, K_S2 (pu)",
-   "default": "0.7052",
-   "values": "Power system stabilizer transducer gain 0.7052 (default) | scalar",
-   "group": ""
+   "default": "0.7052"
   },
   {
    "name": "Power system stabilizer gain, K_S3 (pu)",
-   "default": "1",
-   "values": "Power system stabilizer gain 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "PSS transducer time constant, T_6 (s)",
-   "default": "0",
-   "values": "Transducer time constant 6 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "PSS transducer time constant, T_7 (s)",
-   "default": "10",
-   "values": "Transducer time constant 7 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "PSS washout time constant, T_w1 (s)",
-   "default": "10",
-   "values": "Washout time constant 1 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "PSS washout time constant, T_w2 (s)",
-   "default": "10",
-   "values": "Washout time constant 2 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "PSS washout time constant, T_w3 (s)",
-   "default": "10",
-   "values": "Washout time constant 3 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "PSS washout time constant, T_w4 (s)",
-   "default": "0",
-   "values": "Washout time constant 4 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "PSS transducer time constant, T_8 (s)",
-   "default": "0.5",
-   "values": "Transducer time constant 8 0.5 (default) | scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "PSS washout time constant, T_9 (s)",
-   "default": "0.1",
-   "values": "Washout time constant 9 0.1 (default) | scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Denominator exponent for ramp-track filter, M",
-   "default": "5",
-   "values": "Exponent of denominator of the ramp-track filter 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Overall exponent for ramp-track filter, N",
-   "default": "1",
-   "values": "Overall exponent of ramp-track filter 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "PSS canonical gain 0, K_0 (pu)",
-   "default": "0.399",
-   "values": "Power system stabilizer canonical gain 0 0.399 (default) | scalar",
-   "group": ""
+   "default": "0.399"
   },
   {
    "name": "PSS canonical gain 1, K_1 (pu)",
-   "default": "1.8462",
-   "values": "Power system stabilizer canonical gain 1 1.8462 (default) | scalar",
-   "group": ""
+   "default": "1.8462"
   },
   {
    "name": "PSS canonical gain 2, K_2 (pu)",
-   "default": "0.4231",
-   "values": "Power system stabilizer canonical gain 2 0.4231 (default) | scalar",
-   "group": ""
+   "default": "0.4231"
   },
   {
    "name": "PSS canonical gain 3, K_3 (pu)",
-   "default": "0.2104",
-   "values": "Power system stabilizer canonical gain 3 0.2104 (default) | scalar",
-   "group": ""
+   "default": "0.2104"
   },
   {
    "name": "PSS canonical gain 4, K_4 (pu)",
-   "default": "0",
-   "values": "Power system stabilizer canonical gain 4 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "PSS third block gain, K_i3 (pu)",
-   "default": "1",
-   "values": "Power system stabilizer third block gain 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "PSS fourth block gain, K_i4 (pu)",
-   "default": "0",
-   "values": "Power system stabilizer fourth block gain 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "PSS time constant (first block), T_i1 (s)",
-   "default": "0.03",
-   "values": "Power system stabilizer time constant for the first block 0.03 (default) | scalar",
-   "group": ""
+   "default": "0.03"
   },
   {
    "name": "PSS time constant (second block), T_i2 (s)",
-   "default": "0.0293",
-   "values": "Power system stabilizer time constant for the second block 0.0293 (default) | scalar",
-   "group": ""
+   "default": "0.0293"
   },
   {
    "name": "PSS time constant (third block), T_i3 (s)",
-   "default": "0.2804",
-   "values": "Power system stabilizer time constant for the third block 0.2804 (default) | scalar",
-   "group": ""
+   "default": "0.2804"
   },
   {
    "name": "PSS time constant (fourth block), T_i4 (s)",
-   "default": "1",
-   "values": "Power system stabilizer time constant for the fourth block 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Maximum PSS output, V_STmax (pu)",
-   "default": "0.05",
-   "values": "Maximum stabilization 0.05 (default) | scalar",
-   "group": ""
+   "default": "0.05"
   },
   {
    "name": "Minimum PSS output, V_STmin (pu)",
-   "default": "-0.05",
-   "values": "Minimum stabilization -0.05 (default) | scalar",
-   "group": ""
+   "default": "-0.05"
   },
   {
    "name": "Input signal #1 maximum limit, V_S1max (pu)",
-   "default": "2",
-   "values": "Maximum limit for the first input 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Input signal #1 minimum limit, V_S1min (pu)",
-   "default": "-2",
-   "values": "Minimum limit for the first input -2 (default) | scalar",
-   "group": ""
+   "default": "-2"
   },
   {
    "name": "Input signal #2 maximum limit, V_S2max (pu)",
-   "default": "2",
-   "values": "Maximum limit for the second input 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Input signal #2 minimum limit, V_S2min (pu)",
-   "default": "-2",
-   "values": "Minimum limit for the second input -2 (default) | scalar",
-   "group": ""
+   "default": "-2"
   },
   {
    "name": "Generator MW threshold for PSS activation, P_PSSon (pu)",
-   "default": "0",
-   "values": "Generator threshold for power system stabilizer activation 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Generator MW threshold for PSS de-activation, P_PSSoff (pu)",
-   "default": "0",
-   "values": "Generator threshold for power system stabilizer deactivation 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

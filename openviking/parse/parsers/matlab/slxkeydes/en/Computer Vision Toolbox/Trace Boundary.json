@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Connectivity",
-   "default": "8",
-   "values": "Type of pixel connectivity 8 (default) | 4",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Initial search direction",
-   "default": "North",
-   "values": "Type of initial search direction North (default) | East | South | West | Northeast |...",
-   "group": ""
+   "default": "North"
   },
   {
    "name": "Trace direction",
-   "default": "Clockwise",
-   "values": "Boundary trace direction Clockwise (default) | Counterclockwise",
-   "group": ""
+   "default": "Clockwise"
   },
   {
    "name": "Maximum number of boundary pixels",
-   "default": "500",
-   "values": "Maximum number of boundary pixels 500 (default) | scalar",
-   "group": ""
+   "default": "500"
   }
  ]
 }

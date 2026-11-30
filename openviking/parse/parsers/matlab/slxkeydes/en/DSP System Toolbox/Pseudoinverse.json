@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Show error status port (E)",
-   "default": "off",
-   "values": "Show error status port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

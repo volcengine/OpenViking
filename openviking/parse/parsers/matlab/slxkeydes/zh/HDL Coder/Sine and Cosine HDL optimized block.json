@@ -34,33 +34,23 @@
  "params": [
   {
    "name": "Output formula",
-   "default": "",
-   "values": "选择要输出的信号 cos(2*pi*u) | sin(2*pi*u) | exp(j*2*pi*u) | sin(2*pi*u) and cos(2*pi*u)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of data points",
-   "default": "64",
-   "values": "指定要从查找表中检索的数据点数 64 (default) | integer, greater than or equal to 2",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Table data type",
-   "default": "fixdt(0,16,15)",
-   "values": "指定表数据类型 fixdt(0,16,15) (default) | fixed point expression",
-   "group": ""
+   "default": "fixdt(0,16,15)"
   },
   {
    "name": "Data type assistant",
-   "default": "point",
-   "values": "选择数据类型的指定模式 Fixed point (default) | Expression",
-   "group": ""
+   "default": "point"
   },
   {
    "name": "Simulate RAM Delay",
-   "default": "off",
-   "values": "插入单位延迟 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

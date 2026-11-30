@@ -33,81 +33,55 @@
  "params": [
   {
    "name": "Source",
-   "default": "",
-   "values": "用于指定动作名称的源 Select from ROS network | Specify your own",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Name",
-   "default": "",
-   "values": "ROS 2 动作名称 character vector",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "",
-   "values": "ROS 2 动作类型 character vector",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Paired Monitor Action Goal Block",
-   "default": "",
-   "values": "配对 Monitor Action Goal 模块的路径 block path",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "off",
-   "values": "启用错误代码输出端口 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "History",
-   "default": "last",
-   "values": "将目标请求存储在队列中的模式 Keep last (default) | Keep all",
-   "group": "QoS"
+   "default": "last"
   },
   {
    "name": "Depth",
-   "default": "1",
-   "values": "目标请求队列的大小 1 (default) | non-negative scalar integer",
-   "group": "QoS"
+   "default": "1"
   },
   {
    "name": "Reliability",
-   "default": "Reliable",
-   "values": "目标请求的传递保证 Reliable (default) | Best effort",
-   "group": "QoS"
+   "default": "Reliable"
   },
   {
    "name": "Durability",
-   "default": "Volatile",
-   "values": "动作目标请求的持久性 Volatile (default) | Transient local",
-   "group": "QoS"
+   "default": "Volatile"
   },
   {
    "name": "Deadline",
-   "default": "Inf",
-   "values": "从接收目标请求到发送目标结果之间允许的最长时间 Inf (default) | positive scalar",
-   "group": "QoS"
+   "default": "Inf"
   },
   {
    "name": "Lifespan",
-   "default": "Inf",
-   "values": "目标请求被视为有效的时间长度 Inf (default) | positive scalar",
-   "group": "QoS"
+   "default": "Inf"
   },
   {
    "name": "Liveliness",
-   "default": "automatic",
-   "values": "动作客户端对动作服务器的活跃性检查 automatic (default)",
-   "group": "QoS"
+   "default": "automatic"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf",
-   "values": "动作客户端必须声明活跃性之前的最长时间 Inf (default) | positive scalar",
-   "group": "QoS"
+   "default": "Inf"
   }
  ]
 }

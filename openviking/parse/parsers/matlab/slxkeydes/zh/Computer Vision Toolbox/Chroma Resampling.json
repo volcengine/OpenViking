@@ -33,39 +33,27 @@
  "params": [
   {
    "name": "Resampling",
-   "default": "4:2:2",
-   "values": "色度重采样方法 4:4:4 to 4:2:2 (default) | 4:4:4 to 4:2:0 (MPEG1) | 4:4:4 to 4:2:0 (MPEG2) |...",
-   "group": ""
+   "default": "4:2:2"
   },
   {
    "name": "Antialiasing filter",
-   "default": "Default",
-   "values": "色度下采样抗混叠滤波器 Default (default) | User-defined | None",
-   "group": ""
+   "default": "Default"
   },
   {
    "name": "Horizontal filter coefficients",
-   "default": "0.2]",
-   "values": "水平低通滤波器系数 [0.2 0.6 0.2] (default) | row vector",
-   "group": ""
+   "default": "0.2]"
   },
   {
    "name": "Vertical filter coefficients",
-   "default": "0.5]",
-   "values": "垂直低通滤波器系数 [0.5 0.5] (default) | row vector",
-   "group": ""
+   "default": "0.5]"
   },
   {
    "name": "Interpolation",
-   "default": "linear",
-   "values": "色度上采样插值方法 linear (default) | pixel replication",
-   "group": ""
+   "default": "linear"
   },
   {
    "name": "Input image is transposed (data order is row major)",
-   "default": "off",
-   "values": "按行读取数据 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

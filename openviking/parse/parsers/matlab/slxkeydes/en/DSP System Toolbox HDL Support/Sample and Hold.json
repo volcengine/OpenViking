@@ -29,21 +29,15 @@
  "params": [
   {
    "name": "Trigger type",
-   "default": "edge",
-   "values": "Type of trigger Rising edge (default) | Falling edge | Either edge",
-   "group": ""
+   "default": "edge"
   },
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "Block output prior to first trigger event 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Latch (buffer) input",
-   "default": "off",
-   "values": "Latch buffer input off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

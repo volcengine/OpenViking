@@ -54,99 +54,67 @@
  "params": [
   {
    "name": "Function",
-   "default": "myStateTransitionFcn",
-   "values": "State transition function name myStateTransitionFcn (default) | function name",
-   "group": "System Model Tab"
+   "default": "myStateTransitionFcn"
   },
   {
    "name": "Jacobian",
-   "default": "off",
-   "values": "Jacobian of state transition function off (default) | on",
-   "group": "System Model Tab"
+   "default": "off"
   },
   {
    "name": "Process noise",
-   "default": "Additive",
-   "values": "Process noise characteristics Additive (default) | Nonadditive",
-   "group": "System Model Tab"
+   "default": "Additive"
   },
   {
    "name": "Covariance",
-   "default": "1",
-   "values": "Time-invariant process noise covariance 1 (default) | scalar | vector | matrix",
-   "group": "System Model Tab"
+   "default": "1"
   },
   {
    "name": "Time-varying",
-   "default": "’off’",
-   "values": "Time-varying process noise covariance ’off’ (default) | ’on’",
-   "group": "System Model Tab"
+   "default": "’off’"
   },
   {
    "name": "Initial state",
-   "default": "0",
-   "values": "Initial state estimate 0 (default) | vector",
-   "group": "System Model Tab"
+   "default": "0"
   },
   {
    "name": "Initial covariance",
-   "default": "1",
-   "values": "State estimation error covariance 1 (default) | scalar | vector | matrix",
-   "group": "System Model Tab"
+   "default": "1"
   },
   {
    "name": "Measurement noise",
-   "default": "Additive",
-   "values": "Measurement noise characteristics Additive (default) | Nonadditive",
-   "group": "System Model Tab"
+   "default": "Additive"
   },
   {
    "name": "Enable measurement wrapping",
-   "default": "off",
-   "values": "Enable measurement wrapping off (default) | on",
-   "group": "System Model Tab"
+   "default": "off"
   },
   {
    "name": "Add Enable Port",
-   "default": "off",
-   "values": "Enable correction of estimated states only when measured data is available off (default) | on",
-   "group": "System Model Tab"
+   "default": "off"
   },
   {
    "name": "Use the current measurements to improve state estimates",
-   "default": "on",
-   "values": "Choose between corrected or predicted state estimate on (default) | off",
-   "group": "System Model Tab"
+   "default": "on"
   },
   {
    "name": "Output state estimation error covariance",
-   "default": "off",
-   "values": "Output state estimation error covariance off (default) | on",
-   "group": "System Model Tab"
+   "default": "off"
   },
   {
    "name": "Data type",
-   "default": "double",
-   "values": "Data type for block parameters double (default) | single",
-   "group": "System Model Tab"
+   "default": "double"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Block sample time 1 (default) | positive scalar",
-   "group": "System Model Tab"
+   "default": "1"
   },
   {
    "name": "Enable multirate operation",
-   "default": "off",
-   "values": "Enable specification of different sample times for state transition and measurement functions off (default) | on",
-   "group": "Multirate Tab"
+   "default": "off"
   },
   {
    "name": "Sample times",
-   "default": "",
-   "values": "State transition and measurement function sample times positive scalar",
-   "group": "Multirate Tab"
+   "default": ""
   }
  ]
 }

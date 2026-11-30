@@ -12,87 +12,59 @@
  "params": [
   {
    "name": "Source type",
-   "default": "voltage",
-   "values": "Wave type Ideal voltage (default) | Ideal current | Power",
-   "group": ""
+   "default": "voltage"
   },
   {
    "name": "Constant in-phase value",
-   "default": "V",
-   "values": "In-phase modulations of carrier frequencies 0 V (default) | vector of real numbers | V | mV | kV",
-   "group": ""
+   "default": "V"
   },
   {
    "name": "Constant quadrature value",
-   "default": "V",
-   "values": "Quadrature modulations of carrier frequencies 0 V (default) | vector of real numbers | V | mV | kV",
-   "group": ""
+   "default": "V"
   },
   {
    "name": "Source impedance(Ohm)",
-   "default": "50",
-   "values": "Input impedance of source 50 (default) | positive real number | complex number",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Available power",
-   "default": "W",
-   "values": "Available power of carrier frequencies 0 W (default) | vector of real numbers | W | mW | dBW | dBm",
-   "group": ""
+   "default": "W"
   },
   {
    "name": "Angle(degrees)",
-   "default": "0",
-   "values": "Phase angle of power waves 0 (default) | vector of real numbers",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Carrier frequencies",
-   "default": "0",
-   "values": "Carrier frequencies 0 (default) | vector of real positive numbers | Hz | kHz | MHz | GHz",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Add phase noise",
-   "default": "off",
-   "values": "Add phase noise off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "0",
-   "values": "Phase noise frequency offset 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "0",
-   "values": "Phase noise level 0 (default) | scalar | vector | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on",
-   "values": "Automatically estimate impulse response duration on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Impulse response duration",
-   "default": "s",
-   "values": "Impulse response duration 1e-10 s (default) | scalar",
-   "group": ""
+   "default": "s"
   },
   {
    "name": "Plot phase noise characteristics",
-   "default": "",
-   "values": "Phase noise magnitude response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

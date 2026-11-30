@@ -43,159 +43,107 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "nbMdl",
-   "values": "Initial incremental naive Bayes classification model nbMdl (default) | incrementalClassificationNaiveBayes model object",
-   "group": "Main"
+   "default": "nbMdl"
   },
   {
    "name": "Add output port for predicted class scores",
-   "default": "off",
-   "values": "Add output port for predicted class scores off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Add output port for expected classification cost",
-   "default": "off",
-   "values": "Add optional output port for expected classification cost off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Add output port for status of trained machine learning model",
-   "default": "off",
-   "values": "Add second output port for model status off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1",
-   "values": "Option to specify sample time –1 (default) | scalar",
-   "group": "Main"
+   "default": "–1"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevention of fixed-point tools from overriding data type off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Label data type",
-   "default": "",
-   "values": "Data type of label output Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
-   "group": "Data Types"
+   "default": ""
   },
   {
    "name": "Label data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of label output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Label data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of label output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type",
-   "default": "auto",
-   "values": "Data type of score output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Score data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of score output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Score data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of score output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Raw score data type",
-   "default": "auto",
-   "values": "Untransformed score data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Raw score data type Minimum",
-   "default": "[]",
-   "values": "Minimum untransformed score for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Raw score data type Maximum",
-   "default": "[]",
-   "values": "Maximum untransformed score for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Estimated cost data type",
-   "default": "auto",
-   "values": "Data type of cost output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Estimated cost data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of cost output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Estimated cost data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of cost output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Likelihood data type",
-   "default": "auto",
-   "values": "Data type of likelihood output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Likelihood data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of likelihood output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Likelihood data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of likelihood output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Posterior data type",
-   "default": "auto",
-   "values": "Data type of posterior probability output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Data Types"
+   "default": "auto"
   },
   {
    "name": "Posterior data type Minimum",
-   "default": "[]",
-   "values": "Minimum value of posterior probability output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Posterior data type Maximum",
-   "default": "[]",
-   "values": "Maximum value of posterior probability output for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   }
  ]
 }

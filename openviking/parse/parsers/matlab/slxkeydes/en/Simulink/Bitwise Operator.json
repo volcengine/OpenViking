@@ -30,33 +30,23 @@
  "params": [
   {
    "name": "Operator",
-   "default": "AND",
-   "values": "Bitwise logical operator AND (default) | OR | NOR | NAND | XOR | NOT",
-   "group": ""
+   "default": "AND"
   },
   {
    "name": "Use bit mask",
-   "default": "checked",
-   "values": "Select to use bit mask checked (default) | unchecked",
-   "group": ""
+   "default": "checked"
   },
   {
    "name": "Number of input ports",
-   "default": "1",
-   "values": "Number of input signals 1 (default) | integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Bit Mask",
-   "default": "bin2dec",
-   "values": "Bit mask to associate with a single input bin2dec (default)",
-   "group": ""
+   "default": "bin2dec"
   },
   {
    "name": "Treat mask as",
-   "default": "Integer",
-   "values": "Treat the mask as a real-world value or a stored integer Stored Integer (default) | Real World Value",
-   "group": ""
+   "default": "Integer"
   }
  ]
 }

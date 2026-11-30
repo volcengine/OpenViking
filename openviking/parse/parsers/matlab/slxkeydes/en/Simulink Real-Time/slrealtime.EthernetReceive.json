@@ -23,39 +23,27 @@
  "params": [
   {
    "name": "Interface Name",
-   "default": "",
-   "values": "Target computer Ethernet interface name wm0 | wm1 | character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data Width",
-   "default": "64",
-   "values": "Data port width in bytes 64 (default) | integer",
-   "group": ""
+   "default": "64"
   },
   {
    "name": "Enable Simulink messages",
-   "default": "off",
-   "values": "Data as messages off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Maximum messages in a time step",
-   "default": "1",
-   "values": "Limit packets per time step 1 (default) | integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Capture filter",
-   "default": "",
-   "values": "Filter on received packets character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample Time",
-   "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

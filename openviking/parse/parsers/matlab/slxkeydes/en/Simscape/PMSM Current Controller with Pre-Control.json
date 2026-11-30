@@ -43,93 +43,63 @@
  "params": [
   {
    "name": "D-axis current proportional gain",
-   "default": "1",
-   "values": "D-axis proportional gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100",
-   "values": "D-axis integral gain 100 (default) | positive number",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1",
-   "values": "D-axis anti-windup gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1",
-   "values": "Q-axis proportional gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100",
-   "values": "Q-axis integral gain 100 (default) | positive number",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1",
-   "values": "Q-axis anti-windup gain 1 (default) | positive number",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | -1 or positive number",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Axis prioritization",
-   "default": "q-axis",
-   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence",
-   "group": ""
+   "default": "q-axis"
   },
   {
    "name": "Enable zero cancellation",
-   "default": "off",
-   "values": "Feedforward zero-cancellation off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable pre-control voltage",
-   "default": "on",
-   "values": "Pre-control voltage on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "D-axis current vector, id (A)",
-   "default": "A",
-   "values": "D-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Q-axis current vector, iq (A)",
-   "default": "A",
-   "values": "Q-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "Ld matrix, Ld(id,iq) (H)",
-   "default": "H",
-   "values": "D-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix",
-   "group": ""
+   "default": "H"
   },
   {
    "name": "Lq matrix, Lq(id,iq) (H)",
-   "default": "H",
-   "values": "Q-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix",
-   "group": ""
+   "default": "H"
   },
   {
    "name": "Permanent magnet flux linkage matrix, PM(id,iq) (Wb)",
-   "default": "Wb",
-   "values": "Flux linkage lookup data 0.04 * ones(3, 3) Wb (default) | real matrix",
-   "group": ""
+   "default": "Wb"
   }
  ]
 }

@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Operation",
-   "default": "Reduce",
-   "values": "选择操作 Reduce (default) | Expand",
-   "group": ""
+   "default": "Reduce"
   },
   {
    "name": "Pyramid level",
-   "default": "1",
-   "values": "图像缩放因子 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Coefficient source",
-   "default": "1/4-a/2]",
-   "values": "低通滤波器系数来源 Default separable filter [1/4-a/2 1/4 a 1/4 1/4-a/2] (default) | Specify via dialog",
-   "group": ""
+   "default": "1/4-a/2]"
   },
   {
    "name": "Coefficients for separable filter",
-   "default": "0.0625]",
-   "values": "可分离滤波器系数 [0.0625 0.25 0.375 0.25 0.0625] (default) | vector",
-   "group": ""
+   "default": "0.0625]"
   },
   {
    "name": "Hidden coefficients",
-   "default": "1/4-0.375/2]",
-   "values": "隐藏的可分离滤波器系数 [1/4-0.375/2 1/4 0.375 1/4 1/4-0.375/2] (default) | vector",
-   "group": ""
+   "default": "1/4-0.375/2]"
   }
  ]
 }

@@ -18,33 +18,23 @@
  "params": [
   {
    "name": "Signal",
-   "default": "1:10",
-   "values": "要导入的信号 1:10 (default) | MATLAB workspace variable | MATLAB expression",
-   "group": ""
+   "default": "1:10"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "输出采样周期 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Form output after final data value by",
-   "default": "zero",
-   "values": "导入信号的最后一个信号值之后要输出的值 Setting to zero (default) | Holding final value | Cyclic repetition",
-   "group": ""
+   "default": "zero"
   },
   {
    "name": "Warn when frame size does not evenly divide input length",
-   "default": "off",
-   "values": "当输入长度不是帧大小的整数倍时发出警告 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -28,27 +28,19 @@
  "params": [
   {
    "name": "Base frequency (Hz)",
-   "default": "60",
-   "values": "Base frequency 60 (default)",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Harmonic numbers",
-   "default": "2]",
-   "values": "Harmonic numbers [1 2] (default) | scalar or vector",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Sequence",
-   "default": "Positive",
-   "values": "Sequence selection Positive (default) | Negative | Zero",
-   "group": ""
+   "default": "Positive"
   },
   {
    "name": "Sample Time (s)",
-   "default": "0",
-   "values": "Block sample time 0 (default)",
-   "group": ""
+   "default": "0"
   }
  ]
 }

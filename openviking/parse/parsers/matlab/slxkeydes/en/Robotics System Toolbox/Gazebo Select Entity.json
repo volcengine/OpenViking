@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Model Name",
-   "default": "’model1/joint1’",
-   "values": "Choose model name ’model1/joint1’ (default) | string scalar",
-   "group": ""
+   "default": "’model1/joint1’"
   },
   {
    "name": "Output vector size upper bound",
-   "default": "128",
-   "values": "Upper limit of output array 128 (default)",
-   "group": ""
+   "default": "128"
   }
  ]
 }

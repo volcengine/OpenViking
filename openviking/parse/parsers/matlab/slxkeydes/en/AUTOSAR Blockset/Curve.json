@@ -23,87 +23,59 @@
  "params": [
   {
    "name": "Targeted Routine Library",
-   "default": "",
-   "values": "Indicates the AUTOSAR routine library used for block code replacement IFX (fixed-point) | IFL (floating-point)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Targeted Routine",
-   "default": "",
-   "values": "AUTOSAR library routine used for code replacement Ifx_IntIpoCur | Ifl_IntIpoCur",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Data specification",
-   "default": "breakpoints",
-   "values": "Method of table and breakpoint specification Table and breakpoints (default) | Lookup table object",
-   "group": "Table Specification"
+   "default": "breakpoints"
   },
   {
    "name": "Name",
-   "default": "[]",
-   "values": "Name of the lookup table object [] (default) | Simulink.LookupTable object",
-   "group": "Table Specification"
+   "default": "[]"
   },
   {
    "name": "Table data",
-   "default": "4]",
-   "values": "Define the table of output values [1 2 4] (default) | character vector",
-   "group": "Table Specification"
+   "default": "4]"
   },
   {
    "name": "Breakpoints specification",
-   "default": "values",
-   "values": "Method of breakpoint specification Explicit values (default) | Even spacing",
-   "group": "Table Specification"
+   "default": "values"
   },
   {
    "name": "Breakpoints",
-   "default": "[10,22,31]",
-   "values": "Explicit breakpoint values, or first point and spacing of breakpoints [10,22,31] (default) | 1-by-n or n-by-1 vector of monotonically increasing values",
-   "group": "Table Specification"
+   "default": "[10,22,31]"
   },
   {
    "name": "First point",
-   "default": "1",
-   "values": "First point in evenly spaced breakpoint data 1 (default) | scalar",
-   "group": "Table Specification"
+   "default": "1"
   },
   {
    "name": "Spacing",
-   "default": "1",
-   "values": "Spacing between evenly spaced breakpoints 1 (default) | scalar",
-   "group": "Table Specification"
+   "default": "1"
   },
   {
    "name": "Edit table and breakpoints",
-   "default": "",
-   "values": "Launch Lookup Table Editor dialog box button",
-   "group": "Table Specification"
+   "default": ""
   },
   {
    "name": "Index search method",
-   "default": "search",
-   "values": "Method of calculating table indices Linear search (default) | Evenly spaced points | Binary search",
-   "group": "Algorithm"
+   "default": "search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "off",
-   "values": "Start using the index from the previous time step off (default) | on",
-   "group": "Algorithm"
+   "default": "off"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope",
-   "values": "Method of interpolation between breakpoint values Linear point-slope (default) | Flat",
-   "group": "Algorithm"
+   "default": "point-slope"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero",
-   "values": "Rounding mode for fixed-point operations Zero (default) | Round",
-   "group": "Algorithm"
+   "default": "Zero"
   }
  ]
 }

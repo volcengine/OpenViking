@@ -48,81 +48,55 @@
  "params": [
   {
    "name": "Rate change source",
-   "default": "Property",
-   "values": "速率变化的来源 Property (default) | Input port",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Rate change (fsin/fsout)",
-   "default": "147/160",
-   "values": "速率变化因子 147/160 (default) | positive real scalar",
-   "group": "Main"
+   "default": "147/160"
   },
   {
    "name": "Coefficients matrix",
-   "default": "0]",
-   "values": "FIR 滤波器系数 [-1/6 1/2 -1/3 0;1/2 -1 -1/2 1;-1/2 1/2 1 0;1/6 0 -1/6 0] (default) | matrix of real values",
-   "group": "Main"
+   "default": "0]"
   },
   {
    "name": "Filter structure",
-   "default": "systolic",
-   "values": "HDL 滤波器架构 Direct form systolic (default) | Direct form transposed",
-   "group": "Main"
+   "default": "systolic"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
-   "default": "1",
-   "values": "输入时序的串行化要求 1 (default) | positive integer",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "对输出进行类型转换的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "对输出进行类型转换的溢出处理 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Coefficients",
-   "default": "input",
-   "values": "滤波器系数的数据类型 Inherit: Same word length as input (default) |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "RateChange",
-   "default": "fixdt(0,16)",
-   "values": "速率变化因子的数据类型 fixdt(0,16) (default) |",
-   "group": "Data Types"
+   "default": "fixdt(0,16)"
   },
   {
    "name": "Multiplicand",
-   "default": "rule",
-   "values": "被乘数的数据类型 Inherit: Inherit via internal rule (default) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "滤波器输出的数据类型 Inherit: Same as first input (default) |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Enable reset input port",
-   "default": "off",
-   "values": "启用复位输入端口的选项 off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off",
-   "values": "将数据路径寄存器连接到生成的 HDL 全局复位信号的选项 off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   }
  ]
 }

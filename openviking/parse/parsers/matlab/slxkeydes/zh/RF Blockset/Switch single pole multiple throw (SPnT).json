@@ -18,39 +18,27 @@
  "params": [
   {
    "name": "Insertion loss (dB)",
-   "default": "1",
-   "values": "开关的插入损耗 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Isolation (dB)",
-   "default": "70",
-   "values": "开关的隔离值 70 (default) | scalar",
-   "group": ""
+   "default": "70"
   },
   {
    "name": "Loading type",
-   "default": "Absorptive",
-   "values": "开关类型 Absorptive (default) | Reflective",
-   "group": ""
+   "default": "Absorptive"
   },
   {
    "name": "Number of outputs",
-   "default": "2",
-   "values": "开关的输出数目 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Port terminations (Ohm)",
-   "default": "50",
-   "values": "端口端接 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Ground and hide reference terminals",
-   "default": "on",
-   "values": "RF 电路端子接地 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

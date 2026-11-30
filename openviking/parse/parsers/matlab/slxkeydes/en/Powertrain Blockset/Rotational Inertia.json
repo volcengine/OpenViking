@@ -49,39 +49,27 @@
  "params": [
   {
    "name": "Port Configuration",
-   "default": "Simulink",
-   "values": "Specify configuration Simulink (default) | Two-way connection",
-   "group": ""
+   "default": "Simulink"
   },
   {
    "name": "Output Info bus",
-   "default": "off",
-   "values": "Selection off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "External inertia input",
-   "default": "off",
-   "values": "Input rotational inertia off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Rotational inertia, J",
-   "default": ".01",
-   "values": "Inertia .01 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".01"
   },
   {
    "name": "Torsional damping, b",
-   "default": ".001",
-   "values": "Damping .001 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": ".001"
   },
   {
    "name": "Initial velocity, omega_o",
-   "default": "0",
-   "values": "Angular 0 (default) | scalar greater than or equal to 0",
-   "group": ""
+   "default": "0"
   }
  ]
 }

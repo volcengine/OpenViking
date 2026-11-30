@@ -78,39 +78,27 @@
  "params": [
   {
    "name": "UAV type",
-   "default": "fixed-wing",
-   "values": "Type of UAV fixed-wing (default) | multirotor",
-   "group": ""
+   "default": "fixed-wing"
   },
   {
    "name": "Minimum orbit radius (m)",
-   "default": "1",
-   "values": "Minimum orbit radius 1 (default) | positive numeric scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Minimum lookahead distance (m)",
-   "default": "0.1",
-   "values": "Minimum lookahead distance 0.1 (default) | positive numeric scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "External reset",
-   "default": "none",
-   "values": "Reset trigger source none (default) | rising",
-   "group": ""
+   "default": "none"
   },
   {
    "name": "Show CrossTrackError output port",
-   "default": "off",
-   "values": "Output cross track error off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Show NumTurns output port",
-   "default": "off",
-   "values": "Output UAV waypoint status off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

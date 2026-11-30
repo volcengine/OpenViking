@@ -43,105 +43,71 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "8",
-   "values": "Number of physical output bits for all ADC cores 8 (default) | scalar | vector",
-   "group": "Configuration"
+   "default": "8"
   },
   {
    "name": "Input range",
-   "default": "1]",
-   "values": "ADC dynamic range [-1 1] (default) | 2-element row vector | [ NADCs x 2] matrix",
-   "group": "Configuration"
+   "default": "1]"
   },
   {
    "name": "Linearly interpolate analog input to find sampled value",
-   "default": "off",
-   "values": "Sub-sample interpolation with sinusoidal conversion start signal off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Number of ADCs (N)",
-   "default": "4",
-   "values": "Number of ADC cores to interleave 4 (default) | positive real integer",
-   "group": "Configuration"
+   "default": "4"
   },
   {
    "name": "Match output to input scale",
-   "default": "off",
-   "values": "Inherit output polarity and data type from input off (default) | on",
-   "group": "Configuration"
+   "default": "off"
   },
   {
    "name": "Output polarity",
-   "default": "Auto",
-   "values": "Defines ADC output polarity Auto (default) | Bipolar | Unipolar",
-   "group": "Configuration"
+   "default": "Auto"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Defines ADC output data type double (default) | single | (u)int8 | (u)int16 | (u)int32 | fixdt(OutputPolarity,NBits)",
-   "group": "Configuration"
+   "default": "double"
   },
   {
    "name": "Convert the output to scalar",
-   "default": "on",
-   "values": "Convert output to scalar on (default) | off",
-   "group": "Configuration"
+   "default": "on"
   },
   {
    "name": "Sample time",
-   "default": "6.25e-12",
-   "values": "Fixed-step sample rate 6.25e-12 (default) | positive real scalar",
-   "group": "Configuration"
+   "default": "6.25e-12"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "Define how to simulate ADC Code generation (default) | Interpreted execution",
-   "group": "Configuration"
+   "default": "generation"
   },
   {
    "name": "Enable linearity impairments",
-   "default": "off",
-   "values": "Enable linearity impairments in ADC simulation off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Offset error",
-   "default": "LSB",
-   "values": "Shifts quantization steps by specific value 0 LSB (default) | real scalar",
-   "group": "Impairments"
+   "default": "LSB"
   },
   {
    "name": "Gain error",
-   "default": "LSB",
-   "values": "Error on slope of ADC transfer curve 0 LSB (default) | real scalar",
-   "group": "Impairments"
+   "default": "LSB"
   },
   {
    "name": "Enable timing impairments",
-   "default": "off",
-   "values": "Enable timing impairments in ADC simulation off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Conversion delay (seconds)",
-   "default": "0",
-   "values": "Latency of ADC 0 (default) | nonnegative real scalar",
-   "group": "Impairments"
+   "default": "0"
   },
   {
    "name": "Enable offset calibration port",
-   "default": "off",
-   "values": "Enable offset calibration port off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   },
   {
    "name": "Enable gain calibration port",
-   "default": "off",
-   "values": "Enable gain calibration port off (default) | on",
-   "group": "Impairments"
+   "default": "off"
   }
  ]
 }

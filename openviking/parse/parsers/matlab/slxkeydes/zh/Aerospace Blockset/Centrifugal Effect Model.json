@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Planet model",
-   "default": "Earth",
-   "values": "行星模型 Earth (default) | Venus | Mercury | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Custom",
-   "group": ""
+   "default": "Earth"
   },
   {
    "name": "Planetary rotational rate (rad/sec)",
-   "default": "7.2921150e-05",
-   "values": "行星旋转速率 7.2921150e-05 (default) | scalar",
-   "group": ""
+   "default": "7.2921150e-05"
   },
   {
    "name": "Input planetary rotation rate",
-   "default": "off",
-   "values": "行星旋转速率端口 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

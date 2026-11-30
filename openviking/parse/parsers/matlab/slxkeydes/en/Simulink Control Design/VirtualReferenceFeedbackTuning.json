@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.1",
-   "values": "Sample time 0.1 (default) | positive scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Reference Model",
-   "default": "1])",
-   "values": "Reference model tf(1,[3 1]) (default) | tf model object | ss model object | zpk model object",
-   "group": ""
+   "default": "1])"
   },
   {
    "name": "Weighting Function",
-   "default": "1",
-   "values": "Weighting function 1 (default) | tf model object | ss model object | zpk model object",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Controller Structure",
-   "default": "PID",
-   "values": "Controller structure PID (default) | FIR Filter | Generic Form",
-   "group": ""
+   "default": "PID"
   },
   {
    "name": "Type",
-   "default": "PI",
-   "values": "PID controller type PI (default) | P | I | PD | PID",
-   "group": ""
+   "default": "PI"
   },
   {
    "name": "Integrator Method",
-   "default": "Euler",
-   "values": "Discrete integration method Forward Euler (default) | Backward Euler | Trapezoidal",
-   "group": ""
+   "default": "Euler"
   },
   {
    "name": "FIR Filter Order",
-   "default": "2",
-   "values": "FIR filter order 2 (default) | positive integer between 2 and 10",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "SISO Linear Systems Ci(z)",
-   "default": "-1],0.1)}",
-   "values": "Array of SISO linear systems {tf([1],[1],0.1);0.1*tf([1],[1 -1],0.1)} (default) | cell array | LTI model array",
-   "group": ""
+   "default": "-1],0.1)}"
   },
   {
    "name": "Show θ values while tuning",
-   "default": "on",
-   "values": "Output tuned parameter values on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

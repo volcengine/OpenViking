@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Case sensitive",
-   "default": "on",
-   "values": "Case sensitivity for string comparison on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Compare Option",
-   "default": "string",
-   "values": "Amount of characters to compare Entire string (default) | First N characters",
-   "group": ""
+   "default": "string"
   },
   {
    "name": "Number of characters",
-   "default": "1",
-   "values": "Number of characters to compare 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

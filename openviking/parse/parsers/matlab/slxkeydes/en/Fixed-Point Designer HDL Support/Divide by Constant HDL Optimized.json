@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "Denominator for rational division",
-   "default": "10",
-   "values": "Divisor 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor",
-   "values": "Rounding method to use Floor (default) | Ceiling | Nearest | Zero | Convergent",
-   "group": ""
+   "default": "Floor"
   }
  ]
 }

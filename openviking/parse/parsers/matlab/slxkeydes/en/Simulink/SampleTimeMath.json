@@ -24,87 +24,59 @@
  "params": [
   {
    "name": "Operation",
-   "default": "+",
-   "values": "Math operation + (default) | - | * | / | Ts Only | 1/Ts Only",
-   "group": "Main"
+   "default": "+"
   },
   {
    "name": "Weight value",
-   "default": "1.0",
-   "values": "Weight for sample time 1.0 (default) | real-valued scalar",
-   "group": "Main"
+   "default": "1.0"
   },
   {
    "name": "Implement using",
-   "default": "Calculations",
-   "values": "Method for adjusting sample time Online Calculations (default) | Offline Scaling Adjustment",
-   "group": "Main"
+   "default": "Calculations"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Data type of output signal Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) | fixdt(1,16,2 0,0) |",
-   "group": "Signal Attributes"
+   "default": "rule"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Signal Attributes"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "Mode",
-   "default": "Inherit",
-   "values": "Data type mode Inherit (default) | Built in | Fixed point | Expression",
-   "group": "Signal Attributes"
+   "default": "Inherit"
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "Signedness of fixed-point data Signed (default) | Unsigned",
-   "group": "Signal Attributes"
+   "default": "Signed"
   },
   {
    "name": "Scaling",
-   "default": "precision",
-   "values": "Method for scaling fixed-point data Best precision (default) | Binary point",
-   "group": "Signal Attributes"
+   "default": "precision"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bit size of word that holds quantized integer 16 (default) | integer from 2 to 128",
-   "group": "Signal Attributes"
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "Fraction length for fixed-point data type 0 (default) | integer scalar",
-   "group": "Signal Attributes"
+   "default": "0"
   },
   {
    "name": "Slope",
-   "default": "2^0",
-   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar",
-   "group": "Signal Attributes"
+   "default": "2^0"
   },
   {
    "name": "Bias",
-   "default": "0",
-   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar",
-   "group": "Signal Attributes"
+   "default": "0"
   },
   {
    "name": "Data type override",
-   "default": "Inherit",
-   "values": "Data type override mode Inherit (default) | Off",
-   "group": "Signal Attributes"
+   "default": "Inherit"
   }
  ]
 }

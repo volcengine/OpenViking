@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Lookup Method",
-   "default": "Values",
-   "values": "Specify the lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
-   "group": "Main Tab"
+   "default": "Values"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | ’Inherit: Inherit via back propagation’ | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
-   "group": "Signal Attributes Tab"
+   "default": "double"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
-   "group": "Signal Attributes Tab"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Signal Attributes Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Signal Attributes Tab"
+   "default": "off"
   }
  ]
 }

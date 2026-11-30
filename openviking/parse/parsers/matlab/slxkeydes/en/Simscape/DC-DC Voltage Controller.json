@@ -48,147 +48,99 @@
  "params": [
   {
    "name": "System frequency (Hz)",
-   "default": "60",
-   "values": "System frequency 60 (default) | positive scalar",
-   "group": "General"
+   "default": "60"
   },
   {
    "name": "AC filter inductance (H)",
-   "default": "1e-4",
-   "values": "AC filter inductance 1e-4 (default) | positive scalar",
-   "group": "General"
+   "default": "1e-4"
   },
   {
    "name": "AC side base impedance (Ohm)",
-   "default": "1.722",
-   "values": "AC-side base impedance 1.722 (default) | positive scalar",
-   "group": "General"
+   "default": "1.722"
   },
   {
    "name": "PLL proportional gain",
-   "default": "0.05",
-   "values": "Proportional gain 0.05 (default) | positive scalar",
-   "group": "General"
+   "default": "0.05"
   },
   {
    "name": "PLL integral gain",
-   "default": "1",
-   "values": "Integral gain 1 (default) | positive scalar",
-   "group": "General"
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | nonnegative scalar or -1",
-   "group": "General"
+   "default": "-1"
   },
   {
    "name": "Proportional gain",
-   "default": "0.4",
-   "values": "Proportional gain 0.4 (default) | positive scalar",
-   "group": "Voltage Controller"
+   "default": "0.4"
   },
   {
    "name": "Integral gain",
-   "default": "3",
-   "values": "Integral gain 3 (default) | positive scalar",
-   "group": "Voltage Controller"
+   "default": "3"
   },
   {
    "name": "Derivative gain",
-   "default": "0",
-   "values": "Derivative gain 0 (default) | nonnegative scalar",
-   "group": "Voltage Controller"
+   "default": "0"
   },
   {
    "name": "Derivative controller filter coefficient (N)",
-   "default": "3",
-   "values": "Derivative controller filter coefficient 3 (default) | nonnegative scalar",
-   "group": "Voltage Controller"
+   "default": "3"
   },
   {
    "name": "DC bus base voltage (V)",
-   "default": "700",
-   "values": "DC bus base voltage 700 (default) | positive scalar",
-   "group": "Voltage Controller"
+   "default": "700"
   },
   {
    "name": "Controller output upper limit (pu)",
-   "default": "1.5",
-   "values": "Controller output upper limit 1.5 (default) | nonnegative scalar",
-   "group": "Voltage Controller"
+   "default": "1.5"
   },
   {
    "name": "Controller output lower limit (pu)",
-   "default": "-1.5",
-   "values": "Controller output lower limit -1.5 (default) | nonpositive scalar",
-   "group": "Voltage Controller"
+   "default": "-1.5"
   },
   {
    "name": "Id proportional gain",
-   "default": "10",
-   "values": "Id proportional gain 10 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "10"
   },
   {
    "name": "Id integral gain",
-   "default": "350",
-   "values": "Id integral gain 350 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "350"
   },
   {
    "name": "Id derivative gain",
-   "default": "0",
-   "values": "Id derivative gain 0 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "0"
   },
   {
    "name": "Id controller output upper limit (pu)",
-   "default": "1.2",
-   "values": "Id controller output upper limit 1.2 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "1.2"
   },
   {
    "name": "Id controller output lower limit (pu)",
-   "default": "-1.2",
-   "values": "Id controller output lower limit -1.2 (default) | nonpositive scalar",
-   "group": "Current Controller"
+   "default": "-1.2"
   },
   {
    "name": "Iq proportional gain",
-   "default": "10",
-   "values": "Iq proportional gain 10 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "10"
   },
   {
    "name": "Iq integral gain",
-   "default": "350",
-   "values": "Iq integral gain 350 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "350"
   },
   {
    "name": "Iq derivative gain",
-   "default": "0",
-   "values": "Iq derivative gain 0 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "0"
   },
   {
    "name": "Derivative current controller filter coefficient (N)",
-   "default": "100",
-   "values": "Derivative current controller filter coefficient 100 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "100"
   },
   {
    "name": "Iq controller output upper limit (pu)",
-   "default": "1.2",
-   "values": "Iq controller output upper limit 1.2 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "1.2"
   },
   {
    "name": "Iq controller output lower limit (pu)",
-   "default": "-1.2",
-   "values": "Iq controller output lower limit -1.2 (default) | nonpositive scalar",
-   "group": "Current Controller"
+   "default": "-1.2"
   }
  ]
 }

@@ -48,75 +48,51 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Property",
-   "values": "Source of filter coefficients Property (default) | Input port (Parallel interface)",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Coefficients",
-   "default": "fir1(35,0.4)",
-   "values": "FIR filter coefficients fir1(35,0.4) (default) | real- or complex-valued vector",
-   "group": "Main"
+   "default": "fir1(35,0.4)"
   },
   {
    "name": "Coefficients prototype",
-   "default": "[]",
-   "values": "Prototype filter coefficients [] (default) | real or complex vector",
-   "group": "Main"
+   "default": "[]"
   },
   {
    "name": "Filter structure",
-   "default": "systolic",
-   "values": "HDL filter architecture Direct form systolic (default) | Direct form transposed",
-   "group": "Main"
+   "default": "systolic"
   },
   {
    "name": "Interpolation factor",
-   "default": "2",
-   "values": "Interpolation factor 2 (default) | integer greater than two",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
-   "default": "1",
-   "values": "Serialization requirement for input timing 1 (default) | positive integer",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Optimize symmetric coefficients",
-   "default": "on",
-   "values": "Share multipliers for symmetric coefficients on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for type-casting the output Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Overflow handling for type-casting the output off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Output",
-   "default": "rule",
-   "values": "Data type of filter output Inherit: Inherit via internal rule (default) | Inherit: Same word length as input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Enable reset input port",
-   "default": "off",
-   "values": "Option to enable reset input port off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off",
-   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   }
  ]
 }

@@ -28,81 +28,55 @@
  "params": [
   {
    "name": "Port",
-   "default": "COM1",
-   "values": "Serial port where mouse is connected COM1 (default) | COM2 | COM3 | COM4 | USB1 | USB2 | USB3 | USB4",
-   "group": ""
+   "default": "COM1"
   },
   {
    "name": "Output type",
-   "default": "Speed",
-   "values": "Type of output Speed (default) | Position | Viewpoint coordinates",
-   "group": ""
+   "default": "Speed"
   },
   {
    "name": "Dominant mode",
-   "default": "off",
-   "values": "Option to accept only prevailing movement and rotation off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Disable position movement",
-   "default": "off",
-   "values": "Option to fix rotations at initial values off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Disable rotation movement",
-   "default": "off",
-   "values": "Option to fix positions at initial values off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Normalize output angle",
-   "default": "off",
-   "values": "Option to determine whether rotation angles should wrap in full circle off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Limit position",
-   "default": "off",
-   "values": "Option to limit position of mouse off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Position sensitivity",
-   "default": "0.0001",
-   "values": "Mouse sensitivity for translations 0.0001 (default)",
-   "group": ""
+   "default": "0.0001"
   },
   {
    "name": "Rotation sensitivity",
-   "default": "0.00001",
-   "values": "Mouse sensitivity for rotations 0.00001 (default)",
-   "group": ""
+   "default": "0.00001"
   },
   {
    "name": "Initial position",
-   "default": "0]",
-   "values": "Initial condition for translations [0 0 0] (default)",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Initial rotation",
-   "default": "0]",
-   "values": "Initial condition for rotations [0 0 0] (default)",
-   "group": ""
+   "default": "0]"
   },
   {
    "name": "Lower position limit",
-   "default": "-100]",
-   "values": "Lower limit of mouse [-100 -100 -100] (default)",
-   "group": ""
+   "default": "-100]"
   },
   {
    "name": "Upper position limit",
-   "default": "100]",
-   "values": "Upper limit of mouse [100 100 100] (default)",
-   "group": ""
+   "default": "100]"
   }
  ]
 }

@@ -124,363 +124,243 @@
  "params": [
   {
    "name": "Suspension type",
-   "default": "Simple",
-   "values": "悬架类型 Simple (default) | User-defined",
-   "group": "Options"
+   "default": "Simple"
   },
   {
    "name": "External forces",
-   "default": "off",
-   "values": "FExt 输入端口 off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "External moments",
-   "default": "off",
-   "values": "MExt 输入端口 off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "External front wheel moment",
-   "default": "off",
-   "values": "MWhlF 输入端口 off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "External rear wheel moment",
-   "default": "off",
-   "values": "MWhlR 输入端口 off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Grade angle",
-   "default": "on",
-   "values": "Grade 输入端口 on (default) | off",
-   "group": "Options"
+   "default": "on"
   },
   {
    "name": "Wind velocity",
-   "default": "on",
-   "values": "WindXYZ 输入端口 on (default) | off",
-   "group": "Options"
+   "default": "on"
   },
   {
    "name": "Ambient temperature",
-   "default": "off",
-   "values": "Temp 输入端口 off (default) | on",
-   "group": "Options"
+   "default": "off"
   },
   {
    "name": "Center of mass location, FrmCmPxz",
-   "default": "-0.02]",
-   "values": "车架位置 [0.255, -0.02] (default) | vector",
-   "group": "Layout"
+   "default": "-0.02]"
   },
   {
    "name": "Mass, FrmMass",
-   "default": "223",
-   "values": "车架质量 223 (default) | scalar",
-   "group": "Layout"
+   "default": "223"
   },
   {
    "name": "Mass moment of inertia, FrmIyy",
-   "default": "26.2",
-   "values": "车架惯量 26.2 (default) | scalar",
-   "group": "Layout"
+   "default": "26.2"
   },
   {
    "name": "Length, FrmLen",
-   "default": "0.730",
-   "values": "车架长度 0.730 (default) | scalar",
-   "group": "Layout"
+   "default": "0.730"
   },
   {
    "name": "Center of mass location, RdrCmPxz",
-   "default": "-0.61]",
-   "values": "骑手位置 [0.275, -0.61] (default) | vector",
-   "group": "Layout"
+   "default": "-0.61]"
   },
   {
    "name": "Mass, RdrMass",
-   "default": "78",
-   "values": "骑手质量 78 (default) | scalar",
-   "group": "Layout"
+   "default": "78"
   },
   {
    "name": "Mass moment of inertia, RdrIyy",
-   "default": "26.2",
-   "values": "骑手惯量 26.2 (default) | scalar",
-   "group": "Layout"
+   "default": "26.2"
   },
   {
    "name": "Position, FrkUpCmPxz",
-   "default": "-0.098]",
-   "values": "上叉位置 [0.023, -0.098] (default) | vector",
-   "group": "Layout"
+   "default": "-0.098]"
   },
   {
    "name": "Mass, FrkUpMass",
-   "default": "8.8",
-   "values": "上叉质量 8.8 (default) | scalar",
-   "group": "Layout"
+   "default": "8.8"
   },
   {
    "name": "Mass moment of inertia, FrkUpIyy",
-   "default": "0.14",
-   "values": "上叉惯量 0.14 (default) | scalar",
-   "group": "Layout"
+   "default": "0.14"
   },
   {
    "name": "Offset, FrkOfs",
-   "default": "0.034",
-   "values": "上叉偏移 0.034 (default) | scalar",
-   "group": "Layout"
+   "default": "0.034"
   },
   {
    "name": "Position, FrkLwCmPxz",
-   "default": "-0.189]",
-   "values": "下叉位置 [-0.029, -0.189] (default) | vector",
-   "group": "Layout"
+   "default": "-0.189]"
   },
   {
    "name": "Mass, FrkLwMass",
-   "default": "7.0",
-   "values": "下叉质量 7.0 (default) | scalar",
-   "group": "Layout"
+   "default": "7.0"
   },
   {
    "name": "Mass moment of inertia, FrkLwIyy",
-   "default": "0.18",
-   "values": "下叉惯量 0.18 (default) | scalar",
-   "group": "Layout"
+   "default": "0.18"
   },
   {
    "name": "Position, ArmRrCmPxz",
-   "default": "-0.052]",
-   "values": "后臂位置 [0.275, -0.052] (default) | vector",
-   "group": "Layout"
+   "default": "-0.052]"
   },
   {
    "name": "Mass, ArmRrMass",
-   "default": "10",
-   "values": "后臂质量 10 (default) | scalar",
-   "group": "Layout"
+   "default": "10"
   },
   {
    "name": "Mass moment of inertia, ArmRrIyy",
-   "default": "0.8",
-   "values": "后臂惯量 0.8 (default) | scalar",
-   "group": "Layout"
+   "default": "0.8"
   },
   {
    "name": "Length, ArmRrLen",
-   "default": "0.535",
-   "values": "后臂长度 0.535 (default) | scalar",
-   "group": "Layout"
+   "default": "0.535"
   },
   {
    "name": "Mass, WhlFrMass",
-   "default": "12",
-   "values": "前轮质量 12 (default) | scalar",
-   "group": "Layout"
+   "default": "12"
   },
   {
    "name": "Radius, WhlFrR",
-   "default": "0.3",
-   "values": "前轮半径 0.3 (default) | scalar",
-   "group": "Layout"
+   "default": "0.3"
   },
   {
    "name": "Mass, WhlRrMass",
-   "default": "16.2",
-   "values": "后轮质量 16.2 (default) | scalar",
-   "group": "Layout"
+   "default": "16.2"
   },
   {
    "name": "Radius, WhlRrR",
-   "default": "0.33",
-   "values": "后轮半径 0.33 (default) | scalar",
-   "group": "Layout"
+   "default": "0.33"
   },
   {
    "name": "Stiffness, SuspFrK",
-   "default": "25e3",
-   "values": "前悬架刚度 25e3 (default) | scalar",
-   "group": "Layout"
+   "default": "25e3"
   },
   {
    "name": "Damping, SuspFrC",
-   "default": "1250",
-   "values": "前悬架阻尼 1250 (default) | scalar",
-   "group": "Layout"
+   "default": "1250"
   },
   {
    "name": "Equilibrium length, FrkLwL0",
-   "default": "0.473",
-   "values": "前悬架平衡长度 0.473 (default) | scalar",
-   "group": "Layout"
+   "default": "0.473"
   },
   {
    "name": "Stiffness, SuspRrK",
-   "default": "1500",
-   "values": "后臂悬架刚度 1500 (default) | scalar",
-   "group": "Layout"
+   "default": "1500"
   },
   {
    "name": "Damping, SuspRrC",
-   "default": "150",
-   "values": "后臂悬架阻尼 150 (default) | scalar",
-   "group": "Layout"
+   "default": "150"
   },
   {
    "name": "Equilibrium angle, ShkRrAng0",
-   "default": "0",
-   "values": "后悬架平衡角度 0 (default) | scalar",
-   "group": "Layout"
+   "default": "0"
   },
   {
    "name": "Longitudinal drag area, Af",
-   "default": "2",
-   "values": "面积 2 (default) | scalar",
-   "group": "Aerodynamic"
+   "default": "2"
   },
   {
    "name": "Longitudinal drag coefficient, Cd",
-   "default": ".2",
-   "values": "阻力 .2 (default) | scalar",
-   "group": "Aerodynamic"
+   "default": ".2"
   },
   {
    "name": "Longitudinal lift coefficient, Cl",
-   "default": ".1",
-   "values": "升力 .1 (default) | scalar",
-   "group": "Aerodynamic"
+   "default": ".1"
   },
   {
    "name": "Longitudinal drag pitch moment, Cpm",
-   "default": ".1",
-   "values": "俯仰阻力 .1 (default) | scalar",
-   "group": "Aerodynamic"
+   "default": ".1"
   },
   {
    "name": "Pitch moment length, Lcpm",
-   "default": "2",
-   "values": "俯仰阻力 2 (default) | scalar",
-   "group": "Aerodynamic"
+   "default": "2"
   },
   {
    "name": "Gravitational acceleration, g",
-   "default": "9.80665",
-   "values": "重力 9.80665 (default) | scalar",
-   "group": "Environment"
+   "default": "9.80665"
   },
   {
    "name": "Absolute air pressure, Pabs",
-   "default": "101325",
-   "values": "压力 101325 (default) | scalar",
-   "group": "Environment"
+   "default": "101325"
   },
   {
    "name": "Air temperature, Tair",
-   "default": "273",
-   "values": "环境空气温度 273 (default) | scalar",
-   "group": "Environment"
+   "default": "273"
   },
   {
    "name": "Rear contact patch longitudinal coordinate, CpRrX0",
-   "default": "0",
-   "values": "纵向坐标 0 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0"
   },
   {
    "name": "Rear contact patch vertical coordinate, CpRrZ0",
-   "default": "0",
-   "values": "垂直坐标 0 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0"
   },
   {
    "name": "Pitch angle of rear arm, ArmRrAng0",
-   "default": "0.0590379",
-   "values": "后臂角度 0.0590379 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0.0590379"
   },
   {
    "name": "Pitch angle of main frame, FrmAng0",
-   "default": "0.377024",
-   "values": "角度长度 0.377024 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0.377024"
   },
   {
    "name": "Fork length, FrkFrL0",
-   "default": "0.4262193",
-   "values": "前叉长度 0.4262193 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0.4262193"
   },
   {
    "name": "Longitudinal velocity of rear contact patch",
-   "default": "0",
-   "values": "纵向速度 0 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0"
   },
   {
    "name": "Vertical velocity of rear contact patch, CpRrVz0",
-   "default": "0",
-   "values": "垂直速度 0 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0"
   },
   {
    "name": "Pitch rate of rear arm, ArmRrAngV0",
-   "default": "0",
-   "values": "俯仰角速率 0 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0"
   },
   {
    "name": "Pitch rate of main frame, FrmAngV0",
-   "default": "0",
-   "values": "俯仰角速率 0 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0"
   },
   {
    "name": "Lower fork deformation velocity, FrkLwV0",
-   "default": "0",
-   "values": "变形速度 0 (default) | scalar",
-   "group": "Initial conditions"
+   "default": "0"
   },
   {
    "name": "Longitudinal offset, longOff",
-   "default": "0",
-   "values": "纵向偏移 0 (default) | scalar",
-   "group": "Coordinate Offsets"
+   "default": "0"
   },
   {
    "name": "Lateral offset, latOff",
-   "default": "0",
-   "values": "侧向偏移 0 (default) | scalar",
-   "group": "Coordinate Offsets"
+   "default": "0"
   },
   {
    "name": "Vertical offset, vertOff",
-   "default": "0",
-   "values": "垂直偏移 0 (default) | scalar",
-   "group": "Coordinate Offsets"
+   "default": "0"
   },
   {
    "name": "Roll offset, pitchOff",
-   "default": "0",
-   "values": "侧倾偏移 0 (default) | scalar",
-   "group": "Coordinate Offsets"
+   "default": "0"
   },
   {
    "name": "Pitch offset, pitchOff",
-   "default": "0",
-   "values": "俯仰偏移 0 (default) | scalar",
-   "group": "Coordinate Offsets"
+   "default": "0"
   },
   {
    "name": "Yaw offset, pitchOff",
-   "default": "0",
-   "values": "横摆偏移 0 (default) | scalar",
-   "group": "Coordinate Offsets"
+   "default": "0"
   }
  ]
 }

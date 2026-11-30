@@ -38,33 +38,23 @@
  "params": [
   {
    "name": "Stator resistance (Ohm)",
-   "default": "0.25",
-   "values": "电阻 0.25 (default) | positive scalar",
-   "group": ""
+   "default": "0.25"
   },
   {
    "name": "Number of pole pairs",
-   "default": "1",
-   "values": "极数 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Flux hysteresis bandwidth (Wb)",
-   "default": "0.02",
-   "values": "磁链 0.02 (default) | positive scalar",
-   "group": ""
+   "default": "0.02"
   },
   {
    "name": "Torque hysteresis bandwidth (N*m)",
-   "default": "10",
-   "values": "转矩 10 (default) | positive scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

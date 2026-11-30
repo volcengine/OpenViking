@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Frequency",
-   "default": "1e6",
-   "values": "Input clock frequency 1e6 (default) | real positive scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Recommended min. simulation stop time",
-   "default": "9.901e-05",
-   "values": "Minimum time the simulation must run for meaningful result 9.901e-05 (default) | scalar",
-   "group": ""
+   "default": "9.901e-05"
   },
   {
    "name": "Min",
-   "default": "0",
-   "values": "Minimum value of clock signal 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Max",
-   "default": "1",
-   "values": "Maximum value of clock signal 1 (default) | real scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0",
-   "values": "Delay before measurement analysis 0 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

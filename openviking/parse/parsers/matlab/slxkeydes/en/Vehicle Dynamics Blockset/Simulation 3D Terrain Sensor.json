@@ -18,51 +18,35 @@
  "params": [
   {
    "name": "Sensor identifier, sensorId",
-   "default": "0",
-   "values": "Unique sensor identifier 0 (default) | positive integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Parent name, VehTag",
-   "default": "SimulinkVehicle1",
-   "values": "Name of parent to which sensor is mounted SimulinkVehicle1 (default) | vehicle name",
-   "group": ""
+   "default": "SimulinkVehicle1"
   },
   {
    "name": "Ray origins, RayOrigins",
-   "default": "1]",
-   "values": "Ray origin [0 0 1] (default) | real-valued N -by-3 array",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "Ray directions, RayDirections",
-   "default": "-1]",
-   "values": "Normalized ray direction [0 0 -1] (default) | real-valued N -by-3 array",
-   "group": ""
+   "default": "-1]"
   },
   {
    "name": "Ray lengths, RayLengths",
-   "default": "20",
-   "values": "Length 20 (default) | real-valued N -by-1 vector",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Number of wheels on parent vehicle",
-   "default": "4",
-   "values": "Number of wheels 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Visualize trace line",
-   "default": "off",
-   "values": "Visualize ray traces off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

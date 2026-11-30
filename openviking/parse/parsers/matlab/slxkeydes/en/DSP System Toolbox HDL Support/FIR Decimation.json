@@ -29,129 +29,87 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Auto",
-   "values": "FIR filter coefficient source Auto (default) | Dialog parameters | Input port | Filter object",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "FIR filter coefficients",
-   "default": "designMultirateFIR(1,2)",
-   "values": "Lowpass FIR filter coefficients designMultirateFIR(1,2) (default) | vector",
-   "group": ""
+   "default": "designMultirateFIR(1,2)"
   },
   {
    "name": "Decimation factor",
-   "default": "2",
-   "values": "Decimation factor 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Filter structure",
-   "default": "form",
-   "values": "FIR filter structure Direct form (default) | Direct form transposed",
-   "group": ""
+   "default": "form"
   },
   {
    "name": "Filter object",
-   "default": "",
-   "values": "Filter object dsp.FIRDecimator",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": ""
+   "default": "based)"
   },
   {
    "name": "Rate options",
-   "default": "processing",
-   "values": "Method by which block decimates input Enforce single-rate processing (default) | Allow multirate processing",
-   "group": ""
+   "default": "processing"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output buffer initial conditions",
-   "default": "0",
-   "values": "Initial conditions 0 (default) | scalar | matrix",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "View filter response button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Saturate on integer overflow off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Coefficients Data Type",
-   "default": "input",
-   "values": "Coefficients data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Coefficients Minimum",
-   "default": "[]",
-   "values": "Minimum value of filter coefficients [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Coefficients Maximum",
-   "default": "[]",
-   "values": "Maximum value of filter coefficients [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Product output Data Type",
-   "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Accumulator Data Type",
-   "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Output Data Type",
-   "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
-   "group": ""
+   "default": "accumulator"
   },
   {
    "name": "Output Minimum",
-   "default": "[]",
-   "values": "Minimum value of block output [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Output Maximum",
-   "default": "[]",
-   "values": "Maximum value of block output [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -68,345 +68,231 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1",
-   "values": "初始输出电压 1 (default) | real scalar",
-   "group": "General"
+   "default": "1"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
-   "default": "1",
-   "values": "初始机端电压 1 (default) | real scalar",
-   "group": "General"
+   "default": "1"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
-   "default": "1",
-   "values": "初始机端电流 1 (default) | real scalar",
-   "group": "General"
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
-   "group": "General"
+   "default": "-1"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0",
-   "values": "补偿电阻 0 (default) | positive scalar",
-   "group": "Pre-Control"
+   "default": "0"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0",
-   "values": "补偿电抗 0 (default) | positive scalar",
-   "group": "Pre-Control"
+   "default": "0"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0.01",
-   "values": "调节器时间常数 0.01 (default) | positive scalar",
-   "group": "Pre-Control"
+   "default": "0.01"
   },
   {
    "name": "Regulator gain, K_R (pu)",
-   "default": "600",
-   "values": "调节器增益 600 (default) | positive scalar",
-   "group": "Control"
+   "default": "600"
   },
   {
    "name": "Voltage regulator denominator (lag) time constant 1, T_B1 (s)",
-   "default": "22.5",
-   "values": "调节器滞后时间常数 1 22.5 (default) | positive scalar",
-   "group": "Control"
+   "default": "22.5"
   },
   {
    "name": "Voltage regulator numerator (lead) time constant 1, T_C1 (s)",
-   "default": "3",
-   "values": "调节器超前时间常数 1 3 (default) | positive scalar",
-   "group": "Control"
+   "default": "3"
   },
   {
    "name": "Voltage regulator denominator (lag) time constant 2, T_B2 (s)",
-   "default": "0.13",
-   "values": "调节器滞后时间常数 2 0.13 (default) | positive scalar",
-   "group": "Control"
+   "default": "0.13"
   },
   {
    "name": "Voltage regulator numerator (lead) time constant 2, T_C2 (s)",
-   "default": "0.9",
-   "values": "调节器超前时间常数 2 0.9 (default) | positive scalar",
-   "group": "Control"
+   "default": "0.9"
   },
   {
    "name": "UEL regulator denominator (lag) time constant 1, T_UB1 (s)",
-   "default": "22.5",
-   "values": "UEL 调节器滞后时间常数 1 22.5 (default)",
-   "group": "Control"
+   "default": "22.5"
   },
   {
    "name": "UEL regulator numerator (lead) time constant 1, T_UC1 (s)",
-   "default": "3",
-   "values": "UEL 调节器超前时间常数 1 3 (default)",
-   "group": "Control"
+   "default": "3"
   },
   {
    "name": "UEL regulator denominator (lag) time constant 2, T_UB2 (s)",
-   "default": "0.13",
-   "values": "UEL 调节器滞后时间常数 2 0.13 (default)",
-   "group": "Control"
+   "default": "0.13"
   },
   {
    "name": "UEL regulator numerator (lead) time constant 2, T_UC2 (s)",
-   "default": "0.9",
-   "values": "UEL 调节器超前时间常数 2 0.9 (default)",
-   "group": "Control"
+   "default": "0.9"
   },
   {
    "name": "OEL regulator denominator (lag) time constant 1, T_OB1 (s)",
-   "default": "18",
-   "values": "OEL 调节器滞后时间常数 1 18 (default)",
-   "group": "Control"
+   "default": "18"
   },
   {
    "name": "OEL regulator numerator (lead) time constant 1, T_OC1 (s)",
-   "default": "0.9",
-   "values": "OEL 调节器超前时间常数 1 0.9 (default)",
-   "group": "Control"
+   "default": "0.9"
   },
   {
    "name": "OEL regulator denominator (lag) time constant 2, T_OB2 (s)",
-   "default": "0.1",
-   "values": "OEL 调节器滞后时间常数 2 0.1 (default)",
-   "group": "Control"
+   "default": "0.1"
   },
   {
    "name": "OEL regulator numerator (lead) time constant 2, T_OC2 (s)",
-   "default": "0.1",
-   "values": "OEL 调节器超前时间常数 2 0.1 (default)",
-   "group": "Control"
+   "default": "0.1"
   },
   {
    "name": "Maximum regulator output, V_Rmax (pu)",
-   "default": "40",
-   "values": "调节器最大输出 40 (default) | real scalar",
-   "group": "Control"
+   "default": "40"
   },
   {
    "name": "Minimum regulator output, V_Rmin (pu)",
-   "default": "-35",
-   "values": "调节器最小输出 -35 (default) | real scalar",
-   "group": "Control"
+   "default": "-35"
   },
   {
    "name": "Maximum PSS regulator output, V_RSmax (pu)",
-   "default": "20",
-   "values": "PSS 调节器最大输出 20 (default) | real scalar",
-   "group": "Control"
+   "default": "20"
   },
   {
    "name": "Minimum PSS regulator output, V_RSmin (pu)",
-   "default": "-20",
-   "values": "PSS 调节器最小输出 -20 (default) | real scalar",
-   "group": "Control"
+   "default": "-20"
   },
   {
    "name": "Exciter field current regulator measurement time constant, T_EXC (s)",
-   "default": "0",
-   "values": "励磁机磁场电流调节器的测量时间常数 0 (default) | positive scalar",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Exciter field current regulator feedback gain, K_EXC (pu)",
-   "default": "1",
-   "values": "励磁机磁场电流调节器的反馈增益 1 (default) | positive scalar",
-   "group": "Control"
+   "default": "1"
   },
   {
    "name": "Exciter field current regulator proportional gain, K_CR (pu)",
-   "default": "0",
-   "values": "励磁机磁场电流调节器的比例增益 0 (default) | positive scalar",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Exciter field current regulator feedback selector SW_EXC",
-   "default": "(E_FD)",
-   "values": "励磁机磁场电流调节器反馈选择器 Position A: feedback from generator field voltage (E_FD) (default) | Position B: feedback from exciter field current (V_FE)",
-   "group": "Control"
+   "default": "(E_FD)"
   },
   {
    "name": "Exciter field current regulator numerator (lead) time constant, T_F1 (s)",
-   "default": "0.1",
-   "values": "励磁机磁场电流调节器中的超前时间常数 0.1 (default) | positive scalar",
-   "group": "Control"
+   "default": "0.1"
   },
   {
    "name": "Exciter field current regulator denominator (lag) time constant, T_F2 (s)",
-   "default": "0.1",
-   "values": "励磁机磁场电流调节器中的滞后时间常数 0.1 (default) | positive scalar",
-   "group": "Control"
+   "default": "0.1"
   },
   {
    "name": "Exciter field current limiter feedback gain, K_VFE (pu)",
-   "default": "1",
-   "values": "励磁机磁场电流限制器增益 1 (default) | positive scalar",
-   "group": "Control"
+   "default": "1"
   },
   {
    "name": "Exciter field current limiter proportional gain, K_LIM (pu)",
-   "default": "0",
-   "values": "励磁机磁场电流比例增益 0 (default) | positive scalar",
-   "group": "Control"
+   "default": "0"
   },
   {
    "name": "Exciter field current limiter reference, V_FELIM (pu)",
-   "default": "20",
-   "values": "励磁系统磁场电流限制器的参考值 20 (default) | real scalar",
-   "group": "Control"
+   "default": "20"
   },
   {
    "name": "Alternate PSS input locations (V_S)",
-   "default": "limits",
-   "values": "PSS 输入位置 Voltage error or after take-over limits (default) | Voltage error calculation | Output of AVR (after take-over limits)",
-   "group": "Control"
+   "default": "limits"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "error",
-   "values": "OEL 输入位置 Take-over at voltage error (default) | Summation point at voltage error | Unused | Take-over at voltage regulator output",
-   "group": "Control"
+   "default": "error"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "error",
-   "values": "UEL 输入位置 Take-over at voltage error (default) | Summation point at voltage error | Unused | Take-over at voltage regulator output",
-   "group": "Control"
+   "default": "error"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "error",
-   "values": "SCL 输入位置 Take-over at voltage error (default) | Summation point at voltage error | Unused | Take-over at voltage regulator output",
-   "group": "Control"
+   "default": "error"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
-   "default": "1",
-   "values": "励磁机磁场增益 1 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "1"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
-   "default": "1.3",
-   "values": "励磁机磁场时间常数 1.3 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "1.3"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0.13",
-   "values": "整流器负载系数 0.13 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "0.13"
   },
   {
    "name": "Demagnetizing factor, function of exciter alternator reactances, K_D (pu)",
-   "default": "1.15",
-   "values": "去磁系数 1.15 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "1.15"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
-   "default": "10",
-   "values": "第一饱和输出电压 10 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "10"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
-   "default": "0.214",
-   "values": "第一饱和查表电压 0.214 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "0.214"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
-   "default": "7.5",
-   "values": "第二饱和输出电压 7.5 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "7.5"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
-   "default": "0.044",
-   "values": "第二饱和查表电压 0.044 (default) | positive scalar",
-   "group": "Exciter"
+   "default": "0.044"
   },
   {
    "name": "Maximum exciter field current, V_FEmax (pu)",
-   "default": "44",
-   "values": "励磁机上限 44 (default) | real scalar",
-   "group": "Exciter"
+   "default": "44"
   },
   {
    "name": "Minimum exciter voltage output limit, V_Emin (pu)",
-   "default": "0",
-   "values": "励磁机下限 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   },
   {
    "name": "Potential circuit gain coefficient, K_P (pu)",
-   "default": "1",
-   "values": "电势电路增益系数 1 (default) | real scalar",
-   "group": "Exciter"
+   "default": "1"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
-   "default": "0",
-   "values": "电势电路相位角 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   },
   {
    "name": "Potential circuit (current) gain coefficient, K_I (pu)",
-   "default": "0",
-   "values": "电势电路电流增益系数 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   },
   {
    "name": "Reactance associated with potential source, X_L (pu)",
-   "default": "0",
-   "values": "与电势源相关的电抗 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C1 (pu)",
-   "default": "0",
-   "values": "与换相电抗成正比的整流器负载系数 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   },
   {
    "name": "Power source selector SW1",
-   "default": "conditions",
-   "values": "电源选择器 Position B: power source independent of the terminal conditions (default) | Position A: power source derived from terminal voltage",
-   "group": "Exciter"
+   "default": "conditions"
   },
   {
    "name": "Maximum available exciter voltage, V_B1max (pu)",
-   "default": "1.5",
-   "values": "最大可用励磁机磁场电压 1.5 (default) | real scalar",
-   "group": "Exciter"
+   "default": "1.5"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C2 (pu)",
-   "default": "0",
-   "values": "与换相电抗成正比的整流器负载系数 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   },
   {
    "name": "Additive potential circuit (current) gain coefficient, K_I2 (pu)",
-   "default": "0",
-   "values": "附加电路电流增益系数 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   },
   {
    "name": "Maximum available exciter voltage, V_B2max (pu)",
-   "default": "0",
-   "values": "最大可用励磁机电压 0 (default) | real scalar",
-   "group": "Exciter"
+   "default": "0"
   }
  ]
 }

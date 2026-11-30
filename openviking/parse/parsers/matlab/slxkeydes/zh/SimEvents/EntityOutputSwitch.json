@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Number of output ports",
-   "default": "2",
-   "values": "指定输出端口数 2 (default) | scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Switching criterion",
-   "default": "blocked",
-   "values": "选择切换准则 First port that is not blocked (default) | Round robin | From control port | From attribute | Equiprobable",
-   "group": ""
+   "default": "blocked"
   },
   {
    "name": "Initial port selection",
-   "default": "1",
-   "values": "指定仿真开始时的输出端口 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Switch Attribute name",
-   "default": "Attribute1",
-   "values": "指定决定输出端口的属性 Attribute1 (default) | character vector",
-   "group": ""
+   "default": "Attribute1"
   },
   {
    "name": "Seed",
-   "default": "34567",
-   "values": "指定种子 34567 (default) | scalar",
-   "group": ""
+   "default": "34567"
   }
  ]
 }

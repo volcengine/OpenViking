@@ -12,9 +12,7 @@
  "params": [
   {
    "name": "Partition struct",
-   "default": "[]",
-   "values": "结构体名称 [] (默认)",
-   "group": ""
+   "default": "[]"
   }
  ]
 }

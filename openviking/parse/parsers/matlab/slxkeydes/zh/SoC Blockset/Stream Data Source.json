@@ -28,57 +28,39 @@
  "params": [
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "输出数据类型 uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixdt(1,16,0)",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Dimensions",
-   "default": "10",
-   "values": "输出数据维度 10 (default) | positive integer | array",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Burst length",
-   "default": "20",
-   "values": "单次突发的长度 20 (default) | positive integer",
-   "group": ""
+   "default": "20"
   },
   {
    "name": "Total bursts",
-   "default": "4",
-   "values": "突发总数 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Data generation",
-   "default": "counter",
-   "values": "输出生成类型 counter (default) | random | ones | workspace",
-   "group": ""
+   "default": "counter"
   },
   {
    "name": "Counter init value",
-   "default": "0",
-   "values": "计数器初始值 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Variable name",
-   "default": "simOut",
-   "values": "工作区变量名称 simOut (default) | any MATLAB supported variable name",
-   "group": ""
+   "default": "simOut"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "采样时间间隔 1 (default) | positive scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Transfer delay (in samples)",
-   "default": "0",
-   "values": "突发之间的延迟 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   }
  ]
 }

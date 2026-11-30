@@ -49,93 +49,63 @@
  "params": [
   {
    "name": "机械输入配置",
-   "default": "转矩",
-   "values": "选择端口配置 转矩 (默认) | 转速",
-   "group": "模块选项"
+   "default": "转矩"
   },
   {
    "name": "仿真类型",
-   "default": "连续",
-   "values": "选择仿真类型 连续 (默认) | 离散",
-   "group": "模块选项"
+   "default": "连续"
   },
   {
    "name": "采样时间(秒)",
-   "default": "25e-6",
-   "values": "离散积分的采样时间 25e-6 (默认) | scalar",
-   "group": "模块选项"
+   "default": "25e-6"
   },
   {
    "name": "极对数",
-   "default": "4",
-   "values": "电机的极对 4 (默认) | scalar",
-   "group": "参数"
+   "default": "4"
   },
   {
    "name": "每相定子电阻(欧姆)",
-   "default": "0.36",
-   "values": "每相位中的定子电阻 0.36 (默认) | scalar",
-   "group": "参数"
+   "default": "0.36"
   },
   {
    "name": "定子 d 轴电感(H)",
-   "default": "2e-4",
-   "values": "d 轴上的定子电感 2e-4 (默认) | scalar",
-   "group": "参数"
+   "default": "2e-4"
   },
   {
    "name": "定子 q 轴电感(H)",
-   "default": "2e-4",
-   "values": "q 轴上的定子电感 2e-4 (默认) | scalar",
-   "group": "参数"
+   "default": "2e-4"
   },
   {
    "name": "永磁链常量(Wb)",
-   "default": "0.0064",
-   "values": "磁链常量 0.0064 (默认) | scalar",
-   "group": "参数"
+   "default": "0.0064"
   },
   {
    "name": "惯量(kgm^2)",
-   "default": "7.0616e-06",
-   "values": "转子惯量 7.0616e-06 (默认) | scalar",
-   "group": "参数"
+   "default": "7.0616e-06"
   },
   {
    "name": "粘性阻尼(Nm/rad/s)",
-   "default": "2.6369e-06",
-   "values": "粘性阻尼 2.6369e-06 (默认) | scalar",
-   "group": "参数"
+   "default": "2.6369e-06"
   },
   {
    "name": "静态摩擦(Nm)",
-   "default": "0",
-   "values": "静态摩擦 0 (默认) | scalar",
-   "group": "参数"
+   "default": "0"
   },
   {
    "name": "d 轴初始电流(A)",
-   "default": "0",
-   "values": "d’ 轴上的初始电流 0 (默认) | scalar",
-   "group": "初始值"
+   "default": "0"
   },
   {
    "name": "q 轴初始电流(A)",
-   "default": "0",
-   "values": "q’ 轴上的初始电流 0 (默认) | scalar",
-   "group": "初始值"
+   "default": "0"
   },
   {
    "name": "转子的初始机械位置(rad)",
-   "default": "0",
-   "values": "转子的初始机械位置 0 (默认) | scalar",
-   "group": "初始值"
+   "default": "0"
   },
   {
    "name": "转子的初始机械转速(rad/s)",
-   "default": "0",
-   "values": "转子的初始机械转速 0 (默认) | scalar",
-   "group": "初始值"
+   "default": "0"
   }
  ]
 }

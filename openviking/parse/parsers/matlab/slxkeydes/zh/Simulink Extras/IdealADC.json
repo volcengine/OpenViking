@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Quantization interval",
-   "default": "0.5",
-   "values": "Interval that defines quantization levels for the output signal 0.5 (default) | scalar | vector",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Treat as gain when linearizing",
-   "default": "on",
-   "values": "Specify the gain value on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

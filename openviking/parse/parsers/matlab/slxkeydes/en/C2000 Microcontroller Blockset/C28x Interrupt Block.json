@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "CPU interrupt number",
-   "default": "1]",
-   "values": "Specify vector of CPU interrupt [1 1] (default) | integer in [1, 8]",
-   "group": ""
+   "default": "1]"
   },
   {
    "name": "PIE interrupt number",
-   "default": "2]",
-   "values": "Specify a vector of PIE interrupt [1 2] (default)",
-   "group": ""
+   "default": "2]"
   },
   {
    "name": "Simulink task priorities",
-   "default": "26]",
-   "values": "Provides relative importance of tasks associated with the asynchronous interrupts [30 26] (default)",
-   "group": ""
+   "default": "26]"
   },
   {
    "name": "Preemption flags: preemptable-1, non-preemptable-0",
-   "default": "0",
-   "values": "Specify a vector of preemption flags for the interrupts 0 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable simulation input",
-   "default": "off",
-   "values": "Enable simulation ports to block off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

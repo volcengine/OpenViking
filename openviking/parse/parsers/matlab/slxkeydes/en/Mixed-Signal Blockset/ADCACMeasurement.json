@@ -28,69 +28,47 @@
  "params": [
   {
    "name": "Distortion measurement type",
-   "default": "Harmonic",
-   "values": "Type of distortion to measure Harmonic (default) | Intermodulation",
-   "group": ""
+   "default": "Harmonic"
   },
   {
    "name": "Analog stimulus frequency (Hz)",
-   "default": "",
-   "values": "Frequency of the analog input signal to ADC positive real scalar | positive real valued vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Spectrum estimation method",
-   "default": "Welch",
-   "values": "Spectrum estimation method Welch (default) | Filter bank",
-   "group": ""
+   "default": "Welch"
   },
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": "",
-   "values": "Resolution bandwidth positive real scalar",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "1e6",
-   "values": "Frequency of the start conversion clock of the ADC 1e6 (default) | positive real scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0",
-   "values": "Delays measurement analysis to avoid corruption by transients 0 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Recommended min. simulation stop time (s)",
-   "default": "",
-   "values": "Minimum time simulation must run for meaningful result positive real scalar",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Set as model stop time",
-   "default": "",
-   "values": "Automatically set recommended min. simulation stop time as model stop time button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Output result to base workspace",
-   "default": "off",
-   "values": "Store detailed test results to base workspace off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Workspace variable name",
-   "default": "adc_ac_out",
-   "values": "Name of the variable that stores detailed test results adc_ac_out (default) | character string",
-   "group": ""
+   "default": "adc_ac_out"
   },
   {
    "name": "Show spectrum analyzer during simulation",
-   "default": "off",
-   "values": "Displays spectrum analyzer during simulation off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -33,21 +33,15 @@
  "params": [
   {
    "name": "Device name",
-   "default": "ip:MM2S",
-   "values": "Name of IP core device ip:MM2S (default) | colon-separated list of IP core name and channel",
-   "group": ""
+   "default": "ip:MM2S"
   },
   {
    "name": "Number of buffers",
-   "default": "3",
-   "values": "Number of data buffers 3 (default) | positive integer",
-   "group": ""
+   "default": "3"
   },
   {
    "name": "Enable event-based execution",
-   "default": "on",
-   "values": "Option to enable event-driven task execution on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

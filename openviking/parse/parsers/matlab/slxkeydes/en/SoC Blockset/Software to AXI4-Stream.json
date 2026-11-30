@@ -43,87 +43,59 @@
  "params": [
   {
    "name": "Memory simulation",
-   "default": "accurate",
-   "values": "Set simulation timing accuracy Burst accurate (default) | Protocol accurate | Behavioral",
-   "group": ""
+   "default": "accurate"
   },
   {
    "name": "Memory selection",
-   "default": "memory",
-   "values": "Choose between memory regions PS memory (default) | PL memory",
-   "group": "Main"
+   "default": "memory"
   },
   {
    "name": "Region size (bytes)",
-   "default": "",
-   "values": "Size of the allocated memory region, in bytes Read-only: calculated",
-   "group": "Main"
+   "default": ""
   },
   {
    "name": "Number of buffers",
-   "default": "8",
-   "values": "Number of buffers in region 8 (default) | integer",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "Burst length",
-   "default": "256",
-   "values": "Burst length for memory transactions 256 (default) | scalar",
-   "group": "Main"
+   "default": "256"
   },
   {
    "name": "FIFO depth (number of bursts)",
-   "default": "8",
-   "values": "Depth of FIFO for data 8 (default) | scalar",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "FIFO almost full depth (number of bursts)",
-   "default": "6",
-   "values": "Depth of FIFO when backpressure is asserted 6 (default) | scalar",
-   "group": "Main"
+   "default": "6"
   },
   {
    "name": "Clock frequency (MHz)",
-   "default": "100",
-   "values": "Interconnect frequency of manager datapath 100 (default)",
-   "group": "Main"
+   "default": "100"
   },
   {
    "name": "Data width (bits)",
-   "default": "64",
-   "values": "Data width of manager datapath 64 (default) | scalar",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "Dimensions",
-   "default": "1024",
-   "values": "Dimensions of software data 1024 (default) | scalar",
-   "group": "Signal Attributes"
+   "default": "1024"
   },
   {
    "name": "Data type",
-   "default": "uint32",
-   "values": "Data type of software data uint32 (default) | uint16 | uint64 | fixdt(1,16,0)",
-   "group": "Signal Attributes"
+   "default": "uint32"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "Time interval of sampling 1 (default) | positive scalar | vector",
-   "group": "Signal Attributes"
+   "default": "1"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off",
-   "values": "Pack data on last dimension of signal off (default) | on",
-   "group": "Signal Attributes"
+   "default": "off"
   },
   {
    "name": "View performance plots",
-   "default": "",
-   "values": "Display performance metrics button",
-   "group": "Performance"
+   "default": ""
   }
  ]
 }

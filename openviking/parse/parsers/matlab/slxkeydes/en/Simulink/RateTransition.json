@@ -24,39 +24,27 @@
  "params": [
   {
    "name": "Ensure data integrity during data transfer",
-   "default": "on",
-   "values": "Ensure data integrity on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Ensure deterministic data transfer (maximum delay)",
-   "default": "on",
-   "values": "Ensure deterministic data transfer on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "Initial conditions 0 (default) | scalar | vector | matrix | N-D array",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Output port sample time options",
-   "default": "Specify",
-   "values": "Mode for specifying output port sample time Specify (default) | Inherit | Multiple of input port sample time",
-   "group": ""
+   "default": "Specify"
   },
   {
    "name": "Output port sample time",
-   "default": "-1",
-   "values": "Output rate -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Sample time multiple (>0)",
-   "default": "1",
-   "values": "Sample time multiple 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

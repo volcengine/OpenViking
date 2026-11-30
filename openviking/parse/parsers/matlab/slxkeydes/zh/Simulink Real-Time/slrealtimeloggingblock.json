@@ -18,15 +18,11 @@
  "params": [
   {
    "name": "Decimation",
-   "default": "1",
-   "values": "对文件日志数据应用抽取处理 1 (默认) | 整数",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Input Processing",
-   "default": "based)",
-   "values": "选择文件日志数据的处理模式 Elements as channels (sample based) (默认) | Columns as channels (frame based)",
-   "group": ""
+   "default": "based)"
   }
  ]
 }

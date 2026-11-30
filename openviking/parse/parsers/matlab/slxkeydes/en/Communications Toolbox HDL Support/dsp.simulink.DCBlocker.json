@@ -27,117 +27,79 @@
  "params": [
   {
    "name": "Filter shape",
-   "default": "root",
-   "values": "Filter shape Square root (default) | Normal",
-   "group": ""
+   "default": "root"
   },
   {
    "name": "Rolloff factor",
-   "default": "0.2",
-   "values": "Roll-off factor 0.2 (default) | scalar",
-   "group": ""
+   "default": "0.2"
   },
   {
    "name": "Filter span in symbols",
-   "default": "10",
-   "values": "Filter span in symbols 10 (default) | even positive integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Input samples per symbol",
-   "default": "8",
-   "values": "Number of input samples per symbol 8 (default) | integer greater than 1",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Decimation factor",
-   "default": "8",
-   "values": "Decimation factor for input signal 8 (default) | positive integer",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Decimation offset",
-   "default": "0",
-   "values": "Decimation offset in samples 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Linear amplitude filter gain",
-   "default": "1",
-   "values": "Linear filter gain 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": ""
+   "default": "based)"
   },
   {
    "name": "Rate options",
-   "default": "processing",
-   "values": "Block processing rate Enforce single-rate processing (default) | Allow multirate processing",
-   "group": ""
+   "default": "processing"
   },
   {
    "name": "Export filter coefficients to workspace",
-   "default": "off",
-   "values": "Export filter coefficients off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Coefficient variable name",
-   "default": "rcRxFilt",
-   "values": "Name of coefficient variable rcRxFilt (default)",
-   "group": ""
+   "default": "rcRxFilt"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "Open Filter Visualization Tool button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Overflow mode for fixed-point operations off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Coefficients",
-   "default": "input",
-   "values": "Coefficient data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "input",
-   "values": "Product output data type Inherit: Same as input (default) | fixdt(1,16,0)",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Accumulator",
-   "default": "output",
-   "values": "Accumulator data type Inherit: Same as product output (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": ""
+   "default": "output"
   },
   {
    "name": "Output",
-   "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt(1,16,0)",
-   "group": ""
+   "default": "accumulator"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

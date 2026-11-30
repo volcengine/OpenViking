@@ -23,87 +23,59 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject",
-   "values": "对应的层对象 layerObject (default) | globalAveragePooling1dLayer object",
-   "group": "Main"
+   "default": "layerObject"
   },
   {
    "name": "Data format",
-   "default": "CT",
-   "values": "输入数据的格式 CT (default) | SC",
-   "group": "Main"
+   "default": "CT"
   },
   {
    "name": "Input size",
-   "default": "10]",
-   "values": "输入数据大小 [10 10] (default) | array of positive scalars",
-   "group": "Main"
+   "default": "10]"
   },
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "用于范围检查的最小输出值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "用于范围检查的最大输出值 [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "用于防止定点工具覆盖输出数据类型的选项 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Output integer rounding mode",
-   "default": "Floor",
-   "values": "定点输出转换操作的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Output saturate on integer overflow",
-   "default": "off",
-   "values": "输出转换操作的溢出操作方式 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Accumulator",
-   "default": "rule",
-   "values": "累加器的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Number of pooling elements",
-   "default": "propagation",
-   "values": "标准差的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Internal integer rounding mode",
-   "default": "Floor",
-   "values": "内部定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Internal saturate on integer overflow",
-   "default": "off",
-   "values": "内部模块操作的溢出操作方式 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "用于指定采样时间的选项 -1 (default) | scalar",
-   "group": "Execution"
+   "default": "-1"
   }
  ]
 }

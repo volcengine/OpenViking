@@ -23,63 +23,43 @@
  "params": [
   {
    "name": "Serial port",
-   "default": "1",
-   "values": "Port that is being accessed Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Baud rate",
-   "default": "115200",
-   "values": "Baud for transferring data 115200 (default) | 57600 | 38400 | 19200 | 9600 | 4800 | 2400 | 1200 | 600 | 300 | 110",
-   "group": ""
+   "default": "115200"
   },
   {
    "name": "Data bits",
-   "default": "8",
-   "values": "Number of bits per character 8 (default) | 7 | 6 | 5",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Stop bits",
-   "default": "1",
-   "values": "Number of stop bits for port 1 (default) | 2",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Parity",
-   "default": "None",
-   "values": "Parity for checking data transfer None (default) | Even | Odd | Mark | Space",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Enable auto RTS/CTS",
-   "default": "off",
-   "values": "Enable RTS/CTS handshake off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Port to modify",
-   "default": "1",
-   "values": "Port that is being accessed 1 (default) | 2",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Receive FIFO size",
-   "default": "1024",
-   "values": "FIFO size in bytes 1024 (default)",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "Transmit data type",
-   "default": "int",
-   "values": "Data type of transmitter count+32 bit int (default) | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated | 8 bit uint null terminated",
-   "group": ""
+   "default": "int"
   },
   {
    "name": "Sample Time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

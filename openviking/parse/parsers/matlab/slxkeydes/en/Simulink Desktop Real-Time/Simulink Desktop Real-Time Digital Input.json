@@ -23,63 +23,43 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">",
-   "values": "Register a board < no board selected > (default)",
-   "group": ""
+   "default": ">"
   },
   {
    "name": "Delete current board",
-   "default": "",
-   "values": "Delete the current board (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Board setup",
-   "default": "",
-   "values": "Set up the board (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Input channels",
-   "default": "1",
-   "values": "Select digital input channels 1 (default) | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Channel mode",
-   "default": "Bit",
-   "values": "Mode of representing the input lines Bit (default) | Byte",
-   "group": ""
+   "default": "Bit"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Data type of block output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
-   "group": ""
+   "default": "double"
   }
  ]
 }

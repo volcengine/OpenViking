@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Device",
-   "default": "",
-   "values": "Device through which you want to output data select available device",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Channels",
-   "default": "",
-   "values": "Device channel selection and configuration options depend on device",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Number of ports",
-   "default": "",
-   "values": "Number of input data ports 1 for all channels | 1 per channel",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "",
-   "values": "Block sample time numeric value",
-   "group": ""
+   "default": ""
   }
  ]
 }

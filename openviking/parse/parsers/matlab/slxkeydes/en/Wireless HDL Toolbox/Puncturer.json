@@ -53,27 +53,19 @@
  "params": [
   {
    "name": "Operation mode",
-   "default": "Continuous",
-   "values": "Mode of operation Continuous (default) | Frame",
-   "group": ""
+   "default": "Continuous"
   },
   {
    "name": "Encoder rate",
-   "default": "1/2",
-   "values": "Rate of encoder 1/2 (default) | range from 1/2 to 1/7",
-   "group": ""
+   "default": "1/2"
   },
   {
    "name": "Puncture vector source",
-   "default": "port",
-   "values": "Source of puncture vector Input port (default) | Property",
-   "group": ""
+   "default": "port"
   },
   {
    "name": "Puncture vector",
-   "default": "[1;1;1;0;0;1]",
-   "values": "Location of data to be punctured [1;1;1;0;0;1] (default) | column vector of binary values",
-   "group": ""
+   "default": "[1;1;1;0;0;1]"
   }
  ]
 }

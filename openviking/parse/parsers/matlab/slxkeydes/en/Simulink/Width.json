@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Output data type mode",
-   "default": "type",
-   "values": "Output data type mode Choose intrinsic data type (default) | Inherit via back propagation | All ports same datatype",
-   "group": ""
+   "default": "type"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Output data type double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Always use constant sample time",
-   "default": "off",
-   "values": "Always use constant sample time off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

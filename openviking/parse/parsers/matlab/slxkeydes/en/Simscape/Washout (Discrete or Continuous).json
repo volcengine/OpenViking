@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Time constant",
-   "default": "0.1",
-   "values": "Washout time constant 0.1 (default) | positive number",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Initialization",
-   "default": "input",
-   "values": "Initial state specification Inherited from block input (default) | Specify as parameter",
-   "group": ""
+   "default": "input"
   },
   {
    "name": "Initial state",
-   "default": "0",
-   "values": "Initial state 0 (default) | real number",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

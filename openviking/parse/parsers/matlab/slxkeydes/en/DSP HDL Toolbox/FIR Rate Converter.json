@@ -38,51 +38,35 @@
  "params": [
   {
    "name": "Interpolation factor",
-   "default": "3",
-   "values": "Interpolation factor 3 (default) | positive integer",
-   "group": "Main"
+   "default": "3"
   },
   {
    "name": "Decimation factor",
-   "default": "2",
-   "values": "Decimation factor 2 (default) | positive integer",
-   "group": "Main"
+   "default": "2"
   },
   {
    "name": "FIR filter coefficients",
-   "default": "0])",
-   "values": "FIR filter coefficients firpm(70, [0 0.28 0.32 1],[1 1 0 0]) (default) | row vector",
-   "group": "Main"
+   "default": "0])"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operation Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Coefficients",
-   "default": "fixdt(1,16,16)",
-   "values": "FIR filter coefficients data type fixdt(1,16,16) (default)",
-   "group": "Data Types"
+   "default": "fixdt(1,16,16)"
   },
   {
    "name": "Output",
-   "default": "input",
-   "values": "Data type of output data sample Inherit: Same word length as input (default) | Inherit via internal rule | fixdt(s,wl,fl)",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Enable ready output port",
-   "default": "off",
-   "values": "Option to enable ready control signal off (default) | on",
-   "group": "Control Ports"
+   "default": "off"
   }
  ]
 }

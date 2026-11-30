@@ -33,129 +33,87 @@
  "params": [
   {
    "name": "Type, PassVehMesh",
-   "default": "car",
-   "values": "Type Muscle car (default) | Sedan | Sport utility vehicle | Small pickup truck | Hatchback | Box truck | Formula student vehicle",
-   "group": "Vehicle Parameters"
+   "default": "car"
   },
   {
    "name": "Path to custom mesh, MeshPath",
-   "default": "/MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar",
-   "values": "Path to custom mesh /MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar (default) | valid path",
-   "group": "Vehicle Parameters"
+   "default": "/MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar"
   },
   {
    "name": "Color, VehColor",
-   "default": "Red",
-   "values": "Color of vehicle Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver | Dazzle camouflage",
-   "group": "Vehicle Parameters"
+   "default": "Red"
   },
   {
    "name": "Name, ActorName",
-   "default": "SimulinkVehicle1",
-   "values": "Name of vehicle SimulinkVehicle1 (default) | character vector",
-   "group": "Vehicle Parameters"
+   "default": "SimulinkVehicle1"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "-1"
   },
   {
    "name": "Enable light controls",
-   "default": "off",
-   "values": "Option to control vehicle lights off (default) | on",
-   "group": "Light Controls"
+   "default": "off"
   },
   {
    "name": "Headlight color [R,G,B], HeadlightColor",
-   "default": "[1,1,1]",
-   "values": "Headlight color [1,1,1] (default) | 1-by-3 vector of RGB triplet values",
-   "group": "Light Controls"
+   "default": "[1,1,1]"
   },
   {
    "name": "High beam intensity, HighBeamIntensity",
-   "default": "100000",
-   "values": "High beam intensity 100000 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "100000"
   },
   {
    "name": "Low beam intensity, LowBeamIntensity",
-   "default": "60000",
-   "values": "Low beam intensity 60000 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "60000"
   },
   {
    "name": "High beam cone half angle, HighBeamConeAngle",
-   "default": "1.22",
-   "values": "High beam cone half angle 1.22 (default) | positive scalar less than pi/2",
-   "group": "Light Controls"
+   "default": "1.22"
   },
   {
    "name": "Low beam cone half angle, LowBeamConeAngle",
-   "default": "1.22",
-   "values": "Low beam cone half angle 1.22 (default) | positive scalar less than pi/2",
-   "group": "Light Controls"
+   "default": "1.22"
   },
   {
    "name": "Left headlight beam orientation [Pitch, Yaw], LeftHeadlightOrientation",
-   "default": "[0,0]",
-   "values": "Left headlight beam orientation [0,0] (default) | 1-by-2 vector with values between -pi and pi",
-   "group": "Light Controls"
+   "default": "[0,0]"
   },
   {
    "name": "Right headlight beam orientation [Pitch, Yaw], RightHeadlightOrientation",
-   "default": "[0,0]",
-   "values": "Right headlight beam orientation [0,0] (default) | 1-by-2 vector with values between -pi and pi",
-   "group": "Light Controls"
+   "default": "[0,0]"
   },
   {
    "name": "Brake light intensity, BrakelightIntensity",
-   "default": "500",
-   "values": "Brake light intensity 500 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "500"
   },
   {
    "name": "Reverse light intensity, ReverselightIntensity",
-   "default": "500",
-   "values": "Reverse light intensity 500 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "500"
   },
   {
    "name": "Turn signal light intensity, SignallightIntensity",
-   "default": "500",
-   "values": "Turn signal light intensity 500 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "500"
   },
   {
    "name": "Period, SignallightPeriod",
-   "default": "1",
-   "values": "Turn signal light period 1 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "1"
   },
   {
    "name": "Pulse width, SignalPulseWidth",
-   "default": "50",
-   "values": "Pulse width 50 (default) | positive scalar less than 100",
-   "group": "Light Controls"
+   "default": "50"
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
-   "default": ")",
-   "values": "Vehicle initial translation zeros( 5, 3 ) (default) | 5 -by- 3 array",
-   "group": "Initial Values"
+   "default": ")"
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
-   "default": ")",
-   "values": "Vehicle initial rotation zeros( 5, 3 ) (default) | 5 -by- 3 array",
-   "group": "Initial Values"
+   "default": ")"
   },
   {
    "name": "Initial array values to scale vehicle per part, Scale",
-   "default": ")",
-   "values": "Vehicle initial scale ones( 5, 3 ) (default) | 5 -by- 3 array",
-   "group": "Initial Values"
+   "default": ")"
   }
  ]
 }

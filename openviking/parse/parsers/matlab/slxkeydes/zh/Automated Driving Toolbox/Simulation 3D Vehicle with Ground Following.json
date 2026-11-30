@@ -45,147 +45,99 @@
  "params": [
   {
    "name": "Type",
-   "default": "car",
-   "values": "车辆类型 Muscle car (default) | Sedan | Sport utility vehicle | Small pickup truck | Hatchback | Box truck | Custom",
-   "group": "Vehicle Parameters"
+   "default": "car"
   },
   {
    "name": "Path to custom mesh",
-   "default": "/MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar",
-   "values": "Path to custom mesh /MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar (default) | valid path",
-   "group": "Vehicle Parameters"
+   "default": "/MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar"
   },
   {
    "name": "Track width in custom mesh (m)",
-   "default": "1.9",
-   "values": "轮距 1.9 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "1.9"
   },
   {
    "name": "Wheel base in custom mesh (m)",
-   "default": "3",
-   "values": "轴距 3 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "3"
   },
   {
    "name": "Wheel radius in custom mesh (m)",
-   "default": "0.35",
-   "values": "车轮半径 0.35 (default) | scalar",
-   "group": "Vehicle Parameters"
+   "default": "0.35"
   },
   {
    "name": "Color",
-   "default": "Red",
-   "values": "车辆颜色 Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver",
-   "group": "Vehicle Parameters"
+   "default": "Red"
   },
   {
    "name": "Initial position [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "初始车辆位置 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Vehicle Parameters"
+   "default": "0]"
   },
   {
    "name": "Initial rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]",
-   "values": "车辆初始旋转角度 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Vehicle Parameters"
+   "default": "0]"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1",
-   "values": "车辆名称 SimulinkVehicle1 (default) | vehicle name",
-   "group": "Vehicle Parameters"
+   "default": "SimulinkVehicle1"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": "Vehicle Parameters"
+   "default": "-1"
   },
   {
    "name": "Enable light controls",
-   "default": "off",
-   "values": "控制车辆灯光 off (default) | on",
-   "group": "Light Controls"
+   "default": "off"
   },
   {
    "name": "Headlight color [R,G,B]",
-   "default": "[1,1,1]",
-   "values": "前照灯颜色 [1,1,1] (default) | 1-by-3 array of RGB triplet values",
-   "group": "Light Controls"
+   "default": "[1,1,1]"
   },
   {
    "name": "High beam intensity (cd)",
-   "default": "100000",
-   "values": "远光强度 100000 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "100000"
   },
   {
    "name": "Low beam intensity (cd)",
-   "default": "60000",
-   "values": "近光强度 60000 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "60000"
   },
   {
    "name": "High beam cone half angle (deg)",
-   "default": "70",
-   "values": "远光锥半角 70 (default) | positive scalar less than or equal to 90",
-   "group": "Light Controls"
+   "default": "70"
   },
   {
    "name": "Low beam cone half angle (deg)",
-   "default": "70",
-   "values": "近光锥半角 70 (default) | positive scalar less than or equal to 90",
-   "group": "Light Controls"
+   "default": "70"
   },
   {
    "name": "Left headlight beam orientation [Pitch, Yaw] (deg)",
-   "default": "[0,0]",
-   "values": "左前照灯光束方向 [Pitch, Yaw] (deg) [0,0] (default) | 1-by-2 array with values between -180 and 180",
-   "group": "Light Controls"
+   "default": "[0,0]"
   },
   {
    "name": "Right headlight beam orientation [Pitch, Yaw] (deg)",
-   "default": "[0,0]",
-   "values": "右前照灯光束方向 [0,0] (default) | 1-by-2 array with values between -180 and 180",
-   "group": "Light Controls"
+   "default": "[0,0]"
   },
   {
    "name": "Brake light intensity (cd/m^2)",
-   "default": "500",
-   "values": "强度 500 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "500"
   },
   {
    "name": "Reverse light intensity (cd/m^2)",
-   "default": "500",
-   "values": "强度 500 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "500"
   },
   {
    "name": "Turn signal light intensity (cd/m^2)",
-   "default": "500",
-   "values": "强度 500 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "500"
   },
   {
    "name": "Period (s)",
-   "default": "1",
-   "values": "转向信号灯周期 1 (default) | positive scalar",
-   "group": "Light Controls"
+   "default": "1"
   },
   {
    "name": "Pulse width (% of period)",
-   "default": "50",
-   "values": "脉冲宽度 50 (default) | positive scalar less than 100",
-   "group": "Light Controls"
+   "default": "50"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off",
-   "values": "输出车辆的位置和方向 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   }
  ]
 }

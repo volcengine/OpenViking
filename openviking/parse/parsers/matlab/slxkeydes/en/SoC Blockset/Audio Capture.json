@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Data type",
-   "default": "int16",
-   "values": "Data type of audio device int16 (default) | int8 | int32",
-   "group": ""
+   "default": "int16"
   },
   {
    "name": "Number of channels",
-   "default": "2",
-   "values": "Number of data channels 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Samples per frame",
-   "default": "4410",
-   "values": "Size of data vector read from audio device 4410 (default) | positive scalar integer",
-   "group": ""
+   "default": "4410"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time in seconds -1 (default) | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

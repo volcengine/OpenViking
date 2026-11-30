@@ -53,93 +53,63 @@
  "params": [
   {
    "name": "Enable input normalization",
-   "default": "on",
-   "values": "启用模块以归一化输入 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Use input port for computed parameters (run-time motor swap)",
-   "default": "off",
-   "values": "用于使输入端口能够接受计算参数的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Position output",
-   "default": "position",
-   "values": "位置输出类型 Angular position (default) | Sine and Cosine Position",
-   "group": ""
+   "default": "position"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6",
-   "values": "模块再次执行所经过的采样时间 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "Frequency ratio",
-   "default": "1",
-   "values": "输出信号与输入信号的频率之比 1 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "1"
   },
   {
    "name": "Maximum application frequency (Hz)",
-   "default": "7500",
-   "values": "最大适用输入频率 7500 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "7500"
   },
   {
    "name": "Cutoff frequency for output filter (Hz)",
-   "default": "15",
-   "values": "低通滤波器截止频率 15 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "15"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024",
-   "values": "查找表数组大小 1024 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "1024"
   },
   {
    "name": "Proportional (P)",
-   "default": "942.4778",
-   "values": "比例控制器增益 942.4778 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "942.4778"
   },
   {
    "name": "Integral (I)",
-   "default": "222066.099",
-   "values": "积分控制器增益 222066.099 (default) | scalar",
-   "group": "PLL Parameters"
+   "default": "222066.099"
   },
   {
    "name": "Position unit",
-   "default": "Degrees",
-   "values": "位置输出的单位 Degrees (default) | Radians | Per-unit",
-   "group": "Datatypes"
+   "default": "Degrees"
   },
   {
    "name": "Position data type",
-   "default": "single",
-   "values": "位置输出的数据类型 single (default) | double | fixed point",
-   "group": "Datatypes"
+   "default": "single"
   },
   {
    "name": "Frequency unit",
-   "default": "Degrees/sec",
-   "values": "角频率输出的单位 Degrees/sec (default) | Radians/sec | Hz",
-   "group": "Datatypes"
+   "default": "Degrees/sec"
   },
   {
    "name": "Frequency data type",
-   "default": "single",
-   "values": "角频率输出的数据类型 single (default) | double | fixed point",
-   "group": "Datatypes"
+   "default": "single"
   },
   {
    "name": "Table data type",
-   "default": "single",
-   "values": "正弦-余弦查找表的数据类型 single (default) | double | fixed point",
-   "group": "Datatypes"
+   "default": "single"
   }
  ]
 }

@@ -38,15 +38,11 @@
  "params": [
   {
    "name": "Theta units",
-   "default": "Per-unit",
-   "values": "Unit of θ e Per-unit (default) | Radians | Degrees",
-   "group": ""
+   "default": "Per-unit"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024",
-   "values": "Size of lookup table 1024 (default) | scalar",
-   "group": ""
+   "default": "1024"
   }
  ]
 }

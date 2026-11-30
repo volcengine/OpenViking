@@ -12,63 +12,43 @@
  "params": [
   {
    "name": "Treat input Simulink signal as",
-   "default": "voltage",
-   "values": "Options for interpreting the input Source voltage (default) | Incident power wave | scalar",
-   "group": ""
+   "default": "voltage"
   },
   {
    "name": "Source impedance (ohms)",
-   "default": "50",
-   "values": "Source impedance of the RF network 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Finite impulse response filter length",
-   "default": "128",
-   "values": "Desired length of the baseband-equivalent impulse response 128 (default) | scalar",
-   "group": ""
+   "default": "128"
   },
   {
    "name": "Fractional bandwidth of guard bands",
-   "default": "0",
-   "values": "Fraction of modeling bandwidth 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Modeling delay (samples)",
-   "default": "0",
-   "values": "Number of time samples by which to delay the impulse response of baseband-equivalent model 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Center frequency (Hz)",
-   "default": "2e9",
-   "values": "Center of modeling frequencies 2e9 (default) | scalar",
-   "group": ""
+   "default": "2e9"
   },
   {
    "name": "Sample time (s)",
-   "default": "1e-7",
-   "values": "Time interval between consecutive samples 1e-7 (default) | scalar",
-   "group": ""
+   "default": "1e-7"
   },
   {
    "name": "Input Processing",
-   "default": "based)",
-   "values": "Specify type of processing mode Elements as channels (sample based) (default) | Columns as channels (frame based)",
-   "group": ""
+   "default": "based)"
   },
   {
    "name": "Add noise",
-   "default": "on",
-   "values": "Add noise data to block on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Initial seed",
-   "default": "67987",
-   "values": "Initial seed for random number generator block 67987 (default) | nonnegative integer",
-   "group": ""
+   "default": "67987"
   }
  ]
 }

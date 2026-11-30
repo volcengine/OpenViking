@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Function name",
-   "default": "",
-   "values": "Name of function character vector | string scalar",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Port specification",
-   "default": "",
-   "values": "Port properties table",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Available Functions",
-   "default": "",
-   "values": "List of available functions cell array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample period -1 (default) | scalar | vector",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

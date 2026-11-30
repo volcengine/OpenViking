@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Inherit FFT length from input port dimensions",
-   "default": "on",
-   "values": "Match the FFT length to the dimensions of the input port on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "FFT length",
-   "default": "64",
-   "values": "Compute FFT length 64 (default) | positive integer",
-   "group": ""
+   "default": "64"
   }
  ]
 }

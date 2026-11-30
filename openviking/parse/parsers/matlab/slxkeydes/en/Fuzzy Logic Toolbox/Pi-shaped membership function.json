@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Left base point a",
-   "default": "-9",
-   "values": "Foot of left transition area -9 (default) | scalar",
-   "group": ""
+   "default": "-9"
   },
   {
    "name": "Left top point b",
-   "default": "-7",
-   "values": "Shoulder of left transition area -7 (default) | scalar",
-   "group": ""
+   "default": "-7"
   },
   {
    "name": "Right top point c",
-   "default": "-9",
-   "values": "Shoulder of right transition area -9 (default) | scalar",
-   "group": ""
+   "default": "-9"
   },
   {
    "name": "Right base point d",
-   "default": "-7",
-   "values": "Foot of right transition area -7 (default) | scalar",
-   "group": ""
+   "default": "-7"
   }
  ]
 }

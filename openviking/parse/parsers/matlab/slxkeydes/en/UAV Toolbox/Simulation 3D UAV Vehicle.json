@@ -28,57 +28,39 @@
  "params": [
   {
    "name": "Type",
-   "default": "Quadcopter",
-   "values": "Type of vehicle Quadcopter (default) | Fixed wing | Custom",
-   "group": "Vehicle Parameters"
+   "default": "Quadcopter"
   },
   {
    "name": "Path to custom mesh",
-   "default": "/MathWorksUAVContent/UAVs/HexaRotorUAV/HexaRotor.HexaRotor",
-   "values": "Reference path to the custom UAV mesh asset /MathWorksUAVContent/UAVs/HexaRotorUAV/HexaRotor.HexaRotor (default) | valid asset reference path",
-   "group": "Vehicle Parameters"
+   "default": "/MathWorksUAVContent/UAVs/HexaRotorUAV/HexaRotor.HexaRotor"
   },
   {
    "name": "Color",
-   "default": "Black",
-   "values": "Color of vehicle Black (default) | Orange | Yellow | Green | Blue | Red | White | Silver",
-   "group": "Vehicle Parameters"
+   "default": "Black"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1",
-   "values": "Name of vehicle SimulinkVehicle1 (default) | vehicle name",
-   "group": "Vehicle Parameters"
+   "default": "SimulinkVehicle1"
   },
   {
    "name": "Use geospatial coordinates for inputs and initial values",
-   "default": "off",
-   "values": "Use geospatial coordinates for port inputs and initial values off (default) | on",
-   "group": "Vehicle Parameters"
+   "default": "off"
   },
   {
    "name": "Initial Translation (m)",
-   "default": "0]",
-   "values": "Initial vehicle position [0 0 0] (default) | vector",
-   "group": "Initial Values"
+   "default": "0]"
   },
   {
    "name": "Initial Georeference Origin (LLA)",
-   "default": "0]",
-   "values": "Initial georeference origin [0 0 0] (default) | vector",
-   "group": "Initial Values"
+   "default": "0]"
   },
   {
    "name": "Initial Rotation (rad)",
-   "default": "0]",
-   "values": "Initial angles of vehicle rotation [0 0 0] (default) | vector | matrix",
-   "group": "Initial Values"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | scalar",
-   "group": "Sample Time"
+   "default": "-1"
   }
  ]
 }

@@ -43,21 +43,15 @@
  "params": [
   {
    "name": "Block size source",
-   "default": "port",
-   "values": "How to specify the block size Input port (default) | Property",
-   "group": ""
+   "default": "port"
   },
   {
    "name": "Block size",
-   "default": "6144",
-   "values": "Turbo code block size 6144 (default)",
-   "group": ""
+   "default": "6144"
   },
   {
    "name": "Enable trellis termination valid ports",
-   "default": "off",
-   "values": "Enable ports that indicate the tail bit output samples off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

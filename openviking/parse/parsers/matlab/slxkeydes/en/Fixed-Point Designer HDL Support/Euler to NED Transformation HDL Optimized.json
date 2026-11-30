@@ -48,9 +48,7 @@
  "params": [
   {
    "name": "Architecture",
-   "default": "Pipelined",
-   "values": "Architecture type Pipelined (default) | Burst",
-   "group": ""
+   "default": "Pipelined"
   }
  ]
 }

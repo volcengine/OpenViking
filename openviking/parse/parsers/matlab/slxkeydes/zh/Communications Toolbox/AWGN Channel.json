@@ -28,87 +28,59 @@
  "params": [
   {
    "name": "Mode",
-   "default": "(SNR)",
-   "values": "方差模式 Signal to noise ratio (SNR) (default) | Signal to noise ratio (Eb/No) | Signal to noise ratio (Es/No) | Variance",
-   "group": ""
+   "default": "(SNR)"
   },
   {
    "name": "SNR (dB)",
-   "default": "10",
-   "values": "信号功率与噪声功率之比 10 (default) | scalar | vector",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Eb/No (dB)",
-   "default": "10",
-   "values": "每符号信息比特能量与噪声功率谱密度之比 10 (default) | scalar | vector",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Es/No (dB)",
-   "default": "10",
-   "values": "每个符号的信息符号能量与噪声功率谱密度之比 10 (default) | scalar | vector",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Number of bits per symbol",
-   "default": "1",
-   "values": "每个输入符号中的比特数 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Input signal power, referenced to 1 ohm (watts)",
-   "default": "1",
-   "values": "输入均方功率 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Specify symbol duration in seconds",
-   "default": "off",
-   "values": "指定符号持续时间（秒） off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Samples per symbol",
-   "default": "1",
-   "values": "每符号样本数 1 (default) | positive integer | vector of positive integers",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Symbol period (s)",
-   "default": "4]",
-   "values": "符号周期（秒） [1 2 4] (default) | positive scalar | vector",
-   "group": ""
+   "default": "4]"
   },
   {
    "name": "Noise variance source",
-   "default": "Parameter",
-   "values": "噪声方差源 Parameter (default) | Input port",
-   "group": ""
+   "default": "Parameter"
   },
   {
    "name": "Noise variance",
-   "default": "1",
-   "values": "高斯白噪声的方差 1 (default) | scalar | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Random number source",
-   "default": "stream",
-   "values": "随机数源 Global stream (default) | mt19937ar with seed",
-   "group": ""
+   "default": "stream"
   },
   {
    "name": "Initial seed",
-   "default": "67",
-   "values": "噪声生成器初始种子 67 (default) | nonnegative integer",
-   "group": ""
+   "default": "67"
   },
   {
    "name": "Simulate using",
-   "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
-   "group": ""
+   "default": "generation"
   }
  ]
 }

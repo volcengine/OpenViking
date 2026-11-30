@@ -33,69 +33,47 @@
  "params": [
   {
    "name": "Source of coefficients",
-   "default": "Property",
-   "values": "匹配滤波器系数的来源 Property (default) | Input port",
-   "group": ""
+   "default": "Property"
   },
   {
    "name": "Coefficients",
-   "default": "[1;1]",
-   "values": "匹配滤波器系数 [1;1] (default)",
-   "group": ""
+   "default": "[1;1]"
   },
   {
    "name": "Spectrum window",
-   "default": "None",
-   "values": "用于频谱加权的窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Spectrum window range (Hz)",
-   "default": "1e5]",
-   "values": "频谱窗覆盖区域 [0, 1e5] (default)",
-   "group": ""
+   "default": "1e5]"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6",
-   "values": "输出波形的采样率 1e6 (default) | positive scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Sidelobe attenuation level",
-   "default": "30",
-   "values": "窗旁瓣衰减电平 30 (default)",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Kaiser shape parameter",
-   "default": "0.5",
-   "values": "Kaiser 形状参数 0.5 (default)",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Number of constant level sidelobes",
-   "default": "4",
-   "values": "Taylor 窗中近似恒定旁瓣的数量 4 (default)",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Enable SNR gain output",
-   "default": "off",
-   "values": "启用 SNR 增益输出 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
-   "group": ""
+   "default": "Execution"
   }
  ]
 }

@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Model capacity",
-   "default": "Full",
-   "values": "训练后神经网络的大小 Full (default) | Large | Medium | Small | Tiny",
-   "group": ""
+   "default": "Full"
   },
   {
    "name": "Mini-batch size",
-   "default": "128",
-   "values": "小批量的大小 128 (default) | positive integer",
-   "group": ""
+   "default": "128"
   }
  ]
 }

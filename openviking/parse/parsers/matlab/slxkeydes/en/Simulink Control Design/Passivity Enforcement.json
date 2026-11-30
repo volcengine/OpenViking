@@ -53,51 +53,35 @@
  "params": [
   {
    "name": "Number of actions",
-   "default": "1",
-   "values": "Number of control actions 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Passivity index",
-   "default": "0.1",
-   "values": "Passivity index 0.1 (default) | nonnegative scalar | nonnegative vector",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Use external source for upper bound",
-   "default": "off",
-   "values": "Add upper action bound input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use external source for lower bound",
-   "default": "off",
-   "values": "Add lower action bound input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "Optimization sample time 0.1 (default) | positive scalar",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum iterations",
-   "default": "200",
-   "values": "Maximum optimization iterations 200 (default) | positive integer",
-   "group": ""
+   "default": "200"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6",
-   "values": "Tolerance for constraint violations 1e-6 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1e-6"
   },
   {
    "name": "Optimization status",
-   "default": "off",
-   "values": "Add exit flag output port off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

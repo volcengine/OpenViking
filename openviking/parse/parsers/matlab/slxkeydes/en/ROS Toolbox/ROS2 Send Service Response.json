@@ -18,21 +18,15 @@
  "params": [
   {
    "name": "Name",
-   "default": "",
-   "values": "Service name Read-only: character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "",
-   "values": "Service type Read-only: character vector",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Paired Receive Request Block",
-   "default": "",
-   "values": "Path to paired Receive Service Request block block path",
-   "group": ""
+   "default": ""
   }
  ]
 }

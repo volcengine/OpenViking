@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Data type",
-   "default": "uint8",
-   "values": "输出数据类型 uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixed point",
-   "group": ""
+   "default": "uint8"
   },
   {
    "name": "Dimensions",
-   "default": "",
-   "values": "输出数据维度 1 | positive scalar | array",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off",
-   "values": "在信号的最后一维打包数据 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of transfers",
-   "default": "1",
-   "values": "要发送的写请求数 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Initial address",
-   "default": "0",
-   "values": "起始地址 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial delay",
-   "default": "0",
-   "values": "初始延迟 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Data generation",
-   "default": "counter",
-   "values": "输出生成类型 counter (default) | random | ones | workspace",
-   "group": ""
+   "default": "counter"
   },
   {
    "name": "Counter init value",
-   "default": "0",
-   "values": "计数器初始值 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Variable name",
-   "default": "simOut",
-   "values": "工作区变量名称 simOut (default) | any MATLAB-supported variable name",
-   "group": ""
+   "default": "simOut"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "采样时间间隔 1 (default) | positive scalar | vector",
-   "group": ""
+   "default": "1"
   }
  ]
 }

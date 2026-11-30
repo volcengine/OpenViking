@@ -44,105 +44,71 @@
  "params": [
   {
    "name": "Smooth tuned filter parameters",
-   "default": "off",
-   "values": "Smooth tuned filter parameters off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Smoothing factor",
-   "default": "0.6",
-   "values": "Smoothing factor 0.6 (default) | nonnegative scalar less than 1",
-   "group": ""
+   "default": "0.6"
   },
   {
    "name": "Specify filter order from input port",
-   "default": "off",
-   "values": "Flag to specify filter order from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Filter order (must be even)",
-   "default": "100",
-   "values": "Filter order 100 (default) | even positive integer",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Filter maximum order (must be even)",
-   "default": "100",
-   "values": "Maximum order of filter 100 (default) | even positive integer",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off",
-   "values": "Flag to specify center frequency from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Center frequency",
-   "default": "0.5",
-   "values": "Center frequency 0.5 (default) | positive scalar ≤ 1",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off",
-   "values": "Flag to specify bandwidth from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Bandwidth",
-   "default": "0.1",
-   "values": "Filter bandwidth 0.1 (default) | positive scalar ≤ 1",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Window function",
-   "default": "Hann",
-   "values": "Window function Hann (default) | Hamming | Blackman | Blackman-Harris | Chebyshev | Kaiser",
-   "group": ""
+   "default": "Hann"
   },
   {
    "name": "Specify sidelobe attenuation from input port",
-   "default": "off",
-   "values": "Flag to specify sidelobe attenuation from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sidelobe attenuation (dB)",
-   "default": "60",
-   "values": "Sidelobe attenuation in dB 60 (default) | positive scalar",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Specify kaiser window parameter from input port",
-   "default": "off",
-   "values": "Flag to specify Kaiser window parameter from input port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Kaiser window parameter",
-   "default": "0.5",
-   "values": "Kaiser window parameter 0.5 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0.5"
   },
   {
    "name": "Sample time (−1 for inherited)",
-   "default": "-1",
-   "values": "Sample time in seconds -1 (default) | positive scalar | Inf",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "Data type of filter coefficients double (default) | single",
-   "group": ""
+   "default": "double"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

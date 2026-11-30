@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "Number of samples",
-   "default": "4",
-   "values": "Number of input samples 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Initial condition",
-   "default": "0",
-   "values": "Initial value of the input sample 0 (default) | real number",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

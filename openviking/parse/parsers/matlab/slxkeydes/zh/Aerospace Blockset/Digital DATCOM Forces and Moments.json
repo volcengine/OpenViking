@@ -73,45 +73,31 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Digital DATCOM structure",
-   "default": "factstruct{1}",
-   "values": "Digital DATCOM 数据结构 factstruct{1} (default) | structure",
-   "group": ""
+   "default": "factstruct{1}"
   },
   {
    "name": "Force axes",
-   "default": "Body",
-   "values": "气动力的坐标系 Body (default) | Wind",
-   "group": ""
+   "default": "Body"
   },
   {
    "name": "Interpolation method",
-   "default": "flat",
-   "values": "插值方法 None - flat (default) | Linear",
-   "group": ""
+   "default": "flat"
   },
   {
    "name": "Extrapolation method",
-   "default": "clip",
-   "values": "外插方法 None - clip (default) | Linear",
-   "group": ""
+   "default": "clip"
   },
   {
    "name": "Process out-of-range input",
-   "default": "Range",
-   "values": "处理超出范围的输入 Clip to Range (default) | Linear Extrapolation",
-   "group": ""
+   "default": "Range"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "超出范围时的模块行为 None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

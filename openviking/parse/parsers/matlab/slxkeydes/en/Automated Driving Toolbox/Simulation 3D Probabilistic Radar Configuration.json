@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Radar targets",
-   "default": "[]",
-   "values": "Identifiers corresponding to radar targets [] (default) | positive integer | L -length vector of unique positive integers",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Radar cross sections (dBsm)",
-   "default": "{}",
-   "values": "Radar cross sections {} (default) | real-valued Q -by- P matrix | L -length cell array of real-valued Q 1 -by- P 1, …, Q L -by- P L matrices",
-   "group": ""
+   "default": "{}"
   },
   {
    "name": "Default radar cross section (dBsm)",
-   "default": "-20",
-   "values": "Default radar cross section -20 (default) | real scalar",
-   "group": ""
+   "default": "-20"
   }
  ]
 }

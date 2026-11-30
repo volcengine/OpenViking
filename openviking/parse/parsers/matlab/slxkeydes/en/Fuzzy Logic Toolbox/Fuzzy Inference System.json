@@ -44,87 +44,59 @@
  "params": [
   {
    "name": "FIS name",
-   "default": "",
-   "values": "Fuzzy inference system to evaluate mamfis object | sugfis object | mamfistype2 object | sugfistype2 object | FIS file name in quotes | MAT file name in quotes",
-   "group": "General"
+   "default": ""
   },
   {
    "name": "Design",
-   "default": "",
-   "values": "Open Fuzzy Logic Designer button",
-   "group": "General"
+   "default": ""
   },
   {
    "name": "Number of samples for output discretization",
-   "default": "101",
-   "values": "Number of points in output fuzzy sets 101 (default) | integer greater than 1",
-   "group": "General"
+   "default": "101"
   },
   {
    "name": "Data type",
-   "default": "double",
-   "values": "Signal data type double (default) | single | fixed-point | expression",
-   "group": "General"
+   "default": "double"
   },
   {
    "name": "Implement FIS as lookup table",
-   "default": "off",
-   "values": "Convert FIS to lookup table off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Number of input breakpoints (samples)",
-   "default": "10",
-   "values": "Number of lookup table breakpoints 10 (default) | positive integer",
-   "group": "General"
+   "default": "10"
   },
   {
    "name": "Fuzzified inputs (fi)",
-   "default": "off",
-   "values": "Enable fi output port off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Rule firing strengths (rfs)",
-   "default": "off",
-   "values": "Enable rfs output port off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Rule outputs (ro)",
-   "default": "off",
-   "values": "Enable ro output port off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Aggregated outputs (ao)",
-   "default": "off",
-   "values": "Enable ao output port off (default) | on",
-   "group": "General"
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Simulation mode Interpreted execution (default) | Code generation",
-   "group": "General"
+   "default": "execution"
   },
   {
    "name": "Out of range input value",
-   "default": "warning",
-   "values": "Diagnostic message behavior when an input is out of range warning (default) | error | none",
-   "group": "Diagnostics"
+   "default": "warning"
   },
   {
    "name": "No rule fired",
-   "default": "warning",
-   "values": "Diagnostic message behavior when no rules fire warning (default) | error | none",
-   "group": "Diagnostics"
+   "default": "warning"
   },
   {
    "name": "Empty output fuzzy set",
-   "default": "warning",
-   "values": "Diagnostic message behavior when an output fuzzy set is empty warning (default) | error | none",
-   "group": "Diagnostics"
+   "default": "warning"
   }
  ]
 }

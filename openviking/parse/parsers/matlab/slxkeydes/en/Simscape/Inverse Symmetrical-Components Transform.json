@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Power invariant",
-   "default": "off",
-   "values": "Transform type off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

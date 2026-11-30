@@ -68,117 +68,79 @@
  "params": [
   {
    "name": "Enable speed damping",
-   "default": "off",
-   "values": "用于使模块应用速度振荡阻尼补偿的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Use input port for computed parameters (run-time motor swap)",
-   "default": "off",
-   "values": "用于使输入端口能够接受计算参数的选项 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of pole pairs",
-   "default": "4",
-   "values": "电机中可用的极对数 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Position unit",
-   "default": "Degrees",
-   "values": "电气位置的单位 Degrees (default) | Radians | Per-unit",
-   "group": ""
+   "default": "Degrees"
   },
   {
    "name": "Speed unit",
-   "default": "Degrees/Sec",
-   "values": "速度输入的单位 Degrees/Sec (default) | Radians/Sec | RPM | Per-unit",
-   "group": ""
+   "default": "Degrees/Sec"
   },
   {
    "name": "Per unit speed (RPM)",
-   "default": "6000",
-   "values": "一个标幺值对应的速度 6000 (default) | scalar",
-   "group": ""
+   "default": "6000"
   },
   {
    "name": "Current unit",
-   "default": "unit",
-   "values": "电机电流的单位 SI unit (default) | Per-unit",
-   "group": ""
+   "default": "unit"
   },
   {
    "name": "Base current (A)",
-   "default": "21.4286",
-   "values": "一个标幺值对应的额定电流 21.4286 (default) | scalar",
-   "group": ""
+   "default": "21.4286"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6",
-   "values": "连续模块执行之间的时间间隔 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   },
   {
    "name": "Speed to exit I-F controller (RPM), ω1",
-   "default": "410.7",
-   "values": "电机启动后 I-F 控制停止时的速度 410.7 (default) | scalar",
-   "group": "Controller Parameters"
+   "default": "410.7"
   },
   {
    "name": "Speed to re-enter I-F controller (RPM), ω2",
-   "default": "287.49",
-   "values": "重新进入 I-F 控制所需的速度 287.49 (default) | scalar",
-   "group": "Controller Parameters"
+   "default": "287.49"
   },
   {
    "name": "Maximum current (A), Imax",
-   "default": "6.39",
-   "values": "I-F 控制期间的最大电机电流 6.39 (default) | scalar",
-   "group": "Controller Parameters"
+   "default": "6.39"
   },
   {
    "name": "Maximum rate of speed change (RPM/s)",
-   "default": "960",
-   "values": "I-F 控制期间的最大速度变化率 960 (default) | scalar",
-   "group": "Controller Parameters"
+   "default": "960"
   },
   {
    "name": "Maximum current decay rate (A/s)",
-   "default": "111.8250",
-   "values": "I-F 控制期间的最大电流衰减率 111.8250 (default) | scalar",
-   "group": "Controller Parameters"
+   "default": "111.8250"
   },
   {
    "name": "Idle time (s)",
-   "default": "1",
-   "values": "速度和电流保持恒定的时间 1 (default) | scalar",
-   "group": "Controller Parameters"
+   "default": "1"
   },
   {
    "name": "Minimum allowed position error for transition (rad)",
-   "default": "0.1745",
-   "values": "闭环切换的阈值误差 0.1745 (default) | scalar",
-   "group": "Controller Parameters"
+   "default": "0.1745"
   },
   {
    "name": "Voltage unit",
-   "default": "unit",
-   "values": "定子电压的单位 SI unit (default) | Per-unit",
-   "group": "Advanced Parameters"
+   "default": "unit"
   },
   {
    "name": "Base voltage (V)",
-   "default": "13.8564",
-   "values": "一个标幺值对应的额定电压 13.8564 (default) | scalar",
-   "group": "Advanced Parameters"
+   "default": "13.8564"
   },
   {
    "name": "Damping coefficient, ζ",
-   "default": "2.6172",
-   "values": "速度振荡阻尼系数值 2.6172 (default) | scalar",
-   "group": "Advanced Parameters"
+   "default": "2.6172"
   }
  ]
 }

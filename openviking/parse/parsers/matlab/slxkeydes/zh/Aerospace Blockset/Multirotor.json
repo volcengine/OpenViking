@@ -78,129 +78,87 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": "Main"
+   "default": "(MKS)"
   },
   {
    "name": "Modeling",
-   "default": "effects",
-   "values": "旋翼推力计算方法 Without flap effects (default) | With flap effects",
-   "group": "Main"
+   "default": "effects"
   },
   {
    "name": "Include pitch angle inputs",
-   "default": "off",
-   "values": "启用桨距角输入 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Configuration",
-   "default": "X",
-   "values": "飞行器配置 Quadcopter X (default) | Quadcopter +",
-   "group": "Vehicle"
+   "default": "X"
   },
   {
    "name": "Arm length (m)",
-   "default": "0.0624",
-   "values": "飞行器臂长 0.0624 (default) | nonzero positive scalar",
-   "group": "Vehicle"
+   "default": "0.0624"
   },
   {
    "name": "Height (m)",
-   "default": "-0.0159",
-   "values": "相对于飞行器重心的垂直偏移 -0.0159 (default) | nonzero scalar",
-   "group": "Vehicle"
+   "default": "-0.0159"
   },
   {
    "name": "CT and CQ Source",
-   "default": "’Dialog’",
-   "values": "用于选择推力系数和扭矩系数值来源的下拉菜单 ’Dialog’ (default) | ’Compute using BEMT’ | ’Ports’",
-   "group": "Rotor"
+   "default": "’Dialog’"
   },
   {
    "name": "Thrust coefficient (CT)",
-   "default": "0.0107",
-   "values": "推力系数 0.0107 (default) | nonzero positive scalar | nonzero positive N-by-1 vector",
-   "group": "Rotor"
+   "default": "0.0107"
   },
   {
    "name": "Torque coefficient (CQ)",
-   "default": "7.8263e-4",
-   "values": "扭矩系数 7.8263e-4 (default) | nonzero positive scalar | nonzero positive N-by-1 vector",
-   "group": "Rotor"
+   "default": "7.8263e-4"
   },
   {
    "name": "Number of blades",
-   "default": "2",
-   "values": "每个旋翼的叶片数 2 (default) | nonzero positive scalar",
-   "group": "Rotor"
+   "default": "2"
   },
   {
    "name": "Output computed CT and CQ",
-   "default": "off",
-   "values": "输出计算得到的推力系数和扭矩系数 off (default) | on",
-   "group": "Rotor"
+   "default": "off"
   },
   {
    "name": "Radius (m)",
-   "default": "0.0330",
-   "values": "旋翼半径 0.0330 (default) | nonzero positive scalar",
-   "group": "Rotor"
+   "default": "0.0330"
   },
   {
    "name": "Chord (m)",
-   "default": "0.0080",
-   "values": "叶片弦长 0.0080 (default) | nonzero positive scalar",
-   "group": "Rotor"
+   "default": "0.0080"
   },
   {
    "name": "Hinge offset (m)",
-   "default": "0",
-   "values": "铰链偏移 0 (default) | positive scalar",
-   "group": "Rotor"
+   "default": "0"
   },
   {
    "name": "Lift curve slope (per rad)",
-   "default": "5.5",
-   "values": "升力曲线斜率 5.5 (default) | nonzero positive scalar",
-   "group": "Rotor"
+   "default": "5.5"
   },
   {
    "name": "Mean drag coefficient",
-   "default": "0",
-   "values": "平均阻力系数 0 (default) | positive scalar",
-   "group": "Rotor"
+   "default": "0"
   },
   {
    "name": "Lock number",
-   "default": "0.6051",
-   "values": "洛克数 0.6051 (default) | nonzero positive scalar",
-   "group": "Rotor"
+   "default": "0.6051"
   },
   {
    "name": "Twist distribution",
-   "default": "Linear",
-   "values": "旋翼叶片扭转分布 Linear (default) | Ideal",
-   "group": "Rotor"
+   "default": "Linear"
   },
   {
    "name": "Blade root angle (rad)",
-   "default": "0.2548",
-   "values": "叶片根部桨距角 0.2548 (default) | real scalar",
-   "group": "Rotor"
+   "default": "0.2548"
   },
   {
    "name": "Blade twist angle (rad)",
-   "default": "-0.1361",
-   "values": "叶片扭转角 -0.1361 (default) | real scalar",
-   "group": "Rotor"
+   "default": "-0.1361"
   },
   {
    "name": "Blade tip angle (rad)",
-   "default": "0.1018",
-   "values": "叶尖桨距角 0.1018 (default) | real scalar",
-   "group": "Rotor"
+   "default": "0.1018"
   }
  ]
 }

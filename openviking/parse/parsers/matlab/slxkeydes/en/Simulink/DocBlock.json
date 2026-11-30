@@ -13,15 +13,11 @@
  "params": [
   {
    "name": "Code generation template symbol",
-   "default": "",
-   "values": "Template symbol for generated code ’’ | Abstract | Description | History | Modified History | Notes",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Document type",
-   "default": "Text",
-   "values": "Type of document Text (default) | RTF | HTML",
-   "group": ""
+   "default": "Text"
   }
  ]
 }

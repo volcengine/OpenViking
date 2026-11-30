@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "External reset",
-   "default": "off",
-   "values": "specify whether the block can be reset off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Extension Period",
-   "default": "Finite",
-   "values": "specify a fixed number of time steps for extension Finite (default) | Infinite",
-   "group": ""
+   "default": "Finite"
   },
   {
    "name": "Time steps for extension",
-   "default": "3",
-   "values": "specify the number of time steps for extending the true duration 3 (default) | boolean",
-   "group": ""
+   "default": "3"
   }
  ]
 }

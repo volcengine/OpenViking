@@ -53,69 +53,47 @@
  "params": [
   {
    "name": "Period",
-   "default": "on",
-   "values": "Measure period of input signal on (default) | off",
-   "group": "Selection"
+   "default": "on"
   },
   {
    "name": "Frequency",
-   "default": "off",
-   "values": "Measure frequency of input signal off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Rise Time",
-   "default": "off",
-   "values": "Measure rise time of input signal off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Fall Time",
-   "default": "off",
-   "values": "Measure fall time of input signal off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Duty Cycle",
-   "default": "off",
-   "values": "Measure duty cycle of input signal off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Delay",
-   "default": "off",
-   "values": "Measure delay of input signal off (default) | on",
-   "group": "Selection"
+   "default": "off"
   },
   {
    "name": "Use same reference threshold for all measurements",
-   "default": "on",
-   "values": "Use the same reference threshold for measuring all timing metrics on (default) | off",
-   "group": "Configuration"
+   "default": "on"
   },
   {
    "name": "Reference threshold (V)",
-   "default": "0",
-   "values": "Reference threshold used for measuring timing metrics 0 (default) | scalar",
-   "group": "Configuration"
+   "default": "0"
   },
   {
    "name": "Input range (V)",
-   "default": "1]",
-   "values": "Peak-to-peak value of input signal [-1 1] (default) | 2-element row vector",
-   "group": "Configuration"
+   "default": "1]"
   },
   {
    "name": "Type",
-   "default": "80%/20%",
-   "values": "Input threshold levels to measure rise/fall times 80%/20% (default) | 90%/10%",
-   "group": "Configuration"
+   "default": "80%/20%"
   },
   {
    "name": "Test threshold (V)",
-   "default": "0",
-   "values": "Threshold voltage level in test signal used to measure delay 0 (default) | scalar",
-   "group": "Configuration"
+   "default": "0"
   }
  ]
 }

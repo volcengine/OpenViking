@@ -53,21 +53,15 @@
  "params": [
   {
    "name": "Input speed unit",
-   "default": "Radians/Sec",
-   "values": "Unit of the speed inputs Radians/Sec (default) | RPM | Degrees/Sec | Per unit based on dialog",
-   "group": ""
+   "default": "Radians/Sec"
   },
   {
    "name": "Per unit speed (RPM)",
-   "default": "1200",
-   "values": "Base speed of the motor (RPM) 1200 (default) | scalar",
-   "group": ""
+   "default": "1200"
   },
   {
    "name": "Discrete step size (s) (-1 for inherit)",
-   "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
-   "group": ""
+   "default": "50e-6"
   }
  ]
 }

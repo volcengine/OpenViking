@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "输入和输出具有相等的",
-   "default": "真实值",
-   "values": "转换定点数据类型的约束 真实值 (默认) | 存储的整数",
-   "group": ""
+   "default": "真实值"
   },
   {
    "name": "整数舍入模式",
-   "default": "向下",
-   "values": "定点运算的舍入模式 向下 (默认) | 向上 | 收敛 | 最邻近值 | 舍入 | 最简 | 零",
-   "group": ""
+   "default": "向下"
   },
   {
    "name": "发生溢出时饱和处理为最大值或最小值",
-   "default": "off",
-   "values": "溢出操作的方法 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -29,15 +29,11 @@
  "params": [
   {
    "name": "总线中的元素",
-   "default": "",
-   "values": "输入总线的元素 只读: 元素名称列表",
-   "group": ""
+   "default": ""
   },
   {
    "name": "要赋值的元素",
-   "default": "",
-   "values": "要被赋予新值的总线元素 元素名称列表",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -20,21 +20,15 @@
  "params": [
   {
    "name": "Destination",
-   "default": "(CPU1/CPU2)/CPU1",
-   "values": "Destination selected to send data C28x (CPU1/CPU2)/CPU1 (default) | ARM Cortex-M4 (CM)/CPU2",
-   "group": ""
+   "default": "(CPU1/CPU2)/CPU1"
   },
   {
    "name": "Channel",
-   "default": "0",
-   "values": "Channel selected to transmit data 0 (default) | 0–31",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Enable blocking",
-   "default": "off",
-   "values": "Specify if Core must wait until sent data is read off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

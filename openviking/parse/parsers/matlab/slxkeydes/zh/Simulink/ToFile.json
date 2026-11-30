@@ -19,33 +19,23 @@
  "params": [
   {
    "name": "文件名",
-   "default": "untitled.mat",
-   "values": "路径或文件名 untitled.mat (默认) | MAT 文件路径或名称",
-   "group": ""
+   "default": "untitled.mat"
   },
   {
    "name": "变量名称",
-   "default": "ans",
-   "values": "矩阵名称 ans (默认) | 字符向量",
-   "group": ""
+   "default": "ans"
   },
   {
    "name": "保存格式",
-   "default": "时间序列",
-   "values": "数据格式 时间序列 (默认) | 数组",
-   "group": ""
+   "default": "时间序列"
   },
   {
    "name": "抽取",
-   "default": "1",
-   "values": "确定数据写入时间的抽取因子 1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "采样时间",
-   "default": "-1",
-   "values": "采样周期和偏移量 -1 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

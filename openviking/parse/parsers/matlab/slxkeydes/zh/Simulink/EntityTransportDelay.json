@@ -34,15 +34,11 @@
  "params": [
   {
    "name": "容量",
-   "default": "inf",
-   "values": "指定模块的容量 inf (默认) | 标量",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "输出模块中实体的数量，n",
-   "default": "off",
-   "values": "输出模块中存在的延迟实体的数量 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Puncture vector",
-   "default": "1]’",
-   "values": "Puncture pattern [1 1 0 1 0 1]’ (default) | column vector of binary values",
-   "group": ""
+   "default": "1]’"
   }
  ]
 }

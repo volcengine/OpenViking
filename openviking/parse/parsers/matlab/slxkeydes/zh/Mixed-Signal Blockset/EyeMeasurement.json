@@ -30,231 +30,155 @@
  "params": [
   {
    "name": "Enable threshold input port",
-   "default": "on",
-   "values": "启用阈值输入端口 on (default) | off",
-   "group": "Configuration"
+   "default": "on"
   },
   {
    "name": "Modulation",
-   "default": "2",
-   "values": "眼图中的符号电平数 2 (default) | nonnegative integer scalar",
-   "group": "Configuration"
+   "default": "2"
   },
   {
    "name": "Symbol thresholds",
-   "default": "auto",
-   "values": "符号阈值 auto (default) | real valued vector",
-   "group": "Configuration"
+   "default": "auto"
   },
   {
    "name": "Enable clock input port",
-   "default": "on",
-   "values": "启用时钟输入端口 on (default) | off",
-   "group": "Configuration"
+   "default": "on"
   },
   {
    "name": "Clock type",
-   "default": "Rising",
-   "values": "确定如何对波形时钟信号进行采样 Rising (default) | Falling | Both | Times",
-   "group": "Configuration"
+   "default": "Rising"
   },
   {
    "name": "Clock threshold",
-   "default": "0",
-   "values": "波形时钟的边沿检测阈值 0 (default) | real scalar",
-   "group": "Configuration"
+   "default": "0"
   },
   {
    "name": "Clock mode",
-   "default": "Clocked",
-   "values": "表示恢复时钟如何捕获数据 Clocked (default) | Ideal | Convolved",
-   "group": "Configuration"
+   "default": "Clocked"
   },
   {
    "name": "Clock phase offset",
-   "default": "0",
-   "values": "移动时钟 PDF 的相位延迟 0 (default) | nonnegative real scalar",
-   "group": "Configuration"
+   "default": "0"
   },
   {
    "name": "Window phase offset",
-   "default": "0",
-   "values": "理想时钟边沿与定时原点之间的延迟 0 (default) | nonnegative real scalar",
-   "group": "Configuration"
+   "default": "0"
   },
   {
    "name": "Symbols per diagram",
-   "default": "2",
-   "values": "以符号为单位的眼图宽度 2 (default) | scalar",
-   "group": "Configuration"
+   "default": "2"
   },
   {
    "name": "Amplitude range",
-   "default": "[]",
-   "values": "眼图中的最小和最大眼幅度 [] (default) | two-element vector",
-   "group": "Configuration"
+   "default": "[]"
   },
   {
    "name": "Amplitude bins",
-   "default": "257",
-   "values": "眼图中的幅度 bin 数 257 (default) | positive integer scalar",
-   "group": "Configuration"
+   "default": "257"
   },
   {
    "name": "Time bins",
-   "default": "256",
-   "values": "眼图中的时间 bin 数 256 (default) | positive integer scalar",
-   "group": "Configuration"
+   "default": "256"
   },
   {
    "name": "Hold off time",
-   "default": "0",
-   "values": "测量分析前的延迟 0 (default) | nonnegative real scalar",
-   "group": "Configuration"
+   "default": "0"
   },
   {
    "name": "Symbol time",
-   "default": "16e-9",
-   "values": "一个符号的时间 16e-9 (default) | positive real scalar",
-   "group": "Configuration"
+   "default": "16e-9"
   },
   {
    "name": "Sample time",
-   "default": "0]",
-   "values": "一个采样的时间 [1e-9, 0] (default) | two-element vector | scalar",
-   "group": "Configuration"
+   "default": "0]"
   },
   {
    "name": "Add Metric",
-   "default": "",
-   "values": "添加要计算的新指标 button",
-   "group": "Metric Setup"
+   "default": ""
   },
   {
    "name": "Remove Selected Metrics",
-   "default": "",
-   "values": "删除选定的指标 button",
-   "group": "Metric Setup"
+   "default": ""
   },
   {
    "name": "Store results in base workspace",
-   "default": "off",
-   "values": "将指标结果存储到基础工作区 off (default) | on",
-   "group": "Metric Setup"
+   "default": "off"
   },
   {
    "name": "Metrics variable name",
-   "default": "ans",
-   "values": "存储测量结果的指标变量名称 ans (default) | string",
-   "group": "Metric Setup"
+   "default": "ans"
   },
   {
    "name": "Export to file",
-   "default": "",
-   "values": "将仿真结果导出到文件 button",
-   "group": "Metric Setup"
+   "default": ""
   },
   {
    "name": "Export to base workspace",
-   "default": "",
-   "values": "将仿真结果导出到基础工作区 button",
-   "group": "Metric Setup"
+   "default": ""
   },
   {
    "name": "Eye mask type",
-   "default": "Off",
-   "values": "眼图掩码的形状 Off (default) | Rectangle | Diamond | Hexagon | Custom",
-   "group": "Eye Mask"
+   "default": "Off"
   },
   {
    "name": "W1 (UI)",
-   "default": "0.2",
-   "values": "矩形、菱形和六边形眼图掩码中心的宽度 0.2 (default) | positive real scalar",
-   "group": "Eye Mask"
+   "default": "0.2"
   },
   {
    "name": "W2 (UI)",
-   "default": "0.1",
-   "values": "六边形眼图掩码顶部和底部的宽度 0.1 (default) | positive real scalar",
-   "group": "Eye Mask"
+   "default": "0.1"
   },
   {
    "name": "H",
-   "default": "0.1",
-   "values": "矩形、菱形或六边形眼图掩码的高度 0.1 (default) | positive real scalar",
-   "group": "Eye Mask"
+   "default": "0.1"
   },
   {
    "name": "Position mask in eye",
-   "default": "clock",
-   "values": "眼图中掩码形状原点的位置 At clock (default) | For best height margin | For best width margin",
-   "group": "Eye Mask"
+   "default": "clock"
   },
   {
    "name": "Custom eye mask",
-   "default": "[]",
-   "values": "从眼图模板对象定义自定义眼图模板 [] (default) | object",
-   "group": "Eye Mask"
+   "default": "[]"
   },
   {
    "name": "Margin SER",
-   "default": "",
-   "values": "用于测量眼图模板裕量的符号错误率 1e-5 | nonnegative real scalar in the range [0,1]",
-   "group": "Eye Mask"
+   "default": ""
   },
   {
    "name": "Margin extrapolation",
-   "default": "none",
-   "values": "用于生成眼图轮廓的外推方法 none (default) | dualdirac | gaussian | linear | spline | pchip | makima",
-   "group": "Eye Mask"
+   "default": "none"
   },
   {
    "name": "Mask variable name",
-   "default": "ans",
-   "values": "用于导出眼图模板的模板变量名称 ans (default) | string",
-   "group": "Eye Mask"
+   "default": "ans"
   },
   {
    "name": "Export mask to file",
-   "default": "",
-   "values": "将眼图模板导出到文件 button",
-   "group": "Eye Mask"
+   "default": ""
   },
   {
    "name": "Export mask to base workspace",
-   "default": "",
-   "values": "将眼图模板导出到基础工作区 button",
-   "group": "Eye Mask"
+   "default": ""
   },
   {
    "name": "Show plots at end of simulation",
-   "default": "on",
-   "values": "在仿真结束时自动显示绘图 on (default) | off",
-   "group": "Plot Setup"
+   "default": "on"
   },
   {
    "name": "Plot grouping",
-   "default": "figure",
-   "values": "定义绘图如何分组在一起 Subplot on same figure (default) | One figure per plot",
-   "group": "Plot Setup"
+   "default": "figure"
   },
   {
    "name": "Add Plot",
-   "default": "",
-   "values": "添加要显示的新绘图 button",
-   "group": "Plot Setup"
+   "default": ""
   },
   {
    "name": "Remove Selected Plots",
-   "default": "",
-   "values": "删除所选绘图 button",
-   "group": "Plot Setup"
+   "default": ""
   },
   {
    "name": "Show Plots",
-   "default": "",
-   "values": "显示绘图 button",
-   "group": "Plot Setup"
+   "default": ""
   }
  ]
 }

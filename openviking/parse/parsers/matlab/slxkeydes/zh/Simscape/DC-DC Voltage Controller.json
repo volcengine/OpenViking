@@ -48,147 +48,99 @@
  "params": [
   {
    "name": "System frequency (Hz)",
-   "default": "60",
-   "values": "系统频率 60 (default) | positive scalar",
-   "group": "General"
+   "default": "60"
   },
   {
    "name": "AC filter inductance (H)",
-   "default": "1e-4",
-   "values": "交流滤波器电感 1e-4 (default) | positive scalar",
-   "group": "General"
+   "default": "1e-4"
   },
   {
    "name": "AC side base impedance (Ohm)",
-   "default": "1.722",
-   "values": "交流侧基准阻抗 1.722 (default) | positive scalar",
-   "group": "General"
+   "default": "1.722"
   },
   {
    "name": "PLL proportional gain",
-   "default": "0.05",
-   "values": "比例增益 0.05 (default) | positive scalar",
-   "group": "General"
+   "default": "0.05"
   },
   {
    "name": "PLL integral gain",
-   "default": "1",
-   "values": "积分增益 1 (default) | positive scalar",
-   "group": "General"
+   "default": "1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "模块采样时间 -1 (default) | nonnegative scalar or -1",
-   "group": "General"
+   "default": "-1"
   },
   {
    "name": "Proportional gain",
-   "default": "0.4",
-   "values": "比例增益 0.4 (default) | positive scalar",
-   "group": "Voltage Controller"
+   "default": "0.4"
   },
   {
    "name": "Integral gain",
-   "default": "3",
-   "values": "积分增益 3 (default) | positive scalar",
-   "group": "Voltage Controller"
+   "default": "3"
   },
   {
    "name": "Derivative gain",
-   "default": "0",
-   "values": "微分增益 0 (default) | nonnegative scalar",
-   "group": "Voltage Controller"
+   "default": "0"
   },
   {
    "name": "Derivative controller filter coefficient (N)",
-   "default": "3",
-   "values": "微分控制器滤波系数 3 (default) | nonnegative scalar",
-   "group": "Voltage Controller"
+   "default": "3"
   },
   {
    "name": "DC bus base voltage (V)",
-   "default": "700",
-   "values": "直流母线基准电压 700 (default) | positive scalar",
-   "group": "Voltage Controller"
+   "default": "700"
   },
   {
    "name": "Controller output upper limit (pu)",
-   "default": "1.5",
-   "values": "控制器输出上限 1.5 (default) | nonnegative scalar",
-   "group": "Voltage Controller"
+   "default": "1.5"
   },
   {
    "name": "Controller output lower limit (pu)",
-   "default": "-1.5",
-   "values": "控制器输出下限 -1.5 (default) | nonpositive scalar",
-   "group": "Voltage Controller"
+   "default": "-1.5"
   },
   {
    "name": "Id proportional gain",
-   "default": "10",
-   "values": "Id 比例增益 10 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "10"
   },
   {
    "name": "Id integral gain",
-   "default": "350",
-   "values": "Id 积分增益 350 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "350"
   },
   {
    "name": "Id derivative gain",
-   "default": "0",
-   "values": "Id 微分增益 0 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "0"
   },
   {
    "name": "Id controller output upper limit (pu)",
-   "default": "1.2",
-   "values": "Id 控制器输出上限 1.2 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "1.2"
   },
   {
    "name": "Id controller output lower limit (pu)",
-   "default": "-1.2",
-   "values": "Id 控制器输出下限 -1.2 (default) | nonpositive scalar",
-   "group": "Current Controller"
+   "default": "-1.2"
   },
   {
    "name": "Iq proportional gain",
-   "default": "10",
-   "values": "Iq 比例增益 10 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "10"
   },
   {
    "name": "Iq integral gain",
-   "default": "350",
-   "values": "Iq 积分增益 350 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "350"
   },
   {
    "name": "Iq derivative gain",
-   "default": "0",
-   "values": "Iq 微分增益 0 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "0"
   },
   {
    "name": "Derivative current controller filter coefficient (N)",
-   "default": "100",
-   "values": "微分电流控制器滤波系数 100 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "100"
   },
   {
    "name": "Iq controller output upper limit (pu)",
-   "default": "1.2",
-   "values": "Iq 控制器输出上限 1.2 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "1.2"
   },
   {
    "name": "Iq controller output lower limit (pu)",
-   "default": "-1.2",
-   "values": "Iq 控制器输出下限 -1.2 (default) | nonpositive scalar",
-   "group": "Current Controller"
+   "default": "-1.2"
   }
  ]
 }

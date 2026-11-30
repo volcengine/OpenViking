@@ -29,57 +29,39 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "8",
-   "values": "Modulation order of the PSK constellation 8 (default) | scalar",
-   "group": "Main"
+   "default": "8"
   },
   {
    "name": "Output type",
-   "default": "Integer",
-   "values": "Output signal data type Integer (default) | Bit",
-   "group": "Main"
+   "default": "Integer"
   },
   {
    "name": "Decision type",
-   "default": "decision",
-   "values": "Demodulator output Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
-   "group": "Main"
+   "default": "decision"
   },
   {
    "name": "Noise variance source",
-   "default": "Dialog",
-   "values": "Source of noise variance estimate Dialog (default) | Port",
-   "group": "Main"
+   "default": "Dialog"
   },
   {
    "name": "Noise variance",
-   "default": "1",
-   "values": "Estimate of noise variance 1 (default) | positive scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Constellation ordering",
-   "default": "Gray",
-   "values": "Symbol mapping Gray (default) | Binary | User-defined",
-   "group": "Main"
+   "default": "Gray"
   },
   {
    "name": "Constellation mapping",
-   "default": "[0:7]",
-   "values": "User-defined symbol mapping [0:7] (default) | vector",
-   "group": "Main"
+   "default": "[0:7]"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "pi/8",
-   "values": "Phase offset in radians pi/8 (default) | scalar",
-   "group": "Main"
+   "default": "pi/8"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
-   "group": "Data Types"
+   "default": "rule"
   }
  ]
 }

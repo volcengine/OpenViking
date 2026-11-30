@@ -73,45 +73,31 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Digital DATCOM structure",
-   "default": "factstruct{1}",
-   "values": "Digital DATCOM data structure factstruct{1} (default) | structure",
-   "group": ""
+   "default": "factstruct{1}"
   },
   {
    "name": "Force axes",
-   "default": "Body",
-   "values": "Coordinate system for aerodynamic force Body (default) | Wind",
-   "group": ""
+   "default": "Body"
   },
   {
    "name": "Interpolation method",
-   "default": "flat",
-   "values": "Interpolation method None - flat (default) | Linear",
-   "group": ""
+   "default": "flat"
   },
   {
    "name": "Extrapolation method",
-   "default": "clip",
-   "values": "Extrapolation method None - clip (default) | Linear",
-   "group": ""
+   "default": "clip"
   },
   {
    "name": "Process out-of-range input",
-   "default": "Range",
-   "values": "Handle out-of-range input Clip to Range (default) | Linear Extrapolation",
-   "group": ""
+   "default": "Range"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

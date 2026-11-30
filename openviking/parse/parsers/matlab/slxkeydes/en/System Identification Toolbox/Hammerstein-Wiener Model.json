@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Model",
-   "default": "",
-   "values": "Hammerstein-Wiener model to be simulated idnlhw object",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Initial conditions",
-   "default": "Zero",
-   "values": "Initial condition specification for simulation Zero (default) | State values",
-   "group": ""
+   "default": "Zero"
   }
  ]
 }

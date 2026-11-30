@@ -49,93 +49,63 @@
  "params": [
   {
    "name": "PWM waveform period (s)",
-   "default": "50e-6",
-   "values": "Period of PWM waveform 50e-6 (default) | positive scalar",
-   "group": "Main"
+   "default": "50e-6"
   },
   {
    "name": "Output mode",
-   "default": "Switching",
-   "values": "Output mode Switching (default) | Average",
-   "group": "Main"
+   "default": "Switching"
   },
   {
    "name": "Counter mode",
-   "default": "Up-Down",
-   "values": "Counter waveform Up-Down (default) | Up | Down",
-   "group": "Main"
+   "default": "Up-Down"
   },
   {
    "name": "Sampling mode",
-   "default": "period",
-   "values": "Sampling mode End of PWM period (default) | Mid or End of PWM period | Immediate (at compare matches)",
-   "group": "Main"
+   "default": "period"
   },
   {
    "name": "Dead time (s)",
-   "default": "1e-6",
-   "values": "Dead band switching delay 1e-6 (default) | positive scalar",
-   "group": "Main"
+   "default": "1e-6"
   },
   {
    "name": "At position of period",
-   "default": "",
-   "values": "Signal change at position in period High | Low | Change | NoChange",
-   "group": "PWM Output"
+   "default": ""
   },
   {
    "name": "At compare n",
-   "default": "",
-   "values": "Signal change at comparator n trigger High | Low | Change | NoChange",
-   "group": "PWM Output"
+   "default": ""
   },
   {
    "name": "At compare n direction count",
-   "default": "",
-   "values": "Signal change at comparator n trigger High | Low | Change | NoChange",
-   "group": "PWM Output"
+   "default": ""
   },
   {
    "name": "Phase offset in degree (0-360)",
-   "default": "",
-   "values": "PWM waveform offset scalar from 0 to 360",
-   "group": "Phase"
+   "default": ""
   },
   {
    "name": "Type",
-   "default": "start",
-   "values": "Type of events to generate ADC start (default) | PWM interrupt | ADC start and PWM interrupt",
-   "group": "Event"
+   "default": "start"
   },
   {
    "name": "ADC start condition",
-   "default": "period",
-   "values": "Trigger mode relative to PWM waveform End of PWM period (default) | Mid of PWM period | Mid or End of PWM period | Compare 1 up count | Compare 1 down count | Compare 2 up count | Compare 2 down count",
-   "group": "Event"
+   "default": "period"
   },
   {
    "name": "Generate on",
-   "default": "event",
-   "values": "Generate event on multiple of PWM update 1st event (default) | n th event | 16th event",
-   "group": "Event"
+   "default": "event"
   },
   {
    "name": "Number of replicas",
-   "default": "1",
-   "values": "Generate replica event ports 1 (default) | integer from 1 to 16",
-   "group": "Event"
+   "default": "1"
   },
   {
    "name": "PWM interrupt condition",
-   "default": "period",
-   "values": "Trigger mode relative to PWM waveform End of PWM period (default) | Mid of PWM period | Mid or End of PWM period | Compare 1 up count | Compare 1 down count | Compare 2 up count | Compare 2 down count",
-   "group": "Event"
+   "default": "period"
   },
   {
    "name": "Interrupt latency (s)",
-   "default": "0",
-   "values": "Interrupt generation latency 0 (default) | positive number",
-   "group": "Event"
+   "default": "0"
   }
  ]
 }

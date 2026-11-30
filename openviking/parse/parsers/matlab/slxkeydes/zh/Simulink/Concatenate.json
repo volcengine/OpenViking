@@ -36,21 +36,15 @@
  "params": [
   {
    "name": "输入数目",
-   "default": "2",
-   "values": "输入端口数目 2 (默认) | 正整数",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "模式",
-   "default": "",
-   "values": "串联类型 向量 | 多维数组",
-   "group": ""
+   "default": ""
   },
   {
    "name": "串联维度",
-   "default": "",
-   "values": "沿其串联输入数组的输出维度 整数标量",
-   "group": ""
+   "default": ""
   }
  ]
 }

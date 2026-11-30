@@ -48,15 +48,11 @@
  "params": [
   {
    "name": "Line buffer size",
-   "default": "2048",
-   "values": "行内存缓冲区的大小 2048 (default) | positive integer",
-   "group": ""
+   "default": "2048"
   },
   {
    "name": "Maximum number of lines",
-   "default": "10",
-   "values": "可容纳输入流之间时序偏移的缓冲区深度 10 (default) | positive integer",
-   "group": ""
+   "default": "10"
   }
  ]
 }

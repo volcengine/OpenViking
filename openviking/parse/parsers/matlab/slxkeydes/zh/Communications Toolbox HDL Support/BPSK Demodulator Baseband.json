@@ -29,39 +29,27 @@
  "params": [
   {
    "name": "Decision type",
-   "default": "decision",
-   "values": "判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
-   "group": "Main"
+   "default": "decision"
   },
   {
    "name": "Noise variance source",
-   "default": "Dialog",
-   "values": "噪声方差源 Dialog (default) | Port",
-   "group": "Main"
+   "default": "Dialog"
   },
   {
    "name": "Noise variance",
-   "default": "1",
-   "values": "噪声方差 1 (default) | positive scalar | vector of positive values",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0",
-   "values": "第 0 个点的相位 0 (default) | real-valued scalar",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single |...",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Derotate factor",
-   "default": "input",
-   "values": "去旋转因子 Same word length as input (default) | Specify word length",
-   "group": "Data Types"
+   "default": "input"
   }
  ]
 }

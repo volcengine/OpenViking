@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "翻转维度",
-   "default": "列",
-   "values": "指定要沿其翻转的维度 列 (默认) | 行",
-   "group": ""
+   "default": "列"
   }
  ]
 }

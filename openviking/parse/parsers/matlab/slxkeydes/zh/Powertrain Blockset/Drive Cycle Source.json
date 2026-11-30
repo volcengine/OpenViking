@@ -40,177 +40,119 @@
  "params": [
   {
    "name": "Drive cycle source",
-   "default": "FTP75",
-   "values": "选择行驶循环源 FTP75 (default) | Wide Open Throttle (WOT) | Workspace variable |.mat,.xls,.xlsx or.txt file",
-   "group": "Cycle Setup"
+   "default": "FTP75"
   },
   {
    "name": "From workspace",
-   "default": "",
-   "values": "工作区 variable",
-   "group": "Cycle Setup"
+   "default": ""
   },
   {
    "name": "Drive cycle source file",
-   "default": "",
-   "values": "文件名 .mat,.xls,.xlsx or.txt",
-   "group": "Cycle Setup"
+   "default": ""
   },
   {
    "name": "Repeat cyclically",
-   "default": "off",
-   "values": "重复行驶循环 off (default) | on",
-   "group": "Cycle Setup"
+   "default": "off"
   },
   {
    "name": "Output acceleration",
-   "default": "off",
-   "values": "输出加速度 off (default)",
-   "group": "Cycle Setup"
+   "default": "off"
   },
   {
    "name": "Output gear shift data",
-   "default": "off",
-   "values": "输出挡位 off (default) | on",
-   "group": "Cycle Setup"
+   "default": "off"
   },
   {
    "name": "Start time, t_wot1",
-   "default": "5",
-   "values": "行驶循环开始时间 5 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "5"
   },
   {
    "name": "Initial reference speed, xdot_woto",
-   "default": "0",
-   "values": "速度 0 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "0"
   },
   {
    "name": "Nominal reference speed, xdot_wot1",
-   "default": "30",
-   "values": "速度 30 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "30"
   },
   {
    "name": "Time to start deceleration, t_wot2",
-   "default": "20",
-   "values": "时间 20 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "20"
   },
   {
    "name": "Final reference speed, xdot_wot2",
-   "default": "0",
-   "values": "速度 0 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "0"
   },
   {
    "name": "WOT simulation time, t_wotend",
-   "default": "30",
-   "values": "仿真持续时间 30 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "30"
   },
   {
    "name": "Source velocity units",
-   "default": "m/s",
-   "values": "指定速度单位 m/s (default)",
-   "group": "Cycle Setup"
+   "default": "m/s"
   },
   {
    "name": "Output velocity units",
-   "default": "m/s",
-   "values": "指定速度单位 m/s (default)",
-   "group": "Cycle Setup"
+   "default": "m/s"
   },
   {
    "name": "Output acceleration units",
-   "default": "m/s^2",
-   "values": "指定加速度单位 m/s^2 (default)",
-   "group": "Cycle Setup"
+   "default": "m/s^2"
   },
   {
    "name": "Output sample period (0 for continuous), dt",
-   "default": "0",
-   "values": "采样之间的周期 0 (default) | scalar",
-   "group": "Cycle Setup"
+   "default": "0"
   },
   {
    "name": "Enable fault tracking",
-   "default": "off",
-   "values": "启用故障跟踪 off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Speed tolerance, velBnd",
-   "default": "2.0",
-   "values": "行驶循环速度容差 2.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "2.0"
   },
   {
    "name": "Speed tolerance units, velBndUnit",
-   "default": "mph",
-   "values": "设置单位 mph (default)",
-   "group": "Fault Tracking"
+   "default": "mph"
   },
   {
    "name": "Velocity feedback units, inUnit",
-   "default": "m/s",
-   "values": "设置速度反馈单位 m/s (default)",
-   "group": "Fault Tracking"
+   "default": "m/s"
   },
   {
    "name": "Time tolerance, timeBnd",
-   "default": "1.0",
-   "values": "时间容差 1.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "1.0"
   },
   {
    "name": "Enable Failure Tracking",
-   "default": "off",
-   "values": "启用失效跟踪 off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Stop simulation when trace fails",
-   "default": "off",
-   "values": "轨迹失败时停止仿真 off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Maximum number of faults, maxFaultCnt",
-   "default": "10",
-   "values": "允许的最大故障数 10 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "10"
   },
   {
    "name": "Maximum single fault time, maxFaultTime",
-   "default": "2.0",
-   "values": "允许的单个故障最大持续时间 2.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "2.0"
   },
   {
    "name": "Maximum total fault time, maxTotFaultTime",
-   "default": "15.0",
-   "values": "最大总故障时间 15.0 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "15.0"
   },
   {
    "name": "Display simulation trace",
-   "default": "off",
-   "values": "显示速度轨迹 off (default) | on",
-   "group": "Fault Tracking"
+   "default": "off"
   },
   {
    "name": "Simulation trace update rate, dtTrace",
-   "default": "1",
-   "values": "轨迹更新周期 1 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "1"
   },
   {
    "name": "Simulation trace display window, traceWindow",
-   "default": "10",
-   "values": "轨迹窗口更新速率 10 (default) | scalar",
-   "group": "Fault Tracking"
+   "default": "10"
   }
  ]
 }

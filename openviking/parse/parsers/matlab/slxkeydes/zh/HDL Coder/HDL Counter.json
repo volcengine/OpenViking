@@ -48,93 +48,63 @@
  "params": [
   {
    "name": "Counter type",
-   "default": "running",
-   "values": "计数器行为 Free running (default) | Count limited | Modulo",
-   "group": ""
+   "default": "running"
   },
   {
    "name": "Initial value",
-   "default": "0",
-   "values": "复位后的计数值 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Step value",
-   "default": "1",
-   "values": "计数的步长值 1 (default)",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Count to value",
-   "default": "25",
-   "values": "阈值计数值 25 (default)",
-   "group": ""
+   "default": "25"
   },
   {
    "name": "Count from",
-   "default": "value",
-   "values": "Count from value 的条件 Initial value (default) | Specify",
-   "group": ""
+   "default": "value"
   },
   {
    "name": "Count from value",
-   "default": "0",
-   "values": "计数的初始值 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Local reset port",
-   "default": "off",
-   "values": "用于复位计数器的局部端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Load ports",
-   "default": "off",
-   "values": "用于加载值的端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Count enable port",
-   "default": "off",
-   "values": "用于使能计数的端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Count direction port",
-   "default": "off",
-   "values": "用于计数方向的端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Count hit output port",
-   "default": "off",
-   "values": "用于计数限值的端口 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Counter output data is",
-   "default": "Unsigned",
-   "values": "输出数据类型的符号性 Unsigned (default) | Signed",
-   "group": ""
+   "default": "Unsigned"
   },
   {
    "name": "Word length",
-   "default": "8",
-   "values": "计数器字长 8 (default)",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "计数器小数长度 0 (default)",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "计数器采样时间 1 (default)",
-   "group": ""
+   "default": "1"
   }
  ]
 }

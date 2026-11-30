@@ -12,15 +12,11 @@
  "params": [
   {
    "name": "Connection",
-   "default": "",
-   "values": "连接到信号 signal name | 2-element signal",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Label",
-   "default": "Top",
-   "values": "模块标签位置 Top (default) | Bottom | Hide",
-   "group": ""
+   "default": "Top"
   }
  ]
 }

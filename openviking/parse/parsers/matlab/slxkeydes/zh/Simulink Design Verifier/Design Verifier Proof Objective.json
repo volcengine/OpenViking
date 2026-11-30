@@ -18,33 +18,23 @@
  "params": [
   {
    "name": "启用",
-   "default": "on",
-   "values": "指定是否启用模块 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "值",
-   "default": "",
-   "values": "指定证明目标 标量 | 元胞数组",
-   "group": ""
+   "default": ""
   },
   {
    "name": "显示值",
-   "default": "on",
-   "values": "显示 values 参数的内容 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "直通模式",
-   "default": "on",
-   "values": "指定证明目标 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "当属性违规时停止仿真",
-   "default": "on",
-   "values": "指定是否停止仿真 on (默认) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

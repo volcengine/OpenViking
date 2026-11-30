@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Use host-target connection",
-   "default": "’off’",
-   "values": "在开发计算机与目标计算机之间使用以太网连接 ’off’ (默认) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Server IP address",
-   "default": "",
-   "values": "正在配置的服务器设备的 IP 地址 x.x.x.x",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Server port",
-   "default": "",
-   "values": "正在配置的服务器设备的 IP 端口 1–65535",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Use Nagle’s algorithm",
-   "default": "on",
-   "values": "启用 Nagle 算法以合并数据包 on (默认) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

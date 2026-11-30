@@ -33,57 +33,39 @@
  "params": [
   {
    "name": "Specification",
-   "default": "factor",
-   "values": "指定控制插值因子的模式 Interpolation factor (default) | Output frame length",
-   "group": ""
+   "default": "factor"
   },
   {
    "name": "Maximum interpolation factor",
-   "default": "24",
-   "values": "最大插值因子 24 (default) | positive integer",
-   "group": ""
+   "default": "24"
   },
   {
    "name": "Specify interpolation factor from input port",
-   "default": "on",
-   "values": "从输入端口指定插值因子 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Interpolation factor",
-   "default": "24",
-   "values": "插值因子 24 (default) | positive integer",
-   "group": ""
+   "default": "24"
   },
   {
    "name": "Output frame length",
-   "default": "48",
-   "values": "输出帧长度 48 (default) | positive integer",
-   "group": ""
+   "default": "48"
   },
   {
    "name": "Numerator source",
-   "default": "Auto",
-   "values": "FIR 滤波器系数来源 Auto (default) | Dialog parameter | Input port",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Prototype filter numerator coefficients",
-   "default": "designMultirateFIR(24,1)",
-   "values": "原型滤波器系数 designMultirateFIR(24,1) (default) | vector",
-   "group": ""
+   "default": "designMultirateFIR(24,1)"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "查看滤波器响应 button",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

@@ -38,51 +38,35 @@
  "params": [
   {
    "name": "Filter structure",
-   "default": "transposed",
-   "values": "滤波器结构 Direct form II transposed (default) | Direct form I | Direct form I transposed | Direct form II",
-   "group": ""
+   "default": "transposed"
   },
   {
    "name": "Coefficient source",
-   "default": "parameters",
-   "values": "滤波器系数来源 Dialog parameters (default) | Input ports",
-   "group": ""
+   "default": "parameters"
   },
   {
    "name": "Numerator",
-   "default": "]",
-   "values": "滤波器的分子系数 [ 0.0975 0.195 0.0975 ] (default) | P -by-3 matrix",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Denominator",
-   "default": "]",
-   "values": "滤波器的分母系数 [ 1 -0.9428 0.3333 ] (default) | P -by-3 matrix | P -by-2 matrix",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Specify scale values",
-   "default": "off",
-   "values": "指定滤波器是否对每个节使用缩放值 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Scale Values",
-   "default": "]",
-   "values": "每个二阶节的缩放值 [ 1 1 ] (default) | scalar | vector",
-   "group": ""
+   "default": "]"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
-   "group": ""
+   "default": "based)"
   },
   {
    "name": "View Filter Response",
-   "default": "",
-   "values": "查看滤波器响应 button",
-   "group": ""
+   "default": ""
   }
  ]
 }

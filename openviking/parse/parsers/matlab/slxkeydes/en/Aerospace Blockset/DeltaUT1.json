@@ -24,27 +24,19 @@
  "params": [
   {
    "name": "IERS data file",
-   "default": "aeroiersdata.mat",
-   "values": "Earth orientation data aeroiersdata.mat (default) | MAT-file",
-   "group": ""
+   "default": "aeroiersdata.mat"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "IERS data URL",
-   "default": "https://maia.usno.navy.mil/ser7/finals2000A.data",
-   "values": "Web site or Earth orientation data file https://maia.usno.navy.mil/ser7/finals2000A.data (default) | web site address | file name",
-   "group": ""
+   "default": "https://maia.usno.navy.mil/ser7/finals2000A.data"
   },
   {
    "name": "Destination folder",
-   "default": "Folder",
-   "values": "Folder for IERS data file Current Folder (default)",
-   "group": ""
+   "default": "Folder"
   }
  ]
 }

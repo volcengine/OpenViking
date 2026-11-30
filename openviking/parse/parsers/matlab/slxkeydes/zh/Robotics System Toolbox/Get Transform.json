@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree",
-   "values": "机器人模型 twoJointRigidBodyTree (default) | RigidBodyTree object",
-   "group": ""
+   "default": "twoJointRigidBodyTree"
   },
   {
    "name": "Target body",
-   "default": "",
-   "values": "目标刚体名称 body name",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Source body",
-   "default": "",
-   "values": "源刚体名称 body name",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

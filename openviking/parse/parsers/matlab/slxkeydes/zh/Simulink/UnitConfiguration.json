@@ -12,21 +12,15 @@
  "params": [
   {
    "name": "Disallowed unit systems",
-   "default": "",
-   "values": "不允许的单位制 SI | English | SI (extended) | CGS",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Allowed unit systems",
-   "default": "",
-   "values": "允许的单位制 SI | English | SI (extended) | CGS",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Allow all unit systems",
-   "default": "on",
-   "values": "允许所有单位制 on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "DLL File",
-   "default": "",
-   "values": "Executable file DLL file | SO file",
-   "group": ""
+   "default": ""
   },
   {
    "name": "AMI File",
-   "default": "",
-   "values": "AMI settings file text file",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Operation",
-   "default": "Tx",
-   "values": "Define whether block is used as transmitter or receiver Tx (default) | Rx",
-   "group": ""
+   "default": "Tx"
   },
   {
    "name": "Correlation Flow",
-   "default": "off",
-   "values": "Define whether block runs in parallel with another transmitter or receiver off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -28,63 +28,43 @@
  "params": [
   {
    "name": "Number of frequency bands",
-   "default": "8",
-   "values": "Number of frequency bands 8 (default) | positive integer greater than 1",
-   "group": ""
+   "default": "8"
   },
   {
    "name": "DecimationFactor",
-   "default": "bands",
-   "values": "Decimation factor Number of frequency bands (default) | positive integer",
-   "group": ""
+   "default": "bands"
   },
   {
    "name": "Polyphase filter specification",
-   "default": "attenuation",
-   "values": "Filter design parameters or coefficients Number of taps per band and stopband attenuation (default) | Coefficients",
-   "group": ""
+   "default": "attenuation"
   },
   {
    "name": "Number of filter taps per frequency band",
-   "default": "12",
-   "values": "Number of filter coefficients per frequency band 12 (default) | positive integer",
-   "group": ""
+   "default": "12"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80",
-   "values": "Stopband attenuation 80 (default) | positive real scalar",
-   "group": ""
+   "default": "80"
   },
   {
    "name": "Specify coefficients from input port",
-   "default": "off",
-   "values": "Flag to specify lowpass filter coefficients off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Prototype lowpass filter coefficients",
-   "default": "rcosdesign(0.25,6,8,’sqrt’)",
-   "values": "Coefficients of prototype lowpass filter rcosdesign(0.25,6,8,’sqrt’) (default) | row vector",
-   "group": ""
+   "default": "rcosdesign(0.25,6,8,’sqrt’)"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Bands as separate output ports (Max. of 16 bands)",
-   "default": "off",
-   "values": "Output frequency bands on separate output ports off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

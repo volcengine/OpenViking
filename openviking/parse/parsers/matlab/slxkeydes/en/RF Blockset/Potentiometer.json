@@ -13,27 +13,19 @@
  "params": [
   {
    "name": "Minimum resistance",
-   "default": "Ohm",
-   "values": "Minimum input resistance of potentiometer 10 Ohm (default) | positive scalar",
-   "group": ""
+   "default": "Ohm"
   },
   {
    "name": "Maximum resistance",
-   "default": "Ohm",
-   "values": "Maximum input resistance of potentiometer 1e6 Ohm (default) | positive scalar",
-   "group": ""
+   "default": "Ohm"
   },
   {
    "name": "Potentiometer type",
-   "default": "Linear",
-   "values": "Curve type of potentiometer Linear (default) | Logarithmic | Antilog",
-   "group": ""
+   "default": "Linear"
   },
   {
    "name": "Percentage of resistance at half wiper",
-   "default": "",
-   "values": "Maximum input resistance of potentiometer positive scalar",
-   "group": ""
+   "default": ""
   }
  ]
 }

@@ -75,69 +75,47 @@
  "params": [
   {
    "name": "Output rotation from current to updated attitude",
-   "default": "on",
-   "values": "Output rotation on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Output attitude",
-   "default": "off",
-   "values": "Output updated attitude off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Port coordinate frame",
-   "default": "ICRF",
-   "values": "Coordinate frame for position, velocity, and attitude ports ICRF (default) | Fixed-frame",
-   "group": ""
+   "default": "ICRF"
   },
   {
    "name": "Pointing mode",
-   "default": "nadir",
-   "values": "Primary vector alignment pointing mode Point at nadir (default) | Point at celestial body | Point at LatLonAlt | Custom",
-   "group": ""
+   "default": "nadir"
   },
   {
    "name": "Allow pointing mode change during run",
-   "default": "off",
-   "values": "Allow pointing mode change during run off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Celestial target",
-   "default": "Sun",
-   "values": "Celestial body Sun (default) | Mercury | Venus | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter",
-   "group": ""
+   "default": "Sun"
   },
   {
    "name": "Primary alignment (body-frame)",
-   "default": "Dialog",
-   "values": "Primary alignment vector Dialog (default) | Port",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Secondary alignment (body-frame)",
-   "default": "Dialog",
-   "values": "Secondary alignment vector Dialog (default) | Port",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Constraint coordinate frame, CCF",
-   "default": "ICRF",
-   "values": "Constraint coordinate frame ICRF (default) | Fixed-frame | LVLH | NED | Body-fixed",
-   "group": ""
+   "default": "ICRF"
   },
   {
    "name": "Primary constraint (CCF)",
-   "default": "Dialog",
-   "values": "Primary constraint Dialog (default) | Port",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Secondary constraint (CCF)",
-   "default": "Dialog",
-   "values": "Secondary constraint Dialog (default) | Port",
-   "group": ""
+   "default": "Dialog"
   }
  ]
 }

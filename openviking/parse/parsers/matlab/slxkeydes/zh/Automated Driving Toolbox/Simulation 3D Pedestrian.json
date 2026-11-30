@@ -39,45 +39,31 @@
  "params": [
   {
    "name": "Type",
-   "default": "1",
-   "values": "行人类型 Male 1 (default) | Male 2 | Male 3 | Female 1 | Female 2 | Female 3 | Child",
-   "group": "Pedestrian Parameters"
+   "default": "1"
   },
   {
    "name": "Scale",
-   "default": "1]",
-   "values": "行人缩放因子 [1, 1, 1] (default) | real-valued 1-by-3 vector",
-   "group": "Pedestrian Parameters"
+   "default": "1]"
   },
   {
    "name": "Initial position [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "行人初始位置 [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Pedestrian Parameters"
+   "default": "0]"
   },
   {
    "name": "Initial yaw (deg)",
-   "default": "0",
-   "values": "行人旋转初始角度 0 (default) | real-valued scalar",
-   "group": "Pedestrian Parameters"
+   "default": "0"
   },
   {
    "name": "Name",
-   "default": "SimulinkPedestrian1",
-   "values": "行人名称 SimulinkPedestrian1 (default) | pedestrian name",
-   "group": "Pedestrian Parameters"
+   "default": "SimulinkPedestrian1"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar",
-   "group": "Pedestrian Parameters"
+   "default": "-1"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off",
-   "values": "输出行人的位置和姿态 off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   }
  ]
 }

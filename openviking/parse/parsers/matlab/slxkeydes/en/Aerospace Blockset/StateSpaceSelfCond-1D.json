@@ -33,45 +33,31 @@
  "params": [
   {
    "name": "A-matrix(v)",
-   "default": "A",
-   "values": "A -matrix of the state-space implementation A (default) | array",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "B-matrix(v)",
-   "default": "B",
-   "values": "B -matrix of the state-space implementation B (default) | array",
-   "group": ""
+   "default": "B"
   },
   {
    "name": "C-matrix(v)",
-   "default": "C",
-   "values": "C -matrix of the state-space implementation C (default) | array",
-   "group": ""
+   "default": "C"
   },
   {
    "name": "D-matrix(v)",
-   "default": "D",
-   "values": "D -matrix of the state-space implementation D (default) | array",
-   "group": ""
+   "default": "D"
   },
   {
    "name": "Scheduling variable breakpoints",
-   "default": "v_vec",
-   "values": "Breakpoints for scheduling variable v_vec (default) | vector",
-   "group": ""
+   "default": "v_vec"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0",
-   "values": "Initial states 0 (default) | vector",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Poles of A(v)-H(v)*C(v)",
-   "default": "-2]",
-   "values": "Desired poles [-5 -2] (default) | vector",
-   "group": ""
+   "default": "-2]"
   }
  ]
 }

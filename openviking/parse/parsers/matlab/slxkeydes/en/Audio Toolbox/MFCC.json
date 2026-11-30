@@ -23,129 +23,87 @@
  "params": [
   {
    "name": "Window",
-   "default": "hamming(1024,’periodic’)",
-   "values": "Analysis window hamming(1024,’periodic’) (default) | real vector",
-   "group": ""
+   "default": "hamming(1024,’periodic’)"
   },
   {
    "name": "Overlap length",
-   "default": "512",
-   "values": "Number of overlapping samples between adjacent windows 512 (default) | integer in the range [0, windowLength )",
-   "group": ""
+   "default": "512"
   },
   {
    "name": "Number of cepstral coefficients",
-   "default": "13",
-   "values": "Number of cepstral coefficients in each feature vector 13 (default) | positive integer greater than 1",
-   "group": ""
+   "default": "13"
   },
   {
    "name": "Rectification",
-   "default": "Logarithm",
-   "values": "Type of nonlinear rectification Logarithm (default) | Cubic root",
-   "group": ""
+   "default": "Logarithm"
   },
   {
    "name": "Append delta",
-   "default": "on",
-   "values": "Append delta of MFCCs to feature vectors on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Append delta-delta",
-   "default": "on",
-   "values": "Append delta-delta of MFCCs to feature vectors on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Delta window length",
-   "default": "9",
-   "values": "Number of coefficients for calculating delta and delta-delta 9 (default) | odd integer greater than 2",
-   "group": ""
+   "default": "9"
   },
   {
    "name": "Number of feature vectors",
-   "default": "1",
-   "values": "Number of MFCC feature vectors in output 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Number of overlapped feature vectors",
-   "default": "0",
-   "values": "Number of feature vectors overlapped in output 0 (default) | nonnegative integer",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off",
-   "values": "Specify source of input sample rate off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44.1e3",
-   "values": "Sample rate of input 44.1e3 (default) | positive scalar",
-   "group": ""
+   "default": "44.1e3"
   },
   {
    "name": "Number of bands",
-   "default": "32",
-   "values": "Number of bands in mel filter bank 32 (default) | positive integer",
-   "group": ""
+   "default": "32"
   },
   {
    "name": "Auto-determine frequency range",
-   "default": "on",
-   "values": "Automatically determine frequency range on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Frequency range (Hz)",
-   "default": "[0,22050]",
-   "values": "Frequency range of mel filter bank [0,22050] (default) | two-element row vector",
-   "group": ""
+   "default": "[0,22050]"
   },
   {
    "name": "Filter bank design domain",
-   "default": "linear",
-   "values": "Design domain of mel filter bank linear (default) | warped",
-   "group": ""
+   "default": "linear"
   },
   {
    "name": "Filter bank normalization",
-   "default": "bandwidth",
-   "values": "Normalization technique for filter bank bandwidth (default) | area | none",
-   "group": ""
+   "default": "bandwidth"
   },
   {
    "name": "Mel style",
-   "default": "oshaughnessy",
-   "values": "Mel style oshaughnessy (default) | slaney",
-   "group": ""
+   "default": "oshaughnessy"
   },
   {
    "name": "Normalize window",
-   "default": "on",
-   "values": "Normalize analysis window on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Spectrum type",
-   "default": "power",
-   "values": "Type of spectrum power (default) | magnitude",
-   "group": ""
+   "default": "power"
   },
   {
    "name": "Auto-determine FFT length",
-   "default": "on",
-   "values": "Automatically determine FFT length on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "FFT length",
-   "default": "1024",
-   "values": "Number of DFT points 1024 (default) | positive integer",
-   "group": ""
+   "default": "1024"
   }
  ]
 }

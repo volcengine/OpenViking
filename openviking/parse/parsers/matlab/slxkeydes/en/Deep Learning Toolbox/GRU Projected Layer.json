@@ -23,135 +23,91 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject",
-   "values": "Corresponding layer object layerObject (default) | gruProjectedLayer object",
-   "group": "Main"
+   "default": "layerObject"
   },
   {
    "name": "Data format",
-   "default": "CT",
-   "values": "Format of input data CT (default)",
-   "group": "Main"
+   "default": "CT"
   },
   {
    "name": "Stateful prediction",
-   "default": "on",
-   "values": "Whether to use stateful prediction on (default) | off",
-   "group": "Main"
+   "default": "on"
   },
   {
    "name": "Activation approximation method",
-   "default": "None",
-   "values": "Approximation method for computing activation function output None (default) | CORDIC | Lookup",
-   "group": "Data Types"
+   "default": "None"
   },
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": "Data Types"
+   "default": "[]"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Data type of output Inherit: Inherit via internal rule (default) |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Method of overflow action off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Input weights",
-   "default": "propagation",
-   "values": "Data type of input weights Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Recurrent weights",
-   "default": "propagation",
-   "values": "Data type of recurrent weights Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Bias",
-   "default": "propagation",
-   "values": "Data type of bias Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Input projector weights",
-   "default": "propagation",
-   "values": "Data type of input projector weights Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Output projector weights",
-   "default": "propagation",
-   "values": "Data type of output projector weights Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Initial hidden state",
-   "default": "propagation",
-   "values": "Data type of initial hidden state Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
-   "group": "Data Types"
+   "default": "propagation"
   },
   {
    "name": "Hidden state",
-   "default": "rule",
-   "values": "Data type of hidden state Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Input weights matrix multiply output",
-   "default": "rule",
-   "values": "Data type of input weights matrix multiply output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Recurrent weights matrix multiply output",
-   "default": "rule",
-   "values": "Data type of recurrent weights matrix multiply output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Input projector weights matrix multiply output",
-   "default": "rule",
-   "values": "Data type of input projector weights matrix multiply output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output projector weights matrix multiply output",
-   "default": "rule",
-   "values": "Data type of output projector weights matrix multiply output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar",
-   "group": "Execution"
+   "default": "-1"
   }
  ]
 }

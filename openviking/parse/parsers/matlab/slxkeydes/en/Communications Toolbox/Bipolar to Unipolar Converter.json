@@ -23,21 +23,15 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "4",
-   "values": "Number of symbols 4 (default) | positive integer",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Polarity",
-   "default": "Positive",
-   "values": "Relative ordering of symbols Positive (default) | Negative",
-   "group": ""
+   "default": "Positive"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Output data type of unipolar signal Inherit via internal rule (default) | Same as input | double | int8 | int16 | int32 | uint8 | uint16 | uint32 | boolean",
-   "group": ""
+   "default": "rule"
   }
  ]
 }

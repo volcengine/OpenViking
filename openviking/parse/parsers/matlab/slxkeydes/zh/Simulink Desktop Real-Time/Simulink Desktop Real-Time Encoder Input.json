@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">",
-   "values": "注册板卡 < no board selected > (default)",
-   "group": ""
+   "default": ">"
   },
   {
    "name": "Delete current board",
-   "default": "",
-   "values": "删除当前板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Board setup",
-   "default": "",
-   "values": "设置板卡 (button)",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "0.1",
-   "values": "模块的采样时间 0.1 (default) | double",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10",
-   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’",
-   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’",
-   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’",
-   "group": ""
+   "default": "’off’"
   },
   {
    "name": "Input channels",
-   "default": "1",
-   "values": "选择编码器输入通道 1 (default) | vector",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Quadrature mode",
-   "default": "quadruple",
-   "values": "要光学检测运动的幅度和方向，请选择编码器条纹边沿 quadruple (default) | double | single | two-pulse",
-   "group": ""
+   "default": "quadruple"
   },
   {
    "name": "Reset input function",
-   "default": "reset",
-   "values": "选择复位引脚的模式 reset (default) | gate | rising edge index | falling edge index",
-   "group": ""
+   "default": "reset"
   },
   {
    "name": "Input filter clock frequency",
-   "default": "Inf",
-   "values": "低通滤波器的截止频率 (Hz) Inf (default) | scalar",
-   "group": ""
+   "default": "Inf"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "模块输出的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
-   "group": ""
+   "default": "double"
   }
  ]
 }

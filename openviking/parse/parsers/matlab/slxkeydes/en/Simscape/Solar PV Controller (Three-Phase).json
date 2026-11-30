@@ -48,129 +48,87 @@
  "params": [
   {
    "name": "AC filter inductance (H)",
-   "default": "3e-3",
-   "values": "AC filter inductance 3e-3 (default) | positive scalar",
-   "group": "General"
+   "default": "3e-3"
   },
   {
    "name": "System frequency (Hz)",
-   "default": "60",
-   "values": "System frequency 60 (default) | positive scalar",
-   "group": "General"
+   "default": "60"
   },
   {
    "name": "Inverter current limit (pu)",
-   "default": "1.2",
-   "values": "Inverter current limit 1.2 (default) | positive scalar",
-   "group": "General"
+   "default": "1.2"
   },
   {
    "name": "Base impedance on AC side (Ohm)",
-   "default": "0.34",
-   "values": "AC-side base impedance 0.34 (default) | positive scalar",
-   "group": "General"
+   "default": "0.34"
   },
   {
    "name": "Base power on AC side (V*A)",
-   "default": "6e5",
-   "values": "AC-side base power 6e5 (default) | scalar",
-   "group": "General"
+   "default": "6e5"
   },
   {
    "name": "DC bus base voltage (V)",
-   "default": "1000",
-   "values": "DC bus base voltage 1000 (default) | positive scalar",
-   "group": "General"
+   "default": "1000"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | nonnegative scalar or -1",
-   "group": "General"
+   "default": "-1"
   },
   {
    "name": "Algorithm",
-   "default": "(P&O)",
-   "values": "MPPT algorithm Perturb and observe (P&O) (default) | Incremental conductance (INC)",
-   "group": "MPPT"
+   "default": "(P&O)"
   },
   {
    "name": "Initial voltage for MPPT (V)",
-   "default": "2000",
-   "values": "Initial voltage for MPPT 2000 (default) | scalar",
-   "group": "MPPT"
+   "default": "2000"
   },
   {
    "name": "Voltage step of MPPT (V)",
-   "default": "3",
-   "values": "Voltage step of MPPT 3 (default) | nonnegative scalar",
-   "group": "MPPT"
+   "default": "3"
   },
   {
    "name": "Settling time of MPPT (s)",
-   "default": "5e-4",
-   "values": "Settling time of MPPT 5e-4 (default) | nonnegative scalar",
-   "group": "MPPT"
+   "default": "5e-4"
   },
   {
    "name": "Proportional gain",
-   "default": "200",
-   "values": "Proportional gain 200 (default) | positive scalar",
-   "group": "PLL"
+   "default": "200"
   },
   {
    "name": "Integral gain",
-   "default": "2000",
-   "values": "Integral gain 2000 (default) | positive scalar",
-   "group": "PLL"
+   "default": "2000"
   },
   {
    "name": "Initial phase angle (deg)",
-   "default": "0",
-   "values": "Initial phase angle 0 (default) | scalar",
-   "group": "PLL"
+   "default": "0"
   },
   {
    "name": "Derivative gain",
-   "default": "0",
-   "values": "Derivative gain 0 (default) | nonnegative scalar",
-   "group": "Voltage Controller"
+   "default": "0"
   },
   {
    "name": "D-axis proportional gain",
-   "default": "1",
-   "values": "D-axis proportional gain 1 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "1"
   },
   {
    "name": "D-axis integral gain",
-   "default": "250",
-   "values": "D-axis integral gain 250 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "250"
   },
   {
    "name": "D-axis derivative gain",
-   "default": "0",
-   "values": "D-axis derivative gain 0 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "0"
   },
   {
    "name": "Q-axis proportional gain",
-   "default": "1",
-   "values": "Q-axis proportional gain 1 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "1"
   },
   {
    "name": "Q-axis integral gain",
-   "default": "250",
-   "values": "Q-axis integral gain 250 (default) | positive scalar",
-   "group": "Current Controller"
+   "default": "250"
   },
   {
    "name": "Q-axis derivative gain",
-   "default": "0",
-   "values": "Q-axis derivative gain 0 (default) | nonnegative scalar",
-   "group": "Current Controller"
+   "default": "0"
   }
  ]
 }

@@ -12,171 +12,115 @@
  "params": [
   {
    "name": "Z-Parameters",
-   "default": "0.0200]",
-   "values": "Z-parameters for nonlinear amplifier [0.0200,0;-0.0400, 0.0200] (default) | 2-by-2-by- M array",
-   "group": "Main"
+   "default": "0.0200]"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "2.0e9",
-   "values": "Frequency of Z-parameters 2.0e9 (default) | M -element vector",
-   "group": "Main"
+   "default": "2.0e9"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear",
-   "values": "Method to interpolate network parameters Linear (default) | Spline | Cubic",
-   "group": "Main"
+   "default": "Linear"
   },
   {
    "name": "Noise type",
-   "default": "figure",
-   "values": "Type of noise data Noise figure (default) | Spot noise data | Noise factor | Noise temperature",
-   "group": "Noise Data"
+   "default": "figure"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0",
-   "values": "Available signal-to-noise ratio at the input to available signal-to-noise ratio at the output 0 (default) | scalar ratio | vector of ratios",
-   "group": "Noise Data"
+   "default": "0"
   },
   {
    "name": "Minimum noise figure",
-   "default": "0",
-   "values": "Minimum ratio of available signal-to-noise ratio at input to available signal-to-noise ratio at output 0 (default) | scalar ratio | vector of ratios",
-   "group": "Noise Data"
+   "default": "0"
   },
   {
    "name": "Optimal reflection coefficient",
-   "default": "1+0i",
-   "values": "Optimal source impedance 1+0i (default) | complex scalar | complex vector",
-   "group": "Noise Data"
+   "default": "1+0i"
   },
   {
    "name": "Equivalent normalized noise resistance",
-   "default": "1",
-   "values": "Normalized resistance values used to take noise measurement 1 (default) | positive scalar | positive vector",
-   "group": "Noise Data"
+   "default": "1"
   },
   {
    "name": "Noise factor",
-   "default": "1",
-   "values": "Ratio of available signal-to-noise power at input to available signal-to-noise power at output 1 (default) | scalar ratio | vector of ratios",
-   "group": "Noise Data"
+   "default": "1"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "0",
-   "values": "Equivalent temperature that produces the same amount of noise as amplifier 0 (default) | nonnegative scalar | nonnegative vector",
-   "group": "Noise Data"
+   "default": "0"
   },
   {
    "name": "IP3 type",
-   "default": "OIP3",
-   "values": "Type of third order intercept OIP3 (default) | IIP3",
-   "group": "Nonlinearity Data"
+   "default": "OIP3"
   },
   {
    "name": "IP3 (dBm)",
-   "default": "inf",
-   "values": "IP3 value inf (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "inf"
   },
   {
    "name": "1dB gain compression power (dBm)",
-   "default": "inf",
-   "values": "Output power value at which gain has decreased by 1 dB inf (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "inf"
   },
   {
    "name": "Output saturation power (dBm)",
-   "default": "inf",
-   "values": "Output power value that amplifier produces when fully saturated inf (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "inf"
   },
   {
    "name": "Gain compression at saturation (dB)",
-   "default": "3",
-   "values": "Decrease in gain value 3 (default) | scalar | vector",
-   "group": "Nonlinearity Data"
+   "default": "3"
   },
   {
    "name": "Source of frequency data",
-   "default": "Z-Parameters",
-   "values": "Frequency data source Same as the Z-Parameters (default) | User-specified",
-   "group": "Visualization"
+   "default": "Z-Parameters"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "[1.9e9:1.0e8:2.2e9]",
-   "values": "Frequency data range [1.9e9:1.0e8:2.2e9] (default) | vector",
-   "group": "Visualization"
+   "default": "[1.9e9:1.0e8:2.2e9]"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50",
-   "values": "Reference impedance 50 (default) | nonnegative scalar",
-   "group": "Visualization"
+   "default": "50"
   },
   {
    "name": "Plot type",
-   "default": "plane",
-   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
-   "group": "Visualization"
+   "default": "plane"
   },
   {
    "name": "Y parameter1",
-   "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y parameter2",
-   "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
-   "group": "Visualization"
+   "default": "S11"
   },
   {
    "name": "Y format1",
-   "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "Y format2",
-   "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
-   "group": "Visualization"
+   "default": "(decibels)"
   },
   {
    "name": "X parameter",
-   "default": "Freq",
-   "values": "Frequency plot Freq (default)",
-   "group": "Visualization"
+   "default": "Freq"
   },
   {
    "name": "X format",
-   "default": "Hz",
-   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz",
-   "group": "Visualization"
+   "default": "Hz"
   },
   {
    "name": "Y scale",
-   "default": "Linear",
-   "values": "Y-axis scale Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "X scale",
-   "default": "Linear",
-   "values": "X-axis scale Linear (default) | Log",
-   "group": "Visualization"
+   "default": "Linear"
   },
   {
    "name": "Plot",
-   "default": "",
-   "values": "Plot specified data button",
-   "group": "Visualization"
+   "default": ""
   }
  ]
 }

@@ -73,99 +73,67 @@
  "params": [
   {
    "name": "Function",
-   "default": "sin",
-   "values": "Trigonometric function sin (default) | cos | tan | asin | acos | atan | atan2 | sinh | cosh | tanh | asinh | acosh | atanh | sincos | cos + jsin",
-   "group": "Algorithm"
+   "default": "sin"
   },
   {
    "name": "Approximation method",
-   "default": "None",
-   "values": "CORDIC, Lookup, or none None (default) | CORDIC | Lookup",
-   "group": "Algorithm"
+   "default": "None"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope",
-   "values": "Method of interpolation between breakpoint values Linear point-slope (default) | Flat",
-   "group": "Algorithm"
+   "default": "point-slope"
   },
   {
    "name": "Number of iterations",
-   "default": "11",
-   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input",
-   "group": "Algorithm"
+   "default": "11"
   },
   {
    "name": "Angle unit",
-   "default": "radian",
-   "values": "Angle unit radian (default) | revolution",
-   "group": "Algorithm"
+   "default": "radian"
   },
   {
    "name": "Number of data points",
-   "default": "16",
-   "values": "Number of data points for lookup table 16 (default) | scalar",
-   "group": "Algorithm"
+   "default": "16"
   },
   {
    "name": "Output signal type",
-   "default": "auto",
-   "values": "Complexity of output signal auto (default) | real | complex",
-   "group": "Algorithm"
+   "default": "auto"
   },
   {
    "name": "Remove protection against out-of-range input",
-   "default": "off",
-   "values": "Remove protection against out-of-range input off (default) | on",
-   "group": "Algorithm"
+   "default": "off"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector",
-   "group": "Algorithm"
+   "default": "-1"
   },
   {
    "name": "Table data type",
-   "default": "input",
-   "values": "Data type of table Inherit: Inherit via input (default) | double | single | fixdt(1,16,0) |",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Mode",
-   "default": "Inherit",
-   "values": "Category of data to specify Inherit (default) | Built in | Fixed point | Expression",
-   "group": "Data Types"
+   "default": "Inherit"
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "Specify signed or unsigned Signed (default) | Unsigned",
-   "group": "Data Types"
+   "default": "Signed"
   },
   {
    "name": "Scaling",
-   "default": "point",
-   "values": "Method for scaling fixed-point data Binary point (default)",
-   "group": "Data Types"
+   "default": "point"
   },
   {
    "name": "Data type override",
-   "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off",
-   "group": "Data Types"
+   "default": ""
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
-   "group": "Data Types"
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer",
-   "group": "Data Types"
+   "default": "0"
   }
  ]
 }

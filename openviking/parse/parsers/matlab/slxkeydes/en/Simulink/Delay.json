@@ -55,75 +55,51 @@
  "params": [
   {
    "name": "Delay length",
-   "default": "Dialog",
-   "values": "Delay length Dialog (default) | Input port",
-   "group": "Main"
+   "default": "Dialog"
   },
   {
    "name": "Initial condition",
-   "default": "Dialog",
-   "values": "Initial condition Dialog (default) | Input port",
-   "group": "Main"
+   "default": "Dialog"
   },
   {
    "name": "Input processing",
-   "default": "based)",
-   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)",
-   "group": "Main"
+   "default": "based)"
   },
   {
    "name": "Use circular buffer for state",
-   "default": "off",
-   "values": "Circular buffer for storing state off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Prevent direct feedthrough",
-   "default": "off",
-   "values": "Prevent direct feedthrough off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Remove delay length check in generated code",
-   "default": "off",
-   "values": "Remove delay length out-of-range check off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Diagnostic for delay length",
-   "default": "None",
-   "values": "Diagnostic checks for delay length None (default) | Warning | Error",
-   "group": "Main"
+   "default": "None"
   },
   {
    "name": "Show enable port",
-   "default": "off",
-   "values": "Create enable port off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "External reset",
-   "default": "None",
-   "values": "External state reset None (default) | Rising | Falling | Either | Level | Level hold",
-   "group": "Main"
+   "default": "None"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Discrete interval between sample time hits -1 (default) | scalar",
-   "group": "Main"
+   "default": "-1"
   },
   {
    "name": "State name",
-   "default": "’’",
-   "values": "Unique name for block state ’’ (default) | alphanumeric string",
-   "group": "State Attributes"
+   "default": "’’"
   },
   {
    "name": "State name must resolve to Simulink signal object",
-   "default": "off",
-   "values": "Require state name resolve to a signal object off (default) | on",
-   "group": "State Attributes"
+   "default": "off"
   }
  ]
 }

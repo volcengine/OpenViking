@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Output minimum",
-   "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Output maximum",
-   "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar",
-   "group": ""
+   "default": "[]"
   },
   {
    "name": "Output data type",
-   "default": "rule",
-   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as input | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | fixdt(1,16,0) |",
-   "group": ""
+   "default": "rule"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off",
-   "values": "Output data type locking off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": ""
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "Behavior when integer overflow occurs off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Mode",
-   "default": "Inherit",
-   "values": "Category of data to specify Inherit (default) | Built in | Fixed point | Expression",
-   "group": ""
+   "default": "Inherit"
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "Specify signed or unsigned Signed (default) | Unsigned",
-   "group": ""
+   "default": "Signed"
   },
   {
    "name": "Scaling",
-   "default": "point",
-   "values": "Method for scaling fixed-point data Binary point (default)",
-   "group": ""
+   "default": "point"
   },
   {
    "name": "Data type override",
-   "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer",
-   "group": ""
+   "default": "0"
   }
  ]
 }

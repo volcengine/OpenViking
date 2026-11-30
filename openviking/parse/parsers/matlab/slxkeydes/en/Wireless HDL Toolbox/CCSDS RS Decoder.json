@@ -48,21 +48,15 @@
  "params": [
   {
    "name": "Message length (k)",
-   "default": "223",
-   "values": "Length of message 223 (default) | 239",
-   "group": ""
+   "default": "223"
   },
   {
    "name": "Interleaving depth (I)",
-   "default": "1",
-   "values": "Depth of interleaving 1 (default) | 2 | 3 | 4 | 5 | 8",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Output number of corrected symbol errors",
-   "default": "off",
-   "values": "Number of corrected symbol errors off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

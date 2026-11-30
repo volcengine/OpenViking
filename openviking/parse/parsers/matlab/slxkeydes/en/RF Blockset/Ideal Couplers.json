@@ -12,51 +12,35 @@
  "params": [
   {
    "name": "Select component",
-   "default": "coupler",
-   "values": "Coupler type Directional coupler (default) | Coupler symmetrical | Coupler antisymmetrical | Hybrid quadrature (90 deg) | Hybrid rat-race | Magic tee",
-   "group": ""
+   "default": "coupler"
   },
   {
    "name": "Coupling (dB)",
-   "default": "0",
-   "values": "Fraction of input signal power coupled to output port 0 (default) | nonnegative and real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Directivity (dB)",
-   "default": "inf",
-   "values": "Ratio of power at coupled port to power at isolated port inf (default) | nonnegative and real scalar",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Insertion loss (dB)",
-   "default": "inf",
-   "values": "Loss of signal power between input and output ports inf (default) | nonnegative and real scalar",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Return loss (dB)",
-   "default": "inf",
-   "values": "Loss of signal power due to impedance mismatch inf (default) | nonnegative and real scalar",
-   "group": ""
+   "default": "inf"
   },
   {
    "name": "Power transmission coefficient",
-   "default": "0",
-   "values": "Transmitted signal power 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50",
-   "values": "Reference impedance of coupler 50 (default) | positive scalar | positive three-tuple vector",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

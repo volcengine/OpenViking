@@ -23,27 +23,19 @@
  "params": [
   {
    "name": "Fundamental frequency (Hz)",
-   "default": "60",
-   "values": "Signal fundamental frequency 60 (default) | positive scalar | vector with positive values",
-   "group": ""
+   "default": "60"
   },
   {
    "name": "Initial value",
-   "default": "0",
-   "values": "Initial input signal value 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Buffer size",
-   "default": "8192",
-   "values": "Size of buffer 8192 (default) | scalar",
-   "group": ""
+   "default": "8192"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

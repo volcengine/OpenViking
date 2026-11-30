@@ -23,75 +23,51 @@
  "params": [
   {
    "name": "Show Memory Controller ports",
-   "default": "on",
-   "values": "显示输入和输出端口 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Memory selection",
-   "default": "memory",
-   "values": "在内存区域之间选择 PS memory (default) | PL memory",
-   "group": ""
+   "default": "memory"
   },
   {
    "name": "Request type",
-   "default": "Writer",
-   "values": "在写请求或读请求之间进行选择 Writer (default) | Reader",
-   "group": ""
+   "default": "Writer"
   },
   {
    "name": "Total burst requests",
-   "default": "100",
-   "values": "要生成的突发请求数 100 (default) | integer greater than 1",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Burst size (bytes)",
-   "default": "256",
-   "values": "所生成突发事务的大小 256 (default) | scalar",
-   "group": ""
+   "default": "256"
   },
   {
    "name": "Time between bursts (s)",
-   "default": "1e-6",
-   "values": "突发请求之间的仿真时间 1e-6 (default) | time, in seconds",
-   "group": ""
+   "default": "1e-6"
   },
   {
    "name": "Allow simulation only parameters",
-   "default": "on",
-   "values": "仅针对仿真配置附加参数 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "First burst time",
-   "default": "10e-6",
-   "values": "初始突发请求的仿真时间 10e-6 (default) | time, in seconds",
-   "group": ""
+   "default": "10e-6"
   },
   {
    "name": "Random time between bursts (s)",
-   "default": "1e-6]",
-   "values": "重复请求的仿真时间范围 [1e-6 1e-6] (default) | vector of the form [ min max ]",
-   "group": ""
+   "default": "1e-6]"
   },
   {
    "name": "Wait for burst done",
-   "default": "off",
-   "values": "在生成下一个请求之前等待突发完成信号 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Enable assertion",
-   "default": "off",
-   "values": "启用详细输出信息 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "View performance plots",
-   "default": "",
-   "values": "显示性能指标 button",
-   "group": ""
+   "default": ""
   }
  ]
 }

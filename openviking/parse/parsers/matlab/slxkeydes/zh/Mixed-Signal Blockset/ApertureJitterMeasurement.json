@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "Frequency",
-   "default": "1e6",
-   "values": "输入时钟频率 1e6 (default) | real positive scalar",
-   "group": ""
+   "default": "1e6"
   },
   {
    "name": "Recommended min. simulation stop time",
-   "default": "9.901e-05",
-   "values": "仿真必须运行以获得有意义结果的最短时间 9.901e-05 (default) | scalar",
-   "group": ""
+   "default": "9.901e-05"
   },
   {
    "name": "Min",
-   "default": "0",
-   "values": "时钟信号的最小值 0 (default) | real scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Max",
-   "default": "1",
-   "values": "时钟信号的最大值 1 (default) | real scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0",
-   "values": "测量分析前的延迟 0 (default) | nonnegative real scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

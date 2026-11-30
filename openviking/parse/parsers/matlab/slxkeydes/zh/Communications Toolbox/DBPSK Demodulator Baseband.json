@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Phase rotation (rad)",
-   "default": "0",
-   "values": "附加相移 0 (default) | scalar",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Decision type",
-   "default": "decision",
-   "values": "解调的判决方法 Hard decision (default) | Approximate log-likelihood ratio",
-   "group": "Main"
+   "default": "decision"
   },
   {
    "name": "Noise variance source",
-   "default": "Property",
-   "values": "噪声方差源 Property (default) | Input port",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Noise variance",
-   "default": "1",
-   "values": "噪声的方差 1 (default) | nonnegative scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "internal",
-   "values": "输出数据类型 Inherit via internal (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
-   "group": "Main"
+   "default": "internal"
   }
  ]
 }

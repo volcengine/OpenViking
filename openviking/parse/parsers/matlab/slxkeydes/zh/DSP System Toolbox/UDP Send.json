@@ -19,33 +19,23 @@
  "params": [
   {
    "name": "Remote IP address (’255.255.255.255’ for broadcast)",
-   "default": "’127.0.0.1’",
-   "values": "从中接受 UDP 数据包的 IP 地址 ’127.0.0.1’ (default) | IP address | string",
-   "group": ""
+   "default": "’127.0.0.1’"
   },
   {
    "name": "Remote IP port",
-   "default": "25000",
-   "values": "远程 IP 端口号 25000 (default) | scalar in the range [1, 65535]",
-   "group": ""
+   "default": "25000"
   },
   {
    "name": "Local IP port source",
-   "default": "determine",
-   "values": "本地 IP 端口的来源 Automatically determine (default) | Specify via dialog",
-   "group": ""
+   "default": "determine"
   },
   {
    "name": "Local IP port",
-   "default": "-1",
-   "values": "本地 IP 端口号 -1 (default) | scalar in the range [1, 65535]",
-   "group": ""
+   "default": "-1"
   },
   {
    "name": "Send buffer size (bytes)",
-   "default": "8192",
-   "values": "发送 UDP 数据包的缓冲区大小 8192 (default) | scalar in the range [1, 67108864]",
-   "group": ""
+   "default": "8192"
   }
  ]
 }

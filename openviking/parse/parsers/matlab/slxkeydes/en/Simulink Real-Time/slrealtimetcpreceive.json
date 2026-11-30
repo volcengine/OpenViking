@@ -28,21 +28,15 @@
  "params": [
   {
    "name": "Receive using",
-   "default": "",
-   "values": "List of IP address and port pairs Read-only: x.x.x.x:y",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Receive width",
-   "default": "",
-   "values": "Maximum expected length of data vector 1–65504",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

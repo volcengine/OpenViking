@@ -18,63 +18,43 @@
  "params": [
   {
    "name": "Delay (samples)",
-   "default": "0",
-   "values": "取值为零的输出采样点数 0 (default) | scalar | vector",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "输出采样周期 1 (default) | positive scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Output data type",
-   "default": "double",
-   "values": "输出数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) | Inherit: Inherit via back propagation |",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Mode",
-   "default": "Inherit",
-   "values": "数据类型模式 Inherit (default) | Built in | Fixed point | Expression",
-   "group": "Data Type Assistant"
+   "default": "Inherit"
   },
   {
    "name": "Signedness",
-   "default": "Signed",
-   "values": "定点数据的有符号性 Signed (default) | Unsigned",
-   "group": "Data Type Assistant"
+   "default": "Signed"
   },
   {
    "name": "Scaling",
-   "default": "precision",
-   "values": "定点数据的定标方法 Best precision (default) | Binary point",
-   "group": "Data Type Assistant"
+   "default": "precision"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "存放量化整数的字的位数 16 (default) | integer from 2 to 128",
-   "group": "Data Type Assistant"
+   "default": "16"
   },
   {
    "name": "Fraction length",
-   "default": "0",
-   "values": "定点数据类型的小数长度 0 (default) | integer scalar",
-   "group": "Data Type Assistant"
+   "default": "0"
   },
   {
    "name": "Data type override",
-   "default": "Inherit",
-   "values": "数据类型覆盖模式 Inherit (default) | Off",
-   "group": "Data Type Assistant"
+   "default": "Inherit"
   }
  ]
 }

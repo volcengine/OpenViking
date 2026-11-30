@@ -33,15 +33,11 @@
  "params": [
   {
    "name": "Sine value computation method",
-   "default": "lookup",
-   "values": "正弦值计算方法 Table lookup (default) | Trigonometric function",
-   "group": ""
+   "default": "lookup"
   },
   {
    "name": "Theta resolution (radians)",
-   "default": "pi/180",
-   "values": "Theta 分辨率 pi/180 (default) | positive scalar",
-   "group": ""
+   "default": "pi/180"
   }
  ]
 }

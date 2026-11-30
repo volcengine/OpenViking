@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "300",
-   "values": "Carrier frequency in Hz 300 (default) | positive scalar",
-   "group": ""
+   "default": "300"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0",
-   "values": "Initial phase offset in radians 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   }
  ]
 }

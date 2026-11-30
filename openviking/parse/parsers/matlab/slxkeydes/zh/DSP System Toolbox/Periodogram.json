@@ -23,69 +23,47 @@
  "params": [
   {
    "name": "Measurement",
-   "default": "density",
-   "values": "测量类型 Power spectral density (default) | Mean-square spectrum",
-   "group": ""
+   "default": "density"
   },
   {
    "name": "Window",
-   "default": "Hamming",
-   "values": "窗类型 Hamming (default) | Bartlett | Blackman | Boxcar | Chebyshev | Hann | Hanning | Kaiser | Triang",
-   "group": ""
+   "default": "Hamming"
   },
   {
    "name": "Beta",
-   "default": "5",
-   "values": "Beta 5 (default) | scalar",
-   "group": ""
+   "default": "5"
   },
   {
    "name": "Window sampling",
-   "default": "Symmetric",
-   "values": "窗采样 Symmetric (default) | Periodic",
-   "group": ""
+   "default": "Symmetric"
   },
   {
    "name": "FFT implementation",
-   "default": "Auto",
-   "values": "FFT implementation Auto (default) | Radix-2 | FFTW",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Stopband attenuation in dB",
-   "default": "50",
-   "values": "阻带衰减 (dB) 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Inherit FFT length from input dimensions",
-   "default": "off",
-   "values": "继承 FFT 长度 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "FFT length",
-   "default": "256",
-   "values": "数据点数 256 (default) | scalar",
-   "group": ""
+   "default": "256"
   },
   {
    "name": "Number of spectral averages",
-   "default": "4",
-   "values": "频谱平均次数 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Inherit sample time from input",
-   "default": "on",
-   "values": "从输入继承采样时间 on (default) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "Sample time of original time series",
-   "default": "1",
-   "values": "原始时间序列的采样时间 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   }
  ]
 }

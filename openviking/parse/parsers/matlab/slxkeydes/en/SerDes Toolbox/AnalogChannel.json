@@ -23,123 +23,83 @@
  "params": [
   {
    "name": "Channel model",
-   "default": "model",
-   "values": "Source of channel model Loss model (default) | Impulse response",
-   "group": "Channel Model"
+   "default": "model"
   },
   {
    "name": "Target frequency (Hz)",
-   "default": "20e9",
-   "values": "Frequency for desired channel loss 20e9 (default) | positive real scalar",
-   "group": "Channel Model"
+   "default": "20e9"
   },
   {
    "name": "Loss (dB)",
-   "default": "8",
-   "values": "Channel loss at target frequency 8 (default) | scalar",
-   "group": "Channel Model"
+   "default": "8"
   },
   {
    "name": "Impedance (Ohms)",
-   "default": "",
-   "values": "Channel characteristic impedance positive real scalar",
-   "group": "Channel Model"
+   "default": ""
   },
   {
    "name": "Impulse response",
-   "default": "[zeros(1,63),1/SampleInterval,zeros(1,192)]",
-   "values": "User provided impulse response [zeros(1,63),1/SampleInterval,zeros(1,192)] (default) | matrix",
-   "group": "Channel Model"
+   "default": "[zeros(1,63),1/SampleInterval,zeros(1,192)]"
   },
   {
    "name": "Impulse sample interval",
-   "default": "6.25e-12",
-   "values": "Sample interval of user provided impulse response 6.25e-12 (default) | positive real scalar",
-   "group": "Channel Model"
+   "default": "6.25e-12"
   },
   {
    "name": "Tx R (Ohms)",
-   "default": "50",
-   "values": "Single-ended impedance of transmitter analog model 50 (default) | nonnegative real scalar",
-   "group": "Channel Model"
+   "default": "50"
   },
   {
    "name": "Tx C (F)",
-   "default": "100e-15",
-   "values": "Capacitance of transmitter analog model 100e-15 (default) | nonnegative real scalar",
-   "group": "Channel Model"
+   "default": "100e-15"
   },
   {
    "name": "Rx R (Ohms)",
-   "default": "50",
-   "values": "Single-ended impedance of receiver analog model 50 (default) | nonnegative real scalar",
-   "group": "Channel Model"
+   "default": "50"
   },
   {
    "name": "Rx C (F)",
-   "default": "200e-15",
-   "values": "Capacitance of receiver analog model 200e-15 (default) | nonnegative real scalar",
-   "group": "Channel Model"
+   "default": "200e-15"
   },
   {
    "name": "Rise time (s)",
-   "default": "10e-12",
-   "values": "20%−80% rise time of stimulus input 10e-12 (default) | positive real scalar",
-   "group": "Channel Model"
+   "default": "10e-12"
   },
   {
    "name": "Voltage (V)",
-   "default": "1",
-   "values": "Peak-to-peak voltage at input of transmitter analog model 1 (default) | positive real scalar",
-   "group": "Channel Model"
+   "default": "1"
   },
   {
    "name": "Include crosstalk",
-   "default": "off",
-   "values": "Include crosstalk in simulation off (default) | on",
-   "group": "Crosstalk"
+   "default": "off"
   },
   {
    "name": "Specification",
-   "default": "100GBASE-CR4",
-   "values": "Specify magnitude of near and far end aggressors 100GBASE-CR4 (default) | CEI-25G-LR | CEI-28G-SR | CEI-28G-VSR | Custom",
-   "group": "Crosstalk"
+   "default": "100GBASE-CR4"
   },
   {
    "name": "Far end crosstalk ICN (V)",
-   "default": "15e-3",
-   "values": "Desired integrated noise level of far end aggressor 15e-3 (default) | nonnegative real scalar",
-   "group": "Crosstalk"
+   "default": "15e-3"
   },
   {
    "name": "Near end crosstalk ICN (V)",
-   "default": "10e-3",
-   "values": "Desired integrated noise level of near end aggressor 10e-3 (default) | nonnegative real scalar",
-   "group": "Crosstalk"
+   "default": "10e-3"
   },
   {
    "name": "Symbol Time (s)",
-   "default": "100e-12",
-   "values": "Symbol time of far end crosstalk stimulus 100e-12 (default) | positive real scalar",
-   "group": "Crosstalk"
+   "default": "100e-12"
   },
   {
    "name": "Delay (s)",
-   "default": "0",
-   "values": "Delay offset of far end crosstalk stimulus 0 (default) | nonnegative real scalar",
-   "group": "Crosstalk"
+   "default": "0"
   },
   {
    "name": "Modulation",
-   "default": "NRZ",
-   "values": "Modulation levels of far end crosstalk stimulus NRZ (default) | PAM3 | PAM4 | PAM5 | PAM6 | PAM7 | PAM8 | PAM9 | PAM10 | PAM11 | PAM12 | PAM13 | PAM14 | PAM15 | PAM16",
-   "group": "Crosstalk"
+   "default": "NRZ"
   },
   {
    "name": "PRBS Order",
-   "default": "7",
-   "values": "PRBS order of far end crosstalk stimulus 7 (default) | 9 | 11 | 13 | 15 | 20 | 23 | 31 | 47",
-   "group": "Crosstalk"
+   "default": "7"
   }
  ]
 }

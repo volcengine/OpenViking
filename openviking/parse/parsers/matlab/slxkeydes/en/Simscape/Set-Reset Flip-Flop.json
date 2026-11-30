@@ -33,21 +33,15 @@
  "params": [
   {
    "name": "Priority when undefined state",
-   "default": "Set",
-   "values": "State priority Set (default) | Reset",
-   "group": ""
+   "default": "Set"
   },
   {
    "name": "Initial condition for Q state",
-   "default": "0",
-   "values": "Initial value of the output Q 0 (default) | 1",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

@@ -46,75 +46,51 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1",
-   "values": "Unique sensor identifier 1 (default) | positive integer",
-   "group": "Mounting"
+   "default": "1"
   },
   {
    "name": "Parent name",
-   "default": "Origin",
-   "values": "Name of parent vehicle Scene Origin (default) | vehicle name",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Mounting location",
-   "default": "Origin",
-   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
-   "group": "Mounting"
+   "default": "Origin"
   },
   {
    "name": "Specify offset",
-   "default": "off",
-   "values": "Specify offset from mounting location off (default) | on",
-   "group": "Mounting"
+   "default": "off"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
-   "default": "0]",
-   "values": "Translation offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]",
-   "values": "Rotational offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector",
-   "group": "Mounting"
+   "default": "0]"
   },
   {
    "name": "Sample time",
-   "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar",
-   "group": "Mounting"
+   "default": "-1"
   },
   {
    "name": "Detection ranges (m)",
-   "default": "5.5]",
-   "values": "Detection range vector of ultrasonic sensor (m) [0.03 0.15 5.5] (default) | 1-by-3 nonnegative real-valued vector of form [minDetOnlyRange minDistRange maxDistRange]",
-   "group": "Sensor Parameters"
+   "default": "5.5]"
   },
   {
    "name": "Horizontal field of view (deg)",
-   "default": "70",
-   "values": "Horizontal field of view of ultrasonic sensor 70 (default) | positive real scalar",
-   "group": "Sensor Parameters"
+   "default": "70"
   },
   {
    "name": "Vertical field of view (deg)",
-   "default": "35",
-   "values": "Vertical field of view of ultrasonic sensor 35 (default) | positive real scalar",
-   "group": "Sensor Parameters"
+   "default": "35"
   },
   {
    "name": "Use bus output",
-   "default": "on",
-   "values": "Output signals together as bus on (default) | off",
-   "group": "Sensor Parameters"
+   "default": "on"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off",
-   "values": "Output location and orientation of sensor off (default) | on",
-   "group": "Ground Truth"
+   "default": "off"
   }
  ]
 }

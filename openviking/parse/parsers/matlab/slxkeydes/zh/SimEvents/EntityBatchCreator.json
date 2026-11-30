@@ -43,57 +43,39 @@
  "params": [
   {
    "name": "Number of entities in batch",
-   "default": "4",
-   "values": "一个批中的实体数 4 (default) | scalar",
-   "group": ""
+   "default": "4"
   },
   {
    "name": "Entity type name",
-   "default": "Batch",
-   "values": "合并输入实体后创建的批实体的名称 Batch (default) | character vector",
-   "group": ""
+   "default": "Batch"
   },
   {
    "name": "Bus object",
-   "default": "off",
-   "values": "指定是否将批实体输出为总线对象 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Input entity name",
-   "default": "batch",
-   "values": "指定要附加到输入实体的名称 batch (default) | character vector",
-   "group": ""
+   "default": "batch"
   },
   {
    "name": "Event actions",
-   "default": "Entry",
-   "values": "指定事件动作 Entry (default) | Batch generate | Exit | Blocked",
-   "group": ""
+   "default": "Entry"
   },
   {
    "name": "Number of entities arrived, a",
-   "default": "off",
-   "values": "输出已到达该模块的实体数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off",
-   "values": "输出已离开该模块的实体数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Number of entities remaining for next batch, rem",
-   "default": "off",
-   "values": "输出下一批剩余的实体数 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off",
-   "values": "待处理实体 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

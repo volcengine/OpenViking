@@ -12,27 +12,19 @@
  "params": [
   {
    "name": "Select component",
-   "default": "divider",
-   "values": "Divider type T power divider (default) | Resistive power divider | Wilkinson power divider | Tee H-plane (S33=0) | Tee E-plane",
-   "group": ""
+   "default": "divider"
   },
   {
    "name": "Number of divider outports",
-   "default": "2",
-   "values": "Number of Wilkinson power divider outports 2 (default) | nonnegative integer in the range ( 1, 65 ]",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50",
-   "values": "Reference impedance of divider 50 (default) | positive scalar | three-tuple vector",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

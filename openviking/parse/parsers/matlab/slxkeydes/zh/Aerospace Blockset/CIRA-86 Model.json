@@ -38,33 +38,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Coordinate type",
-   "default": "Pressure",
-   "values": "坐标类型表示 Pressure (default) | GPHeight",
-   "group": ""
+   "default": "Pressure"
   },
   {
    "name": "Mean value type",
-   "default": "Monthly",
-   "values": "平均值类型 Monthly (default) | Annual",
-   "group": ""
+   "default": "Monthly"
   },
   {
    "name": "Month",
-   "default": "January",
-   "values": "平均值的月份 January (default) | February | March | April | May | June | July | August | September | October | November | December",
-   "group": ""
+   "default": "January"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "超出范围时的模块行为 None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   }
  ]
 }

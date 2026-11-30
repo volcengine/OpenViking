@@ -33,99 +33,67 @@
  "params": [
   {
    "name": "Proportional gain",
-   "default": "1",
-   "values": "Controller proportional gain, K p 1 (default) | positive scalar",
-   "group": "Controller Parameters"
+   "default": "1"
   },
   {
    "name": "Integral gain",
-   "default": "1",
-   "values": "Controller integral gain, K i 1 (default) | positive scalar",
-   "group": "Controller Parameters"
+   "default": "1"
   },
   {
    "name": "Derivative gain",
-   "default": "0",
-   "values": "Controller derivative gain, K d 0 (default)",
-   "group": "Controller Parameters"
+   "default": "0"
   },
   {
    "name": "Anti-windup gain",
-   "default": "1",
-   "values": "Controller anti-windup gain 1 (default) | positive scalar",
-   "group": "Controller Parameters"
+   "default": "1"
   },
   {
    "name": "Use filtered derivative",
-   "default": "on",
-   "values": "Filter option on (default) | off",
-   "group": "Controller Parameters"
+   "default": "on"
   },
   {
    "name": "Filter coefficient",
-   "default": "100",
-   "values": "Reference signal filter coefficient 100 (default)",
-   "group": "Controller Parameters"
+   "default": "100"
   },
   {
    "name": "Control action upper limit",
-   "default": "5",
-   "values": "Control signal upper limit, u pid_max 5 (default)",
-   "group": "Controller Parameters"
+   "default": "5"
   },
   {
    "name": "Control action lower limit",
-   "default": "-5",
-   "values": "Control signal lower limit, u pid_min -5 (default)",
-   "group": "Controller Parameters"
+   "default": "-5"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar",
-   "group": "Controller Parameters"
+   "default": "-1"
   },
   {
    "name": "Model parameterization",
-   "default": "Discrete-time",
-   "values": "Discrete or continuous model option Discrete-time (default) | Continuous-time",
-   "group": "Reference Model"
+   "default": "Discrete-time"
   },
   {
    "name": "Discrete-time numerator",
-   "default": "-0.0099]",
-   "values": "Discrete-time transfer function numerator [0.01 -0.0099] (default)",
-   "group": "Reference Model"
+   "default": "-0.0099]"
   },
   {
    "name": "Discrete-time denominator",
-   "default": "0.9802]",
-   "values": "Discrete-time transfer function denominator [1 -1.9801 0.9802] (default) | vector",
-   "group": "Reference Model"
+   "default": "0.9802]"
   },
   {
    "name": "Discretization sample time",
-   "default": "0.01",
-   "values": "Sample time for discretization 0.01 (default) | -1 or positive number",
-   "group": "Reference Model"
+   "default": "0.01"
   },
   {
    "name": "Continuous-time numerator",
-   "default": "1]",
-   "values": "Continuous-time transfer function numerator [1 1] (default) | vector",
-   "group": "Reference Model"
+   "default": "1]"
   },
   {
    "name": "Continuous-time denominator",
-   "default": "1]",
-   "values": "Continuous-time transfer function denominator [1 2 1] (default) | vector",
-   "group": "Reference Model"
+   "default": "1]"
   },
   {
    "name": "Learning rate",
-   "default": "0.5",
-   "values": "γ 0.5 (default)",
-   "group": "Adjustment Mechanism"
+   "default": "0.5"
   }
  ]
 }

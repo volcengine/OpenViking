@@ -48,39 +48,27 @@
  "params": [
   {
    "name": "选择输入类型",
-   "default": "Theta",
-   "values": "输入端口类型 Vabc Iabc Theta (默认) | Vdq Idq | Mag Angle",
-   "group": ""
+   "default": "Theta"
   },
   {
    "name": "选择参考系",
-   "default": "旋转参考系",
-   "values": "矢量的参考系 旋转参考系 (默认) | 静止参考系",
-   "group": ""
+   "default": "旋转参考系"
   },
   {
    "name": "alpha (a 相)轴对齐",
-   "default": "轴",
-   "values": "dq 参考系对齐 D 轴 (默认) | Q 轴",
-   "group": ""
+   "default": "轴"
   },
   {
    "name": "Theta 单位",
-   "default": "弧度",
-   "values": "Theta 输入的单位 弧度 (默认) | 度 | 标幺",
-   "group": ""
+   "default": "弧度"
   },
   {
    "name": "角度单位",
-   "default": "弧度",
-   "values": "角度输入的单位 弧度 (默认) | 度 | 标幺",
-   "group": ""
+   "default": "弧度"
   },
   {
    "name": "在仿真开始时打开绘图",
-   "default": "打开",
-   "values": "在仿真开始时打开矢量图 打开 (默认) | 关闭",
-   "group": ""
+   "default": "打开"
   }
  ]
 }

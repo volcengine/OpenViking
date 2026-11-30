@@ -38,63 +38,43 @@
  "params": [
   {
    "name": "Units",
-   "default": "km,km/s",
-   "values": "Output units km,km/s (default) | AU,AU/day",
-   "group": ""
+   "default": "km,km/s"
   },
   {
    "name": "Epoch",
-   "default": "date",
-   "values": "Epoch Julian date (default) | T0 and elapsed Julian time",
-   "group": ""
+   "default": "date"
   },
   {
    "name": "Ephemeris model",
-   "default": "DE405",
-   "values": "Ephemeris model DE405 (default) | DE421 | DE423 | DE430 | DE432t",
-   "group": ""
+   "default": "DE405"
   },
   {
    "name": "Center",
-   "default": "Sun",
-   "values": "Center body Sun (default) | Mercury | Venus | Earth | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter",
-   "group": ""
+   "default": "Sun"
   },
   {
    "name": "Target",
-   "default": "Sun",
-   "values": "Target body Sun (default) | Mercury | Venus | Earth | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter",
-   "group": ""
+   "default": "Sun"
   },
   {
    "name": "Limit ephemerides date range",
-   "default": "off",
-   "values": "Option to enable start and end of range of ephemeris data off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Start date (JD)",
-   "default": "1)",
-   "values": "Start date of ephemerides date range juliandate(2020, 1, 1) (default) | Julian date",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "End date (JD)",
-   "default": "1)",
-   "values": "End date of ephemerides date range juliandate(2050, 1, 1) (default) | Julian date",
-   "group": ""
+   "default": "1)"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error",
-   "group": ""
+   "default": "None"
   },
   {
    "name": "Calculate velocity",
-   "default": "on",
-   "values": "Calculate rate of target barycenter on (default) | off",
-   "group": ""
+   "default": "on"
   }
  ]
 }

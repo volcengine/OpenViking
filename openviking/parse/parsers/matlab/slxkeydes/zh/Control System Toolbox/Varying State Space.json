@@ -79,63 +79,43 @@
  "params": [
   {
    "name": "Initial condition source",
-   "default": "internal",
-   "values": "使用外部信号设置初始条件的选项 internal (default) | external",
-   "group": "Main Tab"
+   "default": "internal"
   },
   {
    "name": "Initial conditions",
-   "default": "0",
-   "values": "系统初始条件 0 (default) | scalar | vector",
-   "group": "Main Tab"
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "–1",
-   "values": "模块采样时间 –1 (default) | positive scalar",
-   "group": "Main Tab"
+   "default": "–1"
   },
   {
    "name": "Output states",
-   "default": "on",
-   "values": "提供状态输出 on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Output state derivatives",
-   "default": "on",
-   "values": "提供状态更新 on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Enable feedthrough",
-   "default": "on",
-   "values": "为馈通矩阵添加输入端口 on (default) | off",
-   "group": "Main Tab"
+   "default": "on"
   },
   {
    "name": "Enable state offsets x0",
-   "default": "off",
-   "values": "为状态偏移量添加输入端口 off (default) | on",
-   "group": "Offsets Tab"
+   "default": "off"
   },
   {
    "name": "Enable state derivative offsets dx0",
-   "default": "off",
-   "values": "为状态导数偏移量添加输入端口 off (default) | on",
-   "group": "Offsets Tab"
+   "default": "off"
   },
   {
    "name": "Enable input offsets u0",
-   "default": "off",
-   "values": "为输入偏移量添加输入端口 off (default) | on",
-   "group": "Offsets Tab"
+   "default": "off"
   },
   {
    "name": "Enable output offsets y0",
-   "default": "off",
-   "values": "为输出偏移量添加输入端口 off (default) | on",
-   "group": "Offsets Tab"
+   "default": "off"
   }
  ]
 }

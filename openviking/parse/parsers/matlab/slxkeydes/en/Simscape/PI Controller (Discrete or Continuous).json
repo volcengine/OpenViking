@@ -33,33 +33,23 @@
  "params": [
   {
    "name": "Proportional gain",
-   "default": "1",
-   "values": "K p 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Integral gain",
-   "default": "1",
-   "values": "K i 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Anti-windup gain",
-   "default": "1",
-   "values": "K aw 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Integrator initial condition",
-   "default": "0",
-   "values": "Initial integrator value 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar",
-   "group": ""
+   "default": "-1"
   }
  ]
 }

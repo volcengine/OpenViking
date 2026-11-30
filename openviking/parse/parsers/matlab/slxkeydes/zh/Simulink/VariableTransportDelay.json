@@ -34,63 +34,43 @@
  "params": [
   {
    "name": "选择延迟类型",
-   "default": "",
-   "values": "延迟的类型 可变时滞 | 可变传输延迟",
-   "group": ""
+   "default": ""
   },
   {
    "name": "最大延迟",
-   "default": "10",
-   "values": "时滞输入的最大值 10 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "初始输出",
-   "default": "0",
-   "values": "初始输出 0 (默认) | 标量 | 向量",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "初始缓冲区大小",
-   "default": "1024",
-   "values": "初始内存分配 1024 (默认) | 标量",
-   "group": ""
+   "default": "1024"
   },
   {
    "name": "使用固定缓冲区大小",
-   "default": "off",
-   "values": "使用固定大小的缓冲区 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "处理零延迟",
-   "default": "off",
-   "values": "用于允许零延迟的选项 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "线性化期间直接馈通输入",
-   "default": "off",
-   "values": "用于在线性化和配平操作期间使用零延迟的选项 off (默认) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "帕德阶(用于线性化)",
-   "default": "0",
-   "values": "帕德逼近的阶 0 (默认) | 标量",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "绝对容差",
-   "default": "auto",
-   "values": "用于计算模块状态的绝对容差 auto (默认) | 正实数标量或向量",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "状态名称(例如，’position’)",
-   "default": "’",
-   "values": "每个状态的唯一名称 ’ ’ (默认) | 字符向量、字符串",
-   "group": ""
+   "default": "’"
   }
  ]
 }

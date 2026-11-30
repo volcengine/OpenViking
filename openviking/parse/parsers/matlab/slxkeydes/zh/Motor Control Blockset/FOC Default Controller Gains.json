@@ -153,45 +153,31 @@
  "params": [
   {
    "name": "Motor selection",
-   "default": "PMSM",
-   "values": "电机类型 PMSM (default) | ACIM",
-   "group": ""
+   "default": "PMSM"
   },
   {
    "name": "Output unit",
-   "default": "Unit",
-   "values": "模块输出的单位 SI Unit (default) | Per-Unit",
-   "group": ""
+   "default": "Unit"
   },
   {
    "name": "Block Output",
-   "default": "",
-   "values": "模块的输出 Current controller (d,q-axes) | Field-weakening controller | Speed controller",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Specify filter and sensor delays",
-   "default": "off",
-   "values": "启用添加滤波器和传感器延迟 off (default) | on",
-   "group": "Delays"
+   "default": "off"
   },
   {
    "name": "Current sensor delay (s)",
-   "default": "50e-6",
-   "values": "电流传感器导致的延迟 50e-6 (default) | scalar",
-   "group": "Delays"
+   "default": "50e-6"
   },
   {
    "name": "Speed sensor delay (s)",
-   "default": "50e-6",
-   "values": "速度传感器导致的延迟 50e-6 (default) | scalar",
-   "group": "Delays"
+   "default": "50e-6"
   },
   {
    "name": "Speed filter delay (s)",
-   "default": "0.02",
-   "values": "速度滤波导致的延迟 0.02 (default) | scalar",
-   "group": "Delays"
+   "default": "0.02"
   }
  ]
 }

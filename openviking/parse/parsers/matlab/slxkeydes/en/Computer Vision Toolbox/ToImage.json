@@ -23,9 +23,7 @@
  "params": [
   {
    "name": "Output data type",
-   "default": "auto",
-   "values": "Data type of output signal values Inherit: auto (default) | Simulink.ImageType(480,640,3)",
-   "group": ""
+   "default": "auto"
   }
  ]
 }

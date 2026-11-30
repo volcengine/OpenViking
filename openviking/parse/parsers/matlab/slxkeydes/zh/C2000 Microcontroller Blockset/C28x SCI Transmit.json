@@ -43,39 +43,27 @@
  "params": [
   {
    "name": "SCI 模块",
-   "default": "A",
-   "values": "SCI 通信模块 A (默认) | B | C | D",
-   "group": ""
+   "default": "A"
   },
   {
    "name": "附加包头",
-   "default": "’S’",
-   "values": "表示数据开始 ’S’ (默认) | 字符串 | char | 0 到 255 之间的数字",
-   "group": ""
+   "default": "’S’"
   },
   {
    "name": "附加包终止符",
-   "default": "’E’",
-   "values": "表示数据结尾 ’E’ (默认) | 字符串 | char | 0 到 255 之间的数字",
-   "group": ""
+   "default": "’E’"
   },
   {
    "name": "帧大小",
-   "default": "600",
-   "values": "指定要接收的数据长度 600 (默认) | 任何正整数",
-   "group": ""
+   "default": "600"
   },
   {
    "name": "等到传输以前的数据",
-   "default": "on",
-   "values": "等待上一时间步接收到的数据发送完毕。 on (默认) | off",
-   "group": ""
+   "default": "on"
   },
   {
    "name": "输出状态",
-   "default": "off",
-   "values": "数据传输期间显示传输状态的选项 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

@@ -48,123 +48,83 @@
  "params": [
   {
    "name": "Metric",
-   "default": "OPSA",
-   "values": "指标选项 OPSA (default) | OSPA(2)",
-   "group": ""
+   "default": "OPSA"
   },
   {
    "name": "Cutoff distance",
-   "default": "30",
-   "values": "航迹与真值之间截断距离的阈值 30 (default) | real positive scalar",
-   "group": ""
+   "default": "30"
   },
   {
    "name": "Order",
-   "default": "2",
-   "values": "OSPA 度量的阶数 2 (default) | positive integer",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Distance type",
-   "default": "posnees",
-   "values": "距离类型 posnees (default) | velnees | posabserr | velabserr | custom",
-   "group": ""
+   "default": "posnees"
   },
   {
    "name": "Custom distance function",
-   "default": "",
-   "values": "自定义距离函数 function handle",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Motion model",
-   "default": "constvel",
-   "values": "期望的平台运动模型 constvel (default) | constacc | constturn | singer",
-   "group": ""
+   "default": "constvel"
   },
   {
    "name": "Labeling error",
-   "default": "0",
-   "values": "错误分配的惩罚 0 (default) | nonnegative scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Window length",
-   "default": "100",
-   "values": "OSPA (2) 度量的滑动窗口长度 100 (default) | positive integer",
-   "group": ""
+   "default": "100"
   },
   {
    "name": "Window sum order (q)",
-   "default": "2",
-   "values": "航迹和真值历史的加权和阶数 2 (default) | positive scalar",
-   "group": ""
+   "default": "2"
   },
   {
    "name": "Window weights",
-   "default": "auto",
-   "values": "窗口权重选项 auto (default) | custom",
-   "group": ""
+   "default": "auto"
   },
   {
    "name": "Window weight exponent (r)",
-   "default": "1",
-   "values": "自动权重计算的指数 1 (default) | nonnegative scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Custom window weights",
-   "default": "",
-   "values": "时间窗口中的自定义权重 N -element of vector of nonnegative values",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation",
-   "group": ""
+   "default": "execution"
   },
   {
    "name": "Assignments",
-   "default": "off",
-   "values": "启用分配输入 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Localization error",
-   "default": "off",
-   "values": "启用定位误差分量输出 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Cardinality error",
-   "default": "off",
-   "values": "启用基数误差分量输出 off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Track bus",
-   "default": "objectTrack",
-   "values": "航迹总线选择 objectTrack (default) | custom",
-   "group": ""
+   "default": "objectTrack"
   },
   {
    "name": "Truth bus",
-   "default": "Platform",
-   "values": "真值总线选择 Platform (default) | Actor | custom",
-   "group": ""
+   "default": "Platform"
   },
   {
    "name": "Track extractor function",
-   "default": "",
-   "values": "航迹提取函数 function handle",
-   "group": ""
+   "default": ""
   },
   {
    "name": "Truth extractor function",
-   "default": "",
-   "values": "真值提取函数 function handle",
-   "group": ""
+   "default": ""
   }
  ]
 }

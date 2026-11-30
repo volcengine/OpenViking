@@ -58,21 +58,15 @@
  "params": [
   {
    "name": "Operation mode",
-   "default": "Continuous",
-   "values": "帧结束行为 Continuous (default) | Frame",
-   "group": ""
+   "default": "Continuous"
   },
   {
    "name": "Puncture vector source",
-   "default": "port",
-   "values": "删余向量来源 Input port (default) | Property",
-   "group": ""
+   "default": "port"
   },
   {
    "name": "Puncture vector",
-   "default": "[1;1;0;1;1;0]",
-   "values": "插入中性值的位置 [1;1;0;1;1;0] (default) | column vector of binary values",
-   "group": ""
+   "default": "[1;1;0;1;1;0]"
   }
  ]
 }

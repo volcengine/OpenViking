@@ -56,141 +56,95 @@
  "params": [
   {
    "name": "Phase increment source",
-   "default": "port",
-   "values": "Source of phase increment Input port (default) | Property",
-   "group": "Main"
+   "default": "port"
   },
   {
    "name": "Phase increment",
-   "default": "100",
-   "values": "Phase increment for generated waveform 100 (default) | integer",
-   "group": "Main"
+   "default": "100"
   },
   {
    "name": "Phase offset source",
-   "default": "port",
-   "values": "Source of phase offset Input port (default) | Property",
-   "group": "Main"
+   "default": "port"
   },
   {
    "name": "Phase offset",
-   "default": "0",
-   "values": "Phase offset for generated waveform 0 (default) | integer",
-   "group": "Main"
+   "default": "0"
   },
   {
    "name": "Dither source",
-   "default": "Property",
-   "values": "Source of number of dither bits Property (default) | Input port | None",
-   "group": "Main"
+   "default": "Property"
   },
   {
    "name": "Number of dither bits",
-   "default": "4",
-   "values": "Bits used to express dither 4 (default) | positive integer",
-   "group": "Main"
+   "default": "4"
   },
   {
    "name": "Samples per frame",
-   "default": "1",
-   "values": "Vector size for frame-based input and output 1 (default) | positive integer",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Enable look up table compression method",
-   "default": "off",
-   "values": "Compress the lookup table off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Enable accumulator reset input port",
-   "default": "off",
-   "values": "Enable reset control signal off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Type of output signal",
-   "default": "Sine",
-   "values": "Format of output waveform Sine (default) | Cosine | Complex exponential | Sine and cosine",
-   "group": "Main"
+   "default": "Sine"
   },
   {
    "name": "Enable phase port",
-   "default": "off",
-   "values": "Output current phase off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Rounding Mode",
-   "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default)",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Overflow mode",
-   "default": "Wrap",
-   "values": "Overflow mode for fixed-point operations Wrap (default)",
-   "group": "Data Types"
+   "default": "Wrap"
   },
   {
    "name": "Accumulator Data Type",
-   "default": "scaling",
-   "values": "Accumulator data type Binary point scaling (default)",
-   "group": "Data Types"
+   "default": "scaling"
   },
   {
    "name": "Accumulator Signed",
-   "default": "Signed",
-   "values": "Signed or unsigned accumulator data format Signed (default)",
-   "group": "Data Types"
+   "default": "Signed"
   },
   {
    "name": "Accumulator Word length",
-   "default": "16",
-   "values": "Accumulator word length 16 (default) | integer",
-   "group": "Data Types"
+   "default": "16"
   },
   {
    "name": "Accumulator Fraction length",
-   "default": "0",
-   "values": "Accumulator fraction length 0 (default) | integer",
-   "group": "Data Types"
+   "default": "0"
   },
   {
    "name": "Quantize phase",
-   "default": "off",
-   "values": "Quantize accumulated phase off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   },
   {
    "name": "Number of quantizer accumulator bits",
-   "default": "12",
-   "values": "Number of quantizer accumulator bits 12 (default) | integer",
-   "group": "Data Types"
+   "default": "12"
   },
   {
    "name": "Output Data Type",
-   "default": "scaling",
-   "values": "Output data type Binary point scaling (default) | double | single",
-   "group": "Data Types"
+   "default": "scaling"
   },
   {
    "name": "Output Signed",
-   "default": "Signed",
-   "values": "Signed or unsigned output data format Signed (default)",
-   "group": "Data Types"
+   "default": "Signed"
   },
   {
    "name": "Output Word length",
-   "default": "16",
-   "values": "Output word length 16 (default) | integer",
-   "group": "Data Types"
+   "default": "16"
   },
   {
    "name": "Output Fraction length",
-   "default": "14",
-   "values": "Output fraction length 14 (default) | integer",
-   "group": "Data Types"
+   "default": "14"
   }
  ]
 }

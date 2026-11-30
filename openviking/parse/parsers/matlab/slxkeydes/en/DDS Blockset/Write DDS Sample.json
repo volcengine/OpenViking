@@ -28,15 +28,11 @@
  "params": [
   {
    "name": "Show enable port",
-   "default": "off",
-   "values": "Display the enable port off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Connect to live network",
-   "default": "off",
-   "values": "Connect DDS simulation to live network off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

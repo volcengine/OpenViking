@@ -23,15 +23,11 @@
  "params": [
   {
    "name": "Sample rate offset",
-   "default": "10",
-   "values": "采样率偏移 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   },
   {
    "name": "Simulate using",
-   "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
-   "group": ""
+   "default": "execution"
   }
  ]
 }

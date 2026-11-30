@@ -43,75 +43,51 @@
  "params": [
   {
    "name": "CFAR algorithm",
-   "default": "CA",
-   "values": "Noise power estimation algorithm CA (default) | GOCA | SOCA | OS",
-   "group": ""
+   "default": "CA"
   },
   {
    "name": "Rank of order statistic",
-   "default": "1",
-   "values": "Rank of order statistic 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Size in cells of the guard region band",
-   "default": "[1,1]",
-   "values": "Widths of guard band [1,1] (default) | nonnegative integer scalar | 2-element vector of positive integers",
-   "group": ""
+   "default": "[1,1]"
   },
   {
    "name": "Size in cells of the training region band",
-   "default": "[1,1]",
-   "values": "Widths of training band [1,1] (default) | nonnegative integer scalar | 2-element vector of positive integers",
-   "group": ""
+   "default": "[1,1]"
   },
   {
    "name": "Threshold factor method",
-   "default": "Auto",
-   "values": "Method to determine threshold factor Auto (default) | Input port | Custom",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Custom threshold factor",
-   "default": "1",
-   "values": "Custom threshold factor 1 (default) | positive scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Probability of false alarm",
-   "default": "0.1",
-   "values": "Probability of false alarm 0.1 (default) | real scalar between 0 and 1",
-   "group": ""
+   "default": "0.1"
   },
   {
    "name": "OutputFormat",
-   "default": "result",
-   "values": "Format of detection results CUT result (default) | Detection index",
-   "group": ""
+   "default": "result"
   },
   {
    "name": "Output threshold detection",
-   "default": "off",
-   "values": "Enable detection threshold output off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Output estimated noise power",
-   "default": "off",
-   "values": "Enable detection threshold output off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Source of the number of detections",
-   "default": "Auto",
-   "values": "Source of the number of detections to report Auto (default) | Property",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Maximum number of detections",
-   "default": "1",
-   "values": "Maximum number of detection indices to report 1 (default) | positive integer",
-   "group": ""
+   "default": "1"
   }
  ]
 }

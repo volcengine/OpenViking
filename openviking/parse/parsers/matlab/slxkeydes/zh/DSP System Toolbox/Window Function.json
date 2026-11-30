@@ -28,153 +28,103 @@
  "params": [
   {
    "name": "Operation",
-   "default": "input",
-   "values": "操作模式 Apply window to input (default) | Generate window | Generate and apply window",
-   "group": "Main"
+   "default": "input"
   },
   {
    "name": "Window type",
-   "default": "Hamming",
-   "values": "窗类型 Hamming (default) | Bartlett | Blackman |...",
-   "group": "Main"
+   "default": "Hamming"
   },
   {
    "name": "Sampling",
-   "default": "Symmetric",
-   "values": "采样类型 Symmetric (default) | Periodic",
-   "group": "Main"
+   "default": "Symmetric"
   },
   {
    "name": "Sample mode",
-   "default": "Continuous",
-   "values": "采样模式 Continuous (default) | Discrete",
-   "group": "Main"
+   "default": "Continuous"
   },
   {
    "name": "Sample time",
-   "default": "1",
-   "values": "采样时间 1 (default) | real scalar",
-   "group": "Main"
+   "default": "1"
   },
   {
    "name": "Window length",
-   "default": "64",
-   "values": "窗长度 64 (default) | positive integer",
-   "group": "Main"
+   "default": "64"
   },
   {
    "name": "Stopband attenuation in dB",
-   "default": "50",
-   "values": "阻带衰减 (dB) 50 (default) | nonnegative scalar",
-   "group": "Main"
+   "default": "50"
   },
   {
    "name": "Beta",
-   "default": "10",
-   "values": "Kaiser 窗 β 参数 10 (default) | real scalar",
-   "group": "Main"
+   "default": "10"
   },
   {
    "name": "Number of sidelobes",
-   "default": "4",
-   "values": "旁瓣数 4 (default) | positive integer",
-   "group": "Main"
+   "default": "4"
   },
   {
    "name": "Maximum sidelobe level relative to mainlobe (dB)",
-   "default": "-30",
-   "values": "相对于主瓣的最大旁瓣电平 -30 (default) | scalar less than or equal to zero",
-   "group": "Main"
+   "default": "-30"
   },
   {
    "name": "Window function name",
-   "default": "hamming",
-   "values": "窗函数名称 hamming (default) | character vector",
-   "group": "Main"
+   "default": "hamming"
   },
   {
    "name": "Specify additional arguments to the hamming function",
-   "default": "off",
-   "values": "指定窗函数的附加参数 off (default) | on",
-   "group": "Main"
+   "default": "off"
   },
   {
    "name": "Cell array of additional arguments",
-   "default": "{’symmetric’}",
-   "values": "附加参数 {’symmetric’} (default) | cell array",
-   "group": "Main"
+   "default": "{’symmetric’}"
   },
   {
    "name": "Window data type",
-   "default": "double",
-   "values": "窗数据类型 double (default) | single | Fixed-point | User-defined | Inherit via back propagation",
-   "group": "Data Types"
+   "default": "double"
   },
   {
    "name": "Signed",
-   "default": "on",
-   "values": "窗输出为有符号 on (default) | off",
-   "group": "Data Types"
+   "default": "on"
   },
   {
    "name": "Word length",
-   "default": "16",
-   "values": "字长 16 (default) | positive integer in the range [2 128]",
-   "group": "Data Types"
+   "default": "16"
   },
   {
    "name": "User-defined data type (e.g. sfix(16), float(’single))",
-   "default": "sfix(16)",
-   "values": "用户定义数据类型 sfix(16) (default) | built-in data type | fixed-point data type",
-   "group": "Data Types"
+   "default": "sfix(16)"
   },
   {
    "name": "Set fraction length in output to",
-   "default": "precision",
-   "values": "定点窗数据类型的定标 Best precision (default) | User-defined",
-   "group": "Data Types"
+   "default": "precision"
   },
   {
    "name": "Fraction length",
-   "default": "15",
-   "values": "用户定义的小数长度 15 (default) | integer",
-   "group": "Data Types"
+   "default": "15"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types"
+   "default": "Floor"
   },
   {
    "name": "Overflow mode",
-   "default": "Wrap",
-   "values": "溢出模式 Wrap (default) | Saturate",
-   "group": "Data Types"
+   "default": "Wrap"
   },
   {
    "name": "Window",
-   "default": "input",
-   "values": "窗数据类型 Same word length as input (default) | Specify word length | Binary point scaling | Slope and bias scaling",
-   "group": "Data Types"
+   "default": "input"
   },
   {
    "name": "Product output",
-   "default": "rule",
-   "values": "乘积输出数据类型 Inherit via internal rule (default) | Same as input | Binary point scaling | Slope and bias scaling",
-   "group": "Data Types"
+   "default": "rule"
   },
   {
    "name": "Output",
-   "default": "output",
-   "values": "输出数据类型 Same as product output (default) | Same as input | Binary point scaling | Slope and bias scaling",
-   "group": "Data Types"
+   "default": "output"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types"
+   "default": "off"
   }
  ]
 }

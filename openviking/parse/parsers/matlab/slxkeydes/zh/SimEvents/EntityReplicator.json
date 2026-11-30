@@ -28,33 +28,23 @@
  "params": [
   {
    "name": "Replicas depart from",
-   "default": "ports",
-   "values": "选择副本离开的方式 Separate output ports (default) | Single output port",
-   "group": ""
+   "default": "ports"
   },
   {
    "name": "Replication amount source",
-   "default": "Dialog",
-   "values": "指定副本数量的来源 Dialog (default) | Attribute",
-   "group": ""
+   "default": "Dialog"
   },
   {
    "name": "Number of replicas",
-   "default": "1",
-   "values": "指定副本数量 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Replicate attribute name",
-   "default": "ReplicateAttribute",
-   "values": "指定确定副本数量的属性 ReplicateAttribute (default) | character vector",
-   "group": ""
+   "default": "ReplicateAttribute"
   },
   {
    "name": "Hold original entity until all replicas depart",
-   "default": "off",
-   "values": "选择副本离开的方式 off (default) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

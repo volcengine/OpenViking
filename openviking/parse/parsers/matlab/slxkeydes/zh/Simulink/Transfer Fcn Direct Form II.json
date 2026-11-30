@@ -23,33 +23,23 @@
  "params": [
   {
    "name": "分子系数",
-   "default": "0.2]",
-   "values": "分子系数 [0.2 0.3 0.2] (默认) | 向量",
-   "group": ""
+   "default": "0.2]"
   },
   {
    "name": "不含首项的分母系数",
-   "default": "0.6]",
-   "values": "分母系数 [-0.9 0.6] (默认) | 向量",
-   "group": ""
+   "default": "0.6]"
   },
   {
    "name": "初始条件",
-   "default": "0.0",
-   "values": "初始条件 0.0 (默认) | 标量",
-   "group": ""
+   "default": "0.0"
   },
   {
    "name": "整数舍入模式",
-   "default": "向下",
-   "values": "定点运算的舍入模式 向下 (默认) | 向上 | 收敛 | 最邻近值 | 舍入 | 最简 | 零",
-   "group": ""
+   "default": "向下"
   },
   {
    "name": "发生溢出时饱和处理为最大值或最小值",
-   "default": "off",
-   "values": "溢出操作的方法 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }

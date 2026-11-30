@@ -43,15 +43,11 @@
  "params": [
   {
    "name": "Depth of FIFO",
-   "default": "16",
-   "values": "FIFO 深度 16 (default) | integer greater than or equal to four",
-   "group": ""
+   "default": "16"
   },
   {
    "name": "Almost full threshold",
-   "default": "8",
-   "values": "几乎满阈值 8 (default) | positive integer",
-   "group": ""
+   "default": "8"
   }
  ]
 }

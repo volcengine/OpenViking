@@ -18,27 +18,19 @@
  "params": [
   {
    "name": "Simulation pace",
-   "default": "1",
-   "values": "Ratio of simulation time to clock time 1 (default) | scalar",
-   "group": ""
+   "default": "1"
   },
   {
    "name": "Sleep mode",
-   "default": "Auto",
-   "values": "Control simulation pace Auto (default) | MATLAB Thread | Off | Busy-Wait",
-   "group": ""
+   "default": "Auto"
   },
   {
    "name": "Output pace error",
-   "default": "off",
-   "values": "Display pace error off (default) | on",
-   "group": ""
+   "default": "off"
   },
   {
    "name": "Sample time",
-   "default": "1/30",
-   "values": "Sample time 1/30 (default) | -1 | scalar | vector",
-   "group": ""
+   "default": "1/30"
   }
  ]
 }

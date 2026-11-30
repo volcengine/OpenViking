@@ -108,63 +108,43 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English (velocity in ft/s) | English (velocity in kts)",
-   "group": ""
+   "default": "(MKS)"
   },
   {
    "name": "Reference frame orientation",
-   "default": "Down]",
-   "values": "参考坐标系 [North East Down] (default) | [East North Up]",
-   "group": ""
+   "default": "Down]"
   },
   {
    "name": "Degrees of freedom",
-   "default": "Flight)",
-   "values": "自由度 6th Order (Coordinated Flight) (default) | 4th Order (Longitudinal)",
-   "group": ""
+   "default": "Flight)"
   },
   {
    "name": "Initial crossrange",
-   "default": "0",
-   "values": "初始东向（地球）横向位置 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial downrange",
-   "default": "0",
-   "values": "初始北向（地球）下程 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial altitude",
-   "default": "0",
-   "values": "初始高度 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial airspeed",
-   "default": "50",
-   "values": "初始空速 50 (default) | scalar",
-   "group": ""
+   "default": "50"
   },
   {
    "name": "Initial flight path angle",
-   "default": "0",
-   "values": "初始航迹角 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Initial heading angle",
-   "default": "0",
-   "values": "初始航向角 0 (default) | scalar",
-   "group": ""
+   "default": "0"
   },
   {
    "name": "Mass",
-   "default": "10",
-   "values": "点质量 10 (default) | scalar",
-   "group": ""
+   "default": "10"
   }
  ]
 }

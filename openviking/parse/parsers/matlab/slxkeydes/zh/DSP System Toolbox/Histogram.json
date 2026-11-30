@@ -29,75 +29,51 @@
  "params": [
   {
    "name": "Lower limit of histogram",
-   "default": "",
-   "values": "最低值 bin 的下边界 scalar",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Upper limit of histogram",
-   "default": "",
-   "values": "最高值 bin 的上边界 scalar",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Number of bins",
-   "default": "",
-   "values": "直方图 bin 数 positive integer",
-   "group": "Main Tab"
+   "default": ""
   },
   {
    "name": "Find the histogram over",
-   "default": "column",
-   "values": "计算每列或整个输入的直方图 Each column (default) | Entire input",
-   "group": "Main Tab"
+   "default": "column"
   },
   {
    "name": "Normalized",
-   "default": "off",
-   "values": "归一化输出 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Running histogram",
-   "default": "off",
-   "values": "随时间跟踪频率分布 off (default) | on",
-   "group": "Main Tab"
+   "default": "off"
   },
   {
    "name": "Reset port",
-   "default": "sample",
-   "values": "重置事件 Non-zero sample (default) | None | Rising edge | Falling edge | Either edge",
-   "group": "Main Tab"
+   "default": "sample"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
-   "group": "Data Types Tab"
+   "default": "Floor"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off",
-   "values": "溢出操作的方法 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   },
   {
    "name": "Product output",
-   "default": "input",
-   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Accumulator",
-   "default": "input",
-   "values": "累加器数据类型 Inherit: Same as input (default) | Inherit: Same as product output | fixdt([],16,0)",
-   "group": "Data Types Tab"
+   "default": "input"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on",
-   "group": "Data Types Tab"
+   "default": "off"
   }
  ]
 }

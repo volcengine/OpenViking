@@ -25,21 +25,15 @@
  "params": [
   {
    "name": "总线中的元素",
-   "default": "",
-   "values": "输入总线层次结构 只读: 元素名称列表",
-   "group": ""
+   "default": ""
   },
   {
    "name": "输出元素",
-   "default": "",
-   "values": "选择的输出元素 元素名称列表",
-   "group": ""
+   "default": ""
   },
   {
    "name": "以虚拟总线输出",
-   "default": "off",
-   "values": "将选定元素作为虚拟总线输出的选项 off (默认) | on",
-   "group": ""
+   "default": "off"
   }
  ]
 }
