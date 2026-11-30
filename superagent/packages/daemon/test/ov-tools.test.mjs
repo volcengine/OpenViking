@@ -275,7 +275,7 @@ describe('OpenViking tool client', () => {
     assert.equal(requests(ov, 'POST /api/v1/resources').length, 0);
   });
 
-  it('writes any plain viking:// file, waiting for it to land', async (t) => {
+  it('writes any plain viking:// file, waiting for it to land except at the user root', async (t) => {
     const ov = await fakeOV(t);
     const tools = client(ov);
     const written = await tools.write({ uri: 'viking://~/memories//soul.md', content: 'You are calm.' });
@@ -292,11 +292,18 @@ describe('OpenViking tool client', () => {
     ]);
     ov.state.errors.delete('POST /api/v1/content/write');
     await tools.write({ uri: 'viking://resources/team/soul.md', content: 'shared' });
+    // A file right at the user root, such as the soul, is not waited for: OV
+    // summarizes the whole root for it, which outlasts the request timeout.
+    await tools.write({ uri: 'viking://~/SOUL.md', content: 'You are calm.' });
+    await tools.write({ uri: 'viking://user/bot/SOUL.md', content: 'You are calm.' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/content/write').slice(-3).map(({ body }) => [body.uri, body.wait]), [
+      ['viking://resources/team/soul.md', true], ['viking://~/SOUL.md', false], ['viking://user/bot/SOUL.md', false],
+    ]);
     for (const uri of ['viking://~/memories/../memories/preferences/owner/x.md', 'viking://~/./soul.md', 'viking://~/a%2e%2e/b.md']) {
       await assert.rejects(() => tools.write({ uri, content: 'x' }), (error) => error.code === 'invalid_input', uri);
     }
     await assert.rejects(() => tools.write({ uri: 'viking://~/x.md', content: 'x', mode: 'create' }), (error) => error.code === 'invalid_input');
-    assert.equal(requests(ov, 'POST /api/v1/content/write').length, 5);
+    assert.equal(requests(ov, 'POST /api/v1/content/write').length, 7);
   });
 
   it('keeps a preference in the directory the Core names, one file per topic, replaced on change', async (t) => {
