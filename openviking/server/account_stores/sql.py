@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
+from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
@@ -836,6 +837,7 @@ class SQLAccountStore(AccountStore):
         for account_id, user_ids in identities.items():
             if not user_ids:
                 continue
+            created_account = False
             async with self._transaction() as session:
                 account = await session.scalar(
                     select(Account)
@@ -854,7 +856,7 @@ class SQLAccountStore(AccountStore):
                             )
                             session.add(account)
                             await session.flush()
-                        created_accounts += 1
+                        created_account = True
                     except IntegrityError:
                         account = await self._lock_account(session, account_id)
                 if account.deletion_task_id:
@@ -870,7 +872,8 @@ class SQLAccountStore(AccountStore):
                         )
                     ).all()
                 )
-                for user_id in sorted(user_ids - existing):
+                new_users = sorted(user_ids - existing)
+                for user_id in new_users:
                     session.add(
                         User(
                             service_name=self._service_name,
@@ -879,7 +882,23 @@ class SQLAccountStore(AccountStore):
                             role=Role.USER,
                         )
                     )
-                    created_users += 1
+            # The transaction has committed. A later account failure must not
+            # suppress these facts, and a retried batch will find these rows.
+            if created_account:
+                created_accounts += 1
+                report_registry_change(
+                    "space_change", account_id, "", "created", registration_source="trusted_auto"
+                )
+            created_users += len(new_users)
+            for user_id in new_users:
+                report_registry_change(
+                    "membership_change",
+                    account_id,
+                    user_id,
+                    "created",
+                    role="user",
+                    registration_source="trusted_auto",
+                )
         return {"created_accounts": created_accounts, "created_users": created_users}
 
     async def begin_deletion(
