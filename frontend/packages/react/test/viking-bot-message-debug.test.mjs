@@ -1,6 +1,16 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+const {
+  groupMessages,
+  toRenderItems,
+  createMessageDebugText,
+  resolveVikingBotLabels,
+} = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-message-debug.js'))
+);
 const early = '2026-11-19T14:02:00.000Z';
 const late = '2026-11-19T14:03:00.000Z';
 
