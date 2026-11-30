@@ -557,6 +557,140 @@ async def test_transfer_protects_chunk_shaped_target_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "outcome", "copy_sidecars"),
+    [
+        ("cp", "success", True),
+        ("mv", "success", True),
+        ("cp", "vector_write_failure", True),
+        ("mv", "vector_write_failure", True),
+        ("mv", "source_vector_delete_failure", True),
+        ("cp", "vector_write_failure", False),
+        ("mv", "vector_write_failure", False),
+    ],
+)
+async def test_directory_merge_rolls_back_only_transferred_entries(
+    indexed_fs, monkeypatch, operation, outcome, copy_sidecars
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    backup_parent = "viking://_system/transfer-backups"
+    source_files = {
+        "shared.bin": b"\x00\xffnew",
+        "added.bin": b"added",
+        "new/deep/file.bin": b"nested",
+        ".abstract.md": b"new abstract",
+        ".overview.md": b"new overview",
+    }
+    target_files = {
+        "shared.bin": b"\xff\x00old",
+        "only.bin": b"keep",
+        ".abstract.md": b"old abstract\r\n",
+        ".overview.md": b"old overview\r\n",
+    }
+    for base, files in ((source, source_files), (target, target_files)):
+        for name, content in files.items():
+            await fs.write_file_bytes(f"{base}/{name}", content, ctx=ctx)
+        await fs.mkdir(f"{base}/existing-empty", ctx=ctx)
+    await fs.mkdir(f"{source}/new-empty", ctx=ctx)
+    await fs.mkdir(f"{target}/only-empty", ctx=ctx)
+    await seed_vector(backend, f"{source}/shared.bin", "new")
+    await seed_vector(backend, f"{target}/shared.bin", "old")
+
+    kwargs = {"recursive": True} if operation == "cp" else {}
+    kwargs["copy_semantic_sidecars"] = copy_sidecars
+    if outcome == "source_vector_delete_failure":
+        kwargs["vector_mode"] = "delete_source"
+        vector_method = "delete_uris"
+    else:
+        vector_method = (
+            "_copy_prepared_uri_mapping" if operation == "cp" else "_move_prepared_uri_mapping"
+        )
+    apply_vectors = getattr(backend, vector_method)
+    error = RuntimeError("injected synchronous vector failure")
+    copied_files = source_files.copy()
+    if not copy_sidecars:
+        del copied_files[".abstract.md"], copied_files[".overview.md"]
+    merged_files = target_files | copied_files
+
+    async def finish_vector_phase(*args, **kwargs):
+        for name, content in merged_files.items():
+            assert await fs.read_file_bytes(f"{target}/{name}", ctx=ctx) == content
+        assert (await fs.stat(f"{target}/new-empty", ctx=ctx))["isDir"]
+        (operation_backup,) = await fs.ls(backup_parent, ctx=ctx)
+        backup = f"{backup_parent}/{operation_backup['name']}"
+        saved = await fs.ls(backup, ctx=ctx, show_all_hidden=True)
+        assert {entry["name"] for entry in saved} == target_files.keys() & copied_files.keys()
+        for entry in saved:
+            name = entry["name"]
+            assert await fs.read_file_bytes(f"{backup}/{name}", ctx=ctx) == target_files[name]
+        if outcome != "success":
+            raise error
+        return await apply_vectors(*args, **kwargs)
+
+    monkeypatch.setattr(backend, vector_method, finish_vector_phase)
+    transfer = getattr(fs, operation)
+    if outcome == "success":
+        result = await transfer(source, target, ctx=ctx, **kwargs)
+        assert result["vectors"]["written"] == 1
+        for name, content in merged_files.items():
+            assert await fs.read_file_bytes(f"{target}/{name}", ctx=ctx) == content
+        assert (await fs.stat(f"{target}/new/deep", ctx=ctx))["isDir"]
+    else:
+        with pytest.raises(RuntimeError) as exc_info:
+            await transfer(source, target, ctx=ctx, **kwargs)
+        assert exc_info.value is error
+        for name, content in target_files.items():
+            assert await fs.read_file_bytes(f"{target}/{name}", ctx=ctx) == content
+        for name in ("added.bin", "new", "new-empty"):
+            assert not await fs.exists(f"{target}/{name}", ctx=ctx)
+
+    for name in ("existing-empty", "only-empty"):
+        assert (await fs.stat(f"{target}/{name}", ctx=ctx))["isDir"]
+    if operation == "mv" and outcome == "success":
+        assert not await fs.exists(source, ctx=ctx)
+    else:
+        for name, content in source_files.items():
+            assert await fs.read_file_bytes(f"{source}/{name}", ctx=ctx) == content
+        for name in ("existing-empty", "new/deep", "new-empty"):
+            assert (await fs.stat(f"{source}/{name}", ctx=ctx))["isDir"]
+
+    assert await fs.ls(backup_parent, ctx=ctx, show_all_hidden=True) == []
+    for uri in (source, target):
+        lease = await fs._async_agfs.pathlock_acquire_tree(fs._uri_to_path(uri, ctx=ctx))
+        await fs._async_agfs.pathlock_release(lease)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+async def test_directory_transfer_rollback_keeps_new_target_root(
+    indexed_fs, monkeypatch, operation
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    await fs.write_file_bytes(f"{source}/new/file.bin", b"payload", ctx=ctx)
+    await seed_vector(backend, f"{source}/new/file.bin", "payload")
+    assert not await fs.exists(target, ctx=ctx)
+
+    async def fail_vector_phase(*args, **kwargs):
+        assert await fs.read_file_bytes(f"{target}/new/file.bin", ctx=ctx) == b"payload"
+        raise RuntimeError("injected vector failure")
+
+    method = "_copy_prepared_uri_mapping" if operation == "cp" else "_move_prepared_uri_mapping"
+    monkeypatch.setattr(backend, method, fail_vector_phase)
+    kwargs = {"recursive": True} if operation == "cp" else {}
+    with pytest.raises(RuntimeError, match="injected vector failure"):
+        await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+
+    assert (await fs.stat(target, ctx=ctx))["isDir"]
+    assert await fs.ls(target, ctx=ctx, show_all_hidden=True) == []
+    assert await fs.read_file_bytes(f"{source}/new/file.bin", ctx=ctx) == b"payload"
+    assert not await fs.exists("viking://_system/transfer-backups", ctx=ctx)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["cp", "mv"])
 async def test_directory_merge_replaces_only_affected_file_vectors(
     indexed_fs, operation, monkeypatch

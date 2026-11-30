@@ -143,6 +143,7 @@ class _TransferEntry:
     source_path: str
     target_path: str
     is_dir: bool
+    target_exists: bool
 
 
 class _OpsMixin:
@@ -488,6 +489,7 @@ class _OpsMixin:
             owner_lease_ref=lease_ref,
         )
         operation_id = uuid.uuid4().hex
+        backup_root = None
         try:
             if is_dir:
                 await self._ensure_descendant_access(old_uri, ctx, action=AclAction.READ)
@@ -513,6 +515,11 @@ class _OpsMixin:
                         else {}
                     ),
                 )
+            manifest = self._transfer_content_entries(manifest, copy_semantic_sidecars)
+            if is_dir and prepared_vectors is not None:
+                backup_root = await self._backup_transfer_overwrites(
+                    manifest, operation_id, ctx=copy_ctx
+                )
             files_created = await self._copy_agfs_entry(
                 old_path,
                 new_path,
@@ -521,7 +528,6 @@ class _OpsMixin:
                 is_dir=is_dir,
                 ctx=copy_ctx,
                 lease_ref=lease,
-                copy_semantic_sidecars=copy_semantic_sidecars,
                 manifest=manifest,
             )
             vector_result = None
@@ -532,16 +538,11 @@ class _OpsMixin:
                         ctx=copy_ctx,
                     )
                 except Exception:
-                    try:
-                        await self._cleanup_transfer_target(
-                            new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
-                        )
-                    except Exception as _log_error:
-                        logger.info(
-                            "Failed to clean copy target %s error_type=%s",
-                            safe_uri_for_log(str(new_uri)),
-                            type(_log_error).__name__,
-                        )
+                    pending_backup, backup_root = backup_root, None
+                    if await self._rollback_transfer_target(
+                        manifest, pending_backup, ctx=copy_ctx, lease_ref=lease
+                    ):
+                        backup_root = pending_backup
                     raise
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
@@ -568,21 +569,22 @@ class _OpsMixin:
             )
             return result
         finally:
-            await self._async_agfs.pathlock_release(lease)
+            await self._finish_transfer(backup_root, lease)
 
-    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> None:
-        """Allow overwrite/merge, but never replace a file with a directory or vice versa."""
+    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> bool:
+        """Return whether the target already exists and reject type conflicts."""
         try:
             stat = await self._async_agfs.stat(path)
         except Exception as exc:
             if is_not_found_error(exc):
-                return
+                return False
             mapped = map_exception(exc, resource=uri)
             if mapped is not None:
                 raise mapped from exc
             raise
         if bool(stat.get("isDir", False)) != is_dir:
             raise InvalidArgumentError(f"transfer source and target types differ: {uri}")
+        return True
 
     async def _prepare_transfer_entries(
         self,
@@ -610,8 +612,12 @@ class _OpsMixin:
                 await self._ensure_copy_source_access(source, recursive=directory, ctx=guard_ctx)
             await self._ensure_access(target, guard_ctx, action=AclAction.WRITE)
             target_path = self._uri_to_path(target, ctx=ctx)
-            await self._ensure_transfer_target_type(target_path, target, is_dir=directory)
-            entries.append(_TransferEntry(source, target, source_path, target_path, directory))
+            target_exists = await self._ensure_transfer_target_type(
+                target_path, target, is_dir=directory
+            )
+            entries.append(
+                _TransferEntry(source, target, source_path, target_path, directory, target_exists)
+            )
             if directory:
                 # Match the copy traversal exactly; user content can use names
                 # that the namespace listing API hides, such as tasks/_system.
@@ -627,6 +633,19 @@ class _OpsMixin:
 
         await visit(old_uri, new_uri, is_dir)
         return tuple(entries)
+
+    @staticmethod
+    def _transfer_content_entries(
+        manifest: tuple[_TransferEntry, ...], copy_semantic_sidecars: bool
+    ) -> tuple[_TransferEntry, ...]:
+        if copy_semantic_sidecars or not manifest[0].is_dir:
+            return manifest
+        return tuple(
+            entry
+            for entry in manifest
+            if entry.is_dir
+            or entry.source_path.rsplit("/", 1)[-1] not in ABSTRACT_OVERVIEW_FILENAMES
+        )
 
     async def _ensure_copy_source_access(
         self,
@@ -722,7 +741,6 @@ class _OpsMixin:
         is_dir: bool,
         ctx: Optional[RequestContext],
         lease_ref: Dict[str, Any],
-        copy_semantic_sidecars: bool = True,
         manifest: tuple[_TransferEntry, ...],
     ) -> int:
         if is_dir:
@@ -733,7 +751,6 @@ class _OpsMixin:
                 new_uri=new_uri,
                 ctx=ctx,
                 lease_ref=lease_ref,
-                copy_semantic_sidecars=copy_semantic_sidecars,
                 manifest=manifest,
             )
 
@@ -745,19 +762,96 @@ class _OpsMixin:
         )
         return 1
 
-    async def _cleanup_transfer_target(
+    async def _backup_transfer_overwrites(
         self,
-        path: str,
+        manifest: tuple[_TransferEntry, ...],
+        operation_id: str,
         *,
-        is_dir: bool,
+        ctx: Optional[RequestContext],
+    ) -> str | None:
+        """Save the original bytes of files the directory merge will overwrite."""
+        overwrites = [entry for entry in manifest if not entry.is_dir and entry.target_exists]
+        if not overwrites:
+            return None
+        backup_root = self._uri_to_path(
+            f"viking://_system/transfer-backups/{operation_id}", ctx=ctx
+        )
+        target_root = manifest[0].target_path
+        try:
+            for entry in overwrites:
+                backup_path = backup_root + entry.target_path.removeprefix(target_root)
+                # The destination tree lease protects the read. AGFS locks the backup write.
+                await self._async_agfs.cp(entry.target_path, backup_path)
+        except BaseException:
+            await self._discard_transfer_backup(backup_root)
+            raise
+        return backup_root
+
+    async def _rollback_transfer_target(
+        self,
+        manifest: tuple[_TransferEntry, ...],
+        backup_root: str | None,
+        *,
         ctx: Optional[RequestContext],
         lease_ref: Dict[str, Any],
-    ) -> None:
-        await self._async_agfs.rm(
-            path,
-            recursive=is_dir,
-            fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
+    ) -> bool:
+        """Compensate a vector failure and report whether the backup can be discarded."""
+        root = manifest[0]
+        fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)
+        if not root.is_dir:
+            try:
+                await self._async_agfs.rm(root.target_path, recursive=False, fs_ctx=fs_ctx)
+            except Exception as exc:
+                logger.info(
+                    "Failed to clean transfer target %s error_type=%s",
+                    safe_uri_for_log(root.target_uri),
+                    type(exc).__name__,
+                )
+            return True
+
+        files = [entry for entry in manifest if not entry.is_dir]
+        # Tree acquisition may have created the root. Leave it in place in either case.
+        new_subdirs = sorted(
+            (entry for entry in manifest[1:] if entry.is_dir and not entry.target_exists),
+            key=lambda entry: entry.target_path.count("/"),
+            reverse=True,
         )
+        restore_failed = False
+        for entry in (*files, *new_subdirs):
+            try:
+                if entry.target_exists:
+                    assert backup_root is not None
+                    backup_path = backup_root + entry.target_path.removeprefix(root.target_path)
+                    await self._async_agfs._copy_file(backup_path, entry.target_path, fs_ctx=fs_ctx)
+                else:
+                    await self._async_agfs.rm(entry.target_path, recursive=False, fs_ctx=fs_ctx)
+            except Exception as exc:
+                restore_failed |= entry.target_exists
+                logger.warning(
+                    "Failed to %s transfer target %s error_type=%s",
+                    "restore" if entry.target_exists else "remove",
+                    safe_uri_for_log(entry.target_uri),
+                    type(exc).__name__,
+                )
+        return not restore_failed
+
+    async def _discard_transfer_backup(self, backup_root: str) -> None:
+        try:
+            await self._async_agfs.rm(backup_root, recursive=True)
+        except Exception as exc:
+            if not is_not_found_error(exc):
+                logger.warning(
+                    "Failed to discard transfer backup %s error_type=%s",
+                    safe_path_for_log(backup_root),
+                    type(exc).__name__,
+                )
+
+    async def _finish_transfer(self, backup_root: str | None, lease_ref: Dict[str, Any]) -> None:
+        try:
+            if backup_root is not None:
+                await self._discard_transfer_backup(backup_root)
+        finally:
+            await self._async_agfs.pathlock_release(lease_ref)
 
     async def mv(
         self,
@@ -773,9 +867,11 @@ class _OpsMixin:
         """Move file/directory while extending an optional outer pathlock lease.
 
         Implemented as cp + rm to avoid lock files being carried by FS mv.
-        On VectorDB update failure the copy is cleaned up so the source stays intact.
+        On VectorDB update failure the source stays intact and target changes are compensated.
         """
 
+        if vector_mode not in ("transfer", "delete_source", "none"):
+            raise ValueError(f"unsupported move vector mode: {vector_mode}")
         old_uri = self._normalize_transfer_uri(old_uri)
         new_uri = self._normalize_transfer_uri(new_uri)
         ctx = self._ctx_or_default(ctx)
@@ -848,6 +944,7 @@ class _OpsMixin:
             )
 
         operation_id = uuid.uuid4().hex
+        backup_root = None
         try:
             manifest = await self._prepare_transfer_entries(
                 old_uri, new_uri, is_dir=is_dir, move=True, ctx=ctx
@@ -873,6 +970,12 @@ class _OpsMixin:
                     ),
                 )
 
+            manifest = self._transfer_content_entries(manifest, copy_semantic_sidecars)
+            if is_dir and (prepared_vectors is not None or vector_mode == "delete_source"):
+                backup_root = await self._backup_transfer_overwrites(
+                    manifest, operation_id, ctx=ctx
+                )
+
             # Check if it's temp directory (files already encrypted)
             is_temp = old_uri.startswith("viking://temp/")
 
@@ -888,7 +991,6 @@ class _OpsMixin:
                         is_temp=is_temp,
                         ctx=ctx,
                         lease_ref=lease,
-                        copy_semantic_sidecars=copy_semantic_sidecars,
                         manifest=manifest,
                     )
                     or 0
@@ -922,19 +1024,12 @@ class _OpsMixin:
                         )
                 elif vector_mode == "delete_source":
                     await self._delete_from_vector_store(uris_to_move, ctx=ctx)
-                elif vector_mode != "none":
-                    raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                try:
-                    await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
-                    )
-                except Exception as _log_error:
-                    logger.info(
-                        "Failed to clean move target %s error_type=%s",
-                        safe_uri_for_log(str(new_uri)),
-                        type(_log_error).__name__,
-                    )
+                pending_backup, backup_root = backup_root, None
+                if await self._rollback_transfer_target(
+                    manifest, pending_backup, ctx=ctx, lease_ref=lease
+                ):
+                    backup_root = pending_backup
                 raise
 
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
@@ -971,7 +1066,7 @@ class _OpsMixin:
             )
             return result
         finally:
-            await self._async_agfs.pathlock_release(lease)
+            await self._finish_transfer(backup_root, lease)
 
     async def _copy_for_mv(
         self,
@@ -983,7 +1078,6 @@ class _OpsMixin:
         is_temp: bool,
         ctx: Optional[RequestContext] = None,
         lease_ref: Dict[str, Any] | None = None,
-        copy_semantic_sidecars: bool = True,
         *,
         manifest: tuple[_TransferEntry, ...],
     ) -> int:
@@ -999,7 +1093,6 @@ class _OpsMixin:
             is_dir=is_dir,
             ctx=ctx,
             lease_ref=lease_ref,
-            copy_semantic_sidecars=copy_semantic_sidecars,
             manifest=manifest,
         )
 
@@ -1013,7 +1106,6 @@ class _OpsMixin:
         lease_ref: Dict[str, Any] | None,
         transfer_source_uri: str | None = None,
         transfer_target_uri: str | None = None,
-        copy_semantic_sidecars: bool = True,
         *,
         manifest: tuple[_TransferEntry, ...],
     ) -> int:
@@ -1037,23 +1129,12 @@ class _OpsMixin:
         copied_directories = 0
 
         for entry in manifest:
-            name = entry.source_path.rsplit("/", 1)[-1]
             if not entry.is_dir:
-                if copy_semantic_sidecars or name not in ABSTRACT_OVERVIEW_FILENAMES:
-                    file_jobs.append(entry)
+                file_jobs.append(entry)
                 continue
             # Tree acquisition may already have created the target to hold its lock.
-            try:
-                stat = await self._async_agfs.stat(entry.target_path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    raise
+            if not entry.target_exists:
                 await self._async_agfs.mkdir(entry.target_path, fs_ctx=fs_ctx)
-            else:
-                if not stat.get("isDir", False):
-                    raise InvalidArgumentError(
-                        f"transfer target is not a directory: {entry.target_uri}"
-                    )
             copied_directories += 1
 
         async def copy_file(entry: _TransferEntry) -> int:

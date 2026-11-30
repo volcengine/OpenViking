@@ -6,14 +6,16 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSDirectoryNotEmptyError
 from openviking.resource.watch_storage import WATCH_TASK_CONTROL_URIS
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.abstract_overview import parse_abstract_overview
 from openviking.storage.viking_fs import VikingFS
+from openviking.storage.viking_fs import _ops as viking_fs_ops
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
@@ -164,6 +166,10 @@ class _DirectoryCopyAGFS(_CopyAGFS):
     async def rm(self, path, recursive=False, fs_ctx=None):
         self.events.append(("rm", path, recursive, fs_ctx))
         prefix = f"{path.rstrip('/')}/"
+        if not recursive and any(
+            item.startswith(prefix) for item in (*self.directories, *self.files)
+        ):
+            raise AGFSDirectoryNotEmptyError(path)
         self.directories = {
             item for item in self.directories if item != path and not item.startswith(prefix)
         }
@@ -524,6 +530,111 @@ async def test_transfer_stops_before_vector_write_when_agfs_copy_fails(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize("failure", ["backup", "restore", "remove-new", "discard-backup"])
+async def test_directory_transfer_preserves_error_and_releases_lock(
+    monkeypatch, operation, failure
+):
+    agfs = _DirectoryCopyAGFS()
+    fs = _viking_fs(monkeypatch, agfs)
+    source, target = "viking://resources/source", "viking://resources/target"
+    target_path = fs._uri_to_path(target, ctx=_ctx())
+    backup_parent = fs._uri_to_path("viking://_system/transfer-backups", ctx=_ctx())
+    agfs.directories.add(target_path)
+    agfs.files.update(
+        {f"{target_path}/data.bin": b"old data", f"{target_path}/.hidden": b"old hidden"}
+    )
+    source_path = fs._uri_to_path(source, ctx=_ctx())
+    agfs.files[f"{source_path}/added.bin"] = b"added"
+    agfs.files[f"{source_path}/nested/keep-on-failure.bin"] = b"nested"
+    agfs.directories.add(f"{source_path}/nested")
+    before = dict(agfs.files)
+    vector_error = RuntimeError("original vector error")
+    storage_error = OSError(f"injected {failure} error")
+    vector_write = AsyncMock(side_effect=vector_error)
+    vector_method = "_copy_vector_store_uris" if operation == "cp" else "_update_vector_store_uris"
+    monkeypatch.setattr(fs, vector_method, vector_write)
+    warn = Mock()
+    monkeypatch.setattr(viking_fs_ops.logger, "warning", warn)
+    cp, rm = agfs.cp, agfs.rm
+
+    async def copy_file(src, dst, **kwargs):
+        await cp(src, dst, **kwargs)
+        if (
+            failure == "backup"
+            and dst.startswith(backup_parent + "/")
+            and dst.endswith("/data.bin")
+        ):
+            raise storage_error
+        if (
+            failure == "restore"
+            and src.startswith(backup_parent + "/")
+            and dst.endswith("/.hidden")
+        ):
+            agfs.files[dst] = b"damaged during restore"
+            raise storage_error
+
+    async def remove(path, recursive=False, fs_ctx=None):
+        if failure == "discard-backup" and path.startswith(backup_parent + "/"):
+            raise storage_error
+        if failure == "remove-new" and path == f"{target_path}/nested/keep-on-failure.bin":
+            raise storage_error
+        return await rm(path, recursive=recursive, fs_ctx=fs_ctx)
+
+    monkeypatch.setattr(agfs, "cp", copy_file)
+    monkeypatch.setattr(agfs, "rm", remove)
+    kwargs = {"recursive": True} if operation == "cp" else {}
+    with pytest.raises((RuntimeError, OSError)) as exc_info:
+        await getattr(fs, operation)(source, target, ctx=_ctx(), **kwargs)
+
+    backups = {
+        path: content
+        for path, content in agfs.files.items()
+        if path.startswith(backup_parent + "/")
+    }
+    assert agfs.events[-1] == ("release", agfs.operation_lease)
+    assert {path: agfs.files[path] for path in before if path.startswith(source_path + "/")} == {
+        path: content for path, content in before.items() if path.startswith(source_path + "/")
+    }
+    if failure == "backup":
+        assert exc_info.value is storage_error
+        assert agfs.files == before
+        assert not any(
+            event[0] == "cp" and event[2].startswith(target_path + "/") for event in agfs.events
+        )
+        vector_write.assert_not_awaited()
+        return
+
+    assert exc_info.value is vector_error
+    vector_write.assert_awaited_once()
+    assert agfs.files[f"{target_path}/data.bin"] == b"old data"
+    assert f"{target_path}/added.bin" not in agfs.files
+    assert f"{target_path}/empty" not in agfs.directories
+    warnings = [call.args[0] % call.args[1:] for call in warn.call_args_list]
+    if failure == "restore":
+        assert agfs.files[f"{target_path}/.hidden"] == b"damaged during restore"
+        assert [content for path, content in backups.items() if path.endswith("/.hidden")] == [
+            b"old hidden"
+        ]
+        assert any(message.startswith("Failed to restore transfer target") for message in warnings)
+    else:
+        assert agfs.files[f"{target_path}/.hidden"] == b"old hidden"
+    if failure == "remove-new":
+        assert agfs.files[f"{target_path}/nested/keep-on-failure.bin"] == b"nested"
+        assert (
+            "rm",
+            f"{target_path}/nested",
+            False,
+            fs._pathlock_fs_ctx(_ctx(), agfs.operation_lease),
+        ) in agfs.events
+        assert not backups
+        assert any(message.startswith("Failed to remove transfer target") for message in warnings)
+    if failure == "discard-backup":
+        assert set(backups.values()) == {b"old hidden", b"old data"}
+        assert any(message.startswith("Failed to discard transfer backup") for message in warnings)
+
+
+@pytest.mark.asyncio
 async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
     agfs = _CopyAGFS()
     fs = _viking_fs(monkeypatch, agfs)
@@ -626,8 +737,8 @@ async def test_mv_preserves_original_error_when_vector_failure_cleanup_fails(mon
         AsyncMock(side_effect=RuntimeError("vector move failed")),
     )
     monkeypatch.setattr(
-        fs,
-        "_cleanup_transfer_target",
+        agfs,
+        "rm",
         AsyncMock(side_effect=RuntimeError("target cleanup failed")),
     )
 
