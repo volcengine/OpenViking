@@ -1,6 +1,5 @@
 import { OpenVikingClient } from "./client.mjs";
 import { resolveConfig } from "./config.mjs";
-import { injectStartupProfile } from "./lifecycle.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
 import { OpenVikingRuntime } from "./runtime.mjs";
 import { mountOpenVikingSkills } from "./skills.mjs";
@@ -34,11 +33,13 @@ export function apply(ctx, input = {}) {
     "openvikingMemory.stopDrainer()",
   );
 
-  // Per-agent startup: register the session's disposal commit, initialize the
-  // OpenViking session, and inject the profile while the agent is still idle.
+  // Per-agent startup: register the session's disposal commit and warm the
+  // OpenViking session without writing to `agent.inbox`. Profile delivery stays
+  // in `agent/pre-step` so idle-quiescence drivers that inspect `agent.inbox`
+  // before queuing automatic turns never see a synthetic pending message.
   // Runs at most once per agent, whichever DSH event reaches it.
   const started = new WeakSet();
-  const startAgent = async (agent, signal, source) => {
+  const startAgent = async (agent, source) => {
     if (skipMemory(agent.session) || started.has(agent)) return false;
     started.add(agent);
     if (source === "resume") runtime.markHistoryPointer(agent.session, "resume");
@@ -47,10 +48,11 @@ export function apply(ctx, input = {}) {
       "openvikingMemory.disposeSession()",
     );
     try {
-      return await injectStartupProfile(agent, runtime, signal);
+      const state = await runtime.initialize(agent);
+      return Boolean(state?.ready);
     } catch (error) {
       // A throw from a serial `agent/created` listener fails agent creation;
-      // memory startup must never do that. pre-step retries profile delivery.
+      // memory startup must never do that. pre-step retries initialization.
       runtime.log("startup_error", {
         error: error instanceof Error ? error.message : String(error),
       });
@@ -67,10 +69,10 @@ export function apply(ctx, input = {}) {
   // dispatch and skips the listeners registered after this one.
   ctx.on("agent/created", async ({ agent, source, signal }) => {
     if (source === undefined) return undefined;
-    await untilAborted(startAgent(agent, signal, source), signal);
+    await untilAborted(startAgent(agent, source), signal);
     return undefined;
   });
-  ctx.on("agent/session-start", ({ agent, source }) => startAgent(agent, undefined, source));
+  ctx.on("agent/session-start", ({ agent, source }) => startAgent(agent, source));
 
   // prepend: downstream waterfall listeners run first, so this plugin sees
   // the final claimed batch and appends after every other contributor.
