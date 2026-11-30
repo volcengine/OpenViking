@@ -107,6 +107,8 @@ const AGENT_FIELDS = Object.freeze([
   'profile',
   'larkMessageAccess',
   'larkOwnerOpenId',
+  'larkVoiceExactDuration',
+  'larkVoiceFileFallback',
   'port',
   'dataDir',
   'tempDir',
@@ -115,6 +117,7 @@ const AGENT_FIELDS = Object.freeze([
   'ovAutoRecall',
   'soulUri',
   'explicitSilence',
+  'groupAddressedOnly',
   'stagedReplies',
   'scheduler',
   'naturalWriting',
@@ -137,8 +140,10 @@ const ROLE_PRESETS = Object.freeze(['colleague', 'assistant', 'qa']);
 // chats the bot has joined.
 const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
-// absolute local file path), when not
-// at the default viking://~/memories/soul.md.
+// absolute local file path). Setup pins it for each instance; manifests made
+// from before the uppercase default may omit it and use the former
+// viking://~/memories/soul.md. Automatic legacy selection is temporary and
+// will be removed no later than 2027-03-31; explicit soulUri stays configurable.
 const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // How inputs reach the model (agents[].scheduler). legacy: every input goes
 // into the running turn as soon as it arrives. inbox: while the model works,
@@ -429,6 +434,17 @@ function parseAgent(value, index, ignored) {
     && (typeof value.larkOwnerOpenId !== 'string' || !/^ou_[A-Za-z0-9_-]+$/.test(value.larkOwnerOpenId))) {
     throw new Error(`${label}.larkOwnerOpenId must be a Feishu/Lark open_id (ou_...)`);
   }
+  // The two voice-message trade-offs a deployment can pick (see
+  // agent/lark-message-formats.md): how a voice bubble gets its length, and
+  // what happens to audio that cannot be turned into one.
+  for (const key of ['larkVoiceExactDuration', 'larkVoiceFileFallback']) {
+    if (!connectors.includes('lark') && value[key] !== undefined) {
+      throw new Error(`${label}.${key} is only used by the lark connector`);
+    }
+    if (value[key] !== undefined && typeof value[key] !== 'boolean') {
+      throw new Error(`${label}.${key} must be a boolean`);
+    }
+  }
   if (value.ovAutoRecall !== undefined && typeof value.ovAutoRecall !== 'boolean') {
     throw new Error(`${label}.ovAutoRecall must be a boolean`);
   }
@@ -441,6 +457,9 @@ function parseAgent(value, index, ignored) {
   }
   if (value.naturalWriting !== undefined && typeof value.naturalWriting !== 'boolean') {
     throw new Error(`${label}.naturalWriting must be a boolean`);
+  }
+  if (value.groupAddressedOnly !== undefined && typeof value.groupAddressedOnly !== 'boolean') {
+    throw new Error(`${label}.groupAddressedOnly must be a boolean`);
   }
   if (value.stagedReplies !== undefined && typeof value.stagedReplies !== 'boolean') {
     throw new Error(`${label}.stagedReplies must be a boolean`);
@@ -486,6 +505,8 @@ function parseAgent(value, index, ignored) {
     profile: connectors.includes('lark') ? manifestString(value.profile, `${label}.profile`) : null,
     larkMessageAccess: connectors.includes('lark') ? value.larkMessageAccess ?? 'owner' : null,
     larkOwnerOpenId: connectors.includes('lark') ? value.larkOwnerOpenId ?? null : null,
+    larkVoiceExactDuration: connectors.includes('lark') ? value.larkVoiceExactDuration ?? false : null,
+    larkVoiceFileFallback: connectors.includes('lark') ? value.larkVoiceFileFallback ?? false : null,
     port: value.port,
     dataDir: manifestAbsolutePath(value.dataDir, `${label}.dataDir`),
     tempDir: value.tempDir == null ? null : manifestAbsolutePath(value.tempDir, `${label}.tempDir`),
@@ -499,6 +520,9 @@ function parseAgent(value, index, ignored) {
     stagedReplies: value.stagedReplies ?? false,
     scheduler: value.scheduler ?? 'legacy',
     naturalWriting: value.naturalWriting ?? true,
+    // In groups, speak only when addressed, whatever the Role says. Setup turns
+    // it on for a new instance; a manifest without it keeps the Role's rules.
+    groupAddressedOnly: value.groupAddressedOnly ?? false,
     model,
     primaryRuntime: value.primaryRuntime ?? null,
     fallbackRuntime: value.fallbackRuntime ?? null,
@@ -754,11 +778,20 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // Set or removed, so another instance's owner never leaks in.
   if (agent.larkOwnerOpenId) env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID = agent.larkOwnerOpenId;
   else delete env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID;
+  // Always set, so neither the shell nor another instance's value leaks in.
+  if (agent.profile) {
+    env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION = agent.larkVoiceExactDuration ? 'true' : 'false';
+    env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK = agent.larkVoiceFileFallback ? 'true' : 'false';
+  } else {
+    delete env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION;
+    delete env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK;
+  }
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
   env.OV_SUPERAGENT_EXPLICIT_SILENCE = agent.explicitSilence ? 'true' : 'false';
   env.OV_SUPERAGENT_NATURAL_WRITING = agent.naturalWriting ? 'true' : 'false';
+  env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_STAGED_REPLIES = agent.stagedReplies ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';

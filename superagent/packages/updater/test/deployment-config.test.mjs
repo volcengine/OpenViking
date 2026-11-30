@@ -618,6 +618,26 @@ test('explicit silence is on by default except on Ark, an explicit false opts ou
   });
 });
 
+test('replying in groups only when addressed is off unless the instance turns it on, and is always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].groupAddressedOnly = true;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_GROUP_ADDRESSED_ONLY: 'true' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').groupAddressedOnly, false);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').groupAddressedOnly, true);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY, 'false', 'the shell\'s value does not leak in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY, 'true');
+  });
+  const broken = validManifest();
+  broken.agents[0].groupAddressedOnly = 'yes';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.groupAddressedOnly must be a boolean/);
+  });
+});
+
 test('the scheduler is legacy unless an instance picks the inbox, and is always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].scheduler = 'inbox';
@@ -686,6 +706,34 @@ test('Lark message access is the owner\'s unless an instance keeps to the bot\'s
   elsewhere.agents[2].larkMessageAccess = 'bot';
   withManifest(elsewhere, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[2\]\.larkMessageAccess is only used by the lark connector/);
+  });
+});
+
+test('the voice-message trade-offs are chosen per Lark instance and pinned in its daemon env', () => {
+  const manifest = validManifest();
+  Object.assign(manifest.agents[1], { larkVoiceExactDuration: true, larkVoiceFileFallback: true });
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').larkVoiceExactDuration, false);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').larkVoiceFileFallback, false);
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION, 'true');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK, 'true');
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION, 'false');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK, 'false');
+  });
+  const wrong = validManifest();
+  wrong.agents[0].larkVoiceFileFallback = 'yes';
+  withManifest(wrong, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.larkVoiceFileFallback must be a boolean/);
+  });
+  const elsewhere = validManifest();
+  Object.assign(elsewhere.agents[2], { channel: 'weixin', connectors: ['weixin'], larkVoiceExactDuration: true });
+  delete elsewhere.agents[2].profile;
+  withManifest(elsewhere, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[2\]\.larkVoiceExactDuration is only used by the lark connector/);
   });
 });
 

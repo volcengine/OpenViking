@@ -339,7 +339,10 @@ export function saveOVConnection(detected, { env = process.env, homeDir = env.HO
 
 // The instance's soul in OpenViking, read and written with the instance's own
 // identity (its ovConfig). A missing soul reads as empty; a release that
-// refuses `replace` on a missing file (404) gets `create`.
+// refuses `replace` on a missing file (404) gets `create`. The write does not
+// wait for indexing: the file is readable at once, while a file at the user
+// root (viking://~/SOUL.md) makes OV summarize the whole root first, which
+// takes longer than the request timeout.
 export async function readOVSoul({ configPath, uri, fetchImpl = globalThis.fetch }) {
   if (isLocalSoul(uri)) {
     try {
@@ -366,7 +369,7 @@ export async function writeOVSoul({ configPath, uri, content, fetchImpl = global
     return uri;
   }
   const connection = new OVConnection(readOVConfig(configPath), { fetch: fetchImpl });
-  const write = (mode) => connection.json('/api/v1/content/write', { uri, content, mode, wait: true });
+  const write = (mode) => connection.json('/api/v1/content/write', { uri, content, mode, wait: false });
   try {
     await write('replace');
   } catch (error) {

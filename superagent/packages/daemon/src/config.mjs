@@ -62,7 +62,7 @@ function boolEnv(name, fallback) {
 }
 
 // OV_SUPERAGENT_SOUL_URI (agents[].soulUri): where the instance's soul is kept
-// in OpenViking. Unset, it is the instance's own viking://~/memories/soul.md.
+// in OpenViking. Unset, it is the instance's own viking://~/SOUL.md.
 function soulUriEnv() {
   const uri = (process.env.OV_SUPERAGENT_SOUL_URI ?? '').trim();
   if (!uri) return OV_SOUL_URI;
@@ -300,6 +300,9 @@ export function getConfig() {
     soulUri: soulUriEnv(),
     // On by default; agents[].naturalWriting: false turns it off.
     naturalWriting: boolEnv('OV_SUPERAGENT_NATURAL_WRITING', true),
+    // agents[].groupAddressedOnly: in groups, speak only when addressed,
+    // whatever the Role says. Off, the policy is what it was without it.
+    groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
     // Opt-in per instance (agents[].ovAutoRecall, config file only): besides
     // the preferences it always shows, the daemon runs one OV search per line
@@ -457,6 +460,15 @@ export function getConfig() {
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),
+    // agents[].larkVoiceExactDuration: a voice message's length comes from the
+    // upload's own `duration`, which lark-cli computes and rounds up to whole
+    // seconds. On, the daemon uploads the Ogg Opus itself with the exact
+    // milliseconds and sends the file key, at the cost of one more CLI call.
+    larkVoiceExactDuration: boolEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', false),
+    // agents[].larkVoiceFileFallback: audio that cannot become a voice message
+    // (no ffmpeg, or a container it cannot read) is sent as a file attachment
+    // instead of failing the delivery. Off, it is an error.
+    larkVoiceFileFallback: boolEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', false),
     // Opt-in per instance (agents[].meetingNotes), on one instance at most:
     // the owner's Feishu/Lark meeting notes are stored in OV.
     meetingNotes: boolEnv('OV_SUPERAGENT_MEETING_NOTES', false) && connectors.includes('lark'),

@@ -237,6 +237,9 @@ export const loginService = 'startupFolder';
 export const systemEnvironmentKeys = Object.freeze(['USERPROFILE', 'SYSTEMROOT', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME']);
 export const hostPlatformId = `win32-${process.arch}`;
 export const environmentCaseSensitive = false;
+// A junction is what the PowerShell installer writes and needs no privilege
+// to create, unlike a directory symlink.
+export const directoryLinkType = 'junction';
 
 // Native command tool used by the managed Durable runtime.
 export const codingShell = 'powershell';
