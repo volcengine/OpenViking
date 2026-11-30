@@ -20,6 +20,7 @@ import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolati
 import { safeError } from './logger.mjs';
 import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-catalog.mjs';
 import { turnFailure } from './runtime-input.mjs';
+import { BoundedLineReader, lineTypeFromPrefix } from './line-reader.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -47,7 +48,7 @@ function codexTaskInputHookArgs() {
 // tools and reads (ActionService.workerTools).
 
 export const WORKER_RUNTIMES = Object.freeze(RUNTIME_IDS.filter((id) => RUNTIME_CATALOG[id].capabilities.worker));
-const MAX_OUTPUT_BYTES = 20_000_000;
+const MAX_LINE_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code, Codex and agy say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
@@ -59,22 +60,22 @@ function tail(text, chars = 1_500) {
   return value.length > chars ? value.slice(-chars) : value;
 }
 
-// Read a CLI's JSON-lines stdout as it arrives.
-function jsonLines(stream, onLine) {
-  let buffer = '';
-  let bytes = 0;
+// Read a CLI's JSON-lines stdout as it arrives. Progress snapshots are
+// disposable, but an oversized result or error must fail the turn explicitly.
+function jsonLines(stream, onLine, onError) {
+  const reader = new BoundedLineReader({
+    maxLineBytes: MAX_LINE_BYTES,
+    label: 'worker stdout line',
+    onLine: (line) => {
+      const value = line.trim();
+      if (!value.startsWith('{')) return;
+      try { onLine(JSON.parse(value)); } catch { /* not ours */ }
+    },
+    onOversized: (prefix) => lineTypeFromPrefix(prefix) === 'tool_execution_update',
+  });
   stream.setEncoding('utf8');
   stream.on('data', (chunk) => {
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > MAX_OUTPUT_BYTES) return;
-    buffer += chunk;
-    let index;
-    while ((index = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, index).trim();
-      buffer = buffer.slice(index + 1);
-      if (!line.startsWith('{')) continue;
-      try { onLine(JSON.parse(line)); } catch { /* not ours */ }
-    }
+    try { reader.push(chunk); } catch (error) { onError(error); }
   });
 }
 
@@ -560,6 +561,7 @@ export class WorkerExecutor {
       if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
         notifySession(task.session_id);
       }
+      let stdoutError = null;
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
@@ -568,14 +570,14 @@ export class WorkerExecutor {
         jsonLines(child.stdout, (event) => {
           reader.line(event);
           if (reader.state.nativeSession) notifySession(reader.state.nativeSession);
-        });
+        }, (error) => { stdoutError = safeError(error); });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
         child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
-          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
+          const failed = stopped ? 'stopped' : stdoutError ?? reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
           resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
         });
