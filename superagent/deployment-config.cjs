@@ -117,6 +117,7 @@ const AGENT_FIELDS = Object.freeze([
   'ovAutoRecall',
   'soulUri',
   'explicitSilence',
+  'groupAddressedOnly',
   'stagedReplies',
   'scheduler',
   'naturalWriting',
@@ -457,6 +458,9 @@ function parseAgent(value, index, ignored) {
   if (value.naturalWriting !== undefined && typeof value.naturalWriting !== 'boolean') {
     throw new Error(`${label}.naturalWriting must be a boolean`);
   }
+  if (value.groupAddressedOnly !== undefined && typeof value.groupAddressedOnly !== 'boolean') {
+    throw new Error(`${label}.groupAddressedOnly must be a boolean`);
+  }
   if (value.stagedReplies !== undefined && typeof value.stagedReplies !== 'boolean') {
     throw new Error(`${label}.stagedReplies must be a boolean`);
   }
@@ -516,6 +520,9 @@ function parseAgent(value, index, ignored) {
     stagedReplies: value.stagedReplies ?? false,
     scheduler: value.scheduler ?? 'legacy',
     naturalWriting: value.naturalWriting ?? true,
+    // In groups, speak only when addressed, whatever the Role says. Setup turns
+    // it on for a new instance; a manifest without it keeps the Role's rules.
+    groupAddressedOnly: value.groupAddressedOnly ?? false,
     model,
     primaryRuntime: value.primaryRuntime ?? null,
     fallbackRuntime: value.fallbackRuntime ?? null,
@@ -784,6 +791,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
   env.OV_SUPERAGENT_EXPLICIT_SILENCE = agent.explicitSilence ? 'true' : 'false';
   env.OV_SUPERAGENT_NATURAL_WRITING = agent.naturalWriting ? 'true' : 'false';
+  env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_STAGED_REPLIES = agent.stagedReplies ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';

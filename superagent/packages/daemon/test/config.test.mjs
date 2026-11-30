@@ -489,6 +489,16 @@ describe('release-owned prompts and the instance role', () => {
     }
   });
 
+  it('replies in groups only when addressed only when the instance asks', () => {
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+    assert.equal(getConfig().groupAddressedOnly, false);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'true');
+    assert.equal(getConfig().groupAddressedOnly, true);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'maybe');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_GROUP_ADDRESSED_ONLY must be a boolean/);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+  });
+
   it('turns natural writing off only when asked', () => {
     setEnv('OV_SUPERAGENT_NATURAL_WRITING', 'false');
     assert.equal(getConfig().naturalWriting, false);

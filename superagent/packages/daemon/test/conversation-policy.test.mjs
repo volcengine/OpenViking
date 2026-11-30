@@ -184,7 +184,7 @@ describe('conversation policy assemble', () => {
   });
 
   it('ships no deployment-specific chats or bots in the release prompts', () => {
-    const files = ['core.md', 'events.md', 'openviking.md', 'meeting-notes.md', 'natural-writing.md', 'delivery/single.md', 'delivery/staged.md',
+    const files = ['core.md', 'events.md', 'openviking.md', 'meeting-notes.md', 'natural-writing.md', 'group-addressed-only.md', 'delivery/single.md', 'delivery/staged.md',
       ...fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'connectors')).map((name) => path.join('connectors', name)),
       ...fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'roles')).map((name) => path.join('roles', name))];
     for (const name of files) {
@@ -427,6 +427,37 @@ describe('natural writing', () => {
     const off = assembleConversationPolicy({ ...config, naturalWriting: false });
     assert.doesNotMatch(off, /## Natural writing/);
     assert.equal(off, on.replace(`\n\n${read('natural-writing.md').trim()}`, ''));
+  });
+});
+
+describe('replying in groups only when addressed', () => {
+  const config = { connectors: ['lark'], agentName: 'Fern', soulText: role('colleague') };
+
+  it('outranks the Role, only on an instance that turns it on, leaving the policy as it was otherwise', () => {
+    const off = assembleConversationPolicy(config);
+    assert.doesNotMatch(off, /## Group replies/);
+    const on = assembleConversationPolicy({ ...config, groupAddressedOnly: true });
+    for (const before of ['In a group, most messages are not for you.', 'In a group, silence is the default.', '## Natural writing']) {
+      assert.ok(on.includes(before), before);
+      assert.ok(on.indexOf('## Group replies') > on.indexOf(before), before);
+    }
+    assert.match(on, /takes precedence over the Role/);
+    assert.match(on, /Direct chats and document comments are not affected/);
+    assert.match(on, /an @mention of everyone, a question or remark to the whole group \(the owner's included\)/);
+    assert.match(on, /an error or a missing fact you notice/);
+    assert.match(on, /calls Fern by name, or continues your own exchange/);
+    assert.match(on, /Still read every group message/);
+    assert.doesNotMatch(on, /\{\{[A-Z_]+\}\}/);
+    assert.equal(on.replace(`\n\n${substitutePromptPlaceholders(read('group-addressed-only.md'), config).trim()}`, ''), off);
+    // Explicit silence comes after it, so its stay_silent is how this rule's silence is recorded.
+    const both = assembleConversationPolicy({ ...config, groupAddressedOnly: true, explicitSilence: true });
+    assert.ok(both.indexOf('## Explicit silence') > both.indexOf('## Group replies'));
+  });
+
+  it('reaches Volc as well, and not a worker, which never decides whether to speak', () => {
+    assert.match(assembleVolcConversationPolicy({ ...config, groupAddressedOnly: true }), /## Group replies/);
+    assert.doesNotMatch(assembleVolcConversationPolicy(config), /## Group replies/);
+    assert.doesNotMatch(assembleWorkerPolicy({ ...config, groupAddressedOnly: true }), /## Group replies/);
   });
 });
 

@@ -300,6 +300,9 @@ export function getConfig() {
     soulUri: soulUriEnv(),
     // On by default; agents[].naturalWriting: false turns it off.
     naturalWriting: boolEnv('OV_SUPERAGENT_NATURAL_WRITING', true),
+    // agents[].groupAddressedOnly: in groups, speak only when addressed,
+    // whatever the Role says. Off, the policy is what it was without it.
+    groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
     // Opt-in per instance (agents[].ovAutoRecall, config file only): besides
     // the preferences it always shows, the daemon runs one OV search per line

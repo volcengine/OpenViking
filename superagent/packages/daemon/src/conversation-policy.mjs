@@ -289,6 +289,13 @@ function naturalWritingSection(config) {
   return config.naturalWriting === false ? '' : renderPrompt(config, 'natural-writing.md');
 }
 
+// Only with agents[].groupAddressedOnly on, after the Role it overrides and
+// before explicit silence, which turns its "stay silent" into stay_silent. Off,
+// the policy (and policyHash) is what it was without it.
+function groupAddressedOnlySection(config = {}) {
+  return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
+}
+
 // Appended last, and only with OV_SUPERAGENT_EXPLICIT_SILENCE on, so an instance with it
 // off assembles exactly the policy (and policyHash) it had without the feature.
 // Only the Core-tool runtimes assemble this policy; Volc never sees it. It
@@ -443,6 +450,7 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     config.meetingNotes ? renderPrompt(config, 'meeting-notes.md') : '',
     roleSection(config),
     naturalWritingSection(config),
+    groupAddressedOnlySection(config),
     explicitSilencePromptSection(config),
     inboxSection(config),
     workersSection(config),
@@ -495,6 +503,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     ...extra,
     roleSection(config),
     naturalWritingSection(config),
+    groupAddressedOnlySection(config),
   ]);
 }
 
