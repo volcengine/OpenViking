@@ -241,16 +241,15 @@ async def test_compile_image_reaches_chat_completion_wire(
                 assert error.value.kind is ModelErrorKind.INPUT_TOO_LARGE
 
     history = SessionManager(tmp_path).get_or_create(pipeline.loop.conversation_key)
+    prompts = [
+        [m["content"] for m in request["messages"] if m["role"] == "system"] for request in requests
+    ]
+    assert len(prompts) == 2 and len(prompts[0]) == 1 and prompts[1] == prompts[0]
     assert [
         (m["stage"], m["worker"], m["role"], m["content"])
         for m in history.messages
         if m.get("kind") == "system_prompt"
-    ] == [
-        ("compile", "image-reader", m["role"], m["content"])
-        for request in requests
-        for m in request["messages"]
-        if m["role"] == "system"
-    ]
+    ] == [("compile", "image-reader", "system", prompts[0][0])]
     sent = requests[-1]["messages"]
     serialized = json.dumps(sent)
     assert URI in serialized and serialized.count(base64.b64encode(png).decode()) == 1
@@ -262,6 +261,21 @@ async def test_compile_image_reaches_chat_completion_wire(
         if p["type"] == "image_url"
     ]
     assert images == [png]
+
+
+async def test_compile_records_distinct_system_prompts_across_workers(runtime, tmp_path):
+    pipeline, _ = runtime
+
+    async def capture(worker, content):
+        with pipeline.loop.capture_system_prompts(pipeline.session_key, worker=worker):
+            await simple.record_system_prompts([{"role": "system", "content": content}])
+
+    await asyncio.gather(capture("a", "compile"), capture("b", "compile"))
+    await capture("b", "summarize")
+    await capture("a", "compile")
+
+    history = SessionManager(tmp_path).get_or_create(pipeline.loop.conversation_key)
+    assert [m["content"] for m in history.messages] == ["compile", "summarize"]
 
 
 async def test_pipeline_inventory_combines_full_files_and_every_diff_page(runtime):

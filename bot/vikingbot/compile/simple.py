@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
-import shlex
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
 from functools import partial
-from pathlib import PurePosixPath
 
 from openviking.core.namespace import classify_uri
 from openviking.session.memory.utils.memory_fields import strip_memory_fields_trailer
@@ -26,6 +25,7 @@ from vikingbot.agent.tools.base import MultimodalToolResult, Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
 from vikingbot.agent.tools.ov_file import (
+    VikingAddSkillTool,
     VikingGlobTool,
     VikingGrepTool,
     VikingListTool,
@@ -62,11 +62,27 @@ Use small pages and bounded reads so you can inspect complete results.
 For an image source, call openviking_multi_read with its URI and inspect the returned image
 before writing findings or marking its contents unreadable. Listing shows only metadata.
 When a tool fails, use its error to correct the arguments, retry or choose another tool.
-Use write_file to write files in the task workspace.
-Write completed text files as you go, using paths relative to to. Read relevant existing files
-before changing them and preserve unrelated content. Separate dependent writes into different
-turns. Finish with a brief final reply once the work is done. If no changes are required, explain
-why. If required work cannot be completed, begin your reply with INCOMPLETE: and explain why."""
+Keep all local task files, including drafts, temporary files, and working copies of Skill
+attachments, inside the current compile workspace. Use workspace-relative paths with
+write_file. When exec is available, its initial working directory is the same workspace.
+Run commands from there and use paths such as drafts/page.md for local files. Do not
+stage task files in /tmp or other directories outside the workspace.
+Before drafting an output, determine its final path relative to the target
+from the task and the Skill. Use that path for the destination and resolve links against it.
+
+Use openviking_write to save completed text outputs at their target-relative paths by default.
+If the request's to is a Skills root, prepare the complete Skill package in the workspace and
+publish it with openviking_add_skill, passing the package directory as path and the request's to as to.
+If the Skill specifies a script for saving an output and exec is available, run that script
+with the destination required by the Skill. If the Skill specifies a write script but exec
+is unavailable, use write_file to produce the completed output in the workspace, then use
+openviking_write to save the same content at its intended target-relative path.
+
+Read relevant existing files before changing them and preserve unrelated content.
+Separate dependent writes into different turns. Before reporting completion, verify that
+the saved outputs follow the Skill's path and content requirements. If no changes are
+required, explain why. If required work cannot be completed, begin your reply with
+INCOMPLETE: and explain why. Otherwise, finish with a brief final reply."""
 
 _RECOVERY_PROMPT = """
 For a recovery that needs no target changes, read every changed source and the existing
@@ -82,14 +98,14 @@ and exact paths, unfinished or uncertain work, and a concrete next step. Use too
 claims. The recent messages may omit earlier work or a final reply; mark missing facts as unknown."""
 
 
-# Parallel workers share a provider but write prompts with their own stage and worker fields.
+# The worker that first uses a prompt supplies its stage and worker fields.
 _prompt_recorder: ContextVar[Callable[[str], Awaitable[None]] | None] = ContextVar(
     "compile_prompt_recorder", default=None
 )
 
 
 async def record_system_prompts(messages: list[dict]) -> None:
-    """Append each outgoing system message verbatim when a compile task is capturing prompts."""
+    """Pass outgoing system messages to the active compile task's prompt recorder."""
     record = _prompt_recorder.get()
     if record is None:
         return
@@ -215,7 +231,16 @@ class CompileWriteTool(Tool):
                 try:
                     receipt = await self.client.write(uri, content, mode=mode)
                 except OpenVikingError as exc:
-                    if exc.code in {"INVALID_ARGUMENT", "UNAUTHENTICATED", "PERMISSION_DENIED"}:
+                    path_busy = (
+                        exc.code == "CONFLICT"
+                        and exc.details.get("conflict_type") == "path_busy"
+                        and exc.details.get("retryable") is True
+                    )
+                    if path_busy or exc.code in {
+                        "INVALID_ARGUMENT",
+                        "UNAUTHENTICATED",
+                        "PERMISSION_DENIED",
+                    }:
                         self.unconfirmed.discard(uri)
                         await self.save_progress(self)
                     raise
@@ -231,6 +256,46 @@ class CompileWriteTool(Tool):
             return f"{outcome}: {uri}"
         finally:
             self._active.remove(uri)
+
+
+class CompileAddSkillTool(VikingAddSkillTool):
+    """Publish workspace Skill packages only under this Compile request's target."""
+
+    def __init__(self, client, target: str, published_uris: set[str]):
+        super().__init__(client=client)
+        self.target = target
+        self.published_uris = published_uris
+
+    async def execute(self, tool_context, path: str, to: str | None = None, **kwargs) -> str:
+        """Publish path to the bound target and count the package URI after a successful receipt."""
+        if to is not None and to.rstrip("/") != self.target:
+            raise ValueError(f"Skill destination must match the Compile target: {self.target}")
+        output = await super().execute(tool_context, path, to=self.target)
+        try:
+            receipt = json.loads(output)
+        except json.JSONDecodeError:
+            raise ValueError(output) from None
+        verify = (
+            f"Use openviking_list on {self.target} to look for the name from SKILL.md. "
+            "If present, read its SKILL.md to verify the upload. Retry only if missing."
+        )
+        if not isinstance(receipt, dict):
+            raise ValueError(f"Expected a Skill receipt object with status and root_uri. {verify}")
+        status = receipt.get("status")
+        if status != "success":
+            detail = receipt.get("error") or receipt.get("message")
+            reason = f" Server detail: {detail}." if detail else ""
+            raise ValueError(
+                f"Skill publication returned status={status!r}, expected 'success'.{reason} {verify}"
+            )
+        uri = receipt.get("root_uri")
+        if not isinstance(uri, str) or uri.rpartition("/")[0] != self.target or uri.endswith("/"):
+            raise ValueError(
+                f"Skill publication reported success with root_uri={uri!r}, "
+                f"expected {self.target}/<skill-name>. {verify}"
+            )
+        self.published_uris.add(uri)
+        return output
 
 
 class CompileDiffTool(Tool):
@@ -399,13 +464,22 @@ class CompileLoop(AgentLoop):
     def __init__(self, *, conversation_key, **kwargs):
         super().__init__(**kwargs)
         self.conversation_key = conversation_key
+        self._recorded_prompts: set[str] = set()
+        self._prompt_lock = asyncio.Lock()
+
+    async def _record_system_prompt(self, session_key, content: str, **fields) -> None:
+        """Persist each distinct prompt once per task, even when workers use it concurrently."""
+        async with self._prompt_lock:
+            if content not in self._recorded_prompts:
+                await self.record(
+                    session_key, content, role="system", kind="system_prompt", **fields
+                )
+                self._recorded_prompts.add(content)
 
     @contextmanager
     def capture_system_prompts(self, session_key, **fields):
         """Attribute provider calls in this scope to the executing task and optional worker."""
-        token = _prompt_recorder.set(
-            partial(self.record, session_key, role="system", kind="system_prompt", **fields)
-        )
+        token = _prompt_recorder.set(partial(self._record_system_prompt, session_key, **fields))
         try:
             yield
         finally:
@@ -432,50 +506,30 @@ class CompileLoop(AgentLoop):
         return result
 
 
-def _exec_write_receipts(command, output, skill, script_root, target):
-    """Yield target URIs from JSON write receipts forwarded by one packaged script invocation."""
+def _exec_write_receipts(output: str, target: str):
+    """Yield safe child URIs that script stdout reports as updated, skipping progress lines."""
     stdout = output.partition("\nSTDERR:\n")[0].strip()
-    if not stdout.startswith("{"):
-        return
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>\n")
-        lexer.whitespace = " \t\r"
-        lexer.whitespace_split = True
-        lexer.commenters = ""
-        args = list(lexer)
-        controls = set(lexer.punctuation_chars)
-        if not args or any(arg and set(arg) <= controls for arg in args):
-            return
-        program = PurePosixPath(args[0]).name
-        script = (
-            args[1]
-            if len(args) > 1 and program in {"python", "python3", "bash", "sh", "node"}
-            else args[0]
-        )
-        if (
-            not script_root
-            or not script.startswith(script_root + "/")
-            or script[len(script_root) + 1 :] not in skill.files
-        ):
-            return
-        decoder = json.JSONDecoder()
-        while stdout:
+    decoder = json.JSONDecoder()
+    while stdout:
+        try:
             receipt, end = decoder.raw_decode(stdout)
-            if isinstance(receipt, dict) and receipt.get("ok") is True:
-                receipt = receipt.get("result")
-            if (
-                isinstance(receipt, dict)
-                and receipt.get("content_updated") is True
-                and receipt.get("mode") in ("create", "replace", "append")
-                and type(receipt.get("written_bytes")) is int
-                and receipt["written_bytes"] >= 0
-            ):
-                uri = receipt.get("uri")
-                if isinstance(uri, str) and uri.startswith(target + "/"):
-                    yield validate_safe_viking_uri_path(uri)
-            stdout = stdout[end:].lstrip()
-    except ValueError:
-        return
+        except ValueError:
+            stdout = stdout.partition("\n")[2].lstrip()
+            continue
+        stdout = stdout[end:].lstrip()
+        if isinstance(receipt, dict) and receipt.get("ok") is True:
+            receipt = receipt.get("result")
+        if not isinstance(receipt, dict) or receipt.get("content_updated") is not True:
+            continue
+        uri = receipt.get("uri")
+        if not isinstance(uri, str):
+            continue
+        try:
+            uri = validate_safe_viking_uri_path(uri)
+        except ValueError:
+            continue
+        if uri.startswith(target + "/"):
+            yield uri
 
 
 async def run(
@@ -528,7 +582,9 @@ async def run(
             registry.register(diff_tool)
     writer = CompileWriteTool(client, request.to, save_progress)
     registry.register(writer)
-    exec_written_uris: set[str] = set()
+    published_uris: set[str] = set()
+    if classify_uri(request.to).is_skill_namespace:
+        registry.register(CompileAddSkillTool(client, request.to, published_uris))
     confirmed_reads = None
     reminded_recovery = False
 
@@ -536,7 +592,7 @@ async def run(
         nonlocal confirmed_reads, reminded_recovery
         if (
             writer.unconfirmed
-            or exec_written_uris
+            or published_uris
             or any(outcome != "unchanged" for outcome in writer.outcomes.values())
             or context.text.startswith("INCOMPLETE:")
         ):
@@ -612,20 +668,10 @@ async def run(
                 )
             assignment["skill"] = runtime.render_skill_content(active)
 
-            def script_writes(command, output):
-                """Yield confirmed target URIs from the active Skill's script output."""
-                return _exec_write_receipts(
-                    command,
-                    output,
-                    active,
-                    runtime.materializations.get(active.root_uri),
-                    request.to,
-                )
-
             async def execute(tool_context, command, **kwargs):
                 """Keep acknowledged writes even if a later model turn fails."""
                 output = await exec_tool.execute(tool_context, command, **kwargs)
-                exec_written_uris.update(script_writes(command, output))
+                published_uris.update(_exec_write_receipts(output, request.to))
                 return output
 
             scoped_exec = copy(exec_tool)
@@ -653,7 +699,7 @@ async def run(
                 on_plain_text=confirm_recovery if recovery else None,
             )
     except Exception as exc:
-        if not exec_written_uris and not any(
+        if not published_uris and not any(
             outcome in {"created", "updated"} for outcome in writer.outcomes.values()
         ):
             raise
@@ -670,8 +716,8 @@ async def run(
     result = CompileResult(from_=request.from_, to=request.to, skill=request.skill)
     for uri, outcome in writer.outcomes.items():
         getattr(result, outcome).append(uri)
-    has_writes = bool(result.created or result.updated or exec_written_uris)
-    result.page_count = len(writer.outcomes.keys() | exec_written_uris)
+    has_writes = bool(result.created or result.updated or published_uris)
+    result.page_count = len(writer.outcomes.keys() | published_uris)
     inspected_source = False
     # Replay attempts in order so only a successful retry of the same operation clears its error.
     write_errors: dict[str, str] = {}
@@ -679,12 +725,15 @@ async def run(
     for call in calls:
         name = call["tool_name"]
         output = call["result"]
-        if name == writer.name:
+        if name in {writer.name, "openviking_add_skill"}:
             path = call["resolved_args"].get("path")
-            try:
-                target = writer.target_uri(path if isinstance(path, str) else "")
-            except ValueError:
-                target = f"Invalid write path {path!r}"
+            if name == "openviking_add_skill":
+                target = f"Skill package {path!r}"
+            else:
+                try:
+                    target = writer.target_uri(path if isinstance(path, str) else "")
+                except ValueError:
+                    target = f"Invalid write path {path!r}"
             if call["execute_success"]:
                 write_errors.pop(target, None)
             else:
@@ -707,8 +756,8 @@ async def run(
         if not call["execute_success"]:
             result.warnings.append(str(output)[:300])
             continue
-        if name == "exec" and write_errors and exec_written_uris:
-            for uri in script_writes(call["resolved_args"]["command"], output):
+        if name == "exec" and write_errors and published_uris:
+            for uri in _exec_write_receipts(output, request.to):
                 write_errors.pop(uri, None)
         elif name == CompileDiffTool.name:
             inspected_source = True

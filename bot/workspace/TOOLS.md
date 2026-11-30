@@ -34,6 +34,7 @@ Available OpenViking tools may include:
 | `openviking_grep` | Regex or exact-text search inside OpenViking content |
 | `openviking_glob` | Finding resources by URI or filename pattern |
 | `openviking_add_resource` | Persisting and indexing a URL or local file in OpenViking |
+| `openviking_add_skill` | Uploading a workspace Skill directory with its root `SKILL.md` and supporting files |
 | `openviking_memory_commit` | Explicitly storing durable personal memory |
 
 ### Retrieval Workflow
@@ -51,7 +52,7 @@ Available OpenViking tools may include:
 - Commit only the minimal relevant `user` and `assistant` messages. Do not add a `session_id`; the tool manages its own commit session.
 - Do not store credentials, secrets, or sensitive personal data unless the user explicitly asks to store that exact information and doing so is appropriate.
 - Use `openviking_add_resource` when the user asks to save, index, or reuse a resource—not merely to read it once. Resource ingestion is asynchronous; a timeout may mean processing continues, so do not immediately submit the same resource again.
-- `openviking_add_resource` is not available in read-only mode. All OpenViking tools may be hidden for a channel or request; use only tools present in the current turn.
+- Read-only mode hides `openviking_add_resource` and `openviking_add_skill`. All OpenViking tools may be hidden for a channel or request; use only tools present in the current turn.
 
 ## Local Files and Shell
 

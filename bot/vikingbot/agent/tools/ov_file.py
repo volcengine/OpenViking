@@ -23,6 +23,7 @@ from openviking.utils.image_input import (
 from openviking.utils.media_limits import (
     MAX_INLINE_TOOL_RESULT_MEDIA_BYTES,
 )
+from openviking.utils.path_safety import sanitize_relative_viking_path
 from vikingbot.agent.tools.base import MultimodalToolResult, Tool, ToolContext
 from vikingbot.openviking_mount.ov_server import VikingClient
 from vikingbot.utils.image_format import sniff_image_format
@@ -751,6 +752,86 @@ class VikingAddResourceTool(OVFileTool):
             await self._release_client(tool_context, client)
             if temp_dir is not None:
                 temp_dir.cleanup()
+
+
+class VikingAddSkillTool(OVFileTool):
+    """Submit one workspace Skill directory, including its regular supporting files."""
+
+    @property
+    def name(self) -> str:
+        return "openviking_add_skill"
+
+    @property
+    def description(self) -> str:
+        return "Upload a workspace Skill package to OpenViking."
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Workspace-relative directory containing SKILL.md, e.g. skills/report-summary.",
+                },
+                "to": {
+                    "type": "string",
+                    "description": (
+                        "Optional destination Skills root, e.g. viking://~/skills for your own "
+                        "Skills or viking://agent/skills for shared Skills. Omit the package name. "
+                        "When omitted, OpenViking uses its configured default."
+                    ),
+                },
+            },
+            "required": ["path"],
+        }
+
+    async def execute(
+        self, tool_context: ToolContext, path: str, to: str | None = None, **kwargs: Any
+    ) -> str:
+        """Upload the package at path to the selected Skills root and return the receipt or error."""
+        client = None
+        temp_dir: tempfile.TemporaryDirectory[str] | None = None
+        try:
+            root = Path(sanitize_relative_viking_path(path))
+            if not root.name:
+                raise ValueError("Specify a Skill package directory inside the workspace.")
+            manifest = (root / "SKILL.md").as_posix()
+            if tool_context.sandbox_manager is not None:
+                sandbox = await tool_context.sandbox_manager.get_sandbox(tool_context.session_key)
+                local_manifest = sandbox.local_file_path(manifest)
+            else:
+                workspace = self._config.sandbox_workspace_path if self._config else Path.cwd()
+                workspace = workspace.resolve()
+                local_manifest = workspace / manifest
+                if not local_manifest.resolve().is_relative_to(workspace):
+                    raise ValueError(f"Path outside workspace: {manifest}")
+
+            if local_manifest is not None:
+                # The SDK skips symlinks when packing a directory.
+                if local_manifest.is_symlink() or not local_manifest.is_file():
+                    raise ValueError(f"Skill package must contain a regular file at {manifest}")
+                directory = local_manifest.parent
+            else:
+                files = await sandbox.list_files(root.as_posix(), max_entries=None)
+                if not any(entry.path == manifest for entry in files):
+                    raise ValueError(f"Skill package must contain {manifest}")
+                temp_dir = tempfile.TemporaryDirectory(prefix="vikingbot-add-skill-")
+                directory = Path(temp_dir.name)
+                for entry in files:
+                    relative = Path(sanitize_relative_viking_path(entry.path)).relative_to(root)
+                    await sandbox.export_file(entry.path, directory / relative)
+            client = await self._get_client(tool_context)
+            receipt = await client.add_workspace_skill(str(directory), target_uri=to)
+            return json.dumps(receipt, ensure_ascii=False)
+        except httpx.ReadTimeout:
+            return "Request timed out. The Skill upload may still be processing on the server."
+        except Exception as exc:
+            return f"Error adding Skill to OpenViking: {exc}"
+        finally:
+            if temp_dir is not None:
+                temp_dir.cleanup()
+            await self._release_client(tool_context, client)
 
 
 class VikingGrepTool(OVFileTool):

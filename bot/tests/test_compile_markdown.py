@@ -40,7 +40,7 @@ from vikingbot.sandbox.backends.direct import DirectBackend
 from vikingbot.session.manager import SessionManager
 
 from openviking.utils.compile_recovery import source_set_digest
-from openviking_cli.exceptions import NotFoundError
+from openviking_cli.exceptions import NotFoundError, OpenVikingError
 
 MAP_ONLY = "drafts = p.map(sources, task=contract.extract)\np.finalize(drafts, into=target)"
 INVALID_FRONTMATTER = "---\ntype: concept\ntitle: Rules\n description: invalid\n---\n"
@@ -821,6 +821,36 @@ async def test_simple_incremental_delivery_with_rejected_or_unconfirmed_write(
     assert any("bad.md" in warning for warning in result.warnings)
 
 
+async def test_simple_skill_receipt_guides_agent_when_root_uri_missing(pipeline):
+    target = "viking://agent/skills"
+    pipeline.client.add_workspace_skill = AsyncMock(return_value={"status": "success"})
+    calls = [
+        ("write_file", {"path": "demo/SKILL.md", "content": "# Demo"}),
+        ("openviking_add_skill", {"path": "demo"}),
+    ]
+    with pytest.raises(CompileFailure, match=rf"root_uri=None.*openviking_list on {target}"):
+        await run_simple_compile(
+            pipeline, calls, request=pipeline.request.model_copy(update={"to": target})
+        )
+
+
+async def test_simple_write_retries_same_path_after_busy(pipeline):
+    uri = pipeline.target + "/pagination.md"
+    busy = OpenVikingError(
+        "Resource is busy",
+        code="CONFLICT",
+        details={"conflict_type": "path_busy", "retryable": True},
+    )
+    pipeline.client.write = AsyncMock(side_effect=[busy, {"uri": uri, "content_updated": True}])
+    write = ("openviking_write", {"path": "pagination.md", "content": "# Corrected"})
+
+    result = await run_simple_compile(pipeline, [write, write])
+
+    assert result.updated == [uri]
+    assert not result.warnings
+    assert pipeline.client.write.await_count == 2
+
+
 @pytest.mark.parametrize("retry_second", [False, True])
 async def test_simple_write_retry_clears_only_its_target(pipeline, retry_second):
     async def acknowledge(uri, content, mode):
@@ -1112,21 +1142,25 @@ async def test_compile_submission_releases_cache_on_first_write_error(
 def test_exec_receipts_only_count_writes_under_the_compile_target():
     target = "viking://resources/wiki"
     uri = target + "/page.md"
-    receipt = {"uri": uri, "mode": "create", "written_bytes": 6, "content_updated": True}
-    skill = SimpleNamespace(files={"scripts/write.py": None})
-    command = "python3 package/scripts/write.py"
-
-    def collect(command, stdout):
-        return list(simple._exec_write_receipts(command, stdout, skill, "package", target))
-
-    assert collect(command, json.dumps({"ok": True, "result": receipt}) + "\nSTDERR:\nwarning") == [
-        uri
-    ]
-    assert collect(command, json.dumps(receipt | {"uri": target + "-other/page.md"})) == []
-    assert collect(command, json.dumps(receipt | {"content_updated": False})) == []
-    assert collect(command, json.dumps(receipt)[:-1]) == []
-    assert collect("echo " + shlex.quote(json.dumps(receipt)), json.dumps(receipt)) == []
-    assert collect(command + "; echo done", json.dumps(receipt)) == []
+    receipt = {"uri": uri, "content_updated": True}
+    second = target + "/nested/other.md"
+    stdout = "\n".join(
+        [
+            "=== page.md ===",
+            json.dumps({"ok": True, "result": receipt}, indent=2),
+            json.dumps(receipt | {"uri": target + "-other/page.md"}),
+            json.dumps(receipt | {"uri": target + "/../other.md"}),
+            json.dumps(receipt | {"uri": target + "/"}),
+            json.dumps(receipt | {"content_updated": False}),
+            json.dumps(receipt | {"content_updated": 1}),
+            json.dumps(receipt)[:-1],
+            "=== other.md ===",
+            json.dumps(receipt | {"uri": second}),
+            "STDERR:",
+            json.dumps(receipt),
+        ]
+    )
+    assert list(simple._exec_write_receipts(stdout, target)) == [uri, second]
 
 
 @pytest.mark.parametrize(
@@ -1155,12 +1189,13 @@ async def test_simple_task_with_packaged_script(
     monkeypatch.setattr(simple, "run", run)
     skill = "---\nname: wiki\ndescription: Compile fixture V2\n---\nUse scripts/write.py."
     uri = f"{request.to}/page.md"
-    stdout = json.dumps({"uri": uri, "content_updated": True, "mode": "create", "written_bytes": 6})
+    receipt = json.dumps({"uri": uri, "content_updated": True})
+    stdout = f"=== page.md ===\n{receipt}\n{receipt}" if with_receipt else "done"
     script = (
         "import sys\nfrom pathlib import Path\n"
         "assert sys.argv[3] == '开源项目/openviking'\n"
         "Path(sys.argv[2]).write_bytes(Path(sys.argv[1]).read_bytes())\n"
-        f"print({(stdout if with_receipt else 'done')!r})\n"
+        f"print({stdout!r})\n"
     ).encode()
     package = {"SKILL.md": skill.encode(), "scripts/write.py": script}
     client = pipeline.client

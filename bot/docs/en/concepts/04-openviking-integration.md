@@ -150,6 +150,7 @@ When a channel enables `ov_tools_enable`, the Agent can use:
 | `openviking_glob` | Search URI paths with glob patterns |
 | `openviking_multi_read` | Read the full content of multiple URIs concurrently |
 | `openviking_add_resource` | Add a URL, local file, or code resource |
+| `openviking_add_skill` | Upload a workspace Skill directory containing `SKILL.md` and its supporting files. Available in writable mode. |
 | `openviking_memory_commit` | Explicitly commit long-term memory from the current Session |
 
 OpenViking tools obtain the current actor peer and request-scoped connection through ToolContext. Retrieval covers Resources, Peer Memories, and Skill paths accessible to the current identity.

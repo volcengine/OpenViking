@@ -150,6 +150,7 @@ Experience 保存 Agent 过去完成任务时形成的可复用方法。VikingBo
 | `openviking_glob` | 按 URI 路径模式搜索 |
 | `openviking_multi_read` | 并发读取多个 URI 的完整内容 |
 | `openviking_add_resource` | 添加 URL、本地文件或代码资源 |
+| `openviking_add_skill` | 上传工作区中包含 `SKILL.md` 的 Skill 目录和配套文件，只读模式下隐藏 |
 | `openviking_memory_commit` | 显式提交当前会话中的长期记忆 |
 
 OpenViking 工具通过 ToolContext 获得当前 actor peer 和 request-scoped connection。检索默认覆盖当前身份允许访问的资源、Peer 记忆和 Skill 路径。

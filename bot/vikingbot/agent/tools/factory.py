@@ -8,6 +8,7 @@ from vikingbot.agent.tools.image import ImageGenerationTool
 from vikingbot.agent.tools.message import MessageTool
 from vikingbot.agent.tools.ov_file import (
     VikingAddResourceTool,
+    VikingAddSkillTool,
     VikingDiffPathsTool,
     VikingExportTool,
     VikingGlobTool,
@@ -111,6 +112,7 @@ def register_default_tools(
         registry.register(VikingRuleSearchTool(config=config))
         if not config.read_only:
             registry.register(VikingAddResourceTool(config=config))
+            registry.register(VikingAddSkillTool(config=config))
             registry.register(VikingInvokeMCPTool(config=config))
 
     # Image generation tool

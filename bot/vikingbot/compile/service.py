@@ -761,12 +761,6 @@ class BotCompileService:
             client = await VikingClient.create(connection=connection, config=self.config)
             task = await self.store.get(task_id)
             simple_mode = task.meta["mode"] == "simple"
-            if simple_mode and target_type == "skill":
-                raise CompileFailure(
-                    "INVALID_ARGUMENT",
-                    "Publishing a Skill package requires bot.compile.mode=complex.",
-                    stage="agent",
-                )
             skill_text = await client.read_raw(f"{request.skill}/SKILL.md")
             if not skill_text.strip():
                 raise ValueError("Compile Skill is empty")
