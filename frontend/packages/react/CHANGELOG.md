@@ -6,57 +6,57 @@
 
 <!-- release-note:en-US -->
 
-- 69254be: Add `slots.activationIntro` to replace or hide the activation introduction while preserving Console's Enable, Retry and status controls. Add `labels.activationTitle` and `labels.activationDescription` for custom text, with empty strings hiding the respective text. Existing media and default presentation remain compatible, and presentation changes do not restart activation checks or reset the draft.
+- 8769c9e: Add `slots.activationIntro` to replace or hide the activation introduction while preserving Console's Enable, Retry and status controls. Add `labels.activationTitle` and `labels.activationDescription` for custom text, with empty strings hiding the respective text. Existing media and default presentation remain compatible, and presentation changes do not restart activation checks or reset the draft.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 新增 `slots.activationIntro`，可替换或隐藏启用页介绍，保留 Console 管理的启用、重试和状态。通过 `labels.activationTitle` 和 `labels.activationDescription` 覆盖文案，空字符串隐藏相应文案。现有媒体和默认展示保持兼容，展示配置变化不会重新查询启用状态或重置草稿。
+- 8769c9e: 新增 `slots.activationIntro`，可替换或隐藏启用页介绍，保留 Console 管理的启用、重试和状态。通过 `labels.activationTitle` 和 `labels.activationDescription` 覆盖文案，空字符串隐藏相应文案。现有媒体和默认展示保持兼容，展示配置变化不会重新查询启用状态或重置草稿。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Add a responsive Console skeleton for hosts that need to resolve available modes before rendering the Console.
+- a5b2007: Add a responsive Console skeleton for hosts that need to resolve available modes before rendering the Console.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 为需要先确认可用模式的接入方提供响应式 Console 骨架屏。
+- a5b2007: 为需要先确认可用模式的接入方提供响应式 Console 骨架屏。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Add `getOpenVikingDirectoryTourSteps(locale)` with complete English and Chinese directory explanations, and align the built-in memories, sessions and experiences illustrations. Remove copied step text from the demo. The default card no longer shows a close button; set `showCloseButton` and provide `onClose` to restore it. Escape and custom-content close actions still use `onClose`. Consumers should remove old text and illustration overrides to use the updated preset.
+- fc16795: Add `getOpenVikingDirectoryTourSteps(locale)` with complete English and Chinese directory explanations, and align the built-in memories, sessions and experiences illustrations. Remove copied step text from the demo. The default card no longer shows a close button; set `showCloseButton` and provide `onClose` to restore it. Escape and custom-content close actions still use `onClose`. Consumers should remove old text and illustration overrides to use the updated preset.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 新增 `getOpenVikingDirectoryTourSteps(locale)`，提供完整的中英文目录说明，并更新内置的用户记忆、轨迹记录和 Agent 经验插图。示例改为直接使用预设文案。默认卡片不再显示关闭按钮；如需恢复，请设置 `showCloseButton` 并提供 `onClose`。Escape 和自定义内容的关闭动作仍通过 `onClose` 处理。消费者需移除旧文案和插图覆盖，才能使用更新后的预设。
+- fc16795: 新增 `getOpenVikingDirectoryTourSteps(locale)`，提供完整的中英文目录说明，并更新内置的用户记忆、轨迹记录和 Agent 经验插图。示例改为直接使用预设文案。默认卡片不再显示关闭按钮；如需恢复，请设置 `showCloseButton` 并提供 `onClose`。Escape 和自定义内容的关闭动作仍通过 `onClose` 处理。消费者需移除旧文案和插图覆盖，才能使用更新后的预设。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Expose `FilePreviewLoading` so host content areas can reuse the file preview loading style with their own label.
+- c2cb080: Expose `FilePreviewLoading` so host content areas can reuse the file preview loading style with their own label.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 开放 `FilePreviewLoading`，让宿主内容区复用文件预览的加载样式并传入自己的文案。
+- c2cb080: 开放 `FilePreviewLoading`，让宿主内容区复用文件预览的加载样式并传入自己的文案。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Make VikingBot message dates keyboard-accessible copy actions for diagnostic JSON. Assistant dates copy message metadata; user dates copy metadata for the currently loaded messages. Add optional typed diagnostic identifiers to VikingBot and VikingBotMessageList, automatically include the current Console session ID, and report clipboard success or failure without fetching or exporting additional data.
+- 8769c9e: Make VikingBot message dates keyboard-accessible copy actions for diagnostic JSON. Assistant dates copy message metadata; user dates copy metadata for the currently loaded messages. Add optional typed diagnostic identifiers to VikingBot and VikingBotMessageList, automatically include the current Console session ID, and report clipboard success or failure without fetching or exporting additional data.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 支持单击消息日期或使用键盘复制 VikingBot 排查 JSON：助手日期复制消息元数据，用户日期复制当前已加载消息的元数据。VikingBot 和 VikingBotMessageList 可接收明确类型的可选排查标识，Console 自动带入当前会话 ID，并反馈剪贴板复制成功或失败，不新增取数或后台导出。
+- 8769c9e: 支持单击消息日期或使用键盘复制 VikingBot 排查 JSON：助手日期复制消息元数据，用户日期复制当前已加载消息的元数据。VikingBot 和 VikingBotMessageList 可接收明确类型的可选排查标识，Console 自动带入当前会话 ID，并反馈剪贴板复制成功或失败，不新增取数或后台导出。
 
 <!-- /release-note:zh-CN -->
 
@@ -64,40 +64,40 @@
 
 <!-- release-note:en-US -->
 
-- 69254be: Recheck node permissions before opening ACL management and close the panel when access is revoked. Temporary load failures remain retryable.
+- 7115f1f: Recheck node permissions before opening ACL management and close the panel when access is revoked. Temporary load failures remain retryable.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 打开节点权限管理前重新校验权限，权限被撤销时关闭弹窗并刷新权限状态；临时加载失败仍可重试。
+- 7115f1f: 打开节点权限管理前重新校验权限，权限被撤销时关闭弹窗并刷新权限状态；临时加载失败仍可重试。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep the ACL principal search placeholder consistent when opening and closing the picker.
+- 3e3fd93: Keep the ACL principal search placeholder consistent when opening and closing the picker.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 保持 ACL 用户和用户组搜索框展开、关闭时的占位文案一致。
+- 3e3fd93: 保持 ACL 用户和用户组搜索框展开、关闭时的占位文案一致。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show the Agent connection copy action as a primary button and correct the MCP and SDK icons.
+- 15845c2: Show the Agent connection copy action as a primary button and correct the MCP and SDK icons.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将 Agent 接入复制操作显示为主按钮，并修正 MCP 与 SDK 图标。
+- 15845c2: 将 Agent 接入复制操作显示为主按钮，并修正 MCP 与 SDK 图标。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Resize the Agent Connect primary copy button to fit its current label and show the type being copied and its result in the button's popover above the drawer. Keep code block actions visible and use the AML Fill-3 icon color.
+- c2cb080: Resize the Agent Connect primary copy button to fit its current label and show the type being copied and its result in the button's popover above the drawer. Keep code block actions visible and use the AML Fill-3 icon color.
 
   Align instruction content and tables to the same horizontal inset, and space steps, tables, and the footer consistently.
 
@@ -105,58 +105,58 @@
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 连接 Agent 的主复制按钮宽度随当前文案调整，抽屉上层的按钮 Popover 按块类型显示复制提示和结果。代码块操作常驻显示，图标使用 AML Fill-3。
+- c2cb080: 连接 Agent 的主复制按钮宽度随当前文案调整，抽屉上层的按钮 Popover 按块类型显示复制提示和结果。代码块操作常驻显示，图标使用 AML Fill-3。
 
   完整指令的正文和表格沿同一内边距对齐，并统一步骤、表格和底部说明的间距。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Reduce developer integration icons to 16px in the list and 24px in the detail header. Extend the AgentConnect background to fill taller containers and keep its lower glow at the bottom.
+- 8769c9e: Reduce developer integration icons to 16px in the list and 24px in the detail header. Extend the AgentConnect background to fill taller containers and keep its lower glow at the bottom.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将自定义接入方式的列表图标缩小至 16px、详情图标缩小至 24px。AgentConnect 背景铺满更高的容器，底部渐变随面板高度延伸。
+- 8769c9e: 将自定义接入方式的列表图标缩小至 16px、详情图标缩小至 24px。AgentConnect 背景铺满更高的容器，底部渐变随面板高度延伸。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep the AgentConnect navigation visible while scrolling long desktop setup guides, with an independently scrollable agent list in short viewports. Preserve the horizontal navigation on narrow screens.
+- ced8e8e: Keep the AgentConnect navigation visible while scrolling long desktop setup guides, with an independently scrollable agent list in short viewports. Preserve the horizontal navigation on narrow screens.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 桌面端滚动较长的接入指南时保持 AgentConnect 导航可见，并在较矮视口中独立滚动 Agent 列表；窄屏继续使用横向导航。
+- ced8e8e: 桌面端滚动较长的接入指南时保持 AgentConnect 导航可见，并在较矮视口中独立滚动 Agent 列表；窄屏继续使用横向导航。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Use the host-provided `AgentConnect.baseUrl` across displayed and copied integration instructions.
+- b8512a7: Use the host-provided `AgentConnect.baseUrl` across displayed and copied integration instructions.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 接入说明的展示和复制内容统一使用宿主提供的 `AgentConnect.baseUrl`。
+- b8512a7: 接入说明的展示和复制内容统一使用宿主提供的 `AgentConnect.baseUrl`。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show selected compile Skills in the picker field and remove the repeated single candidate after selection. Align candidate spacing and checked indicators with the console. Preserve candidate descriptions, using the URI only when no valid description is supplied.
+- 3749138: Show selected compile Skills in the picker field and remove the repeated single candidate after selection. Align candidate spacing and checked indicators with the console. Preserve candidate descriptions, using the URI only when no valid description is supplied.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 在编译 Skill 选择框中回显已选路径，选中后不再重复展示唯一候选，并对齐候选项间距与选中图标。保留候选项原有描述，仅在缺少合法描述时回退显示 URI。
+- 3749138: 在编译 Skill 选择框中回显已选路径，选中后不再重复展示唯一候选，并对齐候选项间距与选中图标。保留候选项原有描述，仅在缺少合法描述时回退显示 URI。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Show Version history only for experience files and Wiki nodes; ordinary text files, server-managed settings such as `settings/user_config.json` and other resources no longer offer it.
+- ad0f420: - Show Version history only for experience files and Wiki nodes; ordinary text files, server-managed settings such as `settings/user_config.json` and other resources no longer offer it.
   - Remove the post-save manual snapshot flow, its labels and the `POST /api/v1/snapshot/commit` call. Wiki versions keep coming from compilation and edit saves.
   - Show `viking://` on a first-level directory's breadcrumb instead of only its name.
 
@@ -164,214 +164,214 @@
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - 版本历史只在经验文件和 Wiki 节点上显示；普通文本文件、`settings/user_config.json` 这类服务端配置和其他资源都不再提供。
+- ad0f420: - 版本历史只在经验文件和 Wiki 节点上显示；普通文本文件、`settings/user_config.json` 这类服务端配置和其他资源都不再提供。
   - 移除保存后的手动快照流程、相关文案与 `POST /api/v1/snapshot/commit` 调用；Wiki 版本仍由编译和编辑保存产生。
   - 一级目录的面包屑显示 `viking://` 前缀，不再只剩目录名。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Align the terminal quick-action labels and chip styling with the Volcano Engine console.
+- 22f4ff6: Align the terminal quick-action labels and chip styling with the Volcano Engine console.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将终端快捷命令的文案与标签样式对齐火山引擎控制台。
+- 22f4ff6: 将终端快捷命令的文案与标签样式对齐火山引擎控制台。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Shorten the Console Wiki shortcut prompt to "Organize the files in the selected directory into a Wiki."
+- 3749138: Shorten the Console Wiki shortcut prompt to "Organize the files in the selected directory into a Wiki."
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将 Console 的 Wiki 快捷入口默认填充文案改为「将选中目录中的文件整理成 Wiki。」。
+- 3749138: 将 Console 的 Wiki 快捷入口默认填充文案改为「将选中目录中的文件整理成 Wiki。」。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: A failed attachment now turns its whole tag into a warning — the file name and a short status word go red, the border and background stay light so a long list does not read as a wall of red — and the full server reason moves into a tooltip on hover. The request identifier the server appends to its message is dropped before display: it is a support handle the uploader cannot act on, and the error object still carries it for logging.
+- c2cb080: A failed attachment now turns its whole tag into a warning — the file name and a short status word go red, the border and background stay light so a long list does not read as a wall of red — and the full server reason moves into a tooltip on hover. The request identifier the server appends to its message is dropped before display: it is a support handle the uploader cannot act on, and the error object still carries it for logging.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 上传失败的附件现在把整条标签变为警告态——文件名与短状态词转红，边框和底色保持浅色，避免多条失败时整片发红——完整服务端原因移到悬停 tooltip 中。服务端拼在消息末尾的请求标识在展示前被去掉：那是上传者无法处理的排查句柄，错误对象本身仍保留它供日志使用。
+- c2cb080: 上传失败的附件现在把整条标签变为警告态——文件名与短状态词转红，边框和底色保持浅色，避免多条失败时整片发红——完整服务端原因移到悬停 tooltip 中。服务端拼在消息末尾的请求标识在展示前被去掉：那是上传者无法处理的排查句柄，错误对象本身仍保留它供日志使用。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Show legacy percent-encoded directory scopes as readable text while preserving their original resource identity.
+- bb770d1: - Show legacy percent-encoded directory scopes as readable text while preserving their original resource identity.
   - Keep generated resource-name segments literal instead of pre-encoding ordinary Chinese names.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - 将历史百分号编码的目录范围显示为可读文本，同时保留原始资源标识。
+- bb770d1: - 将历史百分号编码的目录范围显示为可读文本，同时保留原始资源标识。
   - 生成 Viking URI 建议时让资源名称保持原文，不再预编码普通中文名称。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Close command suggestions and help when the user presses outside the console, even when a host stops pointer-event propagation. Escape now closes them after focus leaves the input while preserving the draft.
+- 300ab8e: Close command suggestions and help when the user presses outside the console, even when a host stops pointer-event propagation. Escape now closes them after focus leaves the input while preserving the draft.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 点击终端外部时关闭命令建议和帮助，即使宿主阻止了指针事件冒泡也能生效。输入框失焦后按 Escape 也会关闭浮层，并保留当前草稿。
+- 300ab8e: 点击终端外部时关闭命令建议和帮助，即使宿主阻止了指针事件冒泡也能生效。输入框失焦后按 Escape 也会关闭浮层，并保留当前草稿。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Render Viking resource URIs as plain text while editing commands, while keeping links in command results interactive.
+- 474b402: Render Viking resource URIs as plain text while editing commands, while keeping links in command results interactive.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 命令编辑时将 Viking 资源 URI 渲染为普通文本，同时保留命令结果中的链接交互。
+- 474b402: 命令编辑时将 Viking 资源 URI 渲染为普通文本，同时保留命令结果中的链接交互。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep terminal JSON and code output on its original lines, using keyboard-accessible horizontal scrolling in narrow containers instead of wrapping values onto separate lines.
+- 2b1018a: Keep terminal JSON and code output on its original lines, using keyboard-accessible horizontal scrolling in narrow containers instead of wrapping values onto separate lines.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 终端 JSON 与代码输出保持原始行结构，窄容器下改用支持键盘操作的横向滚动，避免把字段值单独折到下一行。
+- 2b1018a: 终端 JSON 与代码输出保持原始行结构，窄容器下改用支持键盘操作的横向滚动，避免把字段值单独折到下一行。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Tighten command-help spacing and align command names with descriptions in a compact two-column layout for faster scanning.
+- 826d51c: Tighten command-help spacing and align command names with descriptions in a compact two-column layout for faster scanning.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 收紧命令帮助的间距，并将命令名称与说明按紧凑双列对齐，提升扫读效率。
+- 826d51c: 收紧命令帮助的间距，并将命令名称与说明按紧凑双列对齐，提升扫读效率。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show short command names and summaries in `ov help`, without changing the full syntax shown in parameter help. Pressing Tab now completes an exact slash command before falling back to the first fuzzy match.
+- 8a19e6b: Show short command names and summaries in `ov help`, without changing the full syntax shown in parameter help. Pressing Tab now completes an exact slash command before falling back to the first fuzzy match.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: `ov help` 只列出简短的命令名称和摘要，完整语法仍可在参数帮助中查看。按 Tab 补全时会优先采用精确匹配的斜杠命令，再回退到首个模糊匹配项。
+- 8a19e6b: `ov help` 只列出简短的命令名称和摘要，完整语法仍可在参数帮助中查看。按 Tab 补全时会优先采用精确匹配的斜杠命令，再回退到首个模糊匹配项。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Prioritize exact and prefix matches in the command palette, and show commands that belong to multiple groups only once.
+- c2cb080: Prioritize exact and prefix matches in the command palette, and show commands that belong to multiple groups only once.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 命令面板优先展示完整匹配和前缀匹配，并对属于多个分组的同一命令去重。
+- c2cb080: 命令面板优先展示完整匹配和前缀匹配，并对属于多个分组的同一命令去重。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Use 14px icons for the Wiki and daily report shortcuts, with centered Wiki artwork.
+- 3749138: Use 14px icons for the Wiki and daily report shortcuts, with centered Wiki artwork.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将 Wiki 和定时日报快捷入口的图标统一为 14px，并调整 Wiki 图标的画布与描边。
+- 3749138: 将 Wiki 和定时日报快捷入口的图标统一为 14px，并调整 Wiki 图标的画布与描边。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep terminal task results readable in narrow panels with compact rows separated by dividers, full task IDs on hover, and timestamps formatted in local time.
+- c2cb080: Keep terminal task results readable in narrow panels with compact rows separated by dividers, full task IDs on hover, and timestamps formatted in local time.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 优化窄栏中的终端任务列表，使用带分隔线的紧凑列表，悬停可查看完整任务 ID，时间按本地时区显示。
+- c2cb080: 优化窄栏中的终端任务列表，使用带分隔线的紧凑列表，悬停可查看完整任务 ID，时间按本地时区显示。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Add VikingBotConfirmation to display explicit summary rows with Edit and Confirm actions, including asynchronous submission feedback. The caller owns backend mapping, validation and entry into its editing flow. Align clarification cards with the theme's accent border, hover shadow and equal-width actions.
+- 6e6a2af: Add VikingBotConfirmation to display explicit summary rows with Edit and Confirm actions, including asynchronous submission feedback. The caller owns backend mapping, validation and entry into its editing flow. Align clarification cards with the theme's accent border, hover shadow and equal-width actions.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 新增 VikingBotConfirmation，通过显式摘要数据展示修改、确认操作并支持异步提交反馈。后端类型映射、校验和进入编辑流程由调用方负责。统一澄清卡片的主题描边、悬浮阴影和等宽按钮。
+- 6e6a2af: 新增 VikingBotConfirmation，通过显式摘要数据展示修改、确认操作并支持异步提交反馈。后端类型映射、校验和进入编辑流程由调用方负责。统一澄清卡片的主题描边、悬浮阴影和等宽按钮。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Replace the terminal empty state's `compile` shortcut with `compile create`, so the quick-start action opens the compile configuration flow directly.
+- 8d68b16: Replace the terminal empty state's `compile` shortcut with `compile create`, so the quick-start action opens the compile configuration flow directly.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将终端空态中的 `compile` 快捷入口替换为 `compile create`，点击快速体验时直接进入编译配置创建流程。
+- 8d68b16: 将终端空态中的 `compile` 快捷入口替换为 `compile create`，点击快速体验时直接进入编译配置创建流程。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Show compile skills and output directories as full-width choices, with the custom option after the suggested choices. The custom skill picker supports browsing and upload.
+- c2cb080: - Show compile skills and output directories as full-width choices, with the custom option after the suggested choices. The custom skill picker supports browsing and upload.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - 编译技能和输出目录统一使用整行选项，自定义入口放在候选项之后。自定义技能支持浏览和上传。
+- c2cb080: - 编译技能和输出目录统一使用整行选项，自定义入口放在候选项之后。自定义技能支持浏览和上传。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Preserve user IDs containing `@` in suggested personal destinations for compilation.
+- 77278d7: Preserve user IDs containing `@` in suggested personal destinations for compilation.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 修复编译个人目录建议中带 `@` 的用户 ID 被转义的问题。
+- 77278d7: 修复编译个人目录建议中带 `@` 的用户 ID 被转义的问题。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Include built-in system Skills in the VikingBot compile Skill picker search.
+- ce0a168: Include built-in system Skills in the VikingBot compile Skill picker search.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: VikingBot 的编译 Skill 选择弹窗支持搜索系统内置 Skill。
+- ce0a168: VikingBot 的编译 Skill 选择弹窗支持搜索系统内置 Skill。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Console accepts a host-resolved VikingBot startup state, so hosts can finish their checks before showing the final tabs and panels.
+- ee71998: Console accepts a host-resolved VikingBot startup state, so hosts can finish their checks before showing the final tabs and panels.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: Console 支持接收宿主已解析的 VikingBot 初始状态，宿主完成检查后可直接展示对应的标签页和面板。
+- ee71998: Console 支持接收宿主已解析的 VikingBot 初始状态，宿主完成检查后可直接展示对应的标签页和面板。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep the VikingBot tab visible with compact loading while activation eligibility or runtime status is checked. Hide the tab only when eligibility is explicitly false, keep failed checks retryable in the Bot panel, and preserve the user's command-mode selection when activation becomes ready.
+- 478fefc: Keep the VikingBot tab visible with compact loading while activation eligibility or runtime status is checked. Hide the tab only when eligibility is explicitly false, keep failed checks retryable in the Bot panel, and preserve the user's command-mode selection when activation becomes ready.
 
   Use compact loading for every eligibility/status read and the enabling indicator only while `start` is pending. Show error text once in a notification, keep Retry on the card, and announce lifecycle changes through a persistent live status without repeating errors.
 
@@ -385,7 +385,7 @@
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 检查启用资格或运行状态时保留 VikingBot 标签页并显示轻量加载提示，仅在资格明确为 false 时隐藏标签页。检查失败时在 Bot 面板保留重试入口，启用就绪后保留用户选择的命令模式。
+- 478fefc: 检查启用资格或运行状态时保留 VikingBot 标签页并显示轻量加载提示，仅在资格明确为 false 时隐藏标签页。检查失败时在 Bot 面板保留重试入口，启用就绪后保留用户选择的命令模式。
 
   所有资格和状态读取都显示轻量加载提示，仅在 `start` 等待返回时显示启用中。错误原文仅在通知中显示一次，卡片保留重试入口，常驻状态播报只报告流程状态变化，不重复播报错误。
 
@@ -398,194 +398,194 @@
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show tracked Terminal tasks from `add-resource`, `add-skill`, `add-memory`, `session commit` and `compile` in their command records without separate task notifications, preserving original output and deduplicated links to final results. Tasks also referenced by VikingBot retain their notifications.
+- a5dd663: Show tracked Terminal tasks from `add-resource`, `add-skill`, `add-memory`, `session commit` and `compile` in their command records without separate task notifications, preserving original output and deduplicated links to final results. Tasks also referenced by VikingBot retain their notifications.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 终端追踪的 `add-resource`、`add-skill`、`add-memory`、`session commit` 和 `compile` 任务在命令记录中展示状态，不再单独弹出任务通知，同时保留原始输出和去重后的最终结果链接。同时被 VikingBot 引用的任务保留通知。
+- a5dd663: 终端追踪的 `add-resource`、`add-skill`、`add-memory`、`session commit` 和 `compile` 任务在命令记录中展示状态，不再单独弹出任务通知，同时保留原始输出和去重后的最终结果链接。同时被 VikingBot 引用的任务保留通知。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Allow Console hosts to open their local upload page from `ov add-resource` so users can choose files or folders and configure the import.
+- 7f3a141: Allow Console hosts to open their local upload page from `ov add-resource` so users can choose files or folders and configure the import.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 支持宿主在执行 `ov add-resource` 时打开本地上传页，让用户选择文件或文件夹并配置导入。
+- 7f3a141: 支持宿主在执行 `ov add-resource` 时打开本地上传页，让用户选择文件或文件夹并配置导入。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Allow empty additional instructions in the built-in VikingBot clarification flow, including when a prefilled instruction is cleared. Keep names and source, target and skill selections required, and submit the optional instruction as an empty string.
+- 8769c9e: Allow empty additional instructions in the built-in VikingBot clarification flow, including when a prefilled instruction is cleared. Keep names and source, target and skill selections required, and submit the optional instruction as an empty string.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: VikingBot 内置澄清流程的补充要求可留空，清空预填指令后也能提交，并以空字符串传递答案；名称、来源、输出目录和 Skill 的必填校验保持不变。
+- 8769c9e: VikingBot 内置澄清流程的补充要求可留空，清空预填指令后也能提交，并以空字符串传递答案；名称、来源、输出目录和 Skill 的必填校验保持不变。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep shortcuts above the terminal input after commands have been run. Selecting a shortcut fills and focuses the input without executing the command.
+- af1c240: Keep shortcuts above the terminal input after commands have been run. Selecting a shortcut fills and focuses the input without executing the command.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 执行命令后，终端输入框上方继续显示快捷命令。点击快捷命令会填入命令并聚焦输入框，等待用户提交。
+- af1c240: 执行命令后，终端输入框上方继续显示快捷命令。点击快捷命令会填入命令并聚焦输入框，等待用户提交。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Preserve regex escapes such as `\d` in double-quoted Console `grep` patterns so digit searches match the intended text.
+- effca0d: Preserve regex escapes such as `\d` in double-quoted Console `grep` patterns so digit searches match the intended text.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 保留 Console `grep` 双引号模式中的 `\d` 等正则转义，使数字检索按输入的规则匹配。
+- effca0d: 保留 Console `grep` 双引号模式中的 `\d` 等正则转义，使数字检索按输入的规则匹配。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show background tasks and grep matches as lists in the Web Console. Grep results link to their files and display line numbers and any requested context.
+- 4e0d95c: Show background tasks and grep matches as lists in the Web Console. Grep results link to their files and display line numbers and any requested context.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: Web Console 以列表展示后台任务和 grep 命中结果。grep 结果支持打开文件，并显示行号和请求的上下文。
+- 4e0d95c: Web Console 以列表展示后台任务和 grep 命中结果。grep 结果支持打开文件，并显示行号和请求的上下文。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Show copy confirmation as text in the popover, with the check icon on the copy button.
+- c2cb080: - Show copy confirmation as text in the popover, with the check icon on the copy button.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - 复制成功时，复制按钮显示小勾，Popover 仅显示结果文案。
+- c2cb080: - 复制成功时，复制按钮显示小勾，Popover 仅显示结果文案。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Add `OpenVikingProvider.userRootMode="current"` so directory trees display the resolved current user without listing every user. Load the user's contents when expanded, inherit the mode through nested Providers, and keep native listings when no user identity is available. Changing the mode cancels navigation started in the previous mode.
+- a52b5d4: Add `OpenVikingProvider.userRootMode="current"` so directory trees display the resolved current user without listing every user. Load the user's contents when expanded, inherit the mode through nested Providers, and keep native listings when no user identity is available. Changing the mode cancels navigation started in the previous mode.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 新增 `OpenVikingProvider.userRootMode="current"`，目录树直接展示已解析的当前用户，展开具体用户目录时再加载内容，避免枚举全部用户。嵌套 Provider 继承此模式，缺少用户身份时仍使用原生目录请求。切换模式会取消旧模式下发起的目录定位。
+- a52b5d4: 新增 `OpenVikingProvider.userRootMode="current"`，目录树直接展示已解析的当前用户，展开具体用户目录时再加载内容，避免枚举全部用户。嵌套 Provider 继承此模式，缺少用户身份时仍使用原生目录请求。切换模式会取消旧模式下发起的目录定位。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Hide the ovpack export action for individual files, which the server does not support. Directory ovpack exports and regular file downloads remain available.
+- cfc32d6: Hide the ovpack export action for individual files, which the server does not support. Directory ovpack exports and regular file downloads remain available.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 隐藏内核不支持的单文件 ovpack 导出入口，保留目录 ovpack 导出和普通文件下载。
+- cfc32d6: 隐藏内核不支持的单文件 ovpack 导出入口，保留目录 ovpack 导出和普通文件下载。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Open resource links from directory summaries and overviews in the file browser, including literal directory names containing `#` or `%` and targets with queries or fragments. Keep directory external links native, preserve explicit HTML heading IDs for local anchors without a host callback, and preserve file-tab `openUri` navigation.
+- 15845c2: Open resource links from directory summaries and overviews in the file browser, including literal directory names containing `#` or `%` and targets with queries or fragments. Keep directory external links native, preserve explicit HTML heading IDs for local anchors without a host callback, and preserve file-tab `openUri` navigation.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 支持在文件浏览器中打开目录摘要和总览内含查询参数或锚点的资源链接，正确处理目录名中的字面 `#` 和 `%`。目录外链保留浏览器原生交互，显式 HTML 标题 ID 可供同文档锚点定位，无需宿主回调，并保留文件页签的 `openUri` 接管行为。
+- 15845c2: 支持在文件浏览器中打开目录摘要和总览内含查询参数或锚点的资源链接，正确处理目录名中的字面 `#` 和 `%`。目录外链保留浏览器原生交互，显式 HTML 标题 ID 可供同文档锚点定位，无需宿主回调，并保留文件页签的 `openUri` 接管行为。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Add matching dark illustrations for all six built-in DirectoryTour steps and switch them with the host's dark theme.
+- 15845c2: Add matching dark illustrations for all six built-in DirectoryTour steps and switch them with the host's dark theme.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 为 DirectoryTour 的六个内置步骤补充对应暗色插图，并随宿主暗色主题切换。
+- 15845c2: 为 DirectoryTour 的六个内置步骤补充对应暗色插图，并随宿主暗色主题切换。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Distinguish compile dashboard actions in blue from experience dashboard actions in green, retaining conflict and unknown-status colors.
+- 5949a04: Distinguish compile dashboard actions in blue from experience dashboard actions in green, retaining conflict and unknown-status colors.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 目录树中的 compile 看板入口使用蓝色，经验看板入口保留绿色，并保留冲突和状态未知的提示颜色。
+- 5949a04: 目录树中的 compile 看板入口使用蓝色，经验看板入口保留绿色，并保留冲突和状态未知的提示颜色。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Start a controlled file or directory preview while the root tree is still loading, so direct links no longer serialize independent tree and preview requests.
+- e6dc971: Start a controlled file or directory preview while the root tree is still loading, so direct links no longer serialize independent tree and preview requests.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 受控文件或目录预览不再等待根目录树加载完成，直达链接会并行请求目录树与预览内容。
+- e6dc971: 受控文件或目录预览不再等待根目录树加载完成，直达链接会并行请求目录树与预览内容。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show a success toast after saving node permissions instead of leaving the success message inside the permissions dialog.
+- db91788: Show a success toast after saving node permissions instead of leaving the success message inside the permissions dialog.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 节点权限保存成功后显示 Toast 提示，不再将成功文案留在权限弹窗内。
+- db91788: 节点权限保存成功后显示 Toast 提示，不再将成功文案留在权限弹窗内。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show stopping inherited node permissions in a separate confirmation dialog while keeping the permission list open. Cancelling leaves permissions unchanged.
+- 2cae68e: Show stopping inherited node permissions in a separate confirmation dialog while keeping the permission list open. Cancelling leaves permissions unchanged.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 停止继承节点权限时显示独立确认弹窗，并保留底层权限列表；取消后不修改权限。
+- 2cae68e: 停止继承节点权限时显示独立确认弹窗，并保留底层权限列表；取消后不修改权限。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Add the optional `FileBrowser.hideDeniedEntries` setting to hide inaccessible tree entries while keeping traversal-only directories, pagination and permission checks. The default continues to show denied entries as disabled.
+- f5066cf: Add the optional `FileBrowser.hideDeniedEntries` setting to hide inaccessible tree entries while keeping traversal-only directories, pagination and permission checks. The default continues to show denied entries as disabled.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 新增可选的 `FileBrowser.hideDeniedEntries` 配置，隐藏目录树中无权访问的节点，同时保留可穿透目录、分页和权限检查。默认仍显示禁用的无权限节点。
+- f5066cf: 新增可选的 `FileBrowser.hideDeniedEntries` 配置，隐藏目录树中无权访问的节点，同时保留可穿透目录、分页和权限检查。默认仍显示禁用的无权限节点。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Set the default FileBrowser tree width to 500px in English and 352px in Chinese. The tree still adapts to the available container width.
+- ae3952e: Set the default FileBrowser tree width to 500px in English and 352px in Chinese. The tree still adapts to the available container width.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: FileBrowser 的目录树默认宽度为英文 500px、中文 352px。树宽仍随容器可用宽度调整。
+- ae3952e: FileBrowser 的目录树默认宽度为英文 500px、中文 352px。树宽仍随容器可用宽度调整。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Restore folders using the latest saved open or close operation after alias identity recovery, preserve ordered pending edits across mounts, and retire obsolete directory subscriptions after a spelling change.
+- 50c83b5: Restore folders using the latest saved open or close operation after alias identity recovery, preserve ordered pending edits across mounts, and retire obsolete directory subscriptions after a spelling change.
 
   Preserve a pending reopen when a refreshed listing changes only the trailing slash of a directory URI.
 
@@ -599,7 +599,7 @@
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 别名身份恢复后按最新保存的展开或折叠操作恢复目录，跨挂载保留待确认操作的顺序，并在 URI 写法切换后释放过期目录订阅。
+- 50c83b5: 别名身份恢复后按最新保存的展开或折叠操作恢复目录，跨挂载保留待确认操作的顺序，并在 URI 写法切换后释放过期目录订阅。
 
   目录列表刷新时仅改变 URI 尾部斜杠，仍保留待确认的重新展开操作。
 
@@ -612,337 +612,348 @@
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show raw resource names in the FileBrowser sidebar tree, including percent escapes already present in stored paths.
+- 72d8e48: Show raw resource names in the FileBrowser sidebar tree, including percent escapes already present in stored paths.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: FileBrowser 左侧目录树按原样展示资源名称，包括存储路径中已有的百分号编码。
+- 72d8e48: FileBrowser 左侧目录树按原样展示资源名称，包括存储路径中已有的百分号编码。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Refresh the active resource's permission label and edit action when the file tree is refreshed, including grants changed elsewhere. Outdated permission responses from earlier refreshes cannot overwrite the latest result.
+- 000f076: Refresh the active resource's permission label and edit action when the file tree is refreshed, including grants changed elsewhere. Outdated permission responses from earlier refreshes cannot overwrite the latest result.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 刷新目录树时同步重新查询当前资源权限，使外部授权变更可更新权限标签和编辑入口。旧刷新请求的响应不会覆盖最新权限。
+- 000f076: 刷新目录树时同步重新查询当前资源权限，使外部授权变更可更新权限标签和编辑入口。旧刷新请求的响应不会覆盖最新权限。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Resize the stacked FileBrowser tree by dragging the divider or pressing the up and down arrow keys when it has focus. The divider keeps at least 160px for the tree and 240px for the preview.
+- ae3952e: Resize the stacked FileBrowser tree by dragging the divider or pressing the up and down arrow keys when it has focus. The divider keeps at least 160px for the tree and 240px for the preview.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: FileBrowser 在上下布局中支持拖动分隔条，或聚焦分隔条后按上下方向键调整树高。调整时为目录树保留至少 160px，为预览区保留至少 240px。
+- ae3952e: FileBrowser 在上下布局中支持拖动分隔条，或聚焦分隔条后按上下方向键调整树高。调整时为目录树保留至少 160px，为预览区保留至少 240px。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Decode URI-derived names once for FileBrowser rows, preview tabs, search labels and FilePreview breadcrumbs. Keep original URIs for requests, selection and navigation; preserve explicit host labels and literal filesystem paths. Malformed escapes remain readable without throwing.
+- 50c83b5: Decode URI-derived names once for FileBrowser rows, preview tabs, search labels and FilePreview breadcrumbs. Keep original URIs for requests, selection and navigation; preserve explicit host labels and literal filesystem paths. Malformed escapes remain readable without throwing.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: FileBrowser 目录行、预览页签、搜索名称和 FilePreview 面包屑从 URI 派生名称时仅解码一次。请求、选择和导航保留原始 URI，宿主显式文案与普通文件路径保持原样；无效编码按原文显示，不抛出异常。
+- 50c83b5: FileBrowser 目录行、预览页签、搜索名称和 FilePreview 面包屑从 URI 派生名称时仅解码一次。请求、选择和导航保留原始 URI，宿主显式文案与普通文件路径保持原样；无效编码按原文显示，不抛出异常。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Ask before discarding a modified file when cancelling an edit or navigating in FilePreview and FileBrowser. Hosts can use `confirmLeave()` before changing a controlled selection or leaving the page.
+- c2cb080: Ask before discarding a modified file when cancelling an edit or navigating in FilePreview and FileBrowser. Hosts can use `confirmLeave()` before changing a controlled selection or leaving the page.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: FilePreview 和 FileBrowser 在取消编辑或切换内容前确认是否放弃未保存的文件改动。宿主可在切换受控选项或离开页面前调用 `confirmLeave()`。
+- c2cb080: FilePreview 和 FileBrowser 在取消编辑或切换内容前确认是否放弃未保存的文件改动。宿主可在切换受控选项或离开页面前调用 `confirmLeave()`。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Show only Cancel and Save in the file preview toolbar while editing.
+- c2cb080: - Show only Cancel and Save in the file preview toolbar while editing.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - 文件预览进入编辑态后，工具栏只显示「取消编辑」和「保存编辑」。
+- c2cb080: - 文件预览进入编辑态后，工具栏只显示「取消编辑」和「保存编辑」。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Open relative Markdown links and `viking://` URIs from file previews in the file browser, while keeping external links native, preserving explicit HTML heading anchors, and allowing `viking://` links in standalone file-tab `openUri` callbacks.
+- c2cb080: Open relative Markdown links and `viking://` URIs from file previews in the file browser, while keeping external links native, preserving explicit HTML heading anchors, and allowing `viking://` links in standalone file-tab `openUri` callbacks.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 支持在文件浏览器的文件预览中打开相对路径 Markdown 链接与 `viking://` URI，保留外链的浏览器原生交互和显式 HTML 标题锚点定位，并放行独立文件页签 `openUri` 回调中的 `viking://` 链接。
+- c2cb080: 支持在文件浏览器的文件预览中打开相对路径 Markdown 链接与 `viking://` URI，保留外链的浏览器原生交互和显式 HTML 标题锚点定位，并放行独立文件页签 `openUri` 回调中的 `viking://` 链接。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Align search result spacing and selection colors, show localized active filter counts, and keep date calendars visible above dialogs with month and year navigation.
+- 15845c2: Align search result spacing and selection colors, show localized active filter counts, and keep date calendars visible above dialogs with month and year navigation.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 统一搜索结果间距和选中颜色，本地化显示生效的筛选条件数量，修复日期弹层裁切和对话框层级并补全年月切换。
+- 15845c2: 统一搜索结果间距和选中颜色，本地化显示生效的筛选条件数量，修复日期弹层裁切和对话框层级并补全年月切换。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Refine file tree node popovers with clearer title and description spacing, icons beside field labels, and content-based width up to 480px. Long values wrap within the popover. A custom description label appears before the description when configured.
+- c2cb080: Refine file tree node popovers with clearer title and description spacing, icons beside field labels, and content-based width up to 480px. Long values wrap within the popover. A custom description label appears before the description when configured.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 优化文件树节点浮层的标题与描述排版，在字段标签旁展示图标。浮层宽度随内容变化，最大为 480px，较长的字段值会在浮层内换行。配置了自定义说明标签时，标签显示在说明正文前。
+- c2cb080: 优化文件树节点浮层的标题与描述排版，在字段标签旁展示图标。浮层宽度随内容变化，最大为 480px，较长的字段值会在浮层内换行。配置了自定义说明标签时，标签显示在说明正文前。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show the file Wiki dashboard's current version, conflict types and resolvers when provided by OpenViking. Add a pending-status filter and refresh directory markers after saving.
+- c2cb080: Show the file Wiki dashboard's current version, conflict types and resolvers when provided by OpenViking. Add a pending-status filter and refresh directory markers after saving.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 文件 Wiki 看板展示 OpenViking 提供的当前版本、冲突类型和处理方，增加待确认状态筛选，并在保存后刷新目录树标记。
+- c2cb080: 文件 Wiki 看板展示 OpenViking 提供的当前版本、冲突类型和处理方，增加待确认状态筛选，并在保存后刷新目录树标记。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Copy readable Unicode Viking paths while preserving reserved escapes, clear submitted references immediately for new messages and after acceptance for in-flight follow-ups, and show preview icons as soon as the resource type is known.
+- b8ec376: Copy readable Unicode Viking paths while preserving reserved escapes, clear submitted references immediately for new messages and after acceptance for in-flight follow-ups, and show preview icons as soon as the resource type is known.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 复制路径时显示可读文字并保留保留字符的转义。发送新消息时立即移除已提交的引用，流式追问经确认后再移除。预览在资源类型确认后立即展示图标。
+- b8ec376: 复制路径时显示可读文字并保留保留字符的转义。发送新消息时立即移除已提交的引用，流式追问经确认后再移除。预览在资源类型确认后立即展示图标。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep Hermes custom-server setup instructions correct with the updated managed-service menu wording.
+- b2351cd: Keep Hermes custom-server setup instructions correct with the updated managed-service menu wording.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 适配更新后的托管服务菜单文案，确保 Hermes 自定义服务的配置指引正确。
+- b2351cd: 适配更新后的托管服务菜单文案，确保 Hermes 自定义服务的配置指引正确。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep draft references removable while VikingBot is replying. Console provides a ref that lets its host replace the draft references while the conversation is idle.
+- 9acd185: Keep draft references removable while VikingBot is replying. Console provides a ref that lets its host replace the draft references while the conversation is idle.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: VikingBot 回复期间仍可移除草稿引用。Console 提供一个 ref，供宿主在对话空闲时替换草稿引用。
+- 9acd185: VikingBot 回复期间仍可移除草稿引用。Console 提供一个 ref，供宿主在对话空闲时替换草稿引用。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show clipboard results in the button, its popover, or the original menu item for two seconds. Keep the preview menu open while copying content and preserve feedback if the menu is reopened during a write. Escape dismisses a visible copy popover first. Scope copy feedback to the current directory level or error, and honor host copy labels for VikingBot messages and session IDs.
+- c2cb080: Show clipboard results in the button, its popover, or the original menu item for two seconds. Keep the preview menu open while copying content and preserve feedback if the menu is reopened during a write. Escape dismisses a visible copy popover first. Scope copy feedback to the current directory level or error, and honor host copy labels for VikingBot messages and session IDs.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 复制结果在按钮、对应的 Popover 或原菜单项就地显示两秒。复制预览内容时保持菜单打开，剪贴板写入期间重新打开菜单也能看到反馈。按 Esc 优先关闭可见的复制 Popover。复制反馈对应当前目录层级或错误，VikingBot 消息和会话 ID 支持宿主覆盖复制文案。
+- c2cb080: 复制结果在按钮、对应的 Popover 或原菜单项就地显示两秒。复制预览内容时保持菜单打开，剪贴板写入期间重新打开菜单也能看到反馈。按 Esc 优先关闭可见的复制 Popover。复制反馈对应当前目录层级或错误，VikingBot 消息和会话 ID 支持宿主覆盖复制文案。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show formatted line numbers in ordinary JSON previews and keep nested fold state when a parent is collapsed and reopened.
+- 6a0fd46: Show formatted line numbers in ordinary JSON previews and keep nested fold state when a parent is collapsed and reopened.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 普通 JSON 预览按格式化后的内容显示连续行号，并在父节点折叠后重新展开时保留各子节点自身的折叠状态。
+- 6a0fd46: 普通 JSON 预览按格式化后的内容显示连续行号，并在父节点折叠后重新展开时保留各子节点自身的折叠状态。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep the file search input usable on narrow screens by placing the search mode and advanced filters on a second row.
+- c2cb080: Keep the file search input usable on narrow screens by placing the search mode and advanced filters on a second row.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 窄屏下将文件搜索的检索模式和高级筛选移到第二行，为搜索输入框留出空间。
+- c2cb080: 窄屏下将文件搜索的检索模式和高级筛选移到第二行，为搜索输入框留出空间。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Use the default text color for untyped indented blocks in Markdown source view.
+- c2cb080: Use the default text color for untyped indented blocks in Markdown source view.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: Markdown 源码视图中的无语言缩进块使用默认文字颜色。
+- c2cb080: Markdown 源码视图中的无语言缩进块使用默认文字颜色。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Pause automatic transcript scrolling while the mouse is over the transcript. Playback and transcript highlighting continue, and scrolling resumes when the mouse leaves.
+- 51fe2b7: Pause automatic transcript scrolling while the mouse is over the transcript. Playback and transcript highlighting continue, and scrolling resumes when the mouse leaves.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 鼠标悬停在视频转录文稿上时，暂停文稿自动滚动。视频继续播放，当前句继续高亮，鼠标移开后恢复自动跟随。
+- 51fe2b7: 鼠标悬停在视频转录文稿上时，暂停文稿自动滚动。视频继续播放，当前句继续高亮，鼠标移开后恢复自动跟随。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show an AI-generated label beside file preview metadata for summaries, Wiki Compile outputs with file metadata, memory documents, identity.md and soul.md.
+- cca553a: Show an AI-generated label beside file preview metadata for summaries, Wiki Compile outputs with file metadata, memory documents, identity.md and soul.md.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 在摘要、带文件元数据的 Wiki 编译产物、记忆文档及 identity.md、soul.md 的预览底部元信息旁展示 AI 生成标识。
+- cca553a: 在摘要、带文件元数据的 Wiki 编译产物、记忆文档及 identity.md、soul.md 的预览底部元信息旁展示 AI 生成标识。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Resolve Markdown links in file previews without losing resource identity. Relative links decode their escapes so a directory stored as `Finance#Q4` opens from `Finance%23Q4/guide.md`, while absolute resource URIs keep `%2F`, `%23` and `%25` escaped. A cross-document fragment now belongs to one navigation: it is located only after the target layer is visible, and leaving the file or switching summary level discards it instead of replaying the old scroll. A home-alias link resolves its alias before the root check, so the first click inside a concrete user root succeeds.
+- c2cb080: Resolve Markdown links in file previews without losing resource identity. Relative links decode their escapes so a directory stored as `Finance#Q4` opens from `Finance%23Q4/guide.md`, while absolute resource URIs keep `%2F`, `%23` and `%25` escaped. A cross-document fragment now belongs to one navigation: it is located only after the target layer is visible, and leaving the file or switching summary level discards it instead of replaying the old scroll. A home-alias link resolves its alias before the root check, so the first click inside a concrete user root succeeds.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 修复文件预览中的 Markdown 链接，避免丢失资源身份。相对链接的转义按作者原文解码，存储名为 `Finance#Q4` 的目录可以从 `Finance%23Q4/guide.md` 打开；绝对资源 URI 则保留 `%2F`、`%23`、`%25` 的转义。跨文档片段只属于一次导航：目标层可见后才定位，离开文件或切换摘要层级即丢弃，不再重放旧的滚动位置。home 别名链接先解析别名再做根目录校验，首次点击即可在具体 user 根内成功。
+- c2cb080: 修复文件预览中的 Markdown 链接，避免丢失资源身份。相对链接的转义按作者原文解码，存储名为 `Finance#Q4` 的目录可以从 `Finance%23Q4/guide.md` 打开；绝对资源 URI 则保留 `%2F`、`%23`、`%25` 的转义。跨文档片段只属于一次导航：目标层可见后才定位，离开文件或切换摘要层级即丢弃，不再重放旧的滚动位置。home 别名链接先解析别名再做根目录校验，首次点击即可在具体 user 根内成功。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Use consistent path-copy feedback in file, directory and history previews. Show a success bubble above the copy button with a green checkmark, remove inline copied text, and keep clipboard failures distinct from success.
+- ced8e8e: Use consistent path-copy feedback in file, directory and history previews. Show a success bubble above the copy button with a green checkmark, remove inline copied text, and keep clipboard failures distinct from success.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 统一文件、目录与历史预览的路径复制反馈。成功后在按钮上方显示带绿色勾号的提示气泡，移除行内已复制文案，并保留剪贴板复制失败的错误提示。
+- ced8e8e: 统一文件、目录与历史预览的路径复制反馈。成功后在按钮上方显示带绿色勾号的提示气泡，移除行内已复制文案，并保留剪贴板复制失败的错误提示。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Restore the search directory picker with an expandable selection tree, inherited and partial checks, and explicit confirm/cancel actions. Preserve supported roots and single-directory modes. Keep the active retrieval description synchronized with the mode menu.
+- ea92f95: Preserve FileBrowser home-alias lookup errors and cancellation. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 搜索目录选择器支持展开目录树、继承选中和半选状态，通过确认或取消应用选择草稿，保留支持的目录范围和单目录模式限制。当前检索方式的说明与切换菜单同步。
+- ea92f95: 保留 FileBrowser home 别名查询的错误和取消语义。Console 只在仍有宿主登记任务时保留其轮询。任务通知的键盘焦点只进入可见控件，历史蒙层跟随宿主主题。VikingBot 记忆抽取请求结果未确认时，先检查已有任务，再允许用户确认重试。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Selecting a root directory in advanced search removes its subdirectories from the selected filters and the search request.
+- 8769c9e: Restore the search directory picker with an expandable selection tree, inherited and partial checks, and explicit confirm/cancel actions. Preserve supported roots and single-directory modes. Keep the active retrieval description synchronized with the mode menu.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 在高级搜索中勾选根目录时，从筛选项和搜索请求中移除已选的下级目录。
+- 8769c9e: 搜索目录选择器支持展开目录树、继承选中和半选状态，通过确认或取消应用选择草稿，保留支持的目录范围和单目录模式限制。当前检索方式的说明与切换菜单同步。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show readable Chinese directory names in search scope tooltips without changing resource URIs. Clarify Grep regular expression syntax and show localized guidance for invalid patterns, with the original server error available under Error details.
+- 4a0e0fb: Selecting a root directory in advanced search removes its subdirectories from the selected filters and the search request.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 搜索范围的目录悬浮提示显示可读的中文名称，并保留原始资源 URI。明确 Grep 正则表达式语法，无效表达式显示本地化说明，错误详情中保留服务端原始错误。
+- 4a0e0fb: 在高级搜索中勾选根目录时，从筛选项和搜索请求中移除已选的下级目录。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep session conversation previews when messages contain native image or context references. Show their original fields as readable text, including image URLs and detail, context URIs, types and abstracts, without loading images or opening resources. Unknown or malformed parts retain the JSON fallback.
+- 909ac00: Show readable Chinese directory names in search scope tooltips without changing resource URIs. Clarify Grep regular expression syntax and show localized guidance for invalid patterns, with the original server error available under Error details.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 会话消息包含原生图片或上下文引用时继续展示对话气泡，以可读文本保留图片 URL、detail、引用 URI、类型和摘要等原始字段，不自动加载图片或打开资源。未知或畸形 part 仍回退普通 JSON 预览。
+- 909ac00: 搜索范围的目录悬浮提示显示可读的中文名称，并保留原始资源 URI。明确 Grep 正则表达式语法，无效表达式显示本地化说明，错误详情中保留服务端原始错误。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Render fully readable session `messages.jsonl` previews as role-labelled conversation bubbles with timestamps and message IDs. Preserve original JSONL source mode, file admission limits, and normal JSON previews for other or unsupported records.
+- 8769c9e: Keep session conversation previews when messages contain native image or context references. Show their original fields as readable text, including image URLs and detail, context URIs, types and abstracts, without loading images or opening resources. Unknown or malformed parts retain the JSON fallback.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将完整可读的会话 `messages.jsonl` 预览展示为带角色、时间和消息 ID 的对话气泡；保留原始 JSONL 源码模式和文件准入限制，其他文件或不支持的记录继续使用普通 JSON 预览。
+- 8769c9e: 会话消息包含原生图片或上下文引用时继续展示对话气泡，以可读文本保留图片 URL、detail、引用 URI、类型和摘要等原始字段，不自动加载图片或打开资源。未知或畸形 part 仍回退普通 JSON 预览。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Simplify the default Create Wiki shortcut prompt in the Console and its interactive example, and center shortcut icons alongside their labels.
+- 8769c9e: Render fully readable session `messages.jsonl` previews as role-labelled conversation bubbles with timestamps and message IDs. Preserve original JSONL source mode, file admission limits, and normal JSON previews for other or unsupported records.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将控制台创建 Wiki 快捷入口的默认文案简化为「将选中目录中的文件整理成 Wiki。」，并同步交互示例；统一快捷入口图标与文字的垂直对齐。
+- 8769c9e: 将完整可读的会话 `messages.jsonl` 预览展示为带角色、时间和消息 ID 的对话气泡；保留原始 JSONL 源码模式和文件准入限制，其他文件或不支持的记录继续使用普通 JSON 预览。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Shorten the Console Wiki shortcut label from "Create Wiki" to "Wiki".
+- 33eb54b: Simplify the default Create Wiki shortcut prompt in the Console and its interactive example, and center shortcut icons alongside their labels.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将 Console 的「创建 Wiki」快捷入口文案简化为「Wiki」。
+- 33eb54b: 将控制台创建 Wiki 快捷入口的默认文案简化为「将选中目录中的文件整理成 Wiki。」，并同步交互示例；统一快捷入口图标与文字的垂直对齐。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Expand a FileBrowser directory's single-child directory chain after a user opens it. Stop at branching, files, incomplete pages, errors, or denied access; ignore stale expansion after a fold or scope change.
+- caf0f21: Shorten the Console Wiki shortcut label from "Create Wiki" to "Wiki".
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 用户展开 FileBrowser 目录后，自动逐层展开唯一子目录；遇到分支、文件、未完成分页、错误或无权限时停止，折叠及切换作用域后不再继续旧展开。
+- caf0f21: 将 Console 的「创建 Wiki」快捷入口文案简化为「Wiki」。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Fit the copy popover to its current text and resize smoothly when it changes.
+- aa885b9: Expand a FileBrowser directory's single-child directory chain after a user opens it. Stop at branching, files, incomplete pages, errors, or denied access; ignore stale expansion after a fold or scope change.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - 复制提示的 Popover 贴合当前文案宽度，文案切换时平滑调整。
+- aa885b9: 用户展开 FileBrowser 目录后，自动逐层展开唯一子目录；遇到分支、文件、未完成分页、错误或无权限时停止，折叠及切换作用域后不再继续旧展开。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep file previews visible when a restored directory tree confirms the resource type already returned by the server.
+- c2cb080: - Fit the copy popover to its current text and resize smoothly when it changes.
+
+<!-- /release-note:en-US -->
+
+<!-- release-note:zh-CN -->
+
+- c2cb080: - 复制提示的 Popover 贴合当前文案宽度，文案切换时平滑调整。
+
+<!-- /release-note:zh-CN -->
+<!-- release-note:en-US -->
+
+- e1233b3: Keep file previews visible when a restored directory tree confirms the resource type already returned by the server.
 
   Read Markdown before optional Wiki attributes resolve. Reuse directory timestamps and briefly cache ordinary memory previews within the current request scope.
 
@@ -950,220 +961,220 @@
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 恢复目录树时，如果目录列表确认了服务端已返回的资源类型，保留已显示的文件预览，避免重复读取。
+- e1233b3: 恢复目录树时，如果目录列表确认了服务端已返回的资源类型，保留已显示的文件预览，避免重复读取。
 
   Markdown 正文优先读取，Wiki 属性在后台加载。复用目录列表的更新时间，并在当前请求作用域内短时缓存普通记忆正文。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show a Shared badge on the agent root and a System badge on the system root in the file tree.
+- c2cb080: Show a Shared badge on the agent root and a System badge on the system root in the file tree.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 文件树的 agent 根目录显示「共享」标签，system 根目录显示「系统」标签。
+- c2cb080: 文件树的 agent 根目录显示「共享」标签，system 根目录显示「系统」标签。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Explain the configured attachment limit when hovering the disabled VikingBot add-file button. Removing an attachment restores the normal hint and file picker, keeping an open tooltip anchored to the button.
+- 5cf9388: Explain the configured attachment limit when hovering the disabled VikingBot add-file button. Removing an attachment restores the normal hint and file picker, keeping an open tooltip anchored to the button.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: VikingBot 的添加文件按钮达到附件上限后，悬停显示配置的数量限制；移除附件后恢复普通提示和文件选择，已打开的提示始终贴近按钮。
+- 5cf9388: VikingBot 的添加文件按钮达到附件上限后，悬停显示配置的数量限制；移除附件后恢复普通提示和文件选择，已打开的提示始终贴近按钮。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Console presents complete Wiki configurations for review before submission, shows progress through individual compile questions, and keeps output type selection explicit. Recommended directory paths and compile shortcuts expose keyboard-accessible hints. FileBrowser can edit supplementary instructions on a saved compile configuration.
+- c2cb080: Console presents complete Wiki configurations for review before submission, shows progress through individual compile questions, and keeps output type selection explicit. Recommended directory paths and compile shortcuts expose keyboard-accessible hints. FileBrowser can edit supplementary instructions on a saved compile configuration.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: Console 在提交前展示完整 Wiki 配置供确认，逐项提问时显示步骤进度，并让用户确认产物类型。推荐目录路径和编译快捷入口支持键盘查看提示。FileBrowser 支持编辑已保存编译配置的补充指令。
+- c2cb080: Console 在提交前展示完整 Wiki 配置供确认，逐项提问时显示步骤进度，并让用户确认产物类型。推荐目录路径和编译快捷入口支持键盘查看提示。FileBrowser 支持编辑已保存编译配置的补充指令。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Keep VikingBot's add-file and reference icons neutral when hovered or pressed, including after sending finishes and the controls become available again.
+- 217b663: Keep VikingBot's add-file and reference icons neutral when hovered or pressed, including after sending finishes and the controls become available again.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: VikingBot 的添加文件和引用图标在悬停、按下时保持中性色，包括发送结束后按钮恢复可用的状态。
+- 217b663: VikingBot 的添加文件和引用图标在悬停、按下时保持中性色，包括发送结束后按钮恢复可用的状态。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Use the disabled text color for the VikingBot attachment and reference buttons while they are disabled.
+- 4a0e0fb: Use the disabled text color for the VikingBot attachment and reference buttons while they are disabled.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: VikingBot 的添加资源和引用按钮在禁用时使用禁用文字色。
+- 4a0e0fb: VikingBot 的添加资源和引用按钮在禁用时使用禁用文字色。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Use links for VikingBot resource references and keep navigation in the host app. Long reference paths in sent messages wrap at path separators where possible, align to the start, and have no border.
+- c2cb080: - Use links for VikingBot resource references and keep navigation in the host app. Long reference paths in sent messages wrap at path separators where possible, align to the start, and have no border.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - VikingBot 的资源引用统一使用链接，点击后仍在宿主应用内打开。已发送消息里的长路径去掉边框，优先在路径分隔符处换行，并保持起始侧对齐。
+- c2cb080: - VikingBot 的资源引用统一使用链接，点击后仍在宿主应用内打开。已发送消息里的长路径去掉边框，优先在路径分隔符处换行，并保持起始侧对齐。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Copy diagnostic metadata from the original assistant message that supplies a merged reply's displayed timestamp. Keep message IDs paired with their own timestamps while preserving stable display rows, message actions and streaming boundaries.
+- 8769c9e: Copy diagnostic metadata from the original assistant message that supplies a merged reply's displayed timestamp. Keep message IDs paired with their own timestamps while preserving stable display rows, message actions and streaming boundaries.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 合并助手回复的日期排查信息改为使用提供展示时间的原始消息，确保消息 ID 与其时间成对，同时保留稳定展示行、消息动作和流式分组边界。
+- 8769c9e: 合并助手回复的日期排查信息改为使用提供展示时间的原始消息，确保消息 ID 与其时间成对，同时保留稳定展示行、消息动作和流式分组边界。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Let Console hosts enable automatic VikingBot memory commits when leaving a conversation or after one hour of inactivity. Resume unacknowledged page-exit submissions on the next visit with the same recovery scope, and show the extracted state for confirmed memory-writing tool results.
+- c2cb080: Let Console hosts enable automatic VikingBot memory commits when leaving a conversation or after one hour of inactivity. Resume unacknowledged page-exit submissions on the next visit with the same recovery scope, and show the extracted state for confirmed memory-writing tool results.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: Console 宿主可启用 VikingBot 自动记忆提交，在离开会话或空闲一小时后提交。下次进入同一恢复范围时补发离开页面前未确认的提交，工具结果确认写入记忆时显示已抽取状态。
+- c2cb080: Console 宿主可启用 VikingBot 自动记忆提交，在离开会话或空闲一小时后提交。下次进入同一恢复范围时补发离开页面前未确认的提交，工具结果确认写入记忆时显示已抽取状态。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show readable directory names in VikingBot output directory suggestions and confirmations, and improve the text contrast of shortcut buttons.
+- 593ce7f: Show readable directory names in VikingBot output directory suggestions and confirmations, and improve the text contrast of shortcut buttons.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 在 VikingBot 输出目录建议和确认回执中显示可读的目录名，并提高快捷按钮的文字对比度。
+- 593ce7f: 在 VikingBot 输出目录建议和确认回执中显示可读的目录名，并提高快捷按钮的文字对比度。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Restore the VikingBot session submission status when reopening conversation history and show a green check when submission completes.
+- 6f0db1f: Restore the VikingBot session submission status when reopening conversation history and show a green check when submission completes.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 重新打开 VikingBot 会话历史时恢复提交状态，并在提交完成后显示绿色勾选图标。
+- 6f0db1f: 重新打开 VikingBot 会话历史时恢复提交状态，并在提交完成后显示绿色勾选图标。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Describe the VikingBot session action as extracting long-term memory in every state.
+- 6a0fd46: Describe the VikingBot session action as extracting long-term memory in every state.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将 VikingBot 会话动作统一表述为抽取长期记忆，并明确完成状态。
+- 6a0fd46: 将 VikingBot 会话动作统一表述为抽取长期记忆，并明确完成状态。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Share the VikingBot memory action's copy across hosts and show the extracted state after a confirmed memory write.
+- c2cb080: Share the VikingBot memory action's copy across hosts and show the extracted state after a confirmed memory write.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 不同宿主共用 VikingBot 的记忆抽取按钮文案，确认记忆写入后显示已抽取状态。
+- c2cb080: 不同宿主共用 VikingBot 的记忆抽取按钮文案，确认记忆写入后显示已抽取状态。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Clarify weekly compilation schedules as recurring updates, such as “Every Thursday 02:33”.
+- 6454707: Clarify weekly compilation schedules as recurring updates, such as “Every Thursday 02:33”.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 编译配置中的每周更新时间显示为“每周四 02:33”等周期文案。
+- 6454707: 编译配置中的每周更新时间显示为“每周四 02:33”等周期文案。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Align the built-in Create Wiki prompt with the simplified example copy.
+- 7086caa: Align the built-in Create Wiki prompt with the simplified example copy.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将组件内置 Wiki 默认提示补齐为「将选中目录中的文件整理成 Wiki。」，与示例保持一致。
+- 7086caa: 将组件内置 Wiki 默认提示补齐为「将选中目录中的文件整理成 Wiki。」，与示例保持一致。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Highlight Wiki conflicts across Markdown soft line breaks and keep native conflict metadata out of the editor. Code and escaped comment examples remain editable.
+- c2cb080: Highlight Wiki conflicts across Markdown soft line breaks and keep native conflict metadata out of the editor. Code and escaped comment examples remain editable.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: Wiki 编辑器支持高亮跨 Markdown 软换行的冲突，并隐藏原生冲突元数据。代码和转义注释示例仍可编辑。
+- c2cb080: Wiki 编辑器支持高亮跨 Markdown 软换行的冲突，并隐藏原生冲突元数据。代码和转义注释示例仍可编辑。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Use the supplied transparent document illustration for empty Wiki conflict lists.
+- d0eaa5d: Use the supplied transparent document illustration for empty Wiki conflict lists.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 将 Wiki 冲突列表空态替换为提供的透明底文档插画。
+- d0eaa5d: 将 Wiki 冲突列表空态替换为提供的透明底文档插画。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Show a conflict count badge on Wiki dashboard tabs while viewing content or the dashboard. File badges count unresolved conflict records; directory badges count conflicting files. Hide unavailable and zero counts, cap the display at 99+, and refresh badges with the existing dashboard data.
+- 6e6a2af: Show a conflict count badge on Wiki dashboard tabs while viewing content or the dashboard. File badges count unresolved conflict records; directory badges count conflicting files. Hide unavailable and zero counts, cap the display at 99+, and refresh badges with the existing dashboard data.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: Wiki 看板页签在内容和看板视图中均展示冲突数量角标。文件按待解决冲突条数计数，目录按冲突文件数计数；未知及零值不显示，超过 99 显示 99+，并随已有看板数据刷新。
+- 6e6a2af: Wiki 看板页签在内容和看板视图中均展示冲突数量角标。文件按待解决冲突条数计数，目录按冲突文件数计数；未知及零值不显示，超过 99 显示 99+，并随已有看板数据刷新。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Remove the Wiki dashboard's inner header so the conflict summary appears first.
+- c2cb080: Remove the Wiki dashboard's inner header so the conflict summary appears first.
   `labels.title` now names the dashboard region for assistive technology, with a localized fallback for blank values. Hosts that need a visible title should render it outside the dashboard.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 移除 Wiki 看板内部的「生成效果」标题，直接展示冲突概览。
+- c2cb080: 移除 Wiki 看板内部的「生成效果」标题，直接展示冲突概览。
   `labels.title` 现在用作看板区域的无障碍名称，留空时使用当前语言的默认名称。仍需可见标题的宿主可在看板组件外渲染标题。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: - Keep version and experience copy buttons stable and show specific clipboard confirmations for VikingBot messages and session IDs.
+- c2cb080: - Keep version and experience copy buttons stable and show specific clipboard confirmations for VikingBot messages and session IDs.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: - 保持版本和经验复制按钮稳定，并在 VikingBot 消息与会话 ID 的复制浮层中显示对应的确认文案。
+- c2cb080: - 保持版本和经验复制按钮稳定，并在 VikingBot 消息与会话 ID 的复制浮层中显示对应的确认文案。
 
 <!-- /release-note:zh-CN -->
 

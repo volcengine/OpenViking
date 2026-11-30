@@ -11,78 +11,78 @@ Changes in stable releases of `@openviking/react`.
 
 **Minor Changes**
 
-- 69254be: Add `slots.activationIntro` to replace or hide the activation introduction while preserving Console's Enable, Retry and status controls. Add `labels.activationTitle` and `labels.activationDescription` for custom text, with empty strings hiding the respective text. Existing media and default presentation remain compatible, and presentation changes do not restart activation checks or reset the draft.
+- 8769c9e: Add `slots.activationIntro` to replace or hide the activation introduction while preserving Console's Enable, Retry and status controls. Add `labels.activationTitle` and `labels.activationDescription` for custom text, with empty strings hiding the respective text. Existing media and default presentation remain compatible, and presentation changes do not restart activation checks or reset the draft.
 
-- 69254be: Add a responsive Console skeleton for hosts that need to resolve available modes before rendering the Console.
+- a5b2007: Add a responsive Console skeleton for hosts that need to resolve available modes before rendering the Console.
 
-- 69254be: Add `getOpenVikingDirectoryTourSteps(locale)` with complete English and Chinese directory explanations, and align the built-in memories, sessions and experiences illustrations. Remove copied step text from the demo. The default card no longer shows a close button; set `showCloseButton` and provide `onClose` to restore it. Escape and custom-content close actions still use `onClose`. Consumers should remove old text and illustration overrides to use the updated preset.
+- fc16795: Add `getOpenVikingDirectoryTourSteps(locale)` with complete English and Chinese directory explanations, and align the built-in memories, sessions and experiences illustrations. Remove copied step text from the demo. The default card no longer shows a close button; set `showCloseButton` and provide `onClose` to restore it. Escape and custom-content close actions still use `onClose`. Consumers should remove old text and illustration overrides to use the updated preset.
 
-- 69254be: Expose `FilePreviewLoading` so host content areas can reuse the file preview loading style with their own label.
+- c2cb080: Expose `FilePreviewLoading` so host content areas can reuse the file preview loading style with their own label.
 
-- 69254be: Make VikingBot message dates keyboard-accessible copy actions for diagnostic JSON. Assistant dates copy message metadata; user dates copy metadata for the currently loaded messages. Add optional typed diagnostic identifiers to VikingBot and VikingBotMessageList, automatically include the current Console session ID, and report clipboard success or failure without fetching or exporting additional data.
+- 8769c9e: Make VikingBot message dates keyboard-accessible copy actions for diagnostic JSON. Assistant dates copy message metadata; user dates copy metadata for the currently loaded messages. Add optional typed diagnostic identifiers to VikingBot and VikingBotMessageList, automatically include the current Console session ID, and report clipboard success or failure without fetching or exporting additional data.
 
 **Patch Changes**
 
-- 69254be: Recheck node permissions before opening ACL management and close the panel when access is revoked. Temporary load failures remain retryable.
+- 7115f1f: Recheck node permissions before opening ACL management and close the panel when access is revoked. Temporary load failures remain retryable.
 
-- 69254be: Keep the ACL principal search placeholder consistent when opening and closing the picker.
+- 3e3fd93: Keep the ACL principal search placeholder consistent when opening and closing the picker.
 
-- 69254be: Show the Agent connection copy action as a primary button and correct the MCP and SDK icons.
+- 15845c2: Show the Agent connection copy action as a primary button and correct the MCP and SDK icons.
 
-- 69254be: Resize the Agent Connect primary copy button to fit its current label and show the type being copied and its result in the button's popover above the drawer. Keep code block actions visible and use the AML Fill-3 icon color.
+- c2cb080: Resize the Agent Connect primary copy button to fit its current label and show the type being copied and its result in the button's popover above the drawer. Keep code block actions visible and use the AML Fill-3 icon color.
 
   Align instruction content and tables to the same horizontal inset, and space steps, tables, and the footer consistently.
 
-- 69254be: Reduce developer integration icons to 16px in the list and 24px in the detail header. Extend the AgentConnect background to fill taller containers and keep its lower glow at the bottom.
+- 8769c9e: Reduce developer integration icons to 16px in the list and 24px in the detail header. Extend the AgentConnect background to fill taller containers and keep its lower glow at the bottom.
 
-- 69254be: Keep the AgentConnect navigation visible while scrolling long desktop setup guides, with an independently scrollable agent list in short viewports. Preserve the horizontal navigation on narrow screens.
+- ced8e8e: Keep the AgentConnect navigation visible while scrolling long desktop setup guides, with an independently scrollable agent list in short viewports. Preserve the horizontal navigation on narrow screens.
 
-- 69254be: Use the host-provided `AgentConnect.baseUrl` across displayed and copied integration instructions.
+- b8512a7: Use the host-provided `AgentConnect.baseUrl` across displayed and copied integration instructions.
 
-- 69254be: Show selected compile Skills in the picker field and remove the repeated single candidate after selection. Align candidate spacing and checked indicators with the console. Preserve candidate descriptions, using the URI only when no valid description is supplied.
+- 3749138: Show selected compile Skills in the picker field and remove the repeated single candidate after selection. Align candidate spacing and checked indicators with the console. Preserve candidate descriptions, using the URI only when no valid description is supplied.
 
-- 69254be: - Show Version history only for experience files and Wiki nodes; ordinary text files, server-managed settings such as `settings/user_config.json` and other resources no longer offer it.
+- ad0f420: - Show Version history only for experience files and Wiki nodes; ordinary text files, server-managed settings such as `settings/user_config.json` and other resources no longer offer it.
   - Remove the post-save manual snapshot flow, its labels and the `POST /api/v1/snapshot/commit` call. Wiki versions keep coming from compilation and edit saves.
   - Show `viking://` on a first-level directory's breadcrumb instead of only its name.
 
-- 69254be: Align the terminal quick-action labels and chip styling with the Volcano Engine console.
+- 22f4ff6: Align the terminal quick-action labels and chip styling with the Volcano Engine console.
 
-- 69254be: Shorten the Console Wiki shortcut prompt to "Organize the files in the selected directory into a Wiki."
+- 3749138: Shorten the Console Wiki shortcut prompt to "Organize the files in the selected directory into a Wiki."
 
-- 69254be: A failed attachment now turns its whole tag into a warning — the file name and a short status word go red, the border and background stay light so a long list does not read as a wall of red — and the full server reason moves into a tooltip on hover. The request identifier the server appends to its message is dropped before display: it is a support handle the uploader cannot act on, and the error object still carries it for logging.
+- c2cb080: A failed attachment now turns its whole tag into a warning — the file name and a short status word go red, the border and background stay light so a long list does not read as a wall of red — and the full server reason moves into a tooltip on hover. The request identifier the server appends to its message is dropped before display: it is a support handle the uploader cannot act on, and the error object still carries it for logging.
 
-- 69254be: - Show legacy percent-encoded directory scopes as readable text while preserving their original resource identity.
+- bb770d1: - Show legacy percent-encoded directory scopes as readable text while preserving their original resource identity.
   - Keep generated resource-name segments literal instead of pre-encoding ordinary Chinese names.
 
-- 69254be: Close command suggestions and help when the user presses outside the console, even when a host stops pointer-event propagation. Escape now closes them after focus leaves the input while preserving the draft.
+- 300ab8e: Close command suggestions and help when the user presses outside the console, even when a host stops pointer-event propagation. Escape now closes them after focus leaves the input while preserving the draft.
 
-- 69254be: Render Viking resource URIs as plain text while editing commands, while keeping links in command results interactive.
+- 474b402: Render Viking resource URIs as plain text while editing commands, while keeping links in command results interactive.
 
-- 69254be: Keep terminal JSON and code output on its original lines, using keyboard-accessible horizontal scrolling in narrow containers instead of wrapping values onto separate lines.
+- 2b1018a: Keep terminal JSON and code output on its original lines, using keyboard-accessible horizontal scrolling in narrow containers instead of wrapping values onto separate lines.
 
-- 69254be: Tighten command-help spacing and align command names with descriptions in a compact two-column layout for faster scanning.
+- 826d51c: Tighten command-help spacing and align command names with descriptions in a compact two-column layout for faster scanning.
 
-- 69254be: Show short command names and summaries in `ov help`, without changing the full syntax shown in parameter help. Pressing Tab now completes an exact slash command before falling back to the first fuzzy match.
+- 8a19e6b: Show short command names and summaries in `ov help`, without changing the full syntax shown in parameter help. Pressing Tab now completes an exact slash command before falling back to the first fuzzy match.
 
-- 69254be: Prioritize exact and prefix matches in the command palette, and show commands that belong to multiple groups only once.
+- c2cb080: Prioritize exact and prefix matches in the command palette, and show commands that belong to multiple groups only once.
 
-- 69254be: Use 14px icons for the Wiki and daily report shortcuts, with centered Wiki artwork.
+- 3749138: Use 14px icons for the Wiki and daily report shortcuts, with centered Wiki artwork.
 
-- 69254be: Keep terminal task results readable in narrow panels with compact rows separated by dividers, full task IDs on hover, and timestamps formatted in local time.
+- c2cb080: Keep terminal task results readable in narrow panels with compact rows separated by dividers, full task IDs on hover, and timestamps formatted in local time.
 
-- 69254be: Add VikingBotConfirmation to display explicit summary rows with Edit and Confirm actions, including asynchronous submission feedback. The caller owns backend mapping, validation and entry into its editing flow. Align clarification cards with the theme's accent border, hover shadow and equal-width actions.
+- 6e6a2af: Add VikingBotConfirmation to display explicit summary rows with Edit and Confirm actions, including asynchronous submission feedback. The caller owns backend mapping, validation and entry into its editing flow. Align clarification cards with the theme's accent border, hover shadow and equal-width actions.
 
-- 69254be: Replace the terminal empty state's `compile` shortcut with `compile create`, so the quick-start action opens the compile configuration flow directly.
+- 8d68b16: Replace the terminal empty state's `compile` shortcut with `compile create`, so the quick-start action opens the compile configuration flow directly.
 
-- 69254be: - Show compile skills and output directories as full-width choices, with the custom option after the suggested choices. The custom skill picker supports browsing and upload.
+- c2cb080: - Show compile skills and output directories as full-width choices, with the custom option after the suggested choices. The custom skill picker supports browsing and upload.
 
-- 69254be: Preserve user IDs containing `@` in suggested personal destinations for compilation.
+- 77278d7: Preserve user IDs containing `@` in suggested personal destinations for compilation.
 
-- 69254be: Include built-in system Skills in the VikingBot compile Skill picker search.
+- ce0a168: Include built-in system Skills in the VikingBot compile Skill picker search.
 
-- 69254be: Console accepts a host-resolved VikingBot startup state, so hosts can finish their checks before showing the final tabs and panels.
+- ee71998: Console accepts a host-resolved VikingBot startup state, so hosts can finish their checks before showing the final tabs and panels.
 
-- 69254be: Keep the VikingBot tab visible with compact loading while activation eligibility or runtime status is checked. Hide the tab only when eligibility is explicitly false, keep failed checks retryable in the Bot panel, and preserve the user's command-mode selection when activation becomes ready.
+- 478fefc: Keep the VikingBot tab visible with compact loading while activation eligibility or runtime status is checked. Hide the tab only when eligibility is explicitly false, keep failed checks retryable in the Bot panel, and preserve the user's command-mode selection when activation becomes ready.
 
   Use compact loading for every eligibility/status read and the enabling indicator only while `start` is pending. Show error text once in a notification, keep Retry on the card, and announce lifecycle changes through a persistent live status without repeating errors.
 
@@ -92,41 +92,41 @@ Changes in stable releases of `@openviking/react`.
 
   When the scope's request signal is cancelled, keep the Bot tab with a static cancellation message instead of loading or an ineffective retry button. Check again after the host replaces the aborted signal with a fresh, non-aborted signal or removes it; changing only `scopeKey` does not restore a cancelled signal.
 
-- 69254be: Show tracked Terminal tasks from `add-resource`, `add-skill`, `add-memory`, `session commit` and `compile` in their command records without separate task notifications, preserving original output and deduplicated links to final results. Tasks also referenced by VikingBot retain their notifications.
+- a5dd663: Show tracked Terminal tasks from `add-resource`, `add-skill`, `add-memory`, `session commit` and `compile` in their command records without separate task notifications, preserving original output and deduplicated links to final results. Tasks also referenced by VikingBot retain their notifications.
 
-- 69254be: Allow Console hosts to open their local upload page from `ov add-resource` so users can choose files or folders and configure the import.
+- 7f3a141: Allow Console hosts to open their local upload page from `ov add-resource` so users can choose files or folders and configure the import.
 
-- 69254be: Allow empty additional instructions in the built-in VikingBot clarification flow, including when a prefilled instruction is cleared. Keep names and source, target and skill selections required, and submit the optional instruction as an empty string.
+- 8769c9e: Allow empty additional instructions in the built-in VikingBot clarification flow, including when a prefilled instruction is cleared. Keep names and source, target and skill selections required, and submit the optional instruction as an empty string.
 
-- 69254be: Keep shortcuts above the terminal input after commands have been run. Selecting a shortcut fills and focuses the input without executing the command.
+- af1c240: Keep shortcuts above the terminal input after commands have been run. Selecting a shortcut fills and focuses the input without executing the command.
 
-- 69254be: Preserve regex escapes such as `\d` in double-quoted Console `grep` patterns so digit searches match the intended text.
+- effca0d: Preserve regex escapes such as `\d` in double-quoted Console `grep` patterns so digit searches match the intended text.
 
-- 69254be: Show background tasks and grep matches as lists in the Web Console. Grep results link to their files and display line numbers and any requested context.
+- 4e0d95c: Show background tasks and grep matches as lists in the Web Console. Grep results link to their files and display line numbers and any requested context.
 
-- 69254be: - Show copy confirmation as text in the popover, with the check icon on the copy button.
+- c2cb080: - Show copy confirmation as text in the popover, with the check icon on the copy button.
 
-- 69254be: Add `OpenVikingProvider.userRootMode="current"` so directory trees display the resolved current user without listing every user. Load the user's contents when expanded, inherit the mode through nested Providers, and keep native listings when no user identity is available. Changing the mode cancels navigation started in the previous mode.
+- a52b5d4: Add `OpenVikingProvider.userRootMode="current"` so directory trees display the resolved current user without listing every user. Load the user's contents when expanded, inherit the mode through nested Providers, and keep native listings when no user identity is available. Changing the mode cancels navigation started in the previous mode.
 
-- 69254be: Hide the ovpack export action for individual files, which the server does not support. Directory ovpack exports and regular file downloads remain available.
+- cfc32d6: Hide the ovpack export action for individual files, which the server does not support. Directory ovpack exports and regular file downloads remain available.
 
-- 69254be: Open resource links from directory summaries and overviews in the file browser, including literal directory names containing `#` or `%` and targets with queries or fragments. Keep directory external links native, preserve explicit HTML heading IDs for local anchors without a host callback, and preserve file-tab `openUri` navigation.
+- 15845c2: Open resource links from directory summaries and overviews in the file browser, including literal directory names containing `#` or `%` and targets with queries or fragments. Keep directory external links native, preserve explicit HTML heading IDs for local anchors without a host callback, and preserve file-tab `openUri` navigation.
 
-- 69254be: Add matching dark illustrations for all six built-in DirectoryTour steps and switch them with the host's dark theme.
+- 15845c2: Add matching dark illustrations for all six built-in DirectoryTour steps and switch them with the host's dark theme.
 
-- 69254be: Distinguish compile dashboard actions in blue from experience dashboard actions in green, retaining conflict and unknown-status colors.
+- 5949a04: Distinguish compile dashboard actions in blue from experience dashboard actions in green, retaining conflict and unknown-status colors.
 
-- 69254be: Start a controlled file or directory preview while the root tree is still loading, so direct links no longer serialize independent tree and preview requests.
+- e6dc971: Start a controlled file or directory preview while the root tree is still loading, so direct links no longer serialize independent tree and preview requests.
 
-- 69254be: Show a success toast after saving node permissions instead of leaving the success message inside the permissions dialog.
+- db91788: Show a success toast after saving node permissions instead of leaving the success message inside the permissions dialog.
 
-- 69254be: Show stopping inherited node permissions in a separate confirmation dialog while keeping the permission list open. Cancelling leaves permissions unchanged.
+- 2cae68e: Show stopping inherited node permissions in a separate confirmation dialog while keeping the permission list open. Cancelling leaves permissions unchanged.
 
-- 69254be: Add the optional `FileBrowser.hideDeniedEntries` setting to hide inaccessible tree entries while keeping traversal-only directories, pagination and permission checks. The default continues to show denied entries as disabled.
+- f5066cf: Add the optional `FileBrowser.hideDeniedEntries` setting to hide inaccessible tree entries while keeping traversal-only directories, pagination and permission checks. The default continues to show denied entries as disabled.
 
-- 69254be: Set the default FileBrowser tree width to 500px in English and 352px in Chinese. The tree still adapts to the available container width.
+- ae3952e: Set the default FileBrowser tree width to 500px in English and 352px in Chinese. The tree still adapts to the available container width.
 
-- 69254be: Restore folders using the latest saved open or close operation after alias identity recovery, preserve ordered pending edits across mounts, and retire obsolete directory subscriptions after a spelling change.
+- 50c83b5: Restore folders using the latest saved open or close operation after alias identity recovery, preserve ordered pending edits across mounts, and retire obsolete directory subscriptions after a spelling change.
 
   Preserve a pending reopen when a refreshed listing changes only the trailing slash of a directory URI.
 
@@ -136,108 +136,110 @@ Changes in stable releases of `@openviking/react`.
 
   Keep an earlier pending resource reveal from reopening a folder after a later manual tree toggle.
 
-- 69254be: Show raw resource names in the FileBrowser sidebar tree, including percent escapes already present in stored paths.
+- 72d8e48: Show raw resource names in the FileBrowser sidebar tree, including percent escapes already present in stored paths.
 
-- 69254be: Refresh the active resource's permission label and edit action when the file tree is refreshed, including grants changed elsewhere. Outdated permission responses from earlier refreshes cannot overwrite the latest result.
+- 000f076: Refresh the active resource's permission label and edit action when the file tree is refreshed, including grants changed elsewhere. Outdated permission responses from earlier refreshes cannot overwrite the latest result.
 
-- 69254be: Resize the stacked FileBrowser tree by dragging the divider or pressing the up and down arrow keys when it has focus. The divider keeps at least 160px for the tree and 240px for the preview.
+- ae3952e: Resize the stacked FileBrowser tree by dragging the divider or pressing the up and down arrow keys when it has focus. The divider keeps at least 160px for the tree and 240px for the preview.
 
-- 69254be: Decode URI-derived names once for FileBrowser rows, preview tabs, search labels and FilePreview breadcrumbs. Keep original URIs for requests, selection and navigation; preserve explicit host labels and literal filesystem paths. Malformed escapes remain readable without throwing.
+- 50c83b5: Decode URI-derived names once for FileBrowser rows, preview tabs, search labels and FilePreview breadcrumbs. Keep original URIs for requests, selection and navigation; preserve explicit host labels and literal filesystem paths. Malformed escapes remain readable without throwing.
 
-- 69254be: Ask before discarding a modified file when cancelling an edit or navigating in FilePreview and FileBrowser. Hosts can use `confirmLeave()` before changing a controlled selection or leaving the page.
+- c2cb080: Ask before discarding a modified file when cancelling an edit or navigating in FilePreview and FileBrowser. Hosts can use `confirmLeave()` before changing a controlled selection or leaving the page.
 
-- 69254be: - Show only Cancel and Save in the file preview toolbar while editing.
+- c2cb080: - Show only Cancel and Save in the file preview toolbar while editing.
 
-- 69254be: Open relative Markdown links and `viking://` URIs from file previews in the file browser, while keeping external links native, preserving explicit HTML heading anchors, and allowing `viking://` links in standalone file-tab `openUri` callbacks.
+- c2cb080: Open relative Markdown links and `viking://` URIs from file previews in the file browser, while keeping external links native, preserving explicit HTML heading anchors, and allowing `viking://` links in standalone file-tab `openUri` callbacks.
 
-- 69254be: Align search result spacing and selection colors, show localized active filter counts, and keep date calendars visible above dialogs with month and year navigation.
+- 15845c2: Align search result spacing and selection colors, show localized active filter counts, and keep date calendars visible above dialogs with month and year navigation.
 
-- 69254be: Refine file tree node popovers with clearer title and description spacing, icons beside field labels, and content-based width up to 480px. Long values wrap within the popover. A custom description label appears before the description when configured.
+- c2cb080: Refine file tree node popovers with clearer title and description spacing, icons beside field labels, and content-based width up to 480px. Long values wrap within the popover. A custom description label appears before the description when configured.
 
-- 69254be: Show the file Wiki dashboard's current version, conflict types and resolvers when provided by OpenViking. Add a pending-status filter and refresh directory markers after saving.
+- c2cb080: Show the file Wiki dashboard's current version, conflict types and resolvers when provided by OpenViking. Add a pending-status filter and refresh directory markers after saving.
 
-- 69254be: Copy readable Unicode Viking paths while preserving reserved escapes, clear submitted references immediately for new messages and after acceptance for in-flight follow-ups, and show preview icons as soon as the resource type is known.
+- b8ec376: Copy readable Unicode Viking paths while preserving reserved escapes, clear submitted references immediately for new messages and after acceptance for in-flight follow-ups, and show preview icons as soon as the resource type is known.
 
-- 69254be: Keep Hermes custom-server setup instructions correct with the updated managed-service menu wording.
+- b2351cd: Keep Hermes custom-server setup instructions correct with the updated managed-service menu wording.
 
-- 69254be: Keep draft references removable while VikingBot is replying. Console provides a ref that lets its host replace the draft references while the conversation is idle.
+- 9acd185: Keep draft references removable while VikingBot is replying. Console provides a ref that lets its host replace the draft references while the conversation is idle.
 
-- 69254be: Show clipboard results in the button, its popover, or the original menu item for two seconds. Keep the preview menu open while copying content and preserve feedback if the menu is reopened during a write. Escape dismisses a visible copy popover first. Scope copy feedback to the current directory level or error, and honor host copy labels for VikingBot messages and session IDs.
+- c2cb080: Show clipboard results in the button, its popover, or the original menu item for two seconds. Keep the preview menu open while copying content and preserve feedback if the menu is reopened during a write. Escape dismisses a visible copy popover first. Scope copy feedback to the current directory level or error, and honor host copy labels for VikingBot messages and session IDs.
 
-- 69254be: Show formatted line numbers in ordinary JSON previews and keep nested fold state when a parent is collapsed and reopened.
+- 6a0fd46: Show formatted line numbers in ordinary JSON previews and keep nested fold state when a parent is collapsed and reopened.
 
-- 69254be: Keep the file search input usable on narrow screens by placing the search mode and advanced filters on a second row.
+- c2cb080: Keep the file search input usable on narrow screens by placing the search mode and advanced filters on a second row.
 
-- 69254be: Use the default text color for untyped indented blocks in Markdown source view.
+- c2cb080: Use the default text color for untyped indented blocks in Markdown source view.
 
-- 69254be: Pause automatic transcript scrolling while the mouse is over the transcript. Playback and transcript highlighting continue, and scrolling resumes when the mouse leaves.
+- 51fe2b7: Pause automatic transcript scrolling while the mouse is over the transcript. Playback and transcript highlighting continue, and scrolling resumes when the mouse leaves.
 
-- 69254be: Show an AI-generated label beside file preview metadata for summaries, Wiki Compile outputs with file metadata, memory documents, identity.md and soul.md.
+- cca553a: Show an AI-generated label beside file preview metadata for summaries, Wiki Compile outputs with file metadata, memory documents, identity.md and soul.md.
 
-- 69254be: Resolve Markdown links in file previews without losing resource identity. Relative links decode their escapes so a directory stored as `Finance#Q4` opens from `Finance%23Q4/guide.md`, while absolute resource URIs keep `%2F`, `%23` and `%25` escaped. A cross-document fragment now belongs to one navigation: it is located only after the target layer is visible, and leaving the file or switching summary level discards it instead of replaying the old scroll. A home-alias link resolves its alias before the root check, so the first click inside a concrete user root succeeds.
+- c2cb080: Resolve Markdown links in file previews without losing resource identity. Relative links decode their escapes so a directory stored as `Finance#Q4` opens from `Finance%23Q4/guide.md`, while absolute resource URIs keep `%2F`, `%23` and `%25` escaped. A cross-document fragment now belongs to one navigation: it is located only after the target layer is visible, and leaving the file or switching summary level discards it instead of replaying the old scroll. A home-alias link resolves its alias before the root check, so the first click inside a concrete user root succeeds.
 
-- 69254be: Use consistent path-copy feedback in file, directory and history previews. Show a success bubble above the copy button with a green checkmark, remove inline copied text, and keep clipboard failures distinct from success.
+- ced8e8e: Use consistent path-copy feedback in file, directory and history previews. Show a success bubble above the copy button with a green checkmark, remove inline copied text, and keep clipboard failures distinct from success.
 
-- 69254be: Restore the search directory picker with an expandable selection tree, inherited and partial checks, and explicit confirm/cancel actions. Preserve supported roots and single-directory modes. Keep the active retrieval description synchronized with the mode menu.
+- ea92f95: Preserve FileBrowser home-alias lookup errors and cancellation. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
 
-- 69254be: Selecting a root directory in advanced search removes its subdirectories from the selected filters and the search request.
+- 8769c9e: Restore the search directory picker with an expandable selection tree, inherited and partial checks, and explicit confirm/cancel actions. Preserve supported roots and single-directory modes. Keep the active retrieval description synchronized with the mode menu.
 
-- 69254be: Show readable Chinese directory names in search scope tooltips without changing resource URIs. Clarify Grep regular expression syntax and show localized guidance for invalid patterns, with the original server error available under Error details.
+- 4a0e0fb: Selecting a root directory in advanced search removes its subdirectories from the selected filters and the search request.
 
-- 69254be: Keep session conversation previews when messages contain native image or context references. Show their original fields as readable text, including image URLs and detail, context URIs, types and abstracts, without loading images or opening resources. Unknown or malformed parts retain the JSON fallback.
+- 909ac00: Show readable Chinese directory names in search scope tooltips without changing resource URIs. Clarify Grep regular expression syntax and show localized guidance for invalid patterns, with the original server error available under Error details.
 
-- 69254be: Render fully readable session `messages.jsonl` previews as role-labelled conversation bubbles with timestamps and message IDs. Preserve original JSONL source mode, file admission limits, and normal JSON previews for other or unsupported records.
+- 8769c9e: Keep session conversation previews when messages contain native image or context references. Show their original fields as readable text, including image URLs and detail, context URIs, types and abstracts, without loading images or opening resources. Unknown or malformed parts retain the JSON fallback.
 
-- 69254be: Simplify the default Create Wiki shortcut prompt in the Console and its interactive example, and center shortcut icons alongside their labels.
+- 8769c9e: Render fully readable session `messages.jsonl` previews as role-labelled conversation bubbles with timestamps and message IDs. Preserve original JSONL source mode, file admission limits, and normal JSON previews for other or unsupported records.
 
-- 69254be: Shorten the Console Wiki shortcut label from "Create Wiki" to "Wiki".
+- 33eb54b: Simplify the default Create Wiki shortcut prompt in the Console and its interactive example, and center shortcut icons alongside their labels.
 
-- 69254be: Expand a FileBrowser directory's single-child directory chain after a user opens it. Stop at branching, files, incomplete pages, errors, or denied access; ignore stale expansion after a fold or scope change.
+- caf0f21: Shorten the Console Wiki shortcut label from "Create Wiki" to "Wiki".
 
-- 69254be: - Fit the copy popover to its current text and resize smoothly when it changes.
+- aa885b9: Expand a FileBrowser directory's single-child directory chain after a user opens it. Stop at branching, files, incomplete pages, errors, or denied access; ignore stale expansion after a fold or scope change.
 
-- 69254be: Keep file previews visible when a restored directory tree confirms the resource type already returned by the server.
+- c2cb080: - Fit the copy popover to its current text and resize smoothly when it changes.
+
+- e1233b3: Keep file previews visible when a restored directory tree confirms the resource type already returned by the server.
 
   Read Markdown before optional Wiki attributes resolve. Reuse directory timestamps and briefly cache ordinary memory previews within the current request scope.
 
-- 69254be: Show a Shared badge on the agent root and a System badge on the system root in the file tree.
+- c2cb080: Show a Shared badge on the agent root and a System badge on the system root in the file tree.
 
-- 69254be: Explain the configured attachment limit when hovering the disabled VikingBot add-file button. Removing an attachment restores the normal hint and file picker, keeping an open tooltip anchored to the button.
+- 5cf9388: Explain the configured attachment limit when hovering the disabled VikingBot add-file button. Removing an attachment restores the normal hint and file picker, keeping an open tooltip anchored to the button.
 
-- 69254be: Console presents complete Wiki configurations for review before submission, shows progress through individual compile questions, and keeps output type selection explicit. Recommended directory paths and compile shortcuts expose keyboard-accessible hints. FileBrowser can edit supplementary instructions on a saved compile configuration.
+- c2cb080: Console presents complete Wiki configurations for review before submission, shows progress through individual compile questions, and keeps output type selection explicit. Recommended directory paths and compile shortcuts expose keyboard-accessible hints. FileBrowser can edit supplementary instructions on a saved compile configuration.
 
-- 69254be: Keep VikingBot's add-file and reference icons neutral when hovered or pressed, including after sending finishes and the controls become available again.
+- 217b663: Keep VikingBot's add-file and reference icons neutral when hovered or pressed, including after sending finishes and the controls become available again.
 
-- 69254be: Use the disabled text color for the VikingBot attachment and reference buttons while they are disabled.
+- 4a0e0fb: Use the disabled text color for the VikingBot attachment and reference buttons while they are disabled.
 
-- 69254be: - Use links for VikingBot resource references and keep navigation in the host app. Long reference paths in sent messages wrap at path separators where possible, align to the start, and have no border.
+- c2cb080: - Use links for VikingBot resource references and keep navigation in the host app. Long reference paths in sent messages wrap at path separators where possible, align to the start, and have no border.
 
-- 69254be: Copy diagnostic metadata from the original assistant message that supplies a merged reply's displayed timestamp. Keep message IDs paired with their own timestamps while preserving stable display rows, message actions and streaming boundaries.
+- 8769c9e: Copy diagnostic metadata from the original assistant message that supplies a merged reply's displayed timestamp. Keep message IDs paired with their own timestamps while preserving stable display rows, message actions and streaming boundaries.
 
-- 69254be: Let Console hosts enable automatic VikingBot memory commits when leaving a conversation or after one hour of inactivity. Resume unacknowledged page-exit submissions on the next visit with the same recovery scope, and show the extracted state for confirmed memory-writing tool results.
+- c2cb080: Let Console hosts enable automatic VikingBot memory commits when leaving a conversation or after one hour of inactivity. Resume unacknowledged page-exit submissions on the next visit with the same recovery scope, and show the extracted state for confirmed memory-writing tool results.
 
-- 69254be: Show readable directory names in VikingBot output directory suggestions and confirmations, and improve the text contrast of shortcut buttons.
+- 593ce7f: Show readable directory names in VikingBot output directory suggestions and confirmations, and improve the text contrast of shortcut buttons.
 
-- 69254be: Restore the VikingBot session submission status when reopening conversation history and show a green check when submission completes.
+- 6f0db1f: Restore the VikingBot session submission status when reopening conversation history and show a green check when submission completes.
 
-- 69254be: Describe the VikingBot session action as extracting long-term memory in every state.
+- 6a0fd46: Describe the VikingBot session action as extracting long-term memory in every state.
 
-- 69254be: Share the VikingBot memory action's copy across hosts and show the extracted state after a confirmed memory write.
+- c2cb080: Share the VikingBot memory action's copy across hosts and show the extracted state after a confirmed memory write.
 
-- 69254be: Clarify weekly compilation schedules as recurring updates, such as “Every Thursday 02:33”.
+- 6454707: Clarify weekly compilation schedules as recurring updates, such as “Every Thursday 02:33”.
 
-- 69254be: Align the built-in Create Wiki prompt with the simplified example copy.
+- 7086caa: Align the built-in Create Wiki prompt with the simplified example copy.
 
-- 69254be: Highlight Wiki conflicts across Markdown soft line breaks and keep native conflict metadata out of the editor. Code and escaped comment examples remain editable.
+- c2cb080: Highlight Wiki conflicts across Markdown soft line breaks and keep native conflict metadata out of the editor. Code and escaped comment examples remain editable.
 
-- 69254be: Use the supplied transparent document illustration for empty Wiki conflict lists.
+- d0eaa5d: Use the supplied transparent document illustration for empty Wiki conflict lists.
 
-- 69254be: Show a conflict count badge on Wiki dashboard tabs while viewing content or the dashboard. File badges count unresolved conflict records; directory badges count conflicting files. Hide unavailable and zero counts, cap the display at 99+, and refresh badges with the existing dashboard data.
+- 6e6a2af: Show a conflict count badge on Wiki dashboard tabs while viewing content or the dashboard. File badges count unresolved conflict records; directory badges count conflicting files. Hide unavailable and zero counts, cap the display at 99+, and refresh badges with the existing dashboard data.
 
-- 69254be: Remove the Wiki dashboard's inner header so the conflict summary appears first.
+- c2cb080: Remove the Wiki dashboard's inner header so the conflict summary appears first.
   `labels.title` now names the dashboard region for assistive technology, with a localized fallback for blank values. Hosts that need a visible title should render it outside the dashboard.
 
-- 69254be: - Keep version and experience copy buttons stable and show specific clipboard confirmations for VikingBot messages and session IDs.
+- c2cb080: - Keep version and experience copy buttons stable and show specific clipboard confirmations for VikingBot messages and session IDs.
 
 </details>
 
