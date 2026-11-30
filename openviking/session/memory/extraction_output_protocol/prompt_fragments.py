@@ -37,22 +37,22 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 ENTITY_CATEGORY_SELECTION_GUIDANCE = (
-    "Before sdk.commit(), check the category of each new entity. First name a concrete "
-    "group as if the directory list were empty. The name should tell a reader which "
-    "kind of question it answers. Reuse an existing name only if it is equally specific. "
-    "A search hit's category is for that old card and is not a default for new cards. "
-    "For example, if you only see 向量库操作流程, use 索引字段约定 for a field definition "
-    "and 检索故障排查 for diagnosis. Use 资源申请流程 for an application procedure, "
-    "代码评审工具 for review tools, and 值班联系人 for on-call contacts. "
-    "Use a reusable group, not the name of each individual entity."
+    "Name every new card's category for the contents a reader would look up. For a how-to, "
+    "name the specific action the steps perform. For troubleshooting, name which operation "
+    "has failed. For a reference, name the specific concept the facts describe. A general "
+    "entity profile can use its concrete entity type. Someone who sees only the category name "
+    "should be able to predict this card's primary use. Keep the new specific name if the "
+    "existing name is wider or answers a different question. One conversation may produce "
+    "more than one category. Use the available names to file new cards. Reserve listing files "
+    "for existing directories you are considering merging."
 )
 DIRECTORY_CATEGORY_RULES = (
-    "- Choose a specific recurring lookup purpose for each new card before comparing "
-    "existing categories. Reuse an existing name at the same level of detail, including "
-    "across languages. Looking up a field definition, a routine change, and a failure "
-    "calls for different groups even within one product. A recall hit or broad category "
-    "is not a default for new cards. Create a specific reusable group when none fits. "
-    "Update an existing card for the same entity in its current category.",
+    "- Choose a category independently for each new card based on its primary contents. For "
+    "instructions, name the action. For errors, name the failing operation. For reference "
+    "facts, name the specific concept. A general profile can use its concrete entity type. "
+    "Reuse an exact existing name when the scopes match, including across languages. If an "
+    "existing name is wider, choose a narrower reusable name. Update the same existing entity "
+    "in its current category.",
     "- Merge sibling directories only when their cards show the same practical purpose and "
     "scope, such as aliases or an accidental split of one category. A shared topic, a few "
     "similar cards, or a broader label is insufficient. Keep both directories when each "
