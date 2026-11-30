@@ -389,17 +389,6 @@ curl -X POST "http://localhost:1933/api/v1/snapshot/restore" \
 - 所选范围内的来源快照与 HEAD 文件树存在差异时，恢复会追加提交，不改写历史。两棵树相同时返回 `result: "noop"`，不创建提交，即使工作区文件已有变化。快照存储本身仍需要备份。
 - `restore` 只影响 `project_dir`（省略时为整棵账号树）范围内的文件，范围之外的文件保持不变。
 
-## 删除历史快照
-
-从 `ov snapshot log -o json` 复制历史提交的完整 ID。可在同一请求中删除多个提交；先用 `--dry-run` 查看父链接变化和各提交涉及的路径数，再执行删除。
-
-```sh
-ov snapshot delete "$COMMIT_ID" --dry-run -o json
-ov snapshot delete "$COMMIT_ID" -o json
-```
-
-删除立即对历史查询生效，保留快照的 ID 不变。GC 会在宽限期后回收独占存储。删除前请确认 Compile 等业务流程是否还需要该提交。权限、分支顶端保护和 GC 配置见[快照 API](../api/11-snapshot.md#delete)。
-
 ## 使用 `.ovgitignore` 排除文件
 
 账号根目录下的 `.ovgitignore` 是一个账号级的排除规则文件，作用类似根 `.gitignore`：匹配该规则的文件在 `commit` 时被排除出快照。它与系统内置的剪枝规则（`_system`、`tasks`、向量索引派生文件等）叠加生效。

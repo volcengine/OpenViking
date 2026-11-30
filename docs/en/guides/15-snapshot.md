@@ -400,17 +400,6 @@ Replace `<commit_oid>` with the saved commit ID. The restore request above is a 
 - When the source and HEAD trees differ in the selected scope, restore adds a commit without rewriting history. If those trees match, it returns `result: "noop"` without a new commit, even if the working files differ. Snapshot storage still needs backups.
 - `restore` only affects files within `project_dir` (the whole account tree when omitted); files outside that scope are left untouched.
 
-## Delete historical snapshots
-
-Copy full commit IDs from `ov snapshot log -o json`. Multiple historical commits can be deleted together. Preview the parent changes and the number of affected paths per commit before applying the deletion.
-
-```sh
-ov snapshot delete "$COMMIT_ID" --dry-run -o json
-ov snapshot delete "$COMMIT_ID" -o json
-```
-
-The change to history is immediate and retained snapshots keep their IDs. Background GC reclaims unique objects after the grace period. Check whether Compile runs or other workflows still need a commit before deleting it. See the [snapshot API](../api/11-snapshot.md#delete) for permissions, ref-tip protection and GC configuration.
-
 ## Excluding Files with `.ovgitignore`
 
 The `.ovgitignore` file at the account root is an account-level exclusion file, analogous to a root `.gitignore`: files matching its rules are excluded from `commit` snapshots. It composes with the built-in system pruning (`_system`, `tasks`, vector-index derived files, etc.).
