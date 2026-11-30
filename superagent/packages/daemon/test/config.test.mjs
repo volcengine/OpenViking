@@ -205,8 +205,10 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', '-1');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DECISION_REMINDER_LIMIT/);
   });
-  it('keeps the legacy scheduler unless the instance picks the inbox', () => {
+  it('runs the workers scheduler unless the instance picks legacy or the inbox', () => {
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
+    assert.equal(getConfig().scheduler, 'workers');
+    setEnv('OV_SUPERAGENT_SCHEDULER', 'legacy');
     assert.equal(getConfig().scheduler, 'legacy');
     setEnv('OV_SUPERAGENT_SCHEDULER', 'inbox');
     assert.equal(getConfig().scheduler, 'inbox');

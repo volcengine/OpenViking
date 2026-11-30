@@ -423,8 +423,9 @@ export function getConfig() {
     // agents[].scheduler: legacy puts every input into the running turn at
     // once; inbox holds inputs while the model works, notifies it, and lets it
     // read them at a checkpoint (inbox.mjs); workers adds worker sessions
-    // the main session hands longer work to (tasks.mjs). Read at start only.
-    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'legacy', ['legacy', 'inbox', 'workers']),
+    // the main session hands longer work to (tasks.mjs), and is the default.
+    // Read at start only.
+    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs

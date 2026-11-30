@@ -630,17 +630,30 @@ test('replying in groups only when addressed is off unless the instance turns it
   });
 });
 
-test('the scheduler is legacy unless an instance picks the inbox, and is always pinned in the daemon env', () => {
+test('the scheduler is workers unless an instance picks legacy or the inbox, legacy on Ark, and is always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].scheduler = 'inbox';
+  manifest.agents[2].scheduler = 'legacy';
   withManifest(manifest, (manifestPath) => {
     const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_SCHEDULER: 'inbox' };
     const deployment = loadDeploymentManifest(env);
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').scheduler, 'legacy');
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').scheduler, 'workers');
     applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'legacy');
+    assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'workers');
     applyDeploymentAgentEnv(env, deployment, 'beta');
     assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'inbox');
+    applyDeploymentAgentEnv(env, deployment, 'gamma');
+    assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'legacy');
+  });
+  // Ark has no Core tools to read the inbox with: legacy unless set, and only legacy.
+  const ark = validManifest();
+  Object.assign(ark.agents[0], { model: 'ark', volcSessionId: 'sess', volcEnvironmentId: 'env' });
+  withManifest(ark, (manifestPath) => {
+    assert.equal(selectDeploymentAgent(loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), 'alpha').scheduler, 'legacy');
+  });
+  ark.agents[0].scheduler = 'workers';
+  withManifest(ark, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.scheduler workers needs a runtime with Core tools; ark has none/);
   });
   const broken = validManifest();
   broken.agents[0].scheduler = 'parallel';

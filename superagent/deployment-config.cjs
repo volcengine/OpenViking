@@ -150,7 +150,9 @@ const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // into the running turn as soon as it arrives. inbox: while the model works,
 // inputs wait and it gets a notice; it reads them, oldest first, at a
 // checkpoint (message_check), or they start the next turn. workers: the inbox,
-// and the main session hands longer work to worker sessions (tasks).
+// and the main session hands longer work to worker sessions (tasks). An
+// instance without the field runs workers; Ark, which has no Core tools to
+// read the inbox with, runs legacy.
 const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
@@ -506,7 +508,7 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
-    scheduler: value.scheduler ?? 'legacy',
+    scheduler: value.scheduler ?? (model === 'ark' ? 'legacy' : 'workers'),
     // In groups, speak only when addressed, whatever the Role says. Setup turns
     // it on for a new instance; a manifest without it keeps the Role's rules.
     groupAddressedOnly: value.groupAddressedOnly ?? false,

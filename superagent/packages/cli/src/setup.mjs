@@ -2030,8 +2030,8 @@ async function setupFlow({
     Object.assign(agent, state.switches);
     // How inputs reach the model (agents[].scheduler), chosen once, for a new
     // instance: workers on a runtime workers run on, legacy elsewhere. An edit
-    // keeps what the instance has, set here or by hand. The manifest's own
-    // default stays legacy, so an instance set up before is never switched.
+    // keeps what the instance has, set here or by hand. Without the field the
+    // manifest defaults to workers (legacy on Ark).
     if (!current) agent.scheduler = WORKER_RUNTIMES.includes(state.runtime?.id) ? 'workers' : 'legacy';
     if (emailAccounts.length) agent.emailAccounts = emailAccounts;
     else delete agent.emailAccounts;

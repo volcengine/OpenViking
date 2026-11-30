@@ -415,6 +415,9 @@ export async function startMockEnv({
     httpEnabled: false,
     dryRun: false,
     logLevel: 'error',
+    // The fake codex answers turns on its own; the inbox and workers tests
+    // pick their scheduler, and its behaviour, themselves.
+    scheduler: 'legacy',
     ...configOverrides,
   };
   const daemon = new PersonalAgentDaemon(config, createLogger('error', { test: 'mock-env' }), {
