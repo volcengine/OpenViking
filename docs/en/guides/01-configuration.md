@@ -486,6 +486,26 @@ Hybrid image support depends on the dense channel. The complete mixed input goes
 
 `extra_body` is merged into every embeddings request, so OpenAI-compatible gateways that accept vendor-specific fields (such as OpenRouter's provider routing preferences) can be tuned without code changes. It is only forwarded for `provider: "openai"` and `provider: "azure"`.
 
+**AssetFeed example with query and document embeddings:**
+
+```json
+{
+  "embedding": {
+    "dense": {
+      "provider": "openai",
+      "api_key": "your-assetfeed-api-key",
+      "api_base": "https://api.assetfeed.com/api/v1/models",
+      "model": "assetfeed/assetfeed-embed-v1",
+      "dimension": 1024,
+      "query_param": "query",
+      "document_param": "document"
+    }
+  }
+}
+```
+
+OpenViking sends `query_param` and `document_param` to [AssetFeed](https://assetfeed.com/models/embeddings) as `input_type`, so search queries and indexed documents are embedded differently. `dimension` can also be 512 or 256. A request takes up to 64 inputs, so the default `batch_size` of 32 fits. Create a key at [assetfeed.com/api-keys](https://assetfeed.com/api-keys). The free plan includes 100 credits a month ([pricing](https://assetfeed.com/pricing)). Embedding and reranker requests paid for with free-plan credits may be stored for up to 24 months and used to train AssetFeed models ([inference data policy](https://assetfeed.com/inference-data-policy)).
+
 **Azure OpenAI provider example with JSON float embeddings:**
 
 ```json
@@ -1220,6 +1240,21 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
   }
 }
 ```
+
+**AssetFeed reranker (OpenAI-compatible provider):**
+
+```json
+{
+  "rerank": {
+    "provider": "openai",
+    "api_key": "your-assetfeed-api-key",
+    "api_base": "https://api.assetfeed.com/api/v1/models/rerank",
+    "model": "assetfeed/assetfeed-rerank-v1"
+  }
+}
+```
+
+The [AssetFeed reranker](https://assetfeed.com/models/reranker) scores up to 100 documents per request and uses the same API key as AssetFeed embeddings.
 
 **Jev (TypeSafe System One) provider:**
 

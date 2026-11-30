@@ -480,6 +480,26 @@ Hybrid 是否支持图片取决于 dense 通道。图文完整输入进入 dense
 
 `extra_body` 会合并进每次 embedding 请求，因此无需改动代码即可调优接受厂商专有字段的 OpenAI 兼容网关（例如 OpenRouter 的 provider 路由偏好）。该字段只会传给 `provider: "openai"` 和 `provider: "azure"`。
 
+**AssetFeed 示例（区分查询与文档的 embedding）:**
+
+```json
+{
+  "embedding": {
+    "dense": {
+      "provider": "openai",
+      "api_key": "your-assetfeed-api-key",
+      "api_base": "https://api.assetfeed.com/api/v1/models",
+      "model": "assetfeed/assetfeed-embed-v1",
+      "dimension": 1024,
+      "query_param": "query",
+      "document_param": "document"
+    }
+  }
+}
+```
+
+OpenViking 会把 `query_param` 和 `document_param` 作为 `input_type` 发送给 [AssetFeed](https://assetfeed.com/models/embeddings)，因此搜索查询和被索引的文档会以不同方式进行 embedding。`dimension` 也可以设为 512 或 256。每次请求最多 64 条输入，默认 `batch_size` 32 在限制内。在 [assetfeed.com/api-keys](https://assetfeed.com/api-keys) 创建 API Key。免费套餐每月包含 100 积分（[定价](https://assetfeed.com/pricing)）。嵌入和重排序请求受[推理数据政策](https://assetfeed.com/inference-data-policy)约束：使用免费套餐额度的请求可能会被保存，最长 24 个月，并用于训练 AssetFeed 模型。
+
 **Azure OpenAI provider 的 JSON float embedding 示例:**
 
 ```json
@@ -1229,6 +1249,21 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
   }
 }
 ```
+
+**AssetFeed 重排序（OpenAI 兼容 provider）:**
+
+```json
+{
+  "rerank": {
+    "provider": "openai",
+    "api_key": "your-assetfeed-api-key",
+    "api_base": "https://api.assetfeed.com/api/v1/models/rerank",
+    "model": "assetfeed/assetfeed-rerank-v1"
+  }
+}
+```
+
+[AssetFeed 重排序模型](https://assetfeed.com/models/reranker)每次请求最多为 100 篇文档打分，并与 AssetFeed embedding 使用同一个 API Key。
 
 **Jev (TypeSafe System One) 提供方:**
 
