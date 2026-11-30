@@ -61,6 +61,30 @@ similarPosters, err := client.Search(ctx, "红色海报风格", &openviking.Sear
 _, _, _ = imageResults, storedImageResults, similarPosters
 ```
 
+## 关键词检索参数
+
+连接已配置全文索引的远程 VikingDB 后端时，可以通过 `SearchOptions.Args` 调整关键词检索参数。
+
+```go
+results, err := client.Search(ctx, "OAuth token", &openviking.SearchOptions{
+    SearchType:        "keywords",
+    Limit:             10,
+    IncludeProvenance: openviking.Bool(false),
+    ReadContent:       openviking.Bool(false),
+    Args: map[string]any{
+        "bm25_k1":                  1.2,
+        "bm25_b":                   0.75,
+        "post_process_input_limit": 100,
+    },
+})
+if err != nil {
+    return err
+}
+fmt.Println(results.Total)
+```
+
+`Args` 为 `nil` 时，已有调用可继续通过 `Extra["args"]` 传参。同时设置两处会返回字段重复错误。
+
 ## 已实现接口
 
 | 模块 | Go 方法 |

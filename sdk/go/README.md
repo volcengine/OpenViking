@@ -141,6 +141,32 @@ _ = session
 _ = commit
 ```
 
+## Keyword Search Options
+
+Use `SearchOptions.Args` to tune keyword search on a remote VikingDB backend
+with a full-text index.
+
+```go
+results, err := client.Search(ctx, "OAuth token", &openviking.SearchOptions{
+	SearchType:        "keywords",
+	Limit:             10,
+	IncludeProvenance: openviking.Bool(false),
+	ReadContent:       openviking.Bool(false),
+	Args: map[string]any{
+		"bm25_k1":                  1.2,
+		"bm25_b":                   0.75,
+		"post_process_input_limit": 100,
+	},
+})
+if err != nil {
+	return err
+}
+fmt.Println(results.Total)
+```
+
+Existing calls can still use `Extra["args"]` with a nil `Args` field. Setting
+both returns a duplicate-field error.
+
 ## Pagination Metadata
 
 `List` and `Tree` preserve their existing return types for compatibility. Use

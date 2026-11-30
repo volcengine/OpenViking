@@ -72,6 +72,9 @@ func (c *Client) Search(ctx context.Context, queryText string, opts *SearchOptio
 	}
 	payload := map[string]any{"query": queryText}
 	setString(payload, "search_type", opts.SearchType)
+	if opts.Args != nil {
+		payload["args"] = opts.Args
+	}
 	if opts.TargetURI != nil {
 		payload["target_uri"] = normalizeTarget(opts.TargetURI)
 	}

@@ -155,7 +155,7 @@ func TestSearchPreservesSessionAndDistinguishesOmittedAndEmptyFilters(t *testing
 	if _, err := client.Search(ctx, "auth", nil); err != nil {
 		t.Fatal(err)
 	}
-	requireBodyKeysAbsent(t, body, "session_id", "tags", "level")
+	requireBodyKeysAbsent(t, body, "session_id", "tags", "level", "args")
 	if body["limit"] != float64(10) {
 		t.Fatalf("default limit = %#v", body["limit"])
 	}
@@ -169,6 +169,53 @@ func TestSearchPreservesSessionAndDistinguishesOmittedAndEmptyFilters(t *testing
 		body["limit"] != float64(3) || !reflect.DeepEqual(body["tags"], []any{}) ||
 		!reflect.DeepEqual(body["level"], []any{float64(0)}) {
 		t.Fatalf("search body = %#v", body)
+	}
+}
+
+func TestSearchKeywordArgs(t *testing.T) {
+	args := map[string]any{"bm25_k1": 1.2, "bm25_b": 0.0, "post_process_input_limit": 100.0}
+	extra := map[string]any{"args": args}
+	for _, tt := range []struct {
+		name    string
+		args    map[string]any
+		extra   map[string]any
+		want    map[string]any
+		wantErr string
+	}{
+		{name: "named args", args: args, want: args},
+		{name: "explicit empty object", args: map[string]any{}, want: map[string]any{}},
+		{name: "legacy extra", extra: extra, want: args},
+		{name: "duplicate field", args: args, extra: extra, wantErr: `openviking: extra cannot override "args"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.wantErr != "" {
+					t.Error("sent a request with duplicate args")
+				}
+				if r.Method+" "+r.URL.Path != "POST /api/v1/search/search" {
+					t.Errorf("request = %s %s", r.Method, r.URL.Path)
+				}
+				body := readJSONBody(t, r)
+				if body["search_type"] != "keywords" || !reflect.DeepEqual(body["args"], tt.want) {
+					t.Errorf("search body = %#v, want keyword search with args %#v", body, tt.want)
+				}
+				writeOK(t, w, map[string]any{"resources": []any{}})
+			}))
+			defer closeServer()
+
+			_, err := client.Search(context.Background(), "auth", &SearchOptions{
+				SearchType: "keywords",
+				Args:       tt.args,
+				Extra:      tt.extra,
+			})
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Search error = %v, want %q", err, tt.wantErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

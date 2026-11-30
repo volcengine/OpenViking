@@ -399,6 +399,7 @@ type SearchOptions struct {
 	TimeField                 string
 	Level                     []int
 	Tags                      []string
+	Args                      map[string]any // Advanced options for SearchType "keywords".
 	Extra                     map[string]any
 }
 
