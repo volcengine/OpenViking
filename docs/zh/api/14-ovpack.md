@@ -2,6 +2,19 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
+## 异步执行
+
+四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
+`result.task_id`，使用 `GET /api/v1/tasks/{task_id}` 查询处理结果。
+异步导入和恢复通过 `POST /api/v1/resources/temp_upload` 上传文件时传
+`upload_mode=shared`。文件写入和所需的索引完成后，任务结果返回 URI。
+
+异步导出和备份完成后，任务结果包含 `download_path`、`filename` 和 `size`（字节数）。
+提交者使用原有鉴权向 `download_path` 发起 GET 请求下载包，包随成功任务保留 24 小时。
+CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
+传 `--wait false` 时，命令输出任务 ID 后退出，可用 `ov task status <task_id>` 查结果。
+异步导出和备份省略本地输出路径，例如 `ov export viking://resources/project --wait false`。
+
 ## API 参考
 
 备份和导出会保留包内的隐藏文件。以 `.` 开头的文件和目录子树跳过向量校验、快照和恢复重算。
@@ -442,6 +455,24 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 ```
 
 `uri` 是备份恢复到的公开 scope root。
+
+---
+
+### 下载异步导出或备份文件
+
+异步导出或备份成功后，使用任务结果中的 `download_path` 下载 `.ovpack`。`task_id` 是导出或备份任务的 ID，下载时使用提交该任务的身份鉴权。下载账号备份还要求 `ROOT` 或 `ADMIN` 角色。文件从任务完成起保留 24 小时。
+
+```http
+GET /api/v1/pack/download/{task_id}
+```
+
+```bash
+curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d872d249 \
+  -H 'X-API-Key: your-key' \
+  --output backup.ovpack
+```
+
+成功时返回 HTTP `200` 和 `application/zip` 字节流。`Content-Disposition` 提供文件名，`Content-Length` 提供文件大小。任务尚未完成时返回 `412`。任务不存在、属于其他身份或产物已过期时返回 `404`。
 
 ---
 
