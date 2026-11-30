@@ -236,9 +236,6 @@ class ExtractLoop:
             schemas,
             template_context={"language": output_language},
             consolidation=getattr(self.context_provider, "is_consolidation", False),
-            allow_directory_merges=(
-                getattr(self.context_provider, "supports_directory_merges", lambda: False)() is True
-            ),
             # include_decision_reasoning=(
             #     type(self.context_provider).__name__ != "PatchMergeContextProvider"
             # ),
@@ -270,6 +267,9 @@ class ExtractLoop:
         self._operations_model = self.schema_model_generator.create_structured_operations_model(
             role_scope
         )
+        extend_model = getattr(type(self.context_provider), "extend_operations_model", None)
+        if extend_model is not None:
+            self._operations_model = extend_model(self.context_provider, self._operations_model)
 
         output_format = getattr(config.memory, "extraction_output_format", "python")
         self._output_protocol = create_extraction_output_protocol(output_format)

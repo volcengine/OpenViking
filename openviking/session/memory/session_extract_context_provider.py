@@ -10,6 +10,8 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from pydantic import BaseModel, Field, create_model
+
 from openviking.core.namespace import classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.message.part import TextPart, ToolPart
@@ -823,6 +825,27 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 if not entry["isDir"] and entry["name"] == name:
                     return entry["uri"]
         return None
+
+    def extend_operations_model(self, operations_model: type[BaseModel]) -> type[BaseModel]:
+        if not self.supports_directory_merges():
+            return operations_model
+        extended_model = create_model(
+            operations_model.__name__,
+            __base__=operations_model,
+            directory_merges=(
+                list[DirectoryOperation],
+                Field(
+                    default_factory=list,
+                    description="Directory merge and rename operations for this extraction.",
+                ),
+            ),
+        )
+
+        def is_empty(operations: Any) -> bool:
+            return not operations.directory_merges and operations_model.is_empty(operations)
+
+        extended_model.is_empty = is_empty
+        return extended_model
 
     def supports_directory_merges(self) -> bool:
         # Specialized providers define their own tools and prefetch flows.
