@@ -92,13 +92,7 @@ function FilePreviewBodyContent({
     undefined,
     ready && reports,
   );
-  // `editFailed` 也要走编辑器分支：读取失败时 `editing` 与 `loadingEdit` 都是
-  // false，只检查这两项会直接落回普通预览，用户看不到读取失败的提示。
-  //
-  // `editFailed` belongs here too: on a failed load both `editing` and
-  // `loadingEdit` are false, so checking only those two falls back to the plain
-  // preview and the failure message never shows.
-  if (editing.editing || editing.loadingEdit || editing.editFailed) {
+  if (editing.showEditor) {
     return (
       <FilePreviewEditor
         draft={editing.draft}
@@ -179,11 +173,7 @@ export function FilePreviewBody(props: FilePreviewBodyProps) {
         monitoringRegion={props.viewMode === 'source' ? 'source' : 'content'}
         message={
           useRenderErrors(props.locale)[
-            props.editing.editing ||
-            props.editing.loadingEdit ||
-            props.editing.editFailed
-              ? 'editor'
-              : 'preview'
+            props.editing.showEditor ? 'editor' : 'preview'
           ]
         }
         locale={props.locale}

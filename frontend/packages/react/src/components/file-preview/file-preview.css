@@ -239,6 +239,10 @@
   flex: none;
 }
 
+.ov-file-preview__path-row--pending {
+  visibility: hidden;
+}
+
 /*
  * 路径用等宽字体，与宿主一致；祖先段是次要色，末段是正文色且加粗。
  * 面包屑按内容宽度、最多占满可用空间：它后面的复制按钮因此紧跟路径末尾，
@@ -342,12 +346,28 @@
   max-width: 100%;
   overflow: hidden;
   color: var(--ov-ui-file-preview-text);
-  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 「…」按钮：点击展开被收起的层级。 */
+.ov-file-preview__breadcrumb-current,
+.ov-file-preview__breadcrumb-measure-title {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ov-file-preview__breadcrumb-current--sibling {
+    animation: ov-file-preview-breadcrumb-title 160ms ease-out;
+  }
+}
+
+@keyframes ov-file-preview-breadcrumb-title {
+  from {
+    opacity: 0.5;
+    transform: translateY(2px);
+  }
+}
+
 .ov-file-preview__breadcrumb-more {
   display: inline-flex;
   flex: none;
@@ -373,44 +393,16 @@
   width: max-content;
 }
 
-/*
- * 菜单本体渲染在 Dropdown 的浮层里，定位与背景由浮层负责，这里只管列表的
- * 排布与项样式。
- *
- * 宽度随内容自适应，不设最小宽度——只有一两级时留一大片空白反而显得空。
- * 层级名过长时由每项的 `max-width` 截断并加省略号，菜单因此不会无限变宽。
- *
- * The menu sizes to its content with no minimum width: one or two short levels
- * would otherwise sit in a wide empty box. A long level name is capped per item
- * with an ellipsis, so the menu never grows without bound.
- */
 .ov-file-preview__breadcrumb-menu {
   max-height: 320px;
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
 }
 
-.ov-file-preview__breadcrumb-menu button:not(.ov-button) {
-  display: block;
-  box-sizing: border-box;
-  max-width: 320px;
-  padding: 4px 6px;
+.ov-file-preview__breadcrumb-menu .ov-dropdown__item > span {
+  max-width: min(320px, calc(100vw - 56px));
   overflow: hidden;
-  border: 0;
-  border-radius: calc(var(--ov-ui-radius, 6px) - 2px);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
-}
-
-.ov-file-preview__breadcrumb-menu button:not(.ov-button):hover:not(:disabled) {
-  background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }
 
 /*
@@ -568,8 +560,14 @@
   gap: 6px;
   min-width: 0;
   min-height: 0;
+  box-sizing: border-box;
+  margin: 4px;
   padding: 8px;
   overflow: auto;
+  border: 1px solid var(--ov-ui-color-focus, rgb(var(--link-6, 82, 82, 255)));
+  border-radius: var(--border-radius-medium, 6px);
+  background-color: var(--color-bg-white, var(--ov-ui-file-preview-surface));
+  box-shadow: 0 0 0 2px rgba(var(--primary-6, 82, 82, 255), 0.3);
 }
 
 .ov-file-preview__textarea {
@@ -965,4 +963,17 @@
 
 .ov-file-preview__frame-dialog img {
   width: 100%;
+}
+
+.ov-file-preview__markdown-gallery img {
+  max-width: min(100%, calc(92vw - 2rem));
+  height: auto;
+  align-self: center;
+}
+.ov-file-preview__markdown-gallery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }

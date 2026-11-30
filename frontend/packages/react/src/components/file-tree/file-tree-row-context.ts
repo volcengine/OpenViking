@@ -43,6 +43,8 @@ export interface FileTreeRowContext {
   renderSpinner?: () => ReactNode;
   /** 选中。Selects a row. */
   onSelect?: (row: FileTreeEntryRow) => void;
+  /** 不可选目录行的整行点击是否切换展开。Whether an unselectable row click toggles expansion. */
+  expandOnUnselectableClick?: boolean;
   /** 展开或折叠。Expands or collapses a directory. */
   onToggleExpand?: (row: FileTreeEntryRow) => void;
   /** 加载下一页。Loads the next page. */

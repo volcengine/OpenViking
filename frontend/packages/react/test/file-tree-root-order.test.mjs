@@ -87,14 +87,15 @@ test('FileBrowser displays user first even when fs/ls returns it last', async ()
   }
 });
 
-test('FileBrowser marks only shared resources and labels an expanded empty folder', async () => {
+test('FileBrowser badges shared and system roots and labels an expanded empty folder', async () => {
   const shared = 'viking://resources';
   const user = 'viking://user/alice';
   const personal = `${user}/resources`;
   const agent = 'viking://agent';
+  const system = 'viking://system';
   const endpoints = `${agent}/endpoints`;
   const listing = new Map([
-    ['viking://', [shared, user, agent]],
+    ['viking://', [shared, user, agent, system]],
     [user, [personal]],
     [agent, [endpoints]],
   ]);
@@ -135,6 +136,15 @@ test('FileBrowser marks only shared resources and labels an expanded empty folde
       row(shared).querySelector('.ov-file-tree__shared')?.textContent,
       '共享',
     );
+    assert.equal(
+      row(agent).querySelector('.ov-file-tree__shared')?.textContent,
+      '共享',
+    );
+    assert.equal(
+      row(system).querySelector('.ov-file-tree__shared')?.textContent,
+      '系统',
+    );
+    assert.equal(row(endpoints).querySelector('.ov-file-tree__shared'), null);
     assert.ok(row(personal));
     assert.equal(row(personal).querySelector('.ov-file-tree__shared'), null);
   } finally {

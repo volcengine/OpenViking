@@ -261,10 +261,6 @@
 }
 
 @container (max-width: 360px) {
-  .ov-console-activation {
-    padding-block-start: 40px;
-  }
-
   .ov-console-activation__main {
     gap: 20px;
   }

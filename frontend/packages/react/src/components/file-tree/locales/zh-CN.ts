@@ -6,6 +6,7 @@ const messages = {
   empty: '暂无文件',
   emptyDirectory: '该文件夹为空',
   shared: '共享',
+  system: '系统',
   error: '加载失败',
   retry: '重试',
   loadMore: '加载更多',
@@ -64,7 +65,6 @@ const messages = {
       agentTools: '为账号注册工具时配置',
     },
     field: {
-      description: '说明',
       triggerBehavior: '触发行为',
       path: '路径',
     },

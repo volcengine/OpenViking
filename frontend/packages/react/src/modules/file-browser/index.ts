@@ -1,4 +1,5 @@
 export { FileBrowser } from './file-browser.js';
+export { AclModal } from './acl/acl-modal.js';
 export type {
   FileBrowserLabels,
   FileBrowserWorkflowLabels,

@@ -68,7 +68,7 @@ for (const [locale, language] of [
         assert.ok(step(custom.copy).includes(customUrl));
         assert.ok(custom.copy.includes(apiKey));
         assert.ok(!custom.display.includes(apiKey));
-        assert.ok(custom.display.includes('********'));
+        assert.ok(custom.display.includes('syn******key'));
 
         const managed = getAgentConnectInstructions(
           'hermes',
