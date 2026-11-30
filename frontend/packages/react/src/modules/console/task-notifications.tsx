@@ -11,7 +11,7 @@ import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { taskLabels } from '../../shared/task-status/labels.js';
 import type { Locale } from '../../shared/locale.js';
 import { resolveConsoleLocale } from './labels.js';
-import { useTaskNoticeStack } from './task-notice-stack.js';
+import { TaskNoticeStack } from './task-notice-stack.js';
 import type {
   ConsoleTaskNoticeAction,
   ConsoleTaskTrackingHandle,
@@ -115,15 +115,18 @@ export function ConsoleTaskNotifications({
 }) {
   const { tracker } = useTaskTrackerContext()!;
   const { taskNotice } = resolveConsoleLocale(locale);
-  // stack 选项必须稳定引用，否则测量 effect 每次渲染重跑。
-  // The stack options must be referentially stable or the measuring effect re-runs on every
-  // render.
-  const renderList = useTaskNoticeStack({
-    moreLabel: (count) =>
-      taskNotice.moreNotices.replace('{count}', String(count)),
-    collapseLabel: taskNotice.collapseAll,
+  const [api, holder] = useNotification({
+    locale,
+    renderList: (input) => (
+      <TaskNoticeStack
+        {...input}
+        moreLabel={(count) =>
+          taskNotice.moreNotices.replace('{count}', String(count))
+        }
+        collapseLabel={taskNotice.collapseAll}
+      />
+    ),
   });
-  const [api, holder] = useNotification({ locale, renderList });
   const hidden = useRef(new Set<string>());
   // open 记录这条通知当前绑定的是哪个打开回调：回调变化时也要重放通知，
   // 否则卡片上的链接会一直指向旧的宿主实现。

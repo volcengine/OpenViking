@@ -6,7 +6,11 @@ import {
   isNativeService,
 } from '../../../shared/monitoring/service.js';
 import { persistenceSpan } from './reply-monitoring.js';
-import type { VikingBotChatService, VikingBotChatState } from './types.js';
+import type {
+  VikingBotChatResult,
+  VikingBotChatService,
+  VikingBotChatState,
+} from './types.js';
 
 export function createPersistence(
   service: VikingBotChatService,
@@ -94,13 +98,13 @@ export function createPersistence(
     },
     waitForWrites,
     commit(
-      submit: VikingBotChatService['commitSession'],
+      submit: VikingBotChatResult['commitSession'],
       getState: () => VikingBotChatState | undefined,
-    ): VikingBotChatService['commitSession'] {
+    ): VikingBotChatResult['commitSession'] {
       if (!submit) {
         return;
       }
-      return async (id, callerSignal) => {
+      return async (id, callerSignal, commitOptions) => {
         const signal = AbortSignal.any([callerSignal, options.signal()]);
         signal.throwIfAborted();
         await waitForWrites(id);
@@ -109,7 +113,7 @@ export function createPersistence(
         if (state?.sessionId !== id || state.status !== 'idle') {
           throw new DOMException('The session changed', 'AbortError');
         }
-        return submit(id, signal);
+        return submit(id, signal, commitOptions);
       };
     },
     save(

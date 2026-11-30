@@ -538,11 +538,12 @@
   width: min(392px, calc(100vw - 8px));
   height: 100vh;
   height: 100dvh;
+  --ov-ui-task-notice-veil: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
   background: linear-gradient(
     171.5deg,
-    rgba(255, 255, 255, 0) 1.45%,
-    #fff 12.04%,
-    #fff 96.8%
+    transparent 1.45%,
+    var(--ov-ui-task-notice-veil) 12.04%,
+    var(--ov-ui-task-notice-veil) 96.8%
   );
   backdrop-filter: blur(50px);
   opacity: 0.7;

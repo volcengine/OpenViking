@@ -145,7 +145,11 @@ export interface VikingBotChatResult extends VikingBotChatState {
   canInterrupt: boolean;
   canSteer: boolean;
   /** Commits the current session after its pending message writes finish. */
-  commitSession?: NonNullable<VikingBotChatService['commitSession']>;
+  commitSession?: (
+    id: string,
+    signal: AbortSignal,
+    options?: { retryUnconfirmed?: boolean },
+  ) => Promise<CommitResult>;
   retryMemoryCommit?: (taskId: string, taskMissing?: boolean) => Promise<void>;
   getSessionCommitTask?: VikingBotChatService['getSessionCommitTask'];
   /** For a new turn, the optional callback runs once the stream acknowledges the input. */

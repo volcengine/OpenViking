@@ -6,7 +6,11 @@ import {
   type CommitBatch,
   type CommitResult,
 } from './memory-commit-recovery.js';
-import type { VikingBotChatService, VikingBotChatState } from './types.js';
+import type {
+  VikingBotChatResult,
+  VikingBotChatService,
+  VikingBotChatState,
+} from './types.js';
 
 type Submit = NonNullable<VikingBotChatService['commitSession']>;
 const idleCommitMs = 60 * 60 * 1000;
@@ -63,7 +67,7 @@ export function createAutoMemoryCommit({
   function submitBatch(
     batch: CommitBatch,
     requestSignal: AbortSignal,
-    recovering = false,
+    { recovering = false, retryUnconfirmed = false } = {},
   ) {
     const key = batchKey(batch);
     const completed = resultFor(batch);
@@ -90,27 +94,34 @@ export function createAutoMemoryCommit({
           }
           requestSignal.throwIfAborted();
           const attempted = recovery.attempted(batch);
-          let recovered = attempted
+          const recovered = attempted
             ? await readRecoveredMemoryCommit(batch.id, requestSignal, readTask)
             : undefined;
-          if (
-            recovered?.status === 'failed' &&
-            (await claim(() => recovery.abandonAttempt(batch)))
-          ) {
-            recovered = undefined;
-          }
+          // Only a confirmed user action may retry an unconfirmed attempt.
+          // Look for an accepted task first and keep the same cross-tab lock for
+          // releasing the old attempt and recording the new one.
+          const canRetry =
+            recovered?.status === 'failed' ||
+            (retryUnconfirmed &&
+              recovered?.status === 'skipped' &&
+              recovered.reason === 'submission_unconfirmed');
           let result: CommitResult;
-          if (recovered && recovered.status !== 'failed') {
+          if (recovered && recovered.status !== 'failed' && !canRetry) {
             result = recovered;
           } else if (
             await claim(
               () =>
                 !requestSignal.aborted &&
-                !recovery.attempted(batch) &&
+                (canRetry || !recovery.attempted(batch)) &&
                 recovery.markAttempt(batch),
             )
           ) {
-            if (requestSignal.aborted) {
+            // Do not drop a prior unconfirmed marker if this retry is
+            // cancelled after refreshing its marker but before posting.
+            if (
+              requestSignal.aborted &&
+              (!attempted || recovered?.status === 'failed')
+            ) {
               await claim(() => recovery.abandonAttempt(batch));
             }
             requestSignal.throwIfAborted();
@@ -154,7 +165,7 @@ export function createAutoMemoryCommit({
       const { ready, request } = submitBatch(
         batch,
         signal ?? new AbortController().signal,
-        recovering,
+        { recovering },
       );
       void request.catch(() => undefined);
       return ready.catch(() => undefined);
@@ -290,14 +301,14 @@ export function createAutoMemoryCommit({
         changed();
       });
     },
-    submit: (_id: string, requestSignal: AbortSignal) => {
+    submit: ((_id, requestSignal, options) => {
       const batch = snapshot();
       return batch
-        ? submitBatch(batch, requestSignal).request
+        ? submitBatch(batch, requestSignal, options).request
         : Promise.resolve({
             status: 'skipped' as const,
             reason: 'no_messages',
           });
-    },
+    }) satisfies NonNullable<VikingBotChatResult['commitSession']>,
   };
 }

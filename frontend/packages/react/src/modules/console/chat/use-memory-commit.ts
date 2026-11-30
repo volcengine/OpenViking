@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { isAbortError } from '../../../client/response.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import type { Locale } from '../../../shared/locale.js';
 import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
+import { Button } from '../../../shared/primitives/button/button.js';
 import { useNotification } from '../../../shared/primitives/notification/index.js';
 import { useTaskTracking } from '../../../shared/task-tracking/context.js';
 import { isTaskTerminal } from '../../../shared/task-tracking/types.js';
@@ -148,7 +149,16 @@ export function useMemoryCommit({
       ? status
       : 'idle';
 
-  function run(message: string) {
+  const retry = useRef(
+    (_owner: typeof owner, _session: string, _message: string) => {},
+  );
+  retry.current = (confirmedOwner, confirmedSession, message) => {
+    if (confirmedOwner === owner && confirmedSession === sessionId) {
+      run(message, true);
+    }
+  };
+
+  function run(message: string, retryUnconfirmed = false) {
     const submit = owner.commit;
     if (
       !submit ||
@@ -190,7 +200,7 @@ export function useMemoryCommit({
         ) {
           await chat.retryMemoryCommit?.(automaticTaskId);
         }
-        const result = await submit(sessionId, signal);
+        const result = await submit(sessionId, signal, { retryUnconfirmed });
         if (signal.aborted) {
           return;
         }
@@ -198,15 +208,32 @@ export function useMemoryCommit({
           const empty = result.reason === 'no_messages';
           update(empty ? { messageId: message, status: 'success' } : undefined);
           const labels = currentCopy.current;
-          const feedback =
-            result.reason === 'submission_unconfirmed'
-              ? labels.unconfirmed
-              : result.reason === 'storage_unavailable'
-                ? labels.storageUnavailable
-                : empty
-                  ? labels.empty
-                  : labels.skipped;
-          notification.info({ content: feedback });
+          if (result.reason === 'submission_unconfirmed') {
+            const notice = notification.info({
+              content: labels.unconfirmed,
+              duration: 0,
+              btn: createElement(
+                Button,
+                {
+                  size: 'small',
+                  onClick: () => {
+                    notification.remove(notice);
+                    retry.current(owner, sessionId, message);
+                  },
+                },
+                labels.retryUnconfirmed,
+              ),
+            });
+          } else {
+            notification.info({
+              content:
+                result.reason === 'storage_unavailable'
+                  ? labels.storageUnavailable
+                  : empty
+                    ? labels.empty
+                    : labels.skipped,
+            });
+          }
         } else {
           if (typeof result.taskId !== 'string' || !result.taskId.trim()) {
             throw new Error('Invalid session commit task ID');

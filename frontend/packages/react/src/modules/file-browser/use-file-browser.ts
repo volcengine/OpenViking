@@ -3,7 +3,7 @@ import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
 import { useMemo, useRef, useState } from 'react';
 import { useDirectoryPreviewLevels } from './use-directory-preview-levels.js';
 
-import { useOvClient } from '../../client/provider.js';
+import { useOvClient, useOvSignal } from '../../client/provider.js';
 import { useFsPreview } from './use-fs-preview.js';
 import { dashboardKey, mergeDashboardTab } from './dashboard-model.js';
 import { useBrowserDashboards } from './use-browser-dashboards.js';
@@ -13,11 +13,7 @@ import { useFileBrowserResourceActions } from './use-file-browser-resource-actio
 import { useStableCallback } from './use-stable-callback.js';
 import { findSelectedRowId } from './fs-uri.js';
 import { useWikiSaveIndexRefresh } from './use-wiki-save-index-refresh.js';
-import { resolveIdentityLayer } from '../../client/options.js';
-import {
-  needsHomeIdentity,
-  resourceUriIdentity,
-} from '../../shared/resource-uri.js';
+import { useFileBrowserRootCheck } from './use-file-browser-root-check.js';
 import type {
   FileBrowserApi,
   UseFileBrowserOptions,
@@ -130,7 +126,13 @@ export function useFileBrowser({
   // commit would re-run the effect and cancel the previous request, turning one
   // selection into an endless reload. Refs carry the latest notification and tree
   // operations while the callback identity stays fixed.
-  const { open: openTree, cancelReveal } = tree;
+  const { open: openTree, cancelReveal: cancelTreeReveal } = tree;
+  const providerSignal = useOvSignal();
+  const rootCheck = useRef<AbortController | null>(null);
+  const cancelReveal = useStableCallback(() => {
+    rootCheck.current?.abort();
+    cancelTreeReveal();
+  });
   const notifyUriChange = useRef(onUriChange);
   notifyUriChange.current = onUriChange;
   const confirmNavigation = useStableCallback((target: string) =>
@@ -192,95 +194,12 @@ export function useFileBrowser({
   const recordAnchor = useStableCallback((uri: string, anchor?: string) => {
     setAnchor(uri, anchor);
   });
-  // Same boundary the tree uses when revealing a row: the root itself, or anything under it.
-  // `identifyUri` applies the `viking://~` home alias, but that alias is only known after the
-  // home lookup resolves — and a closure captured before then keeps reading the old value.
-  // The comparison therefore normalizes both sides with the home this call just resolved
-  // instead of going back through `identifyUri`.
-  //
-  // 与目录树定位行时相同的边界：根本身，或根之下的资源。`identifyUri` 会应用 `viking://~`
-  // 别名，但该别名要等 home 查询返回，而在此之前捕获的闭包会一直读到旧值。因此这里用本次
-  // 调用刚解析出的 home 同时规范化两侧，不再回走 `identifyUri`。
-  const { resolveHome } = tree;
-  // The root can change while a home lookup is in flight (a host may switch scope). The
-  // comparison after the await must use the root in effect now, not the one captured when
-  // the lookup started — otherwise an old target passes and gets selected.
-  //
-  // 宿主可能切换作用域，home 查询在途时根会变化。await 之后的比较必须用当前生效的根，
-  // 而不是查询发起时捕获的根，否则旧目标会被放行并选中。
-  const currentRoot = useRef(rootUri);
-  currentRoot.current = rootUri;
-  // A host can switch account or gateway while keeping the same rootUri, so the root alone
-  // does not identify the scope a lookup was started in.
-  //
-  // 宿主可能在保持同一 rootUri 的情况下切换账号或网关，因此单靠根无法标识查询发起时
-  // 所处的数据作用域。
-  // Evaluate the identity fields the way the client will, so a resolver that returns a
-  // different account between two calls produces a different snapshot.
-  //
-  // 按客户端的方式求值身份字段，让两次调用之间返回不同账号的解析器得到不同的快照。
-  const resolvedIdentity = useStableCallback(async (): Promise<string> => {
-    const layer = await resolveIdentityLayer(requestOptions);
-    return JSON.stringify(layer);
+  const inRoot = useFileBrowserRootCheck({
+    rootUri,
+    requestOptions,
+    identifyUri,
+    resolveHome: tree.resolveHome,
   });
-  const inRoot = useStableCallback(
-    async (uri: string, signal?: AbortSignal): Promise<boolean> => {
-      const inside = (root: string, identify: (value: string) => string) => {
-        const target = identify(uri);
-        const base = identify(root);
-        if (target === base) return true;
-        const prefix = base.endsWith('/') ? base : `${base}/`;
-        return target.startsWith(prefix);
-      };
-      const startedRoot = rootUri;
-      // Snapshot the identity the lookup starts under; a resolver can return a different
-      // value by the time it finishes.
-      //
-      // 记录查询发起时的实际身份；解析器可能在结束前返回不同的值。
-      let startedIdentity: string;
-      try {
-        startedIdentity = await resolvedIdentity();
-      } catch {
-        return false;
-      }
-      // The fast path uses `identifyUri`, which already carries a configured userId or a
-      // previously resolved home — an already-known alias must not cost another request.
-      //
-      // 快路径用 `identifyUri`：它已包含配置的 userId 或此前解析出的 home，已知别名不应
-      // 再发一次请求。
-      if (inside(startedRoot, identifyUri)) return true;
-      if (!needsHomeIdentity(uri, startedRoot)) return false;
-      // Only a mixed alias/user spelling can flip the verdict. The home this call resolves
-      // must take part in the comparison: `identifyUri` was captured by the render that
-      // started this call, so awaiting does not update it.
-      //
-      // 只有别名与 user 混写才可能改变结论。本次调用解析出的 home 必须参与比较：
-      // `identifyUri` 由发起本次调用的那次渲染捕获，await 不会更新它。
-      const controller = new AbortController();
-      let home: string | undefined;
-      try {
-        home = await resolveHome(signal ?? controller.signal);
-      } catch {
-        return false;
-      }
-      const rootNow = currentRoot.current;
-      if (rootNow !== startedRoot) return false;
-      // `scopeKeyOf` identifies a function-valued field by the function itself, so a
-      // resolver that returns A and later B keeps the same key. Comparing the evaluated
-      // identity instead is what catches that switch.
-      //
-      // `scopeKeyOf` 用函数本身标识函数形式的字段，因此先返回 A 后返回 B 的解析器键不变。
-      // 改为比较求值后的实际身份，才能发现这种切换。
-      let identityNow: string;
-      try {
-        identityNow = await resolvedIdentity();
-      } catch {
-        return false;
-      }
-      if (identityNow !== startedIdentity) return false;
-      return inside(rootNow, (value) => resourceUriIdentity(value, home));
-    },
-  );
 
   const resourceType = tree.resourceTypeOf(activeUri);
   const boards = useBrowserDashboards({
@@ -300,6 +219,7 @@ export function useFileBrowser({
     renderDashboard,
     dashboardLabels,
   });
+
   const onWikiIndexingTask = useWikiSaveIndexRefresh({
     rootUri,
     requestOptions,
@@ -338,11 +258,13 @@ export function useFileBrowser({
   const actions = useFileBrowserResourceActions({
     activeUri,
     boards,
-    tree,
+    tree: { ...tree, cancelReveal },
     treeActions,
     requestUri,
     openResource,
     navigationSequenceRef: navigationSequence,
+    rootCheck,
+    callerSignal: requestOptions?.signal ?? providerSignal,
     onAnchorChange: recordAnchor,
     inRoot,
     confirmLeave,

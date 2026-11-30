@@ -9,6 +9,7 @@ import type { useFileBrowserTreeActions } from './use-file-browser-tree-actions.
 import type { useFsTree } from './use-fs-tree.js';
 import { dashboardKey } from './dashboard-model.js';
 import { useStableCallback } from './use-stable-callback.js';
+import { checkNavigationRoot } from './use-file-browser-root-check.js';
 
 interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
   confirmLeave: NonNullable<UseFileBrowserOptions['confirmLeave']>;
@@ -29,7 +30,9 @@ interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
   /** 与宿主共用的导航序号，任何入口的导航都推进它。 */
   navigationSequenceRef: RefObject<number>;
   /** 目标是否落在目录树的根子树内；与目录树定位使用同一规则。 */
-  inRoot?: (uri: string) => boolean | Promise<boolean>;
+  inRoot: (uri: string, signal: AbortSignal) => Promise<boolean>;
+  rootCheck: RefObject<AbortController | null>;
+  callerSignal?: AbortSignal;
   selectUri: (uri: string) => void;
   setActiveKey: (key: string) => void;
 }
@@ -50,6 +53,8 @@ export function useFileBrowserResourceActions({
   navigationSequenceRef,
   onAnchorChange,
   inRoot,
+  rootCheck,
+  callerSignal,
   confirmLeave,
   setActiveKey,
   selectUri,
@@ -85,20 +90,24 @@ export function useFileBrowserResourceActions({
     return () => {
       mounted.current = false;
       navigationSequence.current += 1;
+      rootCheck.current?.abort();
     };
-  }, []);
+  }, [navigationSequence, rootCheck]);
   const navigateResource = useCallback<FileBrowserActions['openResource']>(
     async (resource, options) => {
       const uri = requestUri(resource);
       const sequence = ++navigationSequence.current;
-      // A link can name anything; the tree only shows this root's subtree. Reject the same
-      // way the tree's own reveal does, so a link cannot preview a file whose row can never
-      // be selected.
-      //
-      // 链接可以指向任意资源，而目录树只覆盖本根子树。按目录树 reveal 的同一规则拒绝，
-      // 避免预览一个永远选不中对应行的文件。
-      if (inRoot && !(await inRoot(uri))) return false;
-      if (!mounted.current || sequence !== navigationSequence.current) {
+      cancelReveal();
+      if (
+        !(await checkNavigationRoot({
+          uri,
+          inRoot,
+          rootCheck,
+          callerSignal,
+        })) ||
+        !mounted.current ||
+        sequence !== navigationSequence.current
+      ) {
         return false;
       }
       // The anchor belongs to this target, so it is recorded on the branch that actually
@@ -106,19 +115,21 @@ export function useFileBrowserResourceActions({
       //
       // 锚点属于这个目标，因此在实际选择资源的分支记录；切换到别的目标时清除。
       onAnchorChange?.(uri, options?.anchor);
-      cancelReveal();
       closeDashboard();
       chooseUri(uri);
       return options?.reveal === false ? true : reveal(uri);
     },
     [
+      callerSignal,
       cancelReveal,
       chooseUri,
       closeDashboard,
       inRoot,
+      navigationSequence,
       onAnchorChange,
       requestUri,
       reveal,
+      rootCheck,
     ],
   );
   return useMemo<FileBrowserActions>(
@@ -170,11 +181,13 @@ export function useFileBrowserResourceActions({
           // root check must not pull the preview back afterwards.
           //
           // 打开仪表盘本身就是一次导航：仍在等待根校验的链接不能事后把预览拉回去。
+          cancelReveal();
           navigationSequence.current += 1;
           openDashboard(uri);
         } else if (leave)
           void leave.then((confirmed) => {
             if (confirmed) {
+              cancelReveal();
               navigationSequence.current += 1;
               openConfirmedDashboard(uri);
             }

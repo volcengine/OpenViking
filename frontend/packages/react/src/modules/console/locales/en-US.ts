@@ -68,7 +68,8 @@ const messages = {
     empty: 'There are no new messages to extract memories from.',
     skipped: 'No new memories were generated.',
     unconfirmed:
-      'The previous memory extraction request has not been confirmed.',
+      'The previous memory extraction request could not be confirmed. Retry only if you want to submit it again.',
+    retryUnconfirmed: 'Retry extraction',
     storageUnavailable:
       'Browser storage is unavailable. Memory extraction is temporarily unavailable.',
     failed: 'Could not submit the session',

@@ -169,6 +169,7 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       source: TaskSource,
       monitoringOrigin?: MonitoringSpan,
       taskOrigin: TaskOrigin = 'tool',
+      owner?: object,
     ) {
       const key = `${source.key}:${reference.id}`;
       if (!reference.id.trim()) {
@@ -180,6 +181,7 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
         const uri = normalizeTaskUri(submittedUri);
         const entry: TaskTrackerEntry = {
           source,
+          owners: owner ? new Set([owner]) : undefined,
           observedAtStart:
             !!source.monitoring?.active() &&
             !!source.monitoring.controller.options,
@@ -196,12 +198,16 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
         entries.set(key, entry);
         publish();
         schedule();
-      } else if (!existing.snapshot.origins.includes(taskOrigin)) {
-        existing.snapshot = {
-          ...existing.snapshot,
-          origins: [...existing.snapshot.origins, taskOrigin],
-        };
-        publish();
+      } else {
+        if (owner) existing.owners?.add(owner);
+        else existing.owners = undefined;
+        if (!existing.snapshot.origins.includes(taskOrigin)) {
+          existing.snapshot = {
+            ...existing.snapshot,
+            origins: [...existing.snapshot.origins, taskOrigin],
+          };
+          publish();
+        }
       }
       return key;
     },
@@ -235,10 +241,13 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       publish();
     },
     /** 移除一条已登记的任务，例如宿主不再提供它。 Removes one tracked task, e.g. when the host stops listing it. */
-    untrack(key: string) {
+    untrack(key: string, owner?: object) {
       const entry = entries.get(key);
       if (!entry) {
         return;
+      }
+      if (owner) {
+        if (!entry.owners?.delete(owner) || entry.owners.size) return;
       }
       entry.request?.abort();
       entry.monitoringRelease?.();

@@ -88,6 +88,7 @@ export interface TaskTrackerEntry {
   monitoringRelease?: () => void;
   observedAtStart?: boolean;
   source: TaskSource;
+  owners?: Set<object>;
   snapshot: TrackedTask;
   due: number;
   failures: number;

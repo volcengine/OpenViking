@@ -36,7 +36,9 @@ const messages: typeof enUS = {
     success: '已抽取长期记忆',
     empty: '当前会话暂无可生成的新记忆',
     skipped: '本轮未生成新记忆',
-    unconfirmed: '上一次抽取请求的结果尚未确认',
+    unconfirmed:
+      '无法确认上一次记忆抽取请求是否成功。如需再次提交，请选择重试。',
+    retryUnconfirmed: '重试抽取',
     storageUnavailable: '浏览器存储不可用，暂时无法抽取长期记忆',
     failed: '会话提交失败',
     completed: '记忆提取已完成',
