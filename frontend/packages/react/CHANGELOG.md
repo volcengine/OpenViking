@@ -843,13 +843,13 @@
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- ea92f95: Preserve FileBrowser home-alias lookup errors and cancellation. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
+- ea92f95: Preserve FileBrowser home-alias lookup errors and settle cancellation or timeouts while host identity resolution is pending. Apply the same system-directory rules to Compile source, destination, and confirmation. Keep the memory commit retry option optional. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- ea92f95: 保留 FileBrowser home 别名查询的错误和取消语义。Console 只在仍有宿主登记任务时保留其轮询。任务通知的键盘焦点只进入可见控件，历史蒙层跟随宿主主题。VikingBot 记忆抽取请求结果未确认时，先检查已有任务，再允许用户确认重试。
+- ea92f95: 保留 FileBrowser home 别名查询的错误，在宿主身份仍在解析时及时结束取消或超时的导航。Compile 的来源、目标和确认提交统一执行系统目录限制。记忆提交的重试选项保持可选。Console 只在仍有宿主登记任务时保留其轮询。任务通知的键盘焦点只进入可见控件，历史蒙层跟随宿主主题。VikingBot 记忆抽取请求结果未确认时，先检查已有任务，再允许用户确认重试。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->

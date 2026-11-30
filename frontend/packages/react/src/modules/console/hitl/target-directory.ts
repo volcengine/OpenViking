@@ -2,6 +2,7 @@ import { isOvClientError } from '../../../client/errors.js';
 import { OV_PATHS } from '../../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
 import { parseCompileUri } from './uris.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 
 /** One directory name inside the parent; anything path-like is rejected before the request. */
 export const childDirectoryUri = (parent: string, name: string) => {
@@ -14,7 +15,7 @@ export const childDirectoryUri = (parent: string, name: string) => {
   )
     return;
   const base = parent.replace(/\/+$/, '');
-  if (!parseCompileUri(base)) return;
+  if (!parseCompileUri(base) || isSystemUri(base)) return;
   return `${base}/${trimmed}`;
 };
 
@@ -27,6 +28,7 @@ export async function createCompileDirectory(
   uri: string,
   options: OvRequestOptions | undefined,
 ): Promise<'created' | 'exists' | 'failed'> {
+  if (!parseCompileUri(uri) || isSystemUri(uri)) return 'failed';
   try {
     await client.request<unknown>({
       method: 'POST',

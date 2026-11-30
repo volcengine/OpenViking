@@ -4,6 +4,7 @@ import { ChevronRightIcon, FolderIcon } from '../../../icons/index.js';
 import { useLocale } from '../../../shared/locale-context.js';
 import { Button } from '../../../shared/primitives/button/button.js';
 import { Input } from '../../../shared/primitives/input/input.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 import { hitlLabels } from './locales.js';
 import { CompilePicker, type PickerScope } from './picker.js';
 import { formatCompileUriLabel, parseCompileUri } from './uris.js';
@@ -30,10 +31,16 @@ export function TargetField({
   useEffect(() => {
     if (manual) manualInput.current?.focus();
   }, [manual]);
-  const uri = parseCompileUri(field.value);
-  const label = field.value
-    ? formatCompileUriLabel(field.value)
-    : labels.chooseDirectory;
+  const { value: fieldValue, disabled, onChange } = field;
+  const value = isSystemUri(fieldValue) ? '' : fieldValue;
+  const uri = parseCompileUri(value);
+  const label = value ? formatCompileUriLabel(value) : labels.chooseDirectory;
+  // Clear forbidden restored selections while preserving manual validation feedback.
+  useEffect(() => {
+    if (!manual && value !== fieldValue && !disabled) {
+      onChange(value);
+    }
+  }, [manual, value, fieldValue, disabled, onChange]);
   const choose = (value: string) => {
     field.onChange(value);
     setManual(false);
@@ -62,7 +69,7 @@ export function TargetField({
         }}
       >
         <FolderIcon width={14} height={14} aria-hidden="true" />
-        <span title={field.value || undefined}>{label}</span>
+        <span title={value || undefined}>{label}</span>
         <ChevronRightIcon width={18} height={18} aria-hidden="true" />
       </Button>
       {manual && (

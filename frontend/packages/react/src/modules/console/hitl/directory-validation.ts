@@ -6,6 +6,7 @@ import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
 import type { HitlCard } from './types.js';
 import { object } from './json.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 import { parseCompileUri } from './uris.js';
 
 export async function statCompileLocation(
@@ -49,14 +50,14 @@ export async function checkDestination(
   if (!candidate) return { error: 'targetCheckFailed' };
   let uri = candidate;
   while (true) {
-    if (/^viking:\/\/system(?:\/|$)/.test(uri))
-      return { error: 'targetReadOnly' };
+    if (isSystemUri(uri)) return { error: 'targetReadOnly' };
     try {
       const result = await statCompileLocation(client, uri, {
         ...options,
         signal,
       });
       if (!result) return { error: 'targetCheckFailed' };
+      if (isSystemUri(result.uri)) return { error: 'targetReadOnly' };
       if (!result.isDirectory) return { error: 'targetNotDirectory' };
       if (['denied', 'read', 'read-only', 'container'].includes(result.access))
         return { error: 'targetReadOnly' };
@@ -97,7 +98,7 @@ export function sourceSuggestions(card: HitlCard, user?: VikingBotMessage) {
           : [],
       ),
     ),
-  ];
+  ].filter((uri) => !isSystemUri(uri));
   const supplied = card.payload.suggested_values;
   if (!Array.isArray(supplied)) return references;
   const allowed = new Set(
@@ -125,7 +126,9 @@ export function useSuggestedSources(
   // Effect necessity: confirm suggested directories with the scoped filesystem.
   // Cancel its reads when the clarification, scope, or suggestions change.
   useEffect(() => {
-    const values = candidates.current;
+    const values = candidates.current.filter(
+      (uri) => parseCompileUri(uri) && !isSystemUri(uri),
+    );
     if (!client || !values.length || edited.current) return;
     const request = new AbortController();
     const combined = signal
@@ -148,6 +151,7 @@ export function useSuggestedSources(
       const paths = results.flatMap((result) =>
         result.status === 'fulfilled' &&
         result.value?.isDirectory &&
+        !isSystemUri(result.value.uri) &&
         !['denied', 'container'].includes(result.value.access)
           ? [result.value.uri]
           : [],

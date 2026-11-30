@@ -2,8 +2,16 @@
 export const normalizeResourceUri = (uri: string) =>
   uri === 'viking://' ? uri : uri.replace(/\/+$/, '');
 
-export const isSystemUri = (uri: string) =>
-  /^viking:\/\/system(?:\/|$)/i.test(normalizeResourceUri(uri));
+/** Decode only the namespace, once; encoded path separators are not URI boundaries. */
+export function isSystemUri(uri: string) {
+  const namespace = /^viking:\/\/([^/]+)/i.exec(uri.trim())?.[1];
+  if (!namespace) return false;
+  try {
+    return decodeURIComponent(namespace).toLowerCase() === 'system';
+  } catch {
+    return false;
+  }
+}
 
 export const HOME_URI = 'viking://~';
 export const isHomeResourceUri = (uri: string) =>

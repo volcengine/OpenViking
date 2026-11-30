@@ -32,8 +32,12 @@ export function useFileBrowserRootCheck({
 
   return useStableCallback(async (uri: string, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (withinRoot(identifyUri(uri), identifyUri(rootUri))) return true;
-    if (!needsHomeIdentity(uri, rootUri)) return false;
+    if (withinRoot(identifyUri(uri), identifyUri(rootUri))) {
+      return true;
+    }
+    if (!needsHomeIdentity(uri, rootUri)) {
+      return false;
+    }
 
     const startedIdentity = await resolvedIdentity();
     signal.throwIfAborted();
@@ -72,17 +76,28 @@ export async function checkNavigationRoot({
   const signal = callerSignal
     ? AbortSignal.any([controller.signal, callerSignal])
     : controller.signal;
+  let rejectAbort!: (reason: unknown) => void;
+  const aborted = new Promise<never>((_, reject) => (rejectAbort = reject));
+  const onAbort = () => rejectAbort(signal.reason);
   try {
-    const inside = await inRoot(uri, signal);
+    signal.throwIfAborted();
+    // Host identity callbacks can keep waiting after navigation has been cancelled.
+    signal.addEventListener('abort', onAbort, { once: true });
+    const inside = await Promise.race([inRoot(uri, signal), aborted]);
     signal.throwIfAborted();
     return inside;
   } catch (error) {
-    if (!signal.aborted) throw error;
+    if (!signal.aborted) {
+      throw error;
+    }
     if (callerSignal?.aborted && isTimeoutReason(callerSignal.reason)) {
       callerSignal.throwIfAborted();
     }
     return false;
   } finally {
-    if (rootCheck.current === controller) rootCheck.current = null;
+    signal.removeEventListener('abort', onAbort);
+    if (rootCheck.current === controller) {
+      rootCheck.current = null;
+    }
   }
 }

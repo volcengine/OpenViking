@@ -22,6 +22,7 @@ import {
   parseCompileUri,
   parseSourceUris,
   validCompileName,
+  withoutSystemSourceUris,
 } from './uris.js';
 
 function cardFields(
@@ -177,12 +178,21 @@ export function presentCard(
     // recommendations; otherwise the card follows the recommended directory, which
     // is what changes when the output type does.
     const suggested = parseCompileUri(request.initialValue ?? '');
+    const validSuggested =
+      suggested && !compileTargetError(suggested) ? suggested : undefined;
+    const recommended = recommendations.find((value) => {
+      const uri = parseCompileUri(value);
+      return uri && !compileTargetError(uri);
+    });
     request.initialValue = kept
-      ? suggested || recommendations[0]
-      : suggested && recommendations.includes(suggested)
-        ? suggested
-        : recommendations[0];
+      ? validSuggested || recommended
+      : validSuggested && recommendations.includes(validSuggested)
+        ? validSuggested
+        : recommended;
     request.description = undefined;
+  }
+  if (card.cardType === 'compile_source' && request.kind === 'text') {
+    request.initialValue = withoutSystemSourceUris(request.initialValue ?? '');
   }
   return {
     request,

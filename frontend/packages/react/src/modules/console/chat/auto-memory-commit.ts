@@ -194,7 +194,7 @@ export function createAutoMemoryCommit({
         changed();
       });
     },
-    submit: ((_id, requestSignal, options) => {
+    submit: ((_id, requestSignal, options = {}) => {
       const batch = snapshot();
       return batch
         ? submitBatch(batch, requestSignal, options).request

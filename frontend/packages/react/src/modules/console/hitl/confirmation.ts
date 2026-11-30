@@ -6,6 +6,7 @@ import type {
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import type { Locale } from '../../../shared/locale.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 import type { HitlGroup } from './types.js';
 import {
   checkDestination,
@@ -145,6 +146,13 @@ export async function validateWikiConfirmation(
   userId?: string,
 ) {
   const labels = hitlLabels(locale);
+  if (defaults.sources.some((uri) => !parseSourceUris(uri)?.length))
+    throw new Error(labels.sourceCheckFailed);
+  if (
+    defaults.target &&
+    (!parseCompileUri(defaults.target) || compileTargetError(defaults.target))
+  )
+    throw new Error(labels.targetCheckFailed);
   const request = { ...options, signal };
   // The skill and the destination are checked only when the tool asked for them;
   // an empty URI is not looked up.
@@ -167,7 +175,9 @@ export async function validateWikiConfirmation(
   if (
     sources.some(
       (source) =>
-        !source?.isDirectory || ['denied', 'container'].includes(source.access),
+        !source?.isDirectory ||
+        isSystemUri(source.uri) ||
+        ['denied', 'container'].includes(source.access),
     )
   )
     throw new Error(labels.sourceCheckFailed);

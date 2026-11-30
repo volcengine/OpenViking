@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ContextPickerEntry } from '../../../components/context-picker/index.js';
 import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
 import { ChevronRightIcon, FolderIcon } from '../../../icons/index.js';
@@ -9,7 +9,11 @@ import { nameFromUri } from '../../../shared/directory-tree/rows.js';
 import { CompilePicker, type PickerScope } from './picker.js';
 import { hitlLabels } from './locales.js';
 import { useSuggestedSources } from './directory-validation.js';
-import { parseCompileUri, parseSourceUris } from './uris.js';
+import {
+  parseCompileUri,
+  parseSourceUris,
+  withoutSystemSourceUris,
+} from './uris.js';
 
 export type CompilePickerScope = PickerScope & {
   onOpenUri?: (_uri: string) => void;
@@ -21,7 +25,11 @@ export function entries(
 ): ContextPickerEntry[] {
   const skill = mode === 'skill' ? parseCompileUri(value) : undefined;
   const uris =
-    mode === 'source' ? (parseSourceUris(value) ?? []) : skill ? [skill] : [];
+    mode === 'source'
+      ? (parseSourceUris(withoutSystemSourceUris(value)) ?? [])
+      : skill
+        ? [skill]
+        : [];
   return uris.map((uri) => ({
     name: nameFromUri(uri),
     uri,
@@ -39,7 +47,13 @@ export function SourceField({
   suggested: readonly string[];
 }) {
   const labels = hitlLabels(useLocale());
-  const selected = entries(field.value, 'source');
+  const { value: fieldValue, disabled, onChange } = field;
+  const value = withoutSystemSourceUris(fieldValue);
+  const selected = entries(value, 'source');
+  // Restored field state can outlive the request's initial value.
+  useEffect(() => {
+    if (value !== fieldValue && !disabled) onChange(value);
+  }, [value, fieldValue, disabled, onChange]);
   const markEdited = useSuggestedSources(
     field,
     suggested.length ? suggested : ['viking://resources'],

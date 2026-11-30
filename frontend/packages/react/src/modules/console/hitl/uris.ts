@@ -1,4 +1,5 @@
 import { formatVikingUriLabel } from '../../../shared/path-label.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 
 const scheme = 'viking://';
 
@@ -57,10 +58,18 @@ export function parseSourceUris(value: string): string[] | undefined {
   const result = new Set<string>();
   for (const line of splitSourceLines(value)) {
     const uri = parseCompileUri(line);
-    if (!uri) return;
+    if (!uri || isSystemUri(uri)) return;
     result.add(uri);
   }
   return [...result];
+}
+
+/** Remove forbidden presets and restored selections without hiding other invalid input. */
+export function withoutSystemSourceUris(value: string): string {
+  const lines = splitSourceLines(value);
+  return lines.some(isSystemUri)
+    ? lines.filter((uri) => !isSystemUri(uri)).join('\n')
+    : value;
 }
 
 /** Compile requires a child of resource and memory namespaces; skill roots follow their own rules. */
@@ -77,8 +86,8 @@ export function isCompileDataNamespaceRoot(uri: string) {
 }
 
 export function compileTargetError(uri: string) {
+  if (isSystemUri(uri)) return 'targetReadOnly';
   const [scope, ...path] = uri.slice(scheme.length).split('/');
-  if (scope === 'system') return 'targetReadOnly';
   if (isCompileDataNamespaceRoot(uri)) return 'targetNamespaceRoot';
   const content = scope === 'user' ? path.slice(1) : path;
   const skillNamespace =

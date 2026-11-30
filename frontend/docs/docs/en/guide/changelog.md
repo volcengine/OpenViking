@@ -178,7 +178,7 @@ Changes in stable releases of `@openviking/react`.
 
 - ced8e8e: Use consistent path-copy feedback in file, directory and history previews. Show a success bubble above the copy button with a green checkmark, remove inline copied text, and keep clipboard failures distinct from success.
 
-- ea92f95: Preserve FileBrowser home-alias lookup errors and cancellation. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
+- ea92f95: Preserve FileBrowser home-alias lookup errors and settle cancellation or timeouts while host identity resolution is pending. Apply the same system-directory rules to Compile source, destination, and confirmation. Keep the memory commit retry option optional. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
 
 - 8769c9e: Restore the search directory picker with an expandable selection tree, inherited and partial checks, and explicit confirm/cancel actions. Preserve supported roots and single-directory modes. Keep the active retrieval description synchronized with the mode menu.
 

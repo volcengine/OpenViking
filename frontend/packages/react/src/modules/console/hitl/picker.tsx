@@ -1,3 +1,4 @@
+import { isSystemUri } from '../../../shared/resource-uri.js';
 import { pickerOperations, pickerRows } from './picker-operations.js';
 import { useState } from 'react';
 import { useOvClient } from '../../../client/provider.js';
@@ -40,7 +41,10 @@ export function CompilePicker({
   const [creating, setCreating] = useState<string>();
   const [uploading, setUploading] = useState(false);
   const [draft, setDraft] = useState<readonly ContextPickerEntry[]>();
-  const value = draft ?? initial;
+  const skill = mode === 'skill';
+  const filterSelection = (items: readonly ContextPickerEntry[]) =>
+    skill ? items : items.filter((entry) => !isSystemUri(entry.uri));
+  const value = filterSelection(draft ?? initial);
   const [query, setQuery] = useState('');
   const referenceState = useConversationReferences({
     ...scope,
@@ -67,8 +71,9 @@ export function CompilePicker({
     clearQuery();
   };
   const source = mode === 'source';
-  const skill = mode === 'skill';
-  const rows = pickerRows(references, mode);
+  const rows = pickerRows(references, mode).filter(
+    (row) => skill || row.kind !== 'entry' || !isSystemUri(row.uri),
+  );
   const directoryLabels = resolveInteractionLabels(locale);
   const client = scope.client;
   if (creating && client) {
@@ -91,7 +96,7 @@ export function CompilePicker({
     );
   }
   const parentUri = value[0]?.uri ?? browsedRoot ?? 'viking://resources';
-  const canCreate = Boolean(client && !parentUri.startsWith('viking://system'));
+  const canCreate = Boolean(client && !isSystemUri(parentUri));
   if (uploading && uploadClient) {
     return (
       <SkillUpload
@@ -159,14 +164,14 @@ export function CompilePicker({
         references?.onQueryChange?.(text);
       }}
       operations={operations}
-      onChange={setDraft}
+      onChange={(items) => setDraft(filterSelection(items))}
       onCancel={() => {
         reset();
         onCancel();
       }}
       onConfirm={(items) => {
         reset();
-        onConfirm(items);
+        onConfirm(filterSelection(items));
       }}
       onOpenEntry={onOpenUri && ((entry) => onOpenUri(entry.uri))}
       slots={
