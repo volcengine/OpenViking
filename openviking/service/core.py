@@ -13,7 +13,7 @@ import inspect
 import os
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from openviking.core.directories import DirectoryInitializer
 from openviking.core.namespace import canonical_user_root
@@ -27,13 +27,14 @@ from openviking.server.identity import RequestContext, Role
 from openviking.service.agent_evolution_service import AgentEvolutionService
 from openviking.service.compile_scheduler import CompileScheduler, build_credential_encryptor
 from openviking.service.compile_service import CompileService
-from openviking.service.compile_targets import CompileLifecycle, CompileStateStore
+from openviking.service.compile_targets import CompileLifecycle, CompileStateStore, CompileStore
 from openviking.service.debug_service import DebugService
 from openviking.service.external_task_service import ExternalTaskService, set_external_task_service
 from openviking.service.fs_service import FSService
 from openviking.service.mcp_service import MCPService
 from openviking.service.mineru_preflight import wait_for_mineru_ready
 from openviking.service.pack_service import PackService
+from openviking.service.pack_tasks import PackTasks
 from openviking.service.resource_memory_link_service import ResourceMemoryLinkService
 from openviking.service.resource_service import ResourceService
 from openviking.service.rule_cleanup import RuleCleanupScheduler
@@ -42,6 +43,7 @@ from openviking.service.search_service import SearchService
 from openviking.service.session_auto_commit import SessionAutoCommitScheduler
 from openviking.service.session_service import SessionService
 from openviking.service.task_tracker import get_task_tracker, set_task_tracker
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.session import create_session_compressor
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
@@ -141,6 +143,10 @@ class OpenVikingService:
         self._usage_reporter: Optional[Any] = None
         self._server_config: Optional[ServerConfig] = None
         self._compile_scheduler: Optional[CompileScheduler] = None
+        self._close_compile_store: Optional[Callable[[], Awaitable[None]]] = None
+        self.compile_config_cleanup: Optional[Callable[[str, Optional[str]], Awaitable[None]]] = (
+            None
+        )
         self._encryptor: Optional[Any] = None
         self._privacy_config_service: Optional[UserPrivacyConfigService] = None
         self._privacy_sanitizer: Optional[PrivacySanitizer] = None
@@ -155,6 +161,7 @@ class OpenVikingService:
         self._live_context_mount_store = LiveContextMountStore()
         self._fs_service = FSService()
         self._pack_service = PackService()
+        self._pack_tasks = PackTasks(self._pack_service)
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
@@ -532,6 +539,11 @@ class OpenVikingService:
         return self._pack_service
 
     @property
+    def pack_tasks(self) -> PackTasks:
+        """Get the OVPack task handler."""
+        return self._pack_tasks
+
+    @property
     def search(self) -> SearchService:
         """Get SearchService instance."""
         return self._search_service
@@ -618,6 +630,9 @@ class OpenVikingService:
                 manager.get_user_group_ids if manager is not None else None,
             )
         if self._server_config is not None:
+            if manager is not None and self._server_config.get_effective_auth_mode() == "api_key":
+                self._pack_tasks.resolve_role = manager.get_registered_user_role
+                self._pack_tasks.resolve_groups = manager.get_user_group_ids
             ttl_config = self._server_config.ttl_adapter
             cache_runtime = (
                 self.cache_runtime(ttl_config.cache.instance)
@@ -632,8 +647,12 @@ class OpenVikingService:
 
     def detach_runtime(self) -> None:
         """Remove host callbacks after draining, before their owners close."""
+        self._pack_tasks.upload_store = None
+        self._pack_tasks.resolve_role = None
+        self._pack_tasks.resolve_groups = None
         if self._compile_service.lifecycle is not None:
             self._compile_service.lifecycle.resolve_groups = None
+            self._compile_service.lifecycle.creation_guard = None
         if self._compile_scheduler is not None:
             self._compile_scheduler.set_identity_resolver(None, None)
         if self._viking_fs is not None:
@@ -659,6 +678,17 @@ class OpenVikingService:
         if self._shared_initialized:
             return
 
+        try:
+            await self._initialize()
+        except BaseException:
+            if getattr(self, "_close_compile_store", None) is not None:
+                try:
+                    await run_to_completion(self.close)
+                except (Exception, asyncio.CancelledError):
+                    logger.exception("Failed to clean up after SQL Compile startup failed")
+            raise
+
+    async def _initialize(self) -> None:
         self._ensure_data_dir_lock_acquired()
         await get_task_tracker().load()
 
@@ -790,6 +820,7 @@ class OpenVikingService:
             vector_store=self._vikingdb_manager,
             vector_config_resolver=self._vector_config_resolver,
         )
+        get_task_tracker().pack_artifact_cleanup = self._pack_tasks.cleanup_expired
         self._search_service.set_viking_fs(self._viking_fs)
         self._resource_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
@@ -863,9 +894,18 @@ class OpenVikingService:
         else:
             self._rule_cleanup_scheduler = None
         compile_config = self._config.compile_api
-        compile_store = CompileStateStore(self._agfs_client)
-        self._compile_service.configure_lifecycle(CompileLifecycle(compile_store, self._viking_fs))
-        get_task_tracker().compile_history_cleanup = compile_store.delete_expired
+        compile_store: CompileStore
+        sql_compile_store = config.storage.build_compile_store(config.service_name)
+        if sql_compile_store is not None:
+            await sql_compile_store.load()
+            self._close_compile_store = sql_compile_store.close
+            self.compile_config_cleanup = sql_compile_store.delete_config
+            compile_store = sql_compile_store
+        else:
+            compile_store = CompileStateStore(self._agfs_client)
+        compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
+        self._compile_service.configure_lifecycle(compile_lifecycle)
+        get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(
                 self._compile_service,
@@ -894,6 +934,11 @@ class OpenVikingService:
             self._queue_manager.get_queue(
                 self._queue_manager.REINDEX,
                 dequeue_handler=ReindexProcessor(self._viking_fs),
+                allow_create=True,
+            )
+            self._queue_manager.get_queue(
+                self._queue_manager.PACK,
+                dequeue_handler=self._pack_tasks,
                 allow_create=True,
             )
             self._queue_manager.get_queue(
@@ -948,11 +993,16 @@ class OpenVikingService:
             raise RuntimeError("Shared services must be initialized before roles")
         config = get_openviking_config()
         expiry_config = config.expiry
-        idle = config.memory.session_auto_commit
-        session_expiry_enabled = idle.enabled and idle.idle_backend == "redis"
+        session_expiry_enabled = config.uses_redis_session_expiry()
+        snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
         ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
-        if session_expiry_enabled or compile_expiry_enabled or ttl_expiry_enabled:
+        if (
+            session_expiry_enabled
+            or compile_expiry_enabled
+            or ttl_expiry_enabled
+            or snapshot_expiry_enabled
+        ):
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
@@ -977,6 +1027,11 @@ class OpenVikingService:
                     self._compile_scheduler.install_expiry(self._expiry_runtime.scheduler)
                 if ttl_expiry_enabled:
                     self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
+                if snapshot_expiry_enabled:
+                    if self._viking_fs is None:
+                        raise RuntimeError("Snapshot GC requires an initialized VikingFS")
+                    reporter = self._expiry_runtime.install_snapshot_gc(self._viking_fs._async_agfs)
+                    self._viking_fs.set_snapshot_gc_reporter(reporter)
                 await self._expiry_runtime.start_storage()
             except Exception:
                 await self._stop_expiry()
@@ -1053,7 +1108,11 @@ class OpenVikingService:
             await self._expiry_runtime.start_roles()
         if self._runtime_config_manager is not None:
             self._runtime_config_manager.start_refresh_loop()
-        get_task_tracker().start_cleanup_loop()
+        get_task_tracker().start_cleanup_loop(
+            cleanup_history=(
+                self._server_config is None or self._server_config.enable_task_history_cleanup
+            )
+        )
         if scheduler:
             await self.start_scheduler()
         if queue_worker:
@@ -1086,6 +1145,8 @@ class OpenVikingService:
                 raise
         else:
             self._session_service.set_session_expiry_adapter(None)
+            if self._viking_fs is not None:
+                self._viking_fs.set_snapshot_gc_reporter(None)
             self._expiry_runtime = None
             logger.info("Expiry stopped")
 
@@ -1175,8 +1236,16 @@ class OpenVikingService:
         if self._watch_manager is not None:
             await self._watch_manager.close()
             self._watch_manager = None
-        tracker = get_task_tracker()
-        await tracker.close()
+        task_tracker = get_task_tracker()
+        close_compile_store = getattr(self, "_close_compile_store", None)
+        if close_compile_store is not None:
+            task_tracker.stop_cleanup_loop()
+            task_tracker.compile_history_cleanup = None
+        await task_tracker.close()
+        if close_compile_store is not None:
+            await close_compile_store()
+            self._close_compile_store = None
+            self.compile_config_cleanup = None
 
         close_vlm_resolver = getattr(vlm_resolver, "close", None)
         if callable(close_vlm_resolver):

@@ -418,6 +418,7 @@ class EventReportingConfig(BaseModel):
 
     enabled: bool = False
     kafka: Dict[str, Any] = Field(default_factory=dict)
+    file_log: Dict[str, Any] = Field(default_factory=dict)
     telemetry: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -482,6 +483,10 @@ class ServerConfig(BaseModel):
     workers: int = Field(default=1, ge=1)
     roles: List[Literal["api", "queue_worker", "scheduler"]] = Field(
         default_factory=lambda: ["api", "queue_worker", "scheduler"], min_length=1
+    )
+    enable_task_history_cleanup: bool = Field(
+        default=True,
+        description="Periodically delete expired Task and Compile history on this node.",
     )
     executor_threads: int = Field(
         default=64,

@@ -33,6 +33,7 @@ from openviking.service.task_domain import (
     SENSITIVE_TASK_KEYS,
     TERMINAL_TASK_STATUSES,
     TERMINAL_WORK_STATES,
+    DeletedTask,
     DeleteExpiredResult,
     QueueWorkSummary,
     TaskPatch,
@@ -339,6 +340,7 @@ class TaskTracker:
         self._cleanup_task: Optional[asyncio.Task[Any]] = None
         # Bound after Compile storage initialization; shares the cleanup clock and batch size.
         self.compile_history_cleanup: Optional[Callable[..., Awaitable[int]]] = None
+        self.pack_artifact_cleanup: Optional[Callable[[DeletedTask], Awaitable[None]]] = None
         self._cancel_poll_task: Optional[asyncio.Task[Any]] = None
         self._work_index = TaskWorkIndex()
         self._running: ContextVar[tuple[str, str, str, bool] | None] = ContextVar(
@@ -422,8 +424,9 @@ class TaskTracker:
                 restored.append(task)
         return restored
 
-    def start_cleanup_loop(self) -> None:
-        if self._cleanup_task is None or self._cleanup_task.done():
+    def start_cleanup_loop(self, *, cleanup_history: bool = True) -> None:
+        """Start cancellation polling. Set cleanup_history=False on read-only replicas."""
+        if cleanup_history and (self._cleanup_task is None or self._cleanup_task.done()):
             self._cleanup_task = asyncio.create_task(self._cleanup_loop())
         if self._cancel_poll_task is None or self._cancel_poll_task.done():
             self._cancel_poll_task = asyncio.create_task(self._cancel_poll_loop())
@@ -488,6 +491,11 @@ class TaskTracker:
             limit=self.CLEANUP_BATCH,
         )
         for deleted in result.deleted:
+            if self.pack_artifact_cleanup is not None:
+                try:
+                    await self.pack_artifact_cleanup(deleted)
+                except Exception:
+                    logger.exception("Failed to clean up pack artifact for task %s", deleted.task_id)
             logger.info(
                 "[TaskTracker] deleted expired task task_id=%s account_id=%s user_id=%s",
                 deleted.task_id,
@@ -893,6 +901,12 @@ class TaskTracker:
             task_id, account_id=account_id, user_id=user_id
         )
         return self._public(task) if task is not None else None
+
+    async def get_durable_task(
+        self, task_id: str, account_id: str, user_id: str
+    ) -> Optional[TaskRecord]:
+        """Read the persisted record, including private data needed for recovery."""
+        return await self._store.get_durable_task(task_id, account_id=account_id, user_id=user_id)
 
     async def get_task_status(
         self, task_id: str, *, account_id: str, user_id: str

@@ -687,6 +687,25 @@ async def test_public_serialization_skips_private_payloads(tracker: TaskTracker)
 # ── TTL / Eviction ──
 
 
+@pytest.mark.parametrize("cleanup_history", [True, False])
+async def test_periodic_history_cleanup(tracker, monkeypatch, cleanup_history):
+    # End the loop after one sweep reaches the Task store.
+    task_cleanup = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(tracker._store, "delete_expired", task_cleanup)
+    monkeypatch.setattr(tracker, "CLEANUP_INTERVAL", 0)
+
+    tracker.start_cleanup_loop(cleanup_history=cleanup_history)
+    try:
+        if cleanup_history:
+            await asyncio.wait_for(tracker._cleanup_task, timeout=1)
+            task_cleanup.assert_awaited_once()
+        else:
+            assert tracker._cleanup_task is None
+            task_cleanup.assert_not_awaited()
+    finally:
+        await tracker.stop_background_loops()
+
+
 @pytest.mark.parametrize("already_missing", [False, True])
 async def test_evict_expired_completed(already_missing, monkeypatch):
     agfs = _FakeAgfs()
