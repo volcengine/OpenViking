@@ -213,6 +213,23 @@ test('deployment manifest accepts the timer occurrence check delay env', () => {
   });
 });
 
+test('deployment manifest passes the worker slot counts to every instance', () => {
+  const manifest = validManifest();
+  manifest.env.OV_SUPERAGENT_WORKER_SLOTS = '8';
+  manifest.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = '2';
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.ignoredFields, []);
+    for (const id of ['alpha', 'beta']) {
+      const env = { OV_SUPERAGENT_CONFIG: manifestPath };
+      applyDeploymentDaemonEnv(env, deployment);
+      applyDeploymentAgentEnv(env, deployment, id);
+      assert.equal(env.OV_SUPERAGENT_WORKER_SLOTS, '8');
+      assert.equal(env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS, '2');
+    }
+  });
+});
+
 test('falls back to a secrets file for daemon-wide secrets missing from the environment', () => {
   withManifest(validManifest(), (manifestPath) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-secrets-'));
@@ -669,6 +686,34 @@ test('Lark message access is the owner\'s unless an instance keeps to the bot\'s
   elsewhere.agents[2].larkMessageAccess = 'bot';
   withManifest(elsewhere, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[2\]\.larkMessageAccess is only used by the lark connector/);
+  });
+});
+
+test('the voice-message trade-offs are chosen per Lark instance and pinned in its daemon env', () => {
+  const manifest = validManifest();
+  Object.assign(manifest.agents[1], { larkVoiceExactDuration: true, larkVoiceFileFallback: true });
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').larkVoiceExactDuration, false);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').larkVoiceFileFallback, false);
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION, 'true');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK, 'true');
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION, 'false');
+    assert.equal(env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK, 'false');
+  });
+  const wrong = validManifest();
+  wrong.agents[0].larkVoiceFileFallback = 'yes';
+  withManifest(wrong, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.larkVoiceFileFallback must be a boolean/);
+  });
+  const elsewhere = validManifest();
+  Object.assign(elsewhere.agents[2], { channel: 'weixin', connectors: ['weixin'], larkVoiceExactDuration: true });
+  delete elsewhere.agents[2].profile;
+  withManifest(elsewhere, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[2\]\.larkVoiceExactDuration is only used by the lark connector/);
   });
 });
 
