@@ -1535,8 +1535,8 @@ async function confirmReceiving({ prompter, listener, greeted, name, id, cli, ti
 // also that it reaches the owner there.
 function greeting({ name, newInstance, primary }) {
   const hello = newInstance
-    ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行；把我拉进群，我也能参与群聊。`,
-      `Hi, I'm ${name}, now running on your computer. Just message me here; add me to a group and I can join in there too.`)
+    ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行，发 /help 可以查看可用命令；把我拉进群，我也能参与群聊。`,
+      `Hi, I'm ${name}, now running on your computer. Just message me here; send /help to see the available commands. Add me to a group and I can join in there too.`)
     : t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
   return primary
     ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒、待你确认的邮件回复）会发到这里。',
@@ -1641,21 +1641,13 @@ function manifestModel(state, current) {
   return runtime.model;
 }
 
-// What to run later when no route was added here. Adding is the menu's job now
-// (the flag form is gone), so the hint is the one command that opens it, plus
-// what to pick once it does. `draft` is only there for the caller that had a
-// draft in hand; the hint no longer prints field values, because the wizard
-// will ask for them.
+// What to do when no route was added here. Setup owns DSH route configuration;
+// there is no separate top-level model-management command.
 function dshModelHint({ env, state }) {
   const cli = displayCommand(env);
-  const instance = state.id ? ` --instance ${state.id}` : '';
   return t(
-    `补一个 model route：${cli} dsh model${instance}\n`
-    + `  在菜单里选「添加 model」，按提示填网关地址、protocol、model id 和 credential`
-    + `（和 ov-superagent setup 一样，写入前先用临时 DSH 验证）`,
-    `Add a model route: ${cli} dsh model${instance}\n`
-    + `  pick "Add a model" in the menu and answer the same questions ov-superagent setup asks`
-    + ` (gateway URL, protocol, model id, credential; checked against a temporary DSH first)`);
+    `运行 ${cli} setup，编辑实例${state.id ? ` ${state.id}` : ''} 的「DSH 配置与技能」，按提示添加 model route。写入前会先用临时 DSH 验证。`,
+    `Run ${cli} setup, edit${state.id ? ` instance ${state.id}` : ' the instance'}, and open "DSH configuration & skills" to add a model route. A temporary DSH validates it before writing.`);
 }
 
 // The routes an instance's own DSH home serves, or '' when there are none.
@@ -1677,8 +1669,7 @@ function instanceRouteNote(route) {
   return t(`model route ${route}（实例自己的 DSH 配置）`, `model route ${route} (from the instance’s own DSH configuration)`);
 }
 
-// Re-read one existing instance's DSH routes from its own home, the way
-// `ov-superagent dsh model list` starts a control process against it. Detection probed a
+// Re-read one existing instance's DSH routes from its own home. Detection probed a
 // throwaway home, so without this a configured instance would report "no route"
 // even though its turns work.
 async function refreshDshRoutes({ prompter, env, homeDir, detect, current, runtimes }) {
@@ -2249,8 +2240,8 @@ async function setupFlow({
           `The model route is in ${shortenHome(result.settings, homeDir)}`));
       for (const line of written.notes ?? []) prompter.info(line);
       if (!state.dshModel.keyValue) {
-        prompter.info(t(`credential ${written.keyRef} 还没有值：DSH 要能解析它，这个 route 才能服务 model。运行 ${cli} dsh model key set ${written.keyRef}`,
-          `The credential ${written.keyRef} has no value yet: DSH can serve this route only once it resolves it. Run ${cli} dsh model key set ${written.keyRef}`));
+        prompter.info(t(`credential ${written.keyRef} 还没有值：DSH 要能解析它，这个 route 才能服务 model。重新运行 ${cli} setup，在 DSH route 向导里填入 credential。`,
+          `The credential ${written.keyRef} has no value yet: DSH can serve this route only once it resolves it. Run ${cli} setup again and enter the credential in the DSH route wizard.`));
       }
     } catch (error) {
       // Never fall back to a manifest that names a route which was not written.

@@ -30,8 +30,6 @@ const SUPPORT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(process.env.OV_SUPERAGENT_E2E_PROJECT_ROOT || path.resolve(SUPPORT_DIR, '..', '..', '..'));
 /** The real CLI entry point. */
 export const CLI_ENTRY = path.join(PROJECT_ROOT, 'packages', 'cli', 'bin', 'ov-superagent.mjs');
-/** The command module the `dsh model` tests require; absent before the CLI lands. */
-export const CLI_DSH_MODEL_MODULE = path.join(PROJECT_ROOT, 'packages', 'cli', 'src', 'dsh-model.mjs');
 /** The reusable fake dsh executable. */
 export const FAKE_DSH = path.join(SUPPORT_DIR, 'fake-dsh.mjs');
 
@@ -43,9 +41,6 @@ const { loadDeploymentManifest } = require(path.join(PROJECT_ROOT, 'deployment-c
 /** Why the CLI end-to-end suite cannot run, or null when it can. */
 export function cliSkipReason() {
   if (!fs.existsSync(CLI_ENTRY)) return `the CLI entry point ${path.relative(PROJECT_ROOT, CLI_ENTRY)} is missing, so CLI end-to-end tests are skipped`;
-  if (!fs.existsSync(CLI_DSH_MODEL_MODULE)) {
-    return `the CLI has no dsh model command yet (${path.relative(PROJECT_ROOT, CLI_DSH_MODEL_MODULE)} is missing), so CLI end-to-end tests are skipped`;
-  }
   return null;
 }
 

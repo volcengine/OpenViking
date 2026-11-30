@@ -416,7 +416,7 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
 // Two settings states cannot be produced through the bridge, because producing
 // them is exactly what the bridge refuses: an overlay that shadows the
 // namespace, and an entry the operator disabled. Both are reached by writing
-// the patch DSH itself reads, which is the situation `ov-superagent dsh model repair`
+// the patch DSH itself reads, which is the situation a settings repair
 // exists for. Each case owns its process, so a failed assertion cannot leave the
 // other case's child running.
 describe('live dsh settings states that need a hand-edited patch', { skip: liveSkip }, () => {

@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The writing half of `ov-superagent dsh model`: everything that spawns DSH or touches a
-// file on disk.
+// DSH model-route persistence: everything that spawns DSH or touches a file on disk.
 //
 // The only source of truth is DSH's own `llm-pi-ai` settings document. Nearly
 // every path here edits it through the bridge of a short-lived DSH process
@@ -86,10 +85,10 @@ export async function describeProviders(client) {
   const { descriptor } = await client.describeSettings();
   if (!descriptor) {
     // v2.1 answers `descriptor: null` (not an error) when the settings
-    // document cannot be read, which is the state `repair` exists for.
+    // document cannot be read.
     throw new Error(t(
-      'DeepSeek Harness 读不到可写的 llm-pi-ai 配置项：文档可能被手工写坏，或 model 插件被禁用。\n先运行 ov-superagent dsh model repair 尝试修复。',
-      'DeepSeek Harness cannot read a writable llm-pi-ai entry: the document may be hand-broken, or the model plugin is disabled.\nRun ov-superagent dsh model repair first.'));
+      'DeepSeek Harness 读不到可写的 llm-pi-ai 配置项：文档可能被手工写坏，或 model 插件被禁用。修复 DSH profile 文档后重新运行 setup。',
+      'DeepSeek Harness cannot read a writable llm-pi-ai entry: the document may be hand-broken, or the model plugin is disabled. Repair the DSH profile document, then rerun setup.'));
   }
   // The resolved value is the base for an upsert: it already carries every
   // schema default, so merging into it keeps fields this command never names.
@@ -147,8 +146,8 @@ export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', home
   }
   if (notConfigurable) {
     return new Error(t(
-      `DeepSeek Harness 没有可写的 llm-pi-ai 配置项（可能被禁用或文档被手工写坏）。运行 ov-superagent dsh model repair 尝试修复。\n${message}`,
-      `DeepSeek Harness exposes no writable llm-pi-ai entry (it may be disabled, or the document was hand-edited). Run ov-superagent dsh model repair to recover.\n${message}`));
+      `DeepSeek Harness 没有可写的 llm-pi-ai 配置项（可能被禁用或文档被手工写坏）。修复 DSH profile 文档后重新运行 setup。\n${message}`,
+      `DeepSeek Harness exposes no writable llm-pi-ai entry (it may be disabled, or the document was hand-edited). Repair the DSH profile document, then rerun setup.\n${message}`));
   }
   if (invalid) {
     return new Error(t(`DSH 拒绝了这次配置：${message}`, `DSH refused this configuration: ${message}`));
@@ -295,8 +294,8 @@ async function writeRouteWithCredential({ client, dataDir, dshHomeMode = 'isolat
         await client.unsetCredential(ref);
       } catch (cleanupError) {
         notes.push(t(
-          `credential reference ${ref} 已写入但 route 未写成，且清理失败（${cleanupError.message}）；用 ov-superagent dsh model key unset ${ref} 移除它`,
-          `The reference ${ref} was stored but the route was not written, and removing it failed (${cleanupError.message}); remove it with ov-superagent dsh model key unset ${ref}`));
+          `credential reference ${ref} 已写入但 route 未写成，且清理失败（${cleanupError.message}）；请从 DSH credential store 移除它`,
+          `The reference ${ref} was stored but the route was not written, and removing it failed (${cleanupError.message}); remove it from the DSH credential store`));
       }
     }
     throw settingsFailure(error, { dataDir, dshHomeMode, homeDir });
@@ -516,9 +515,9 @@ export function writeMinimalSettingsDocument(file, { expected = undefined } = {}
     const same = expected === null ? current === null : current !== null && current.equals(expected);
     if (!same) {
       throw new Error(t(
-        `设置文档在修复过程中被改动，未覆盖它：${file}\n没有写入最小文档；请重新运行 ov-superagent dsh model repair。`,
+        `设置文档在修复过程中被改动，未覆盖它：${file}\n没有写入最小文档；请重新检查后再修复。`,
         `The settings document changed while repair was running; it was not overwritten: ${file}\n`
-        + 'The minimal document was not written; run ov-superagent dsh model repair again.'));
+        + 'The minimal document was not written; inspect it and retry the repair.'));
     }
   }
   const temporary = `${file}.${process.pid}.tmp`;

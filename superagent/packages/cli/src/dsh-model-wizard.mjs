@@ -1,13 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The model-route wizard shared by `ov-superagent setup` and `ov-superagent dsh model`.
-//
-// One implementation, two entry points: setup asks these questions while it
-// creates an instance (the draft is written only when the instance is saved),
-// and `ov-superagent dsh model` asks the same ones for an instance that already exists
-// (the draft is written right away). The questions, their validators and the
-// write path live here so the two cannot drift apart.
+// The model-route wizard used by `ov-superagent setup`.
 //
 // Nothing in this module writes to an instance until `writeDshModelDraft` is
 // called, and that call is the caller's decision: setup defers it to its save
@@ -39,7 +33,7 @@ export function dshCredentialsDocument(dataDir, { dshHomeMode = 'isolated', home
 
 /**
  * The model id an operator copies from the terminal: `<route>/<model>`.
- * It is the spelling `/model` and `ov-superagent dsh model remove` take, not the
+ * It is the spelling `/model` takes, not the
  * `dsh:`-qualified value the manifest carries.
  * @param {{route: string, model: string}} draft - the route and model.
  * @returns {string} the canonical id.
@@ -67,10 +61,8 @@ function writePrivateFile(file, contents) {
  * The two documents a DSH home needs before its first start.
  *
  * The profile patch is a top-level YAML array and JSON is a YAML subset, so a
- * fresh home needs no YAML writer here -- `ov-superagent dsh model repair` writes its
- * minimal document the same way. The provider profile comes from
- * `addModelOps`, the same builder the model menu's wizard uses, so the fields are
- * exactly the ones the flag form writes.
+ * fresh home needs no YAML writer here. The provider profile comes from
+ * `addModelOps`, the same builder the setup wizard uses.
  * @param {object} draft - `{route, model, api, baseURL, name, keyEnv, keyValue}`.
  * @returns {{settings: string, credentials: string, keyRef: string}} the bytes.
  */
@@ -413,8 +405,8 @@ export async function verifyDshModelDraft({ prompter, validate = validateDshMode
   prompter.warn(t(`临时 DSH 没有给出 ${draft.route}/${draft.model}${why ? `（${why}）` : ''}`,
     `The temporary DSH did not offer ${draft.route}/${draft.model}${why ? ` (${why})` : ''}`));
   if (!draft.keyValue) {
-    prompter.info(t(`reference ${draft.keyEnv} 现在没有值：DSH 要能解析它才会列出 model。可以先用 ov-superagent dsh model key set ${draft.keyEnv} 存值，或者保存后在实例里再存。`,
-      `The reference ${draft.keyEnv} has no value yet: DSH lists the model only once it can resolve it. Store one with ov-superagent dsh model key set ${draft.keyEnv}, or after saving.`));
+    prompter.info(t(`reference ${draft.keyEnv} 现在没有值：DSH 要能解析它才会列出 model。可以返回向导直接填写 credential，或确保 daemon 环境里有同名变量。`,
+      `The reference ${draft.keyEnv} has no value yet: DSH lists the model only once it can resolve it. Return to the wizard and enter the credential, or provide the same-named variable in the daemon environment.`));
   }
   return result;
 }

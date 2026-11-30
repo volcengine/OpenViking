@@ -1,21 +1,19 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The pure half of `ov-superagent dsh model`: what a route id, a model id and a
-// credential reference may look like, which settings operations add or remove a
-// model, and how a Pi `models.json` translates into native routes.
+// Pure DSH model-route helpers: validation, settings operations, and legacy
+// Pi models.json translation.
 //
 // Everything here is a function of its arguments. Nothing in this module spawns
 // a process, writes a file or prompts: the one read it performs is `readPiAuth`,
-// on a path its caller supplies. Both the command surface (dsh-model.mjs) and
-// the writer (dsh-model-store.mjs) build on this file, so neither of them owns
-// the rules the other has to obey.
+// on a path its caller supplies. The setup wizard and writer build on this file,
+// so neither of them owns rules the other has to obey.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './i18n.mjs';
-// `ov-superagent dsh model` only ever writes a DSH configuration, so it validates with
-// the rule the DSH path of `/model` applies — the wider one, which admits the
+// DSH route setup validates with the rule the DSH path of `/model` applies —
+// the wider one, which admits the
 // `+` a real dsh serves. Every other runtime keeps the narrower shared rule.
 import { DSH_MODEL_ID_PATTERN } from '../../daemon/src/runtime-catalog.mjs';
 
@@ -424,9 +422,9 @@ export function addModelOps(providers, spec, { notes = [] } = {}) {
     if (others.length) {
       throw new UsageError(t(
         `credential reference ${spec.keyEnv} 已经被 ${others.join('、')} 解析，两个 route 不能共用同一个 reference：`
-        + `那样一个 route 会带上另一个的密钥。换一个 reference；要复用同一个密钥，用 ov-superagent dsh model key set <新 reference> 存同一个值。`,
+        + `那样一个 route 会带上另一个的密钥。换一个 reference；要复用同一个密钥，请在 setup 向导里为新 reference 填同一个值。`,
         `The reference ${spec.keyEnv} is already resolved by ${others.join(', ')}; two routes may not share one reference, `
-        + 'because one of them would then send the other\'s secret. Pick another reference; to reuse the same secret, store it under a new reference with ov-superagent dsh model key set <REF>.'));
+        + 'because one of them would then send the other\'s secret. Pick another reference; to reuse the same secret, enter the same value for the new reference in setup.'));
     }
     profile.apiKeyEnv = spec.keyEnv;
   } else if (!existing && !text(profile.apiKeyEnv)) {
@@ -861,8 +859,8 @@ function resolveCredential(route, provider, { auth, notes }) {
     if (envRef) {
       const name = envRef[1];
       if (WITHHELD_ENV.test(name)) {
-        notes.push(t(`${route}：apiKey 指向 ${name}，这个变量会被 DSH 子进程环境过滤，只能从 credential 服务解析；迁移不带值，存一次才可用：ov-superagent dsh model key set ${name}`,
-          `${route}: apiKey names ${name}, which the DSH child environment withholds; only the credential service can resolve it, so the migration carries no value and the route works after: ov-superagent dsh model key set ${name}`));
+        notes.push(t(`${route}：apiKey 指向 ${name}，这个变量会被 DSH 子进程环境过滤，只能从 credential 服务解析；迁移不带值，需要另行存入。`,
+          `${route}: apiKey names ${name}, which the DSH child environment withholds; only the credential service can resolve it, so the migration carries no value and it must be stored separately.`));
       }
       return { kind: 'explicit', ref: name, value: null };
     }
