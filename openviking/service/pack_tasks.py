@@ -64,11 +64,14 @@ class PackTasks(DequeueHandlerBase):
         tracker = get_task_tracker()
         queue = get_queue_manager()
         owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
+        store = self.upload_store
 
-        async def dispatch(resource_id: str | None) -> dict[str, str]:
+        async def dispatch(
+            upload_dir: str | None = None, lease_ref: dict | None = None
+        ) -> dict[str, str]:
             task = await tracker.create(
                 f"pack_{operation}",
-                resource_id=resource_id,
+                resource_id=upload_dir if upload_dir is not None else args.get("uri"),
                 **owner,
             )
             payload = {
@@ -81,6 +84,8 @@ class PackTasks(DequeueHandlerBase):
                 **owner,
             }
             try:
+                if upload_dir is not None:
+                    await store.record_pack_task(upload_dir, task.task_id, ctx, lease_ref=lease_ref)
                 with bind_task_context(task.task_id, task_type=task.task_type, **owner):
                     await queue.enqueue(QueueManager.PACK, payload)
             except Exception:
@@ -90,12 +95,11 @@ class PackTasks(DequeueHandlerBase):
             return {"task_id": task.task_id, "status": "accepted"}
 
         if operation in _UPLOAD_OPERATIONS:
-            store = self.upload_store
             if store is None:
                 raise NotInitializedError("OVPack upload storage")
-            async with store.hold_pack_upload(args["temp_file_id"], ctx) as upload_dir:
-                return await run_to_completion(lambda: dispatch(upload_dir))
-        return await run_to_completion(lambda: dispatch(args.get("uri")))
+            async with store.hold_pack_upload(args["temp_file_id"], ctx) as (upload_dir, lease):
+                return await run_to_completion(lambda: dispatch(upload_dir, lease))
+        return await run_to_completion(dispatch)
 
     async def on_dequeue(self, data: dict | None) -> ProcessResult:
         if not data:

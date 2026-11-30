@@ -20,6 +20,7 @@ from threading import Lock, Thread
 from typing import TYPE_CHECKING, Any, Optional
 
 from openviking.server.config import ServerConfig, TempUploadConfig
+from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import _read_upload_meta
 from openviking.storage.pathlock_transfer import PathLockGuard
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
 
 _CHUNK_SIZE = 1024 * 1024
 _SHARED_UPLOAD_ROOT = "viking://upload"
+_OVPACK_TASK_REFS = ".ovpack-tasks"
 _SHARED_CLEANUP_QUEUE_MAX_SIZE = 100
 # Seconds in one hour; shared uploads are grouped into `YYYYMMDDHH` (UTC) buckets
 # so the upload root never holds a single huge flat directory.
@@ -300,9 +302,20 @@ class TempUploadStore:
                 raise PermissionDeniedError("Invalid temporary upload ID.")
             bucket = upload_id
         uri = f"{_SHARED_UPLOAD_ROOT}/{bucket}"
-        async with self._lock_shared_upload_dir(uri, self._internal_ctx(ctx)):
+        async with self._lock_shared_upload_dir(uri, self._internal_ctx(ctx)) as lease:
             await self.resolve_shared_reference(temp_file_id, ctx)
-            yield uri
+            yield uri, lease
+
+    async def record_pack_task(
+        self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
+    ) -> None:
+        """Record the owning user for an OVPack task while holding the upload directory lease."""
+        await get_viking_fs().write_file_bytes(
+            f"{uri}/{_OVPACK_TASK_REFS}/{task_id}",
+            ctx.user.user_id.encode(),
+            ctx=self._internal_ctx(ctx),
+            lease_ref=lease_ref,
+        )
 
     @staticmethod
     @asynccontextmanager
@@ -769,7 +782,7 @@ class TempUploadStore:
                 )
                 return scanned, removed, expiry, False
             async with self._lock_shared_upload_dir(uri, internal_ctx) as lease:
-                if await self._task_uses_shared_dir(uri, internal_ctx):
+                if await self._task_uses_shared_dir(vfs, uri, internal_ctx):
                     return scanned, removed, now + 300, False
                 if not await self._remove_shared_dir(
                     vfs, uri, internal_ctx, kind=kind, lease_ref=lease
@@ -779,13 +792,26 @@ class TempUploadStore:
         return scanned, removed, None, False
 
     @staticmethod
-    async def _task_uses_shared_dir(uri: str, ctx: RequestContext) -> bool:
+    async def _task_uses_shared_dir(vfs: Any, uri: str, ctx: RequestContext) -> bool:
         from openviking.service.task_tracker import get_task_tracker
 
-        tasks = await get_task_tracker().list_tasks(
-            resource_id=uri, account_id=ctx.account_id, limit=None
-        )
-        return any(task.is_active() for task in tasks)
+        try:
+            references = await vfs.ls(f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx)
+        except Exception as exc:
+            if is_not_found_error(exc):
+                return False
+            raise
+
+        for reference in references:
+            if reference["isDir"]:
+                continue
+            user_id = (await vfs.read(reference["uri"], ctx=ctx)).decode()
+            task = await get_task_tracker()._store.get_durable_task(
+                reference["name"], account_id=ctx.account_id, user_id=user_id
+            )
+            if task is not None and task.resource_id == uri and task.is_active():
+                return True
+        return False
 
     @staticmethod
     async def _remove_shared_dir(
