@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 """A parse artifact over the Privacy limit must say which page it was.
 
-A MATLAB model page can be large on its own. When it cannot be split, the import
-stops before anything is written, so the error has to name the page that was too
-big; otherwise the reader only learns that *some* content exceeded the cap.
+A MATLAB model page can be large on its own and is written whole. The import
+stops before anything is committed, so the error has to name the page that was
+too big; otherwise the reader only learns that *some* content exceeded the cap.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from openviking.parse.output import LocalParseOutputStore
-from openviking.parse.parsers.matlab import system_pages
 from openviking.parse.parsers.matlab.parser import MatlabParser
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
@@ -53,8 +52,8 @@ class _LimitSanitizer:
         return content
 
 
-def _write_unsplittable_slx(path: Path, children: int = 40) -> Path:
-    """The page index lists every child subsystem, so it cannot be split."""
+def _write_large_slx(path: Path, children: int = 40) -> Path:
+    """One model page listing every child subsystem, larger than the cap below."""
     label = "通道" * 10
     blocks = "".join(
         f'<Block BlockType="SubSystem" Name="Channel {index:03d} {label}" SID="{index}">'
@@ -78,10 +77,8 @@ def _write_unsplittable_slx(path: Path, children: int = 40) -> Path:
 
 @pytest.mark.asyncio
 async def test_an_oversized_page_names_the_artifact_and_writes_nothing(tmp_path, monkeypatch):
-    # A page limit the sample can exceed, so the split cannot hide the failure.
-    monkeypatch.setattr(system_pages, "MAX_SYSTEM_PAGE_BYTES", CAP_BYTES)
     monkeypatch.setenv("OPENVIKING_MATLAB_KEYDES_DIR", str(tmp_path / "no-dictionary"))
-    source = _write_unsplittable_slx(tmp_path / "huge.slx")
+    source = _write_large_slx(tmp_path / "huge.slx")
     store = LocalParseOutputStore(tmp_path / "artifacts")
     parsed = await MatlabParser().parse(source, parse_output_store=store)
     page = Path(parsed.artifact_ref.root) / source.name / f"{source.name}.json"

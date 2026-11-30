@@ -53,7 +53,6 @@ from openviking.parse.parsers.matlab.structured import (
     requirement_rows,
     sldd_entry_documents,
 )
-from openviking.parse.parsers.matlab.system_pages import system_json_pages
 
 _NATIVE_BINARY_SUFFIXES = {
     ".mexa64",
@@ -404,8 +403,11 @@ class MatlabParser(BaseParser):
                         }
                     )
                 root_dir = _output_folder(path)
-                for name, content in system_json_pages(documents):
-                    await writer.write_text(f"{root_dir}/{name}", content)
+                for name, document in documents.items():
+                    await writer.write_text(
+                        f"{root_dir}/{name}",
+                        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+                    )
                 systems = list(_flatten(model))
                 meta = {
                     "matlab_format": suffix.removeprefix("."),
@@ -434,8 +436,11 @@ class MatlabParser(BaseParser):
                     source_suffix="mdl",
                 )
                 root_dir = _output_folder(path)
-                for name, content in system_json_pages(documents):
-                    await writer.write_text(f"{root_dir}/{name}", content)
+                for name, document in documents.items():
+                    await writer.write_text(
+                        f"{root_dir}/{name}",
+                        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+                    )
                 systems = list(_flatten(model))
                 meta = {
                     "matlab_format": "mdl",
@@ -606,15 +611,19 @@ class MatlabParser(BaseParser):
                 # A Stateflow chart file is fully parsed, so only that parsed
                 # chart is kept; the ZIP itself would only duplicate it.
                 charts = await asyncio.to_thread(parse_stateflow, path)
-                documents = {
-                    main_page(path, "json"): {
-                        "schema": STATE_FLOW_SCHEMA,
-                        "file": path.name,
-                        "charts": [chart_json(chart) for chart in charts],
-                    }
-                }
-                for name, content in system_json_pages(documents):
-                    await writer.write_text(f"{folder}/{name}", content)
+                await writer.write_text(
+                    f"{folder}/{main_page(path, 'json')}",
+                    json.dumps(
+                        {
+                            "schema": STATE_FLOW_SCHEMA,
+                            "file": path.name,
+                            "charts": [chart_json(chart) for chart in charts],
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                    + "\n",
+                )
                 meta = {
                     "matlab_format": "sfx",
                     "original_preserved": False,

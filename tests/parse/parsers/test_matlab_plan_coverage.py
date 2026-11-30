@@ -2,8 +2,7 @@
 
 These tests read the official ingest fixture, which is not distributed with this
 repository: they skip unless ``OPENVIKING_MATLAB_FIXTURES`` points at a checkout
-of it. The self-made sample under ``parsers/matlab_mini`` keeps the container
-paths covered without it.
+of it, and the parser's own tests cover the container paths without it.
 """
 
 from __future__ import annotations

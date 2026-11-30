@@ -2025,12 +2025,12 @@ async def test_whole_joint_project_upload_including_p_code(tmp_path):
     # 74 = the previous 73 plus the editor backup, which the rules table excludes.
     assert len(result.meta["skipped_files"]) == 74
     assert any(item["path"].endswith(".asv") for item in result.meta["skipped_files"])
-    system_pages = [
+    model_pages = [
         path
         for path in root.rglob("*.json")
         if json.loads(path.read_text(encoding="utf-8")).get("schema") == "ov.matlab.simulink/1"
     ]
-    assert len(system_pages) > 500
+    assert len(model_pages) > 500
     base = root / "matlab-ingest-fixture"
     assert (base / "data" / "flames.mat" / "flames.mat.jsonl").is_file()
     assert not list((base / "data" / "flames.mat").glob("*.mat"))
