@@ -7,6 +7,7 @@ export { MeetingInboxNotifier, readMeetingInboxDatabase } from './inbox.mjs';
 export {
   MEETING_EVENT_TYPES,
   isMeetingEvent,
+  joinMeetingFrom,
   meetingActivityDebounceMs,
   meetingContextLines,
   meetingEventFingerprint,

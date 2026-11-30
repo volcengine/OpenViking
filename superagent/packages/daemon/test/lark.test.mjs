@@ -53,6 +53,31 @@ function vorbisFile(directory, name) {
   return file;
 }
 
+it('sends meeting text and reactions with the bot identity and one body', async () => {
+  const calls = [];
+  const client = new LarkClient({ profile: 'test-profile', larkCliBin: '/fake/lark-cli',
+    projectDir: '/tmp', sendTimeoutMs: 5000 }, {
+    async run(command, args, options) {
+      calls.push({ command, args, options });
+      return { code: 0, stdout: JSON.stringify({ ok: true, data: { message_id: 'om_meeting1' } }), stderr: '' };
+    },
+  }, quietLogger);
+  assert.deepEqual(await client.sendMeetingMessage({ meetingId: '734000000000000123', text: '结论是 A' }),
+    { ok: true, data: { message_id: 'om_meeting1' } });
+  assert.deepEqual(calls[0].args, ['--profile', 'test-profile', 'vc', '+meeting-message-send', '--as', 'bot',
+    '--meeting-id', '734000000000000123', '--msg-type', 'text', '--text', '结论是 A', '--format', 'json']);
+  assert.equal(calls[0].options.timeoutMs, 5000);
+
+  await client.sendMeetingMessage({ meetingId: '734000000000000123', emoji: 'THUMBSUP', uuid: 'ack-1' });
+  assert.deepEqual(calls[1].args, ['--profile', 'test-profile', 'vc', '+meeting-message-send', '--as', 'bot',
+    '--meeting-id', '734000000000000123', '--msg-type', 'reaction', '--emoji-type', 'THUMBSUP',
+    '--uuid', 'ack-1', '--format', 'json']);
+
+  await assert.rejects(() => client.sendMeetingMessage({ meetingId: '734000000000000123' }), /exactly one of text or emoji/);
+  await assert.rejects(() => client.sendMeetingMessage({ meetingId: '734000000000000123', text: 'x', emoji: 'OK' }), /exactly one of text or emoji/);
+  await assert.rejects(() => client.sendMeetingMessage({ meetingId: 'oc_chat', text: 'x' }), /numeric meeting id/);
+});
+
 it('updates an answered card using bot message patch without callback credentials', async () => {
   const calls = [];
   const client = new LarkClient({ profile: 'test-profile', larkCliBin: '/fake/lark-cli',

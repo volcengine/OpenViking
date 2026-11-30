@@ -21,6 +21,7 @@ const OPERATIONS = {
   'meeting.join': (client, input) => client.joinMeeting(input),
   'meeting.leave': (client, input) => client.leaveMeeting(input.meeting_id),
   'meeting.events.list': (client, input) => client.listMeetingEvents(input),
+  'meeting.message.send': (client, input) => client.sendMeetingMessage(input),
 };
 
 export async function invokeOperation(client, name, input) {

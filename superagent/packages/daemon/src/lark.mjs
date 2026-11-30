@@ -817,6 +817,34 @@ export class LarkClient {
     ], 'meeting leave', this.config.sendTimeoutMs ?? 30_000);
   }
 
+  // One message into a live meeting: text in the meeting chat, or a reaction
+  // emoji. The meeting API has no audio channel, so this is how the bot
+  // "speaks" there; it is a visible write for everyone in the meeting.
+  async sendMeetingMessage({ meetingId, text = null, emoji = null, uuid = null }) {
+    const id = String(meetingId ?? '');
+    if (!/^[0-9]{1,32}$/.test(id)) {
+      throw new Error('meeting message requires a numeric meeting id');
+    }
+    const body = typeof text === 'string' && text.trim() ? text.trim() : null;
+    const reaction = typeof emoji === 'string' && emoji.trim() ? emoji.trim() : null;
+    if (Boolean(body) === Boolean(reaction)) {
+      throw new Error('meeting message needs exactly one of text or emoji');
+    }
+    if (body && body.length > 10_000) {
+      throw new Error('meeting message text is longer than 10000 characters');
+    }
+    const args = [
+      '--profile', this.profile,
+      'vc', '+meeting-message-send', '--as', 'bot',
+      '--meeting-id', id,
+    ];
+    if (body) args.push('--msg-type', 'text', '--text', body);
+    else args.push('--msg-type', 'reaction', '--emoji-type', reaction);
+    if (uuid) args.push('--uuid', String(uuid));
+    args.push('--format', 'json');
+    return this.runJson(args, 'meeting message send', this.config.sendTimeoutMs ?? 30_000);
+  }
+
   async listMeetingEvents({ meetingId, pageToken = null, startMs = null }) {
     const args = [
       '--profile', this.profile,

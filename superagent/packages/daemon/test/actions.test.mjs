@@ -26,7 +26,7 @@ import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
-import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
+import { fakeConnectors, larkConnectors, larkSuccess } from './action-fixture.mjs';
 
 const TOKEN = 'runtime-token';
 const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
@@ -66,6 +66,11 @@ describe('agent tools', () => {
     assert.ok(names(lark.service).includes('react_to_message'));
     assert.ok(names(lark.service).includes('list_chats'));
     assert.ok(names(lark.service).includes('read_meeting_inbox'));
+    assert.ok(names(lark.service).includes('send_meeting_message'));
+    assert.ok(names(lark.service).includes('join_meeting'));
+    assert.ok(names(lark.service).includes('leave_meeting'));
+    assert.ok(!names(setup(t, { meetingEnabled: false }).service).includes('send_meeting_message'));
+    assert.ok(!names(setup(t, { meetingEnabled: false }).service).includes('join_meeting'));
     assert.ok(!names(lark.service).includes('list_chat_members'));
     assert.ok(names(setup(t, { ids: ['slack'] }).service).includes('list_chat_members'));
     const weixin = setup(t, { ids: ['weixin'] });
@@ -619,6 +624,71 @@ describe('agent tools', () => {
     assert.match(result.text, /Dry run only/);
     assert.equal(connectors.calls.length, 0);
     assert.deepEqual(store.stats().outbox, {});
+  });
+
+  it('answers in the meeting the bot is in, and refuses when there is none or several', async (t) => {
+    const { store, call, connectors } = setup(t, { meetingEnabled: true });
+    store.ensureMeetingSession('734000000000000123', { meetingNumber: '123456789' });
+    const sent = await call('send_meeting_message', { text: '结论是 A' });
+    assert.match(sent.text, /Sent the message into meeting 734000000000000123/);
+    assert.deepEqual(connectors.calls.at(-1), {
+      connector: 'lark', action: 'meeting.message.send',
+      input: { meetingId: '734000000000000123', text: '结论是 A' },
+    });
+    await call('send_meeting_message', { emoji: 'THUMBSUP', idempotency_key: 'ack-1' });
+    assert.deepEqual(connectors.calls.at(-1).input, { meetingId: '734000000000000123', emoji: 'THUMBSUP', uuid: 'ack-1' });
+    await assert.rejects(() => call('send_meeting_message', {}), /exactly one of text or emoji/);
+    await assert.rejects(() => call('send_meeting_message', { text: 'x', emoji: 'OK' }), /exactly one of text or emoji/);
+
+    store.ensureMeetingSession('734000000000000999');
+    await assert.rejects(() => call('send_meeting_message', { text: 'x' }), /pass meeting_id/);
+    const explicit = await call('send_meeting_message', { meeting_id: '734000000000000999', text: 'x' });
+    assert.match(explicit.text, /734000000000000999/);
+
+    store.finishMeeting('734000000000000123');
+    store.finishMeeting('734000000000000999');
+    await assert.rejects(() => call('send_meeting_message', { text: 'x' }), /not in a live meeting/);
+    await assert.rejects(() => call('send_meeting_message', { meeting_id: '734000000000000123', text: 'x' }), /not in meeting 734000000000000123/);
+  });
+
+  it('joins and leaves a meeting by number and keeps the session sendable', async (t) => {
+    const { store, call, connectors } = setup(t, {
+      meetingEnabled: true,
+      run: (connector, action) => {
+        if (action === 'meeting.join') {
+          return { ok: true, data: { meeting: { id: '734000000000000123', meeting_no: '123456789' } } };
+        }
+        return { ok: true, data: {} };
+      },
+    });
+    const joined = await call('join_meeting', { meeting_number: '123456789', decision_id: 'message:om_join123456' });
+    assert.match(joined.text, /joined meeting 123456789/);
+    assert.equal(store.meetingSessionById('734000000000000123').status, 'JOINED');
+    assert.deepEqual(connectors.calls[0], {
+      connector: 'lark', action: 'meeting.join', input: { meetingNumber: '123456789' },
+    });
+    await call('send_meeting_message', { text: '在的' });
+    assert.equal(connectors.calls.at(-1).action, 'meeting.message.send');
+
+    await call('leave_meeting', { meeting_id: '734000000000000123', decision_id: 'message:om_leave12345' });
+    assert.equal(store.meetingSessionById('734000000000000123').status, 'ENDED');
+    assert.deepEqual(connectors.calls.at(-1), {
+      connector: 'lark', action: 'meeting.leave', input: { meeting_id: '734000000000000123' },
+    });
+    await assert.rejects(() => call('join_meeting', { meeting_number: '12345', decision_id: 'message:om_join123456' }), /meeting_number has an invalid format/);
+  });
+
+  it('reaches lark-cli through the real Lark connector operation', async (t) => {
+    const connectors = larkConnectors({
+      tempDir: os.tmpdir(),
+      run: async () => larkSuccess({ message_id: 'om_meeting1' }),
+    });
+    const { store, call } = setup(t, { meetingEnabled: true, connectors });
+    store.ensureMeetingSession('734000000000000321');
+    const result = await call('send_meeting_message', { text: '请继续' });
+    assert.match(result.text, /Sent the message into meeting 734000000000000321/);
+    assert.deepEqual(connectors.calls[0].args, ['--profile', 'test-profile', 'vc', '+meeting-message-send', '--as', 'bot',
+      '--meeting-id', '734000000000000321', '--msg-type', 'text', '--text', '请继续', '--format', 'json']);
   });
 
   it('reads and acknowledges the durable meeting inbox', async (t) => {
