@@ -330,6 +330,11 @@ const upstreams = {
       description:
         "A turned-off upstream receives no requests. Conversations on it move to another upstream that serves the model, if the client's key allows one.",
     },
+    failover: {
+      label: 'Use the next upstream on failure',
+      description:
+        'Before a reply starts, try the next matching upstream on connection failures, HTTP 429, 5xx, 402, or a 403 caused by an overdue account or invalid subscription. Timeouts do not trigger failover. Targets must have a stored key; upstreams using passthrough authentication cannot be targets.',
+    },
     gatewayTools: {
       label: 'Allow OpenViking tools',
       description:

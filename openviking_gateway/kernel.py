@@ -198,12 +198,13 @@ class MemoryKernel:
             for m in messages
         ], sorted(known)
 
-    async def identity(self, scope, messages, protocol, headers):
+    async def identity(self, scope, messages, protocol, headers, retry_session=None):
         """Resolve the session and the sessions whose replies the history contains.
 
         Replies are matched in the chain flavour ``completed`` records them in. A
         request without a session header continues the session that produced the
         latest reply it contains, or starts a new one when two sessions produced it.
+        ``retry_session`` keeps that resolved identity across one request's failover.
         """
         sid = session_id(headers)
         adapter = tool_protocol(protocol)
@@ -225,7 +226,9 @@ class MemoryKernel:
         owners = await self.store.replay.replies(scope, endpoints) if endpoints else {}
         anonymous = sid is None
         source = "header"
-        if anonymous:
+        if retry_session is not None:
+            sid, anonymous, source = retry_session
+        elif anonymous:
             latest = next((owners[a] for a in reversed(endpoints) if a in owners), set())
             sid = next(iter(latest)) if len(latest) == 1 else "anonymous-" + uuid.uuid4().hex
             source = "reply_match" if len(latest) == 1 else "new"
@@ -248,6 +251,7 @@ class MemoryKernel:
         budget=None,
         sealed=False,
         temporary=(),
+        retry_session=None,
     ):
         """Build the upstream body; ``summarize(prepared, body)`` sends a summary request.
 
@@ -265,7 +269,7 @@ class MemoryKernel:
         # the upstream still gets exactly what the client sent.
         messages, thinking = await self.sent_history(scope, sent, protocol)
         sid, anonymous, chain, body_chain, ancestors, source = await self.identity(
-            scope, messages, protocol, headers
+            scope, messages, protocol, headers, retry_session
         )
         as_text = (
             {a for a, m, s in zip(body_chain, messages, sent, strict=True) if m != s}
