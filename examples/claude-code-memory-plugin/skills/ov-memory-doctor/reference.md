@@ -24,7 +24,7 @@ and `OPENVIKING_PENDING_DIR` relocate individual pieces.
 | `~/.openviking/last_inject.md` | Full text of the last SessionStart injection. |
 | `~/.openviking/logs/cc-hooks.log` | JSONL hook + proxy log; written only when `OPENVIKING_DEBUG=1` or `debug: true`. |
 | `~/.openviking/pending/` | Offline write queue (retryable failures only); drained at SessionStart after `/health` passes. |
-| `$TMPDIR/openviking-cc-capture-state/<session>.json` | Capture cursor (`capturedTurnCount`). macOS purges `$TMPDIR`, which forces a re-push. |
+| `~/.openviking/state/cc-capture/<session>.json` | Capture cursor (`capturedTurnCount`). Older versions kept it under `$TMPDIR/openviking-cc-capture-state/`, which is still read as a fallback. |
 
 ## Config resolution
 
