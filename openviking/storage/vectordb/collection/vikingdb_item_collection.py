@@ -9,7 +9,7 @@ from openviking.core.search_args import keyword_recall_options
 from openviking.storage.errors import VikingDBException
 from openviking.storage.expr import required_account_ids
 
-from .vikingdb_catalog import VikingDBCatalog, catalog_mode, is_account_sharded
+from .vikingdb_catalog import VikingDBCatalog, is_account_sharded, supports_item_catalog
 from .vikingdb_query_scope import is_search_or_agg, with_account_partition
 
 
@@ -73,17 +73,11 @@ class VikingDBItemCollectionMixin:
             raise ValueError("Item group limit must be a positive integer")
 
         meta = self._item_metadata()
-        if meta is not None:
-            mode = catalog_mode(meta)
-            if mode is None:
-                raise NotImplementedError(
-                    "VikingDB Item search requires a pre-created account-partitioned collection "
-                    "with inherited item_uuids and non-inherited item_attrs"
-                )
-            if mode != "union" and not filter_only:
-                raise NotImplementedError(
-                    "The VikingDB group_by protocol currently requires union inheritance"
-                )
+        if meta is not None and not supports_item_catalog(meta):
+            raise NotImplementedError(
+                "VikingDB Item search requires a pre-created account-partitioned collection "
+                "with union-inherited item_uuids and non-inherited item_attrs"
+            )
         partitions = required_account_ids(filters)
         if len(partitions) != 1:
             raise ValueError("VikingDB Item search requires one unconditional account_id equality")

@@ -62,7 +62,6 @@ class CatalogEngine::Impl {
   std::map<std::string, std::string> uuid_roots_;
   std::map<std::string, std::set<std::string>> attribute_roots_;
   std::mutex mutex_;
-  uint64_t revision_ = 0;
   std::map<std::string, uint64_t> scope_revisions_;
   bool enabled_ = false;
 
@@ -787,7 +786,7 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       if (attrs_supplied) encoded_attrs.CopyFrom(req["item_attrs"], declaration_allocator);
       declaration.AddMember("item_attrs", encoded_attrs, declaration_allocator);
       commit({{"@catalog", "{}"}, {item_key, encode(declaration)}});
-      scope_revisions_[scope] = ++revision_;
+      ++scope_revisions_[scope];
     }
     const auto found = declarations_.find(item_key);
     if (found != declarations_.end()) {
@@ -858,7 +857,7 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
     }
     if (!source_keys.empty()) {
       commit(updates, source_keys);
-      scope_revisions_[scope] = ++revision_;
+      ++scope_revisions_[scope];
       JsonValue undo(rapidjson::kObjectType);
       put_string(undo, "from_uri", from_uri, allocator);
       put_string(undo, "to_uri", to_uri, allocator);
@@ -901,7 +900,7 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
     }
     if (!updates.empty() || !deletes.empty()) {
       commit(updates, deletes);
-      scope_revisions_[scope] = ++revision_;
+      ++scope_revisions_[scope];
     }
     result.AddMember("restored_nodes", static_cast<uint64_t>(updates.size()),
                      allocator);
@@ -910,15 +909,12 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
     const auto keys = subtree_keys(scope, uri);
     if (!keys.empty()) {
       commit({}, keys);
-      scope_revisions_[scope] = ++revision_;
+      ++scope_revisions_[scope];
     }
   } else {
     throw std::invalid_argument("Unknown Catalog operation: " + op);
   }
 
-  // Report the newer of the account's identity revision and the collection's
-  // inheritance-mode revision. A mode change invalidates every account's
-  // Item snapshot because it changes how membership is resolved.
   put_string(result, "revision", identity_revision(scope),
              allocator);
   return encode(result);

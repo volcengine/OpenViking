@@ -16,22 +16,19 @@ def is_account_sharded(meta: dict[str, Any]) -> bool:
     return meta.get("ShardBy", meta.get("PartitionBy")) == "account_id"
 
 
-def catalog_mode(meta: dict[str, Any]) -> str | None:
+def supports_item_catalog(meta: dict[str, Any]) -> bool:
     fields = {f["FieldName"]: f for f in meta.get("Fields", [])}
     ids, attrs = fields.get("item_uuids", {}), fields.get("item_attrs", {})
-    mode = ids.get("InheritanceMode")
-    if (
+    return (
         is_account_sharded(meta)
         and fields.get("uri", {}).get("FieldType") == "path"
         and ids.get("FieldType") == "list<string>"
         and ids.get("MountPathField") == "uri"
-        and mode in ("shadow", "union")
+        and ids.get("InheritanceMode") == "union"
         and attrs.get("FieldType") == "list<string>"
         and not attrs.get("MountPathField")
         and not attrs.get("InheritanceMode")
-    ):
-        return mode
-    return None
+    )
 
 
 def _uri(value: Any) -> str:
@@ -108,7 +105,7 @@ class VikingDBCatalog:
         return rows
 
     def _resolve(
-        self, scope: str, uris: list[str], mode: str, *, include_items: bool = False
+        self, scope: str, uris: list[str], *, include_items: bool = False
     ) -> dict[str, Any]:
         chains = {}
         for uri in uris:
@@ -125,8 +122,6 @@ class VikingDBCatalog:
             declarations = [
                 rows[_id(scope, p)] for p in chain if rows.get(_id(scope, p), {}).get("item_uuids")
             ]
-            if mode == "shadow":
-                declarations = declarations[:1]
             row = {
                 "uri": uri,
                 "item_uuids": [d["item_uuids"][0] for d in declarations],
@@ -173,9 +168,9 @@ class VikingDBCatalog:
                 break
             members = [item["fields"] for item in page if item["fields"].get("item_uuids")]
             uris = list(dict.fromkeys(_uri(member["uri"]) for member in members))
+            self._validate_schema()
             roots = {
-                r["uri"]: r["items"]
-                for r in self._resolve(scope, uris, self._schema_mode(), include_items=True)["data"]
+                r["uri"]: r["items"] for r in self._resolve(scope, uris, include_items=True)["data"]
             }
             for member in members:
                 # Use identities selected by the engine's original member filter.
@@ -190,21 +185,19 @@ class VikingDBCatalog:
             ordered = []
         return {"groups": ordered[:max_groups]}
 
-    def _schema_mode(self) -> str:
-        if "Fields" not in self.collection.meta_data and self.collection._item_metadata() is None:
-            # The public data-plane Item protocol uses union inheritance.
-            # Its schema is checked by the engine, not a provisioning snapshot.
-            return "union"
-        mode = catalog_mode(self.collection.meta_data)
-        fields = {f["FieldName"]: f for f in self.collection.meta_data.get("Fields", [])}
+    def _validate_schema(self) -> None:
+        meta = self.collection.meta_data
+        if "Fields" not in meta and self.collection._item_metadata() is None:
+            # The engine checks the public data-plane Item schema.
+            return
+        fields = {f["FieldName"]: f for f in meta.get("Fields", [])}
         required = {"id": "string", "account_id": "string", "level": "int64"}
-        if mode is None or any(
+        if not supports_item_catalog(meta) or any(
             fields.get(name, {}).get("FieldType") != kind for name, kind in required.items()
         ):
             raise NotImplementedError(
-                "VikingDB Catalog requires an account-partitioned inheritance collection"
+                "VikingDB Catalog requires an account-partitioned collection with union inheritance"
             )
-        return mode
 
     def execute(self, request: dict[str, Any]) -> dict[str, Any]:
         op = request["op"]
@@ -218,12 +211,12 @@ class VikingDBCatalog:
         if op == "validate_resource_update" and request.get("as_item") is False:
             # The ordinary update plan removes the L0 records of deleted directories.
             return {"valid": True}
-        mode = self._schema_mode()
+        self._validate_schema()
         scope = request.get("scope")
         if not isinstance(scope, str) or not scope or "\0" in scope:
             raise ValueError("Catalog requires an account scope")
         if op == "resolve":
-            return self._resolve(scope, [_uri(uri) for uri in request["uris"]], mode)
+            return self._resolve(scope, [_uri(uri) for uri in request["uris"]])
         uri = _uri(request["uri"])
         record_id = _id(scope, uri)
         if op == "declare_item":
