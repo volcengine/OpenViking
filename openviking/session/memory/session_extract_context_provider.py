@@ -231,14 +231,12 @@ class SessionExtractContextProvider(ExtractContextProvider):
             tools = "the native tools supplied with this request"
             tool_rule = "Use the supplied tools for inspection and the output contract for changes"
             directory_inspection = (
-                "\n- Use the directory inventory to choose candidates. Before creating an entity "
-                "card for an unchecked identity, use `ls` on its category and relevant siblings, "
-                "then `read` any likely match. Before an entity directory merge, use `ls` with "
-                "`recursive=false` "
-                "on each candidate, including the destination, in one tool round. If a listing "
-                "fails or is truncated, defer the merge. Compare card names across categories, "
-                "including aliases and translations, and use `read` on each possible duplicate "
-                "in the next tool round."
+                "\n- Use the directory inventory to shortlist directories that may need merging. "
+                "Use native `ls` with `recursive=false` only on those candidates, including the "
+                "existing destination, before deciding whether and how to merge them. For a "
+                "rename, list the existing source. After listing, compare card names and use "
+                "`read` on possible duplicates whose contents are not already available. "
+                "Defer the directory operation if a required listing fails or is truncated."
             )
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
@@ -537,6 +535,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         try:
             listing = await list_memory_directory_entries(self.create_tool_context(), uri)
         except (NotFoundError, FileNotFoundError):
+            if uri not in self._directory_roots:
+                return {"error": "Memory directory no longer exists"}
             listing = {"entries": [], "truncated": False}
         except Exception as exc:
             logger.info(
@@ -617,9 +617,10 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return None
         return operation.model_copy(update={"source_uri": source, "target_uri": target})
 
-    async def resolve_directory_merges(
+    def resolve_directory_merges(
         self, operations: list[DirectoryOperation]
-    ) -> list[DirectoryOperation]:
+    ) -> tuple[list[DirectoryOperation], list[str]]:
+        """Return ready plans and candidate directories the model still needs to list."""
         plans: list[DirectoryOperation] = []
         for operation in operations:
             plan = self._resolve_directory_merge(operation)
@@ -637,8 +638,27 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             ):
                 continue
             plans.append(plan)
-            await self._directory_listing(plan.source_uri)
-        return plans
+
+        ready = []
+        unlisted = set()
+        deferred_targets = set()
+        for plan in plans:
+            directories = {plan.source_uri}
+            if plan.operation == "merge":
+                directories.add(plan.target_uri)
+            missing = directories - self._directory_inventory.keys()
+            if (
+                plan.source_uri in deferred_targets
+                or any(self._directory_inventory[uri]["truncated"] for uri in directories - missing)
+            ):
+                deferred_targets.add(plan.target_uri)
+                continue
+            if missing:
+                unlisted.update(missing)
+                deferred_targets.add(plan.target_uri)
+            else:
+                ready.append(plan)
+        return ready, sorted(unlisted)
 
     async def prefetch(self) -> List[Dict]:
         """

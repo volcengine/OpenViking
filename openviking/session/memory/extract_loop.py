@@ -223,6 +223,7 @@ class ExtractLoop:
         self._format_retry_count = 0
         patch_repair_count = 0
         resolution_repair_count = 0
+        directory_inspection_retried = False
         pending_resolution_repair: Optional[Tuple[ResolvedOperations, List]] = None
         resolution_repair_ranges_only = True
 
@@ -357,7 +358,35 @@ class ExtractLoop:
                         pending_resolution_repair[0],
                         ranges_only=resolution_repair_ranges_only,
                     )
-                candidate_operations, candidate_links = await self.resolve_operations(operations)
+                directory_merges = []
+                requests = getattr(operations, "directory_merges", ())
+                if requests and self._output_context.supports_directory_merges:
+                    directory_merges, unlisted = self.context_provider.resolve_directory_merges(
+                        requests
+                    )
+                    if unlisted and not directory_inspection_retried:
+                        directory_inspection_retried = True
+                        # Allow a listing round, a read round, and a revised decision.
+                        max_iterations = max(max_iterations, iteration + 3)
+                        self._disable_tools_for_iteration = False
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Before finalizing the proposed directory operations, use native "
+                                    "ls with recursive=false on these candidates whose file listings "
+                                    f"are missing: {json.dumps(unlisted, ensure_ascii=False)}. "
+                                    "Tool calls are available for this inspection. Review the file "
+                                    "names and read possible duplicates as needed, then regenerate "
+                                    "the complete result. Omit directory operations with failed "
+                                    "or incomplete listings and any card changes that depend on them."
+                                ),
+                            }
+                        )
+                        continue
+                candidate_operations, candidate_links = await self.resolve_operations(
+                    operations, directory_merges=directory_merges
+                )
                 if pending_resolution_repair is not None:
                     base_operations, base_links = pending_resolution_repair
                     final_operations = self._merge_event_resolution_repair(
@@ -840,7 +869,9 @@ class ExtractLoop:
 
         return assigned_page_ids, page_id_assignments
 
-    async def resolve_operations(self, operations) -> tuple[ResolvedOperations, List]:
+    async def resolve_operations(
+        self, operations, *, directory_merges: list[DirectoryOperation] | None = None
+    ) -> tuple[ResolvedOperations, List]:
         tracer.info(f"operations={JsonUtils.dumps(operations)}")
         upsert_operations: List[ResolvedOperation] = []
         delete_file_contents: List[MemoryFile] = []
@@ -1009,10 +1040,8 @@ class ExtractLoop:
                     raise ValueError(f"Cannot create {memory_type} without original messages")
                 upsert_operations.append(resolved_op)
 
-        directory_merges = []
-        requests = getattr(operations, "directory_merges", ())
-        if requests and self._output_context and self._output_context.supports_directory_merges:
-            directory_merges = await self.context_provider.resolve_directory_merges(requests)
+        directory_merges = directory_merges or []
+        if directory_merges:
             self._stage_directory_rename_writes(upsert_operations, directory_merges)
 
         delete_replacements: dict[str, str] = {}
