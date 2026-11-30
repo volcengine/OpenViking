@@ -12,7 +12,7 @@ import orjson
 from .compaction import cut_messages
 from .notices import tool_tail
 from .observe import degrade
-from .protocols import SSEDecoder, replays_reasoning, usage_of
+from .protocols import SSEDecoder, replays_reasoning, response_chunks, usage_of
 from .records import RecordKind as K
 from .tool_catalog import notice_head
 from .tool_protocols import reply_chain, tool_protocol
@@ -83,10 +83,10 @@ class HiddenToolLoop:
         self.failed_response = None
         self.upstream_failed = False
 
-    async def read(self, response):
+    async def read(self, response, first_chunk=b""):
         error = None
         try:
-            async for event in self.read_round(response):
+            async for event in self.read_round(response, first_chunk):
                 yield event
         except BaseException as failure:
             error = failure
@@ -97,7 +97,7 @@ class HiddenToolLoop:
             if self.observe_upstream and error is None:
                 self.observe_upstream(self.adapter, response, None)
 
-    async def read_round(self, response):
+    async def read_round(self, response, first_chunk=b""):
         adapter = self.adapter
         adapter.begin()
         if response.status >= 300:
@@ -116,7 +116,7 @@ class HiddenToolLoop:
             if "text/event-stream" not in response.headers.get("content-type", ""):
                 raise ToolLoopError("Expected an event stream")
             decoder, received = SSEDecoder(), 0
-            async for chunk in response.content.iter_any():
+            async for chunk in response_chunks(response, first_chunk):
                 received += len(chunk)
                 if received > 64 * 1024 * 1024:
                     raise ToolLoopError(
@@ -317,14 +317,15 @@ class HiddenToolLoop:
             events = self.adapter.error(str(error))
         return b"".join(self.adapter.encode(event) for event in events)
 
-    async def run(self, response, send):
+    async def run(self, response, send, *, first_chunk=b""):
         """Publish the terminal event only after the exact transcript is durable."""
         limit = async_timeout.timeout_at(self.deadline)
         try:
             async with limit:
                 while True:
-                    async for event in self.read(response):
+                    async for event in self.read(response, first_chunk):
                         yield event
+                    first_chunk = b""
                     self.observe()
                     owned, client = [], []
                     for call in self.round.calls:

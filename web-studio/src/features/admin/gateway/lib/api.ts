@@ -81,6 +81,7 @@ type UpstreamSettings = {
   aliases: Record<string, string>
   priority: number
   enabled: boolean
+  failover?: boolean
   vendor: Vendor
   allow_gateway_tools: boolean
   /**
@@ -296,6 +297,12 @@ export type LogRecord = {
   model?: string
   status?: number
   upstream_id?: string
+  failover?: {
+    upstream_id: string
+    status: number | null
+    reason: string
+    kind?: 'summary'
+  }[]
   session?: string
   protocol?: Protocol
   credential_id?: string

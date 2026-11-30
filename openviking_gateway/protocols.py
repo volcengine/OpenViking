@@ -604,3 +604,16 @@ class SSEDecoder:
             return value if isinstance(value, dict) else None
         except ValueError:
             return None
+
+
+def response_chunks(response, first_chunk=b""):
+    """Relay a chunk held before headers were sent, then consume the live response."""
+    if not first_chunk:
+        return response.content.iter_any()
+
+    async def prefixed():
+        yield first_chunk
+        async for chunk in response.content.iter_any():
+            yield chunk
+
+    return prefixed()

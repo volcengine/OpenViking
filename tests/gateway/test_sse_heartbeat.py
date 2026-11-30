@@ -37,6 +37,7 @@ def passthrough(response):
     record = proxy.RequestRecord(None, None)
     return SimpleNamespace(
         response=response,
+        first_chunk=b"",
         capture=ResponseCapture("chat"),
         record=record,
         metrics=record.metrics,
@@ -158,7 +159,10 @@ async def test_passthrough_heartbeats_only_at_uncompressed_event_boundaries(
 
 
 @pytest.mark.parametrize("asgi_disconnect", [False, True])
-async def test_disconnect_closes_passthrough_response_and_pump(monkeypatch, asgi_disconnect):
+@pytest.mark.parametrize("prefetched", [False, True])
+async def test_disconnect_closes_passthrough_response_and_pump(
+    monkeypatch, asgi_disconnect, prefetched
+):
     monkeypatch.setattr(proxy, "HEARTBEAT_SECONDS", 0.005)
     closed, tasks = [], []
 
@@ -172,6 +176,7 @@ async def test_disconnect_closes_passthrough_response_and_pump(monkeypatch, asgi
 
     response = upstream(source)
     request = passthrough(response)
+    request.first_chunk = b": prefetched\n\n" if prefetched else b""
     outgoing = await proxy.ProxyRequest.observe_response(request)
     if asgi_disconnect:
         disconnected = asyncio.Event()
@@ -186,6 +191,8 @@ async def test_disconnect_closes_passthrough_response_and_pump(monkeypatch, asgi
 
         await outgoing({"type": "http", "asgi": {"spec_version": "2.0"}}, receive, send)
     else:
+        if prefetched:
+            assert await anext(outgoing.body_iterator) == request.first_chunk
         assert await anext(outgoing.body_iterator) == KEEP_ALIVE
         await outgoing.body_iterator.aclose()
     assert closed and tasks[0].done() and response.close.called
@@ -294,7 +301,7 @@ def hidden_tool_proxy(monkeypatch, tasks):
     source_closed = []
 
     class Loop:
-        async def run(self, response, send):
+        async def run(self, response, send, *, first_chunk=b""):
             tasks.append(asyncio.current_task())
             try:
                 yield b"data: event\n\n"
@@ -317,6 +324,7 @@ def hidden_tool_proxy(monkeypatch, tasks):
     request.path = "/v1/responses"
     request.body = {"stream": True, "store": False}
     request.response = response
+    request.first_chunk = b""
     request.capture = capture
     request.record = proxy.RequestRecord(request.app, None)
     request.metrics = request.record.metrics

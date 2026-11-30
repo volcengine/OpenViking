@@ -71,7 +71,7 @@ Search matches the model, conversation ID, request ID, key name or prefix, and u
 | **Tokens** | Input tokens, the cached share and output tokens |
 | **Memory** | What [recall](../guides/15-gateway.md#key-terms) did in this request (see below) |
 | **Saving** | The request's [saving status](#saving-status); hover for the reason |
-| **Issue** | The issue, for a degraded request |
+| **Issue** | The issue, for a degraded request; **Failed over** when the gateway switched upstreams after a failure |
 
 The **Memory** column uses this notation:
 
@@ -85,7 +85,8 @@ The **Memory** column uses this notation:
 
 Expand a row to see:
 
-- the conversation ID, upstream, gateway key and duration
+- the conversation ID, final upstream, gateway key and duration
+- for a request marked **Failed over**, each upstream left behind with its HTTP status (for example, **From &lt;upstream name&gt; (429)** under **Failover from**), or the connection error when no HTTP response arrived
 - the token breakdown
 - the memory search result
 - context window use, and whether the history was compacted or the model started a new window
@@ -93,7 +94,7 @@ Expand a row to see:
 - OpenViking tool details, including why tools were not offered
 - the profile settings the client sent in `X-OpenViking-Context`, by name only; they take effect only on a conversation's first request
 
-For a request with an issue, the expanded row also explains what happened and what to do.
+For a request with an issue, the expanded row also explains what happened and what to do. A **Failed over** request can still succeed: its status is the final response the client received. The management API records each switch in `failover` and each model or summary attempt in `upstream_calls`; see [Request log fields](../api/25-gateway.md#log-records). The original conversation upstream stays pinned for later turns; see [Failover](07-upstreams.md#failover).
 
 ### Request types {#request-types}
 
