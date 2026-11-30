@@ -1,15 +1,15 @@
 """为文档 Bucket 配置公开读取的 CORS，并保留其他已有规则。"""
 
+import base64
+import hashlib
+import json
 import os
 
 import tos
-from tos.models2 import CORSRule
 
 
 def configure_cors():
-    endpoint = os.environ["TOS_ENDPOINT"].removeprefix("https://").removeprefix(
-        "http://"
-    )
+    endpoint = os.environ["TOS_ENDPOINT"].removeprefix("https://").removeprefix("http://")
     if endpoint.startswith("tos-s3-"):
         endpoint = f"tos-{endpoint.removeprefix('tos-s3-')}"
 
@@ -21,32 +21,45 @@ def configure_cors():
     )
     bucket = os.environ["TOS_BUCKET"]
     try:
-        rules = client.get_bucket_cors(bucket).cors_rules or []
+        # 固定 SDK 版本的请求层保留原始字段，绕过会丢弃 0/false 的模型序列化。
+        response = client._req(bucket=bucket, method="GET", params={"cors": ""})
+        rules = response.json_read().get("CORSRules") or []
     except tos.exceptions.TosServerError as error:
         if error.code != "NoSuchCORSConfiguration":
             raise
         rules = []
 
-    public_read = CORSRule(
-        allowed_origins=["*"],
-        allowed_methods=["GET", "HEAD"],
-        allowed_headers=["*"],
-        max_age_seconds=3600,
+    public_read = {
+        "AllowedOrigins": ["*"],
+        "AllowedMethods": ["GET", "HEAD"],
+        "AllowedHeaders": ["*"],
+        "MaxAgeSeconds": 3600,
+    }
+    # 优先匹配通配来源；复用已有规则的原始字段，包括服务端补充的默认值。
+    for index, rule in enumerate(rules):
+        if (
+            rule.get("AllowedOrigins") == ["*"]
+            and set(rule.get("AllowedMethods") or []) == {"GET", "HEAD"}
+            and rule.get("AllowedHeaders") == ["*"]
+            and not rule.get("ExposeHeaders")
+            and rule.get("MaxAgeSeconds") == 3600
+            and not rule.get("ResponseVary")
+        ):
+            rules = [rule, *rules[:index], *rules[index + 1 :]]
+            break
+    else:
+        rules = [public_read, *rules]
+    data = json.dumps({"CORSRules": rules}).encode()
+    client._req(
+        bucket=bucket,
+        method="PUT",
+        params={"cors": ""},
+        headers={
+            "Content-Type": "application/json",
+            "Content-MD5": base64.b64encode(hashlib.md5(data).digest()).decode(),
+        },
+        data=data,
     )
-    # 优先匹配通配来源，确保读取响应返回 *；重复运行不累积规则。
-    other_rules = [
-        rule
-        for rule in rules
-        if not (
-            rule.allowed_origins == ["*"]
-            and set(rule.allowed_methods or []) == {"GET", "HEAD"}
-            and rule.allowed_headers == ["*"]
-            and not rule.expose_headers
-            and rule.max_age_seconds == 3600
-            and not rule.response_vary
-        )
-    ]
-    client.put_bucket_cors(bucket, [public_read, *other_rules])
     print("Docs Bucket CORS configured: Access-Control-Allow-Origin: * (GET/HEAD)")
 
 

@@ -100,7 +100,7 @@ jobs:
         id: install_aws_cli
         continue-on-error: true
         run: |
-          python -m pip install --upgrade awscli tos
+          python -m pip install --upgrade awscli
           aws configure set default.s3.addressing_style virtual
           aws configure set default.s3.max_concurrent_requests "${TOS_UPLOAD_CONCURRENCY}"
 
@@ -116,7 +116,9 @@ jobs:
           TOS_REGION: ${{ secrets.TOS_REGION }}
           TOS_BUCKET: ${{ secrets.TOS_BUCKET }}
           TOS_ENDPOINT: ${{ secrets.TOS_ENDPOINT }}
-        run: python .github/scripts/configure-docs-tos-cors.py
+        run: |
+          python -m pip install tos==2.9.3
+          python .github/scripts/configure-docs-tos-cors.py
 
       - name: Upload docs dist to TOS
         id: upload_tos
