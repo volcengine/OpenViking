@@ -15,6 +15,7 @@ import { sanitizeTraexEnv } from './traex.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
+import { BoundedLineReader, lineTypeFromPrefix } from './line-reader.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -41,7 +42,7 @@ function codexTaskInputHookArgs() {
 // tools and reads (ActionService.workerTools).
 
 export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude']);
-const MAX_OUTPUT_BYTES = 20_000_000;
+const MAX_LINE_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code and Codex say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`): the task starts a new session
@@ -53,22 +54,22 @@ function tail(text, chars = 1_500) {
   return value.length > chars ? value.slice(-chars) : value;
 }
 
-// Read a CLI's JSON-lines stdout as it arrives.
-function jsonLines(stream, onLine) {
-  let buffer = '';
-  let bytes = 0;
+// Read a CLI's JSON-lines stdout as it arrives. Progress snapshots are
+// disposable, but an oversized result or error must fail the turn explicitly.
+function jsonLines(stream, onLine, onError) {
+  const reader = new BoundedLineReader({
+    maxLineBytes: MAX_LINE_BYTES,
+    label: 'worker stdout line',
+    onLine: (line) => {
+      const value = line.trim();
+      if (!value.startsWith('{')) return;
+      try { onLine(JSON.parse(value)); } catch { /* not ours */ }
+    },
+    onOversized: (prefix) => lineTypeFromPrefix(prefix) === 'tool_execution_update',
+  });
   stream.setEncoding('utf8');
   stream.on('data', (chunk) => {
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > MAX_OUTPUT_BYTES) return;
-    buffer += chunk;
-    let index;
-    while ((index = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, index).trim();
-      buffer = buffer.slice(index + 1);
-      if (!line.startsWith('{')) continue;
-      try { onLine(JSON.parse(line)); } catch { /* not ours */ }
-    }
+    try { reader.push(chunk); } catch (error) { onError(error); }
   });
 }
 
@@ -370,19 +371,20 @@ export class WorkerExecutor {
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();
+      let stdoutError = null;
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        jsonLines(child.stdout, (event) => reader.line(event));
+        jsonLines(child.stdout, (event) => reader.line(event), (error) => { stdoutError = safeError(error); });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
         child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
-          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
+          const failed = stopped ? 'stopped' : stdoutError ?? reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
           resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
         });

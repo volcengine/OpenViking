@@ -47,7 +47,12 @@ function setup(t) {
 }
 
 describe('WorkerExecutor', () => {
-  it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
+  const terminalModelError = { type: 'message_end', message: {
+    role: 'assistant', content: [], stopReason: 'error', errorMessage: 'HTTP 429 model limit',
+    usage: { input: 123, cacheRead: 45, output: 6 },
+  } };
+
+  const runPi = async (t, events) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';
     const spawn = () => {
@@ -57,17 +62,40 @@ describe('WorkerExecutor', () => {
       setImmediate(() => {
         child.emit('exit', 0, null);
         // Node may observe exit before the stdout pipe has drained.
-        child.stdout.end(JSON.stringify({ type: 'message_end', message: {
-          role: 'assistant', content: [], stopReason: 'error', errorMessage: 'HTTP 429',
-        } }) + '\n');
+        for (const event of events) child.stdout.write(JSON.stringify(event) + '\n');
+        child.stdout.end();
         child.stderr.end();
         child.emit('close', 0, null);
       });
       return child;
     };
-    const result = await new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
-    assert.equal(result.error, 'HTTP 429');
+    return new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
+  };
+
+  const assertModelLimit = (result) => {
+    assert.equal(result.error, 'HTTP 429 model limit');
     assert.equal(result.transient, true);
+    assert.deepEqual(result.usage, { inputTokens: 123, cachedInputTokens: 45, outputTokens: 6 });
+  };
+
+  it('reads a terminal model error and its usage after process exit', async (t) => {
+    assertModelLimit(await runPi(t, [terminalModelError]));
+  });
+
+  it('keeps a terminal model error and its usage after 20 MB of telemetry', async (t) => {
+    const telemetry = Array.from({ length: 400 }, () => ({ type: 'tool_execution_update', text: 'x'.repeat(50_000) }));
+    assertModelLimit(await runPi(t, [...telemetry, terminalModelError]));
+  });
+
+  it('skips an oversized disposable telemetry frame and keeps the terminal result', async (t) => {
+    const telemetry = { type: 'tool_execution_update', text: 'x'.repeat(20_000_000) };
+    assertModelLimit(await runPi(t, [telemetry, terminalModelError]));
+  });
+
+  it('returns an explicit error for an oversized required stdout frame', async (t) => {
+    const result = await runPi(t, [{ ...terminalModelError, padding: 'x'.repeat(20_000_000) }]);
+    assert.equal(result.error, 'worker stdout line exceeded local limit');
+    assert.equal(result.transient, false);
   });
 
   it('selects the platform shell tool in a Pi worker argv', async (t) => {
