@@ -183,19 +183,21 @@
     async fn commits_preserve_ordinary_files_around_transfer_backups() {
         let (_dir, vfs, object_store, _ref_store, svc) = make_service("acct");
         let tracked = [
-            "_ov_bak/note.md",
-            "_ov_bak2/transfer-backups/note.md",
-            "_ovt/ordinary.md",
+            "_ov_bak/transfer-backups/0123456789abcdef0123456789abcdef/note.md",
+            "_ov_bak2/transfer-backups/0123456789abcdef0123456789abcdef/note.md",
+            "_ovt/0123456789abcdef0123456789abcdef",
         ];
         for path in tracked {
             vfs.put(path, b"initial");
         }
         make_commit(&svc, "acct", "main", "initial").await;
 
-        let backup = "_ovt/0123456789abcdef0123456789abcdef/copy";
-        let legacy_backup = "_ov_bak2/transfer-backups/0123456789abcdef0123456789abcdef/copy";
-        vfs.put(backup, b"private");
-        vfs.put(legacy_backup, b"old private backup");
+        vfs.write(
+            "/local/_system/tb/abcdefghijklmnopqrstuvwxyz/0123456789abcdef",
+            b"private",
+            0,
+            WriteFlag::Create,
+        ).await.unwrap();
         vfs.put(tracked[0], b"updated");
         let full = make_commit(&svc, "acct", "main", "full snapshot").await;
         assert_eq!(
@@ -217,16 +219,6 @@
             partial,
             CommitResponse::Created { changed: 3, .. }
         ));
-        let backup_only = svc
-            .commit(req(
-                "acct",
-                "main",
-                "private backup",
-                Some(vec![backup.to_string()]),
-            ))
-            .await
-            .unwrap();
-        assert!(matches!(backup_only, CommitResponse::Noop { .. }));
     }
 
     // ── 4c ─────────────────────────────────────────────────────────────

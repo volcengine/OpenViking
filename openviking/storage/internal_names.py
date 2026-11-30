@@ -2,35 +2,14 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Sequence
-
 MULTIWRITE_PATH_LOCK_FILE = ".path.ovlock"
 MULTIWRITE_EXACT_LOCK_FILE_PREFIX = ".exact.ovlock."
 MULTIWRITE_REDIRECT_FILE = ".redirect.json"
 MULTIWRITE_SYNC_LOG_FILE = ".sync_log.json"
 
-# Dedicated account-relative storage path for directory transfer backups.
-TRANSFER_BACKUP_DIR = "_ovt"
-_LEGACY_TRANSFER_BACKUP_SCOPES = ("_ov_bak", "_ov_bak2")
-_TRANSFER_BACKUP_OPERATION = re.compile(r"[0-9a-f]{32}", re.IGNORECASE | re.ASCII)
-
-
-def is_transfer_backup_path(parts: Sequence[str]) -> bool:
-    if len(parts) < 2:
-        return False
-    scope = parts[0].rstrip(" .").casefold()
-    if scope == TRANSFER_BACKUP_DIR:
-        operation = parts[1]
-    elif (
-        scope in _LEGACY_TRANSFER_BACKUP_SCOPES
-        and len(parts) > 2
-        and parts[1].rstrip(" .").casefold() == "transfer-backups"
-    ):
-        operation = parts[2]
-    else:
-        return False
-    return _TRANSFER_BACKUP_OPERATION.fullmatch(operation.rstrip(" .")) is not None
+# Account IDs cannot start with "_". This short system path is outside all
+# tenant trees and leaves room for object keys and the tree-lock marker on S3.
+TRANSFER_BACKUP_ROOT = "/local/_system/tb"
 
 
 MULTIWRITE_INTERNAL_FILE_NAMES = frozenset(

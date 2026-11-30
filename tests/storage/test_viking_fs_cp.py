@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from base64 import b32decode
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -107,6 +108,9 @@ class _DirectoryCopyAGFS(_CopyAGFS):
         lease = {"lease_ref": "backup-lease"}
         self.events.append(("acquire-tree", path, lease))
         return lease
+
+    async def ensure_parent_dirs(self, path, *, fs_ctx=None):
+        self.directories.add(path.rsplit("/", 1)[0])
 
     async def stat(self, path, fs_ctx=None, *, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
@@ -547,7 +551,7 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     fs = _viking_fs(monkeypatch, agfs)
     source, target = "viking://resources/source", "viking://resources/target"
     target_path = fs._uri_to_path(target, ctx=_ctx())
-    backup_parent = fs._uri_to_path("viking://_ovt", ctx=_ctx())
+    backup_parent = viking_fs_ops.TRANSFER_BACKUP_ROOT
     agfs.directories.add(target_path)
     agfs.files.update(
         {f"{target_path}/data.bin": b"old data", f"{target_path}/.hidden": b"old hidden"}
@@ -564,23 +568,19 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     monkeypatch.setattr(fs, vector_method, vector_write)
     log_error = Mock()
     monkeypatch.setattr(viking_fs_ops.logger, "error", log_error)
-    cp, rm = agfs.cp, agfs.rm
+    write, rm = agfs.write, agfs.rm
 
-    async def copy_file(src, dst, **kwargs):
-        await cp(src, dst, **kwargs)
-        if (
-            failure == "backup"
-            and dst.startswith(backup_parent + "/")
-            and src.endswith("/data.bin")
-        ):
+    async def write_file(path, data, **kwargs):
+        result = await write(path, data, **kwargs)
+        if path.startswith(backup_parent + "/"):
+            assert kwargs["fs_ctx"]["account_id"] == "_system"
+        if failure == "backup" and path.startswith(backup_parent + "/") and data == b"old data":
             raise storage_error
-        if (
-            failure == "restore"
-            and src.startswith(backup_parent + "/")
-            and dst.endswith("/.hidden")
-        ):
-            agfs.files[dst] = b"damaged during restore"
+        if failure == "restore" and path == f"{target_path}/.hidden":
+            assert kwargs["fs_ctx"]["account_id"] == "acct"
+            agfs.files[path] = b"damaged during restore"
             raise storage_error
+        return result
 
     async def remove(path, recursive=False, fs_ctx=None):
         if failure == "discard-backup" and path.startswith(backup_parent + "/"):
@@ -589,7 +589,7 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
             raise storage_error
         return await rm(path, recursive=recursive, fs_ctx=fs_ctx)
 
-    monkeypatch.setattr(agfs, "cp", copy_file)
+    monkeypatch.setattr(agfs, "write", write_file)
     monkeypatch.setattr(agfs, "rm", remove)
     kwargs = {"recursive": True} if operation == "cp" else {}
     with pytest.raises((RuntimeError, OSError)) as exc_info:
@@ -624,7 +624,9 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
         assert agfs.files[f"{target_path}/.hidden"] == b"damaged during restore"
         assert set(backups.values()) == {b"old hidden", b"old data"}
         (backup_root,) = {path.rsplit("/", 1)[0] for path in backups}
-        assert f"operation_id={backup_root.rsplit('/', 1)[-1]}" in message
+        backup_key = backup_root.rsplit("/", 1)[-1]
+        operation_id = b32decode(backup_key.upper() + "======").hex()
+        assert f"operation_id={operation_id}" in message
         assert f"retained_backup={viking_fs_ops.safe_path_for_log(backup_root)}" in message
         assert message.startswith("transfer target rollback was incomplete")
     else:

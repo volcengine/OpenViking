@@ -194,12 +194,16 @@ class VectorTransferRollbackError(RuntimeError):
         *,
         phase: str,
         residual_count: int,
-        target_compensation_incomplete: bool = False,
+        target_restore_failed: bool = False,
+        target_cleanup_failed: bool = False,
+        unsafe_target_uris: frozenset[str] = frozenset(),
     ):
         super().__init__(message)
         self.phase = phase
         self.residual_count = residual_count
-        self.target_compensation_incomplete = target_compensation_incomplete
+        self.target_restore_failed = target_restore_failed
+        self.target_cleanup_failed = target_cleanup_failed
+        self.unsafe_target_uris = unsafe_target_uris
 
 
 def normalize_upsert_options(
@@ -3557,7 +3561,7 @@ class VikingVectorIndexBackend:
                 result.deleted += deleted
         except Exception as transfer_error:
             rollback_errors: List[Exception] = []
-            target_compensation_incomplete = False
+            target_error = None
             try:
                 await self._restore_vector_transfer_records(ctx, source_records)
             except Exception as rollback_error:
@@ -3566,19 +3570,23 @@ class VikingVectorIndexBackend:
                 await self._restore_vector_transfer_target(
                     ctx,
                     prepared.target_records,
-                    [str(payload["id"]) for payload in target_payloads],
+                    {str(payload["id"]): str(payload["uri"]) for payload in target_payloads},
                     phase="move_target_cleanup",
                 )
             except VectorTransferRollbackError as rollback_error:
                 rollback_errors.append(rollback_error)
-                target_compensation_incomplete = rollback_error.target_compensation_incomplete
+                target_error = rollback_error
             if rollback_errors:
                 raise VectorTransferRollbackError(
                     "Vector move source deletion failed and compensation was incomplete: "
                     + "; ".join(str(error) for error in rollback_errors),
                     phase="move_source_restore",
                     residual_count=len(source_records),
-                    target_compensation_incomplete=target_compensation_incomplete,
+                    target_restore_failed=bool(target_error and target_error.target_restore_failed),
+                    target_cleanup_failed=bool(target_error and target_error.target_cleanup_failed),
+                    unsafe_target_uris=target_error.unsafe_target_uris
+                    if target_error
+                    else frozenset(),
                 ) from transfer_error
             raise
         return result
@@ -3594,13 +3602,15 @@ class VikingVectorIndexBackend:
     ) -> int:
         if not prepared.recursive and prepared.affected_target_ids:
             await self._delete_vector_transfer_ids(ctx, list(prepared.affected_target_ids))
-        attempted_ids: List[str] = []
+        attempted_targets: Dict[str, str] = {}
         attempted_deletions: List[str] = []
         try:
             upsert = self._upsert_many_raw if raw else self.upsert_many
             for offset in range(0, len(payloads), 100):
                 batch = payloads[offset : offset + 100]
-                attempted_ids.extend(str(payload["id"]) for payload in batch)
+                attempted_targets.update(
+                    (str(payload["id"]), str(payload["uri"])) for payload in batch
+                )
                 written_ids = await upsert(batch, ctx=ctx)
                 if len(written_ids) != len(batch):
                     raise RuntimeError(
@@ -3609,15 +3619,14 @@ class VikingVectorIndexBackend:
             if prepared.recursive:
                 # Submit replacements before removing stale IDs so the original ACL
                 # remains effective even when the backend rejects a new write.
-                replacement_ids = set(attempted_ids)
                 attempted_deletions = [
                     record_id
                     for record_id in prepared.affected_target_ids
-                    if record_id not in replacement_ids
+                    if record_id not in attempted_targets
                 ]
                 await self._delete_vector_transfer_ids(ctx, attempted_deletions)
         except Exception as transfer_error:
-            dirty_ids = set(attempted_ids).union(attempted_deletions)
+            dirty_ids = attempted_targets.keys() | set(attempted_deletions)
             try:
                 await self._restore_vector_transfer_target(
                     ctx,
@@ -3626,7 +3635,7 @@ class VikingVectorIndexBackend:
                         for record in prepared.target_records
                         if str(record["id"]) in dirty_ids
                     ),
-                    attempted_ids,
+                    attempted_targets,
                     phase=f"{mode}_target_cleanup",
                 )
             except VectorTransferRollbackError as rollback_error:
@@ -3649,40 +3658,61 @@ class VikingVectorIndexBackend:
         self,
         ctx: RequestContext,
         previous_records: tuple[Dict[str, Any], ...],
-        attempted_ids: List[str],
+        attempted_targets: Dict[str, str],
         *,
         phase: str,
     ) -> None:
         previous_ids = {str(record["id"]) for record in previous_records}
-        new_ids = [record_id for record_id in attempted_ids if record_id not in previous_ids]
+        previous_acl_uris = {
+            str(record["uri"]) for record in previous_records if is_acl_uri(str(record["uri"]))
+        }
+        unsafe_uris: set[str] = set()
         failures: List[Exception] = []
+        restore_failed = False
+        cleanup_failed = False
         residual_count = 0
         try:
             await self._restore_vector_transfer_records(ctx, previous_records)
         except Exception as exc:
-            # Keep any replacement ACL records until the originals can be restored.
-            raise VectorTransferRollbackError(
-                "Vector target record restoration was incomplete",
-                phase=phase,
-                residual_count=len(previous_records),
-                target_compensation_incomplete=True,
-            ) from exc
+            failures.append(exc)
+            restore_failed = True
+            residual_count = len(previous_records)
+            unsafe_uris.update(previous_acl_uris)
+        # Preserve replacement ACL carriers at uncertain URIs. Other new
+        # records can be removed even when the restore call failed.
+        cleanup_ids = [
+            record_id
+            for record_id, uri in attempted_targets.items()
+            if record_id not in previous_ids and uri not in unsafe_uris
+        ]
         try:
-            await self._delete_vector_transfer_ids(ctx, new_ids)
+            await self._delete_vector_transfer_ids(ctx, cleanup_ids)
         except Exception as exc:
             failures.append(exc)
+            cleanup_failed = True
             try:
-                residual_count += len(await self._strict_transfer_get(ctx, new_ids))
+                residuals = await self._strict_transfer_get(ctx, cleanup_ids)
+                residual_ids = [str(record["id"]) for record in residuals]
             except Exception as diagnostic_error:
                 failures.append(diagnostic_error)
-                residual_count += len(new_ids)
+                residual_ids = cleanup_ids
+            residual_count += len(residual_ids)
+            unsafe_uris.update(
+                previous_acl_uris.intersection(
+                    attempted_targets[record_id]
+                    for record_id in residual_ids
+                    if record_id in attempted_targets
+                )
+            )
         if failures:
             raise VectorTransferRollbackError(
                 "Vector target compensation was incomplete: "
                 + "; ".join(str(error) for error in failures),
                 phase=phase,
                 residual_count=residual_count,
-                target_compensation_incomplete=True,
+                target_restore_failed=restore_failed,
+                target_cleanup_failed=cleanup_failed,
+                unsafe_target_uris=frozenset(unsafe_uris),
             ) from failures[0]
 
     def _build_scope_filter(

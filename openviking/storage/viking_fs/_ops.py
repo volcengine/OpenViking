@@ -7,6 +7,7 @@ import inspect
 import math
 import time
 import uuid
+from base64 import b32encode
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -21,6 +22,7 @@ from openviking.core.namespace import (
 )
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import emit_file_change, file_exists_before
+from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import (
     AGFSClientError,
     AGFSDirectoryNotEmptyError,
@@ -33,9 +35,9 @@ from openviking.storage.abstract_overview import (
     ABSTRACT_OVERVIEW_FILENAMES,
     rewrite_abstract_overview_for_transfer,
 )
-from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.acl import AclAction, acl_ancestors, is_acl_uri
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
-from openviking.storage.internal_names import TRANSFER_BACKUP_DIR, is_storage_internal_name
+from openviking.storage.internal_names import TRANSFER_BACKUP_ROOT, is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
@@ -151,7 +153,11 @@ class _TransferEntry:
 @dataclass(frozen=True)
 class _TransferBackup:
     path: str
+    operation_id: str
     lease: Dict[str, Any]
+
+    def fs_ctx(self) -> Dict[str, str]:
+        return {**fs_ctx_from_agfs_path(self.path), "lease_ref": self.lease["lease_ref"]}
 
 
 class _OpsMixin:
@@ -528,7 +534,7 @@ class _OpsMixin:
             vectors_change = prepared_vectors is not None and prepared_vectors.has_changes
             if is_dir and vectors_change:
                 backup = await self._backup_transfer_overwrites(
-                    manifest, operation_id, ctx=copy_ctx
+                    manifest, operation_id, ctx=copy_ctx, lease_ref=lease
                 )
             files_created = await self._copy_agfs_entry(
                 old_path,
@@ -584,7 +590,7 @@ class _OpsMixin:
             )
             return result
         finally:
-            await self._finish_transfer(backup, lease, ctx=copy_ctx, keep_backup=keep_backup)
+            await self._finish_transfer(backup, lease, keep_backup=keep_backup)
 
     async def _ensure_transfer_target_type(
         self,
@@ -792,31 +798,35 @@ class _OpsMixin:
         operation_id: str,
         *,
         ctx: Optional[RequestContext],
+        lease_ref: Dict[str, Any],
     ) -> _TransferBackup | None:
         """Save the original bytes of files the transfer will overwrite."""
         overwrites = [entry for entry in manifest if not entry.is_dir and entry.target_exists]
         if not overwrites:
             return None
-        backup_root = self._uri_to_path(f"viking://{TRANSFER_BACKUP_DIR}/{operation_id}", ctx=ctx)
+        # Keep all UUID bits in 26 ASCII bytes, with one canonical case for local storage.
+        operation_key = b32encode(bytes.fromhex(operation_id)).decode("ascii").rstrip("=").lower()
+        backup_root = f"{TRANSFER_BACKUP_ROOT}/{operation_key}"
         paths = {
             self._transfer_backup_path(backup_root, entry.target_path): entry.target_path
             for entry in overwrites
         }
         if len(paths) != len(overwrites):
             raise RuntimeError("Transfer backup key collision")
-        backup = _TransferBackup(
-            backup_root, await self._async_agfs.pathlock_acquire_tree(backup_root)
-        )
+        lease = await self._async_agfs.pathlock_acquire_tree(backup_root)
+        backup = _TransferBackup(backup_root, operation_id, lease)
         # The target's tree lease protects the reads. This separate tree lease
         # protects the backup's writes and keeps it in place through compensation.
-        fs_ctx = self._pathlock_fs_ctx(ctx, backup.lease)
+        source_ctx = {**self._pathlock_fs_ctx(ctx, lease_ref), "bypass_cache": "true"}
+        backup_ctx = backup.fs_ctx()
         try:
+            await self._async_agfs.ensure_parent_dirs(next(iter(paths)), fs_ctx=backup_ctx)
             for backup_path, target_path in paths.items():
-                await self._async_agfs.cp(
-                    target_path, backup_path, fs_ctx={**fs_ctx, "bypass_cache": "true"}
-                )
+                # Logical reads and writes use each path's own encryption domain.
+                data = await self._async_agfs.cat(target_path, fs_ctx=source_ctx)
+                await self._async_agfs.write(backup_path, data, fs_ctx=backup_ctx)
         except BaseException:
-            await self._close_transfer_backup(backup, ctx=ctx, keep=False)
+            await self._close_transfer_backup(backup, keep=False)
             raise
         return backup
 
@@ -845,23 +855,29 @@ class _OpsMixin:
             key=lambda entry: entry.target_path.count("/"),
             reverse=True,
         )
-        target_compensation_incomplete = (
-            isinstance(vector_error, VectorTransferRollbackError)
-            and vector_error.target_compensation_incomplete
+        vector_rollback = (
+            vector_error if isinstance(vector_error, VectorTransferRollbackError) else None
         )
-        restore_failed = target_compensation_incomplete and backup is not None
+        unsafe_uris = vector_rollback.unsafe_target_uris if vector_rollback else frozenset()
+        restore_failed = False
         failed_entries = 0
         error_type = None
         for entry in (*files, *new_subdirs):
             overwritten = root.is_dir and entry.target_exists
             # Keep the original private until its ACL can be verified.
-            withheld = overwritten and target_compensation_incomplete
+            withheld = (
+                overwritten
+                and is_acl_uri(entry.target_uri)
+                and not unsafe_uris.isdisjoint(acl_ancestors(entry.target_uri))
+            )
             entry_failed = withheld
+            restore_failed |= withheld
             try:
                 if overwritten and not withheld:
                     assert backup is not None
                     backup_path = self._transfer_backup_path(backup.path, entry.target_path)
-                    await self._async_agfs._copy_file(backup_path, entry.target_path, fs_ctx=fs_ctx)
+                    data = await self._async_agfs.cat(backup_path, fs_ctx=backup.fs_ctx())
+                    await self._async_agfs.write(entry.target_path, data, fs_ctx=fs_ctx)
                 else:
                     await self._async_agfs.rm(entry.target_path, recursive=False, fs_ctx=fs_ctx)
             except Exception as exc:
@@ -869,12 +885,15 @@ class _OpsMixin:
                 entry_failed = True
                 error_type = error_type or type(exc).__name__
             failed_entries += int(entry_failed)
-        if failed_entries or target_compensation_incomplete:
+        if failed_entries or vector_rollback:
             logger.error(
-                "transfer target rollback was incomplete operation_id=%s target=%s retained_backup=%s",
+                "transfer target rollback was incomplete operation_id=%s target=%s retained_backup=%s "
+                "vector_restore_failed=%s vector_cleanup_failed=%s",
                 operation_id,
                 safe_uri_for_log(root.target_uri),
                 safe_path_for_log(backup.path) if restore_failed and backup else None,
+                bool(vector_rollback and vector_rollback.target_restore_failed),
+                bool(vector_rollback and vector_rollback.target_cleanup_failed),
                 extra={
                     "failed": failed_entries,
                     "error_type": error_type or type(vector_error).__name__,
@@ -882,19 +901,15 @@ class _OpsMixin:
             )
         return not restore_failed
 
-    async def _close_transfer_backup(
-        self, backup: _TransferBackup, *, ctx: Optional[RequestContext], keep: bool
-    ) -> None:
+    async def _close_transfer_backup(self, backup: _TransferBackup, *, keep: bool) -> None:
         try:
             if not keep:
-                await self._async_agfs.rm(
-                    backup.path, recursive=True, fs_ctx=self._pathlock_fs_ctx(ctx, backup.lease)
-                )
+                await self._async_agfs.rm(backup.path, recursive=True, fs_ctx=backup.fs_ctx())
         except Exception as exc:
             if not is_not_found_error(exc):
                 logger.error(
                     "failed to discard transfer backup operation_id=%s backup=%s",
-                    backup.path.rsplit("/", 1)[-1],
+                    backup.operation_id,
                     safe_path_for_log(backup.path),
                     extra={"error_type": type(exc).__name__},
                 )
@@ -904,7 +919,7 @@ class _OpsMixin:
             except Exception as exc:
                 logger.error(
                     "failed to release transfer backup lease operation_id=%s backup=%s",
-                    backup.path.rsplit("/", 1)[-1],
+                    backup.operation_id,
                     safe_path_for_log(backup.path),
                     extra={"error_type": type(exc).__name__},
                 )
@@ -914,12 +929,11 @@ class _OpsMixin:
         backup: _TransferBackup | None,
         lease_ref: Dict[str, Any],
         *,
-        ctx: Optional[RequestContext],
         keep_backup: bool,
     ) -> None:
         try:
             if backup is not None:
-                await self._close_transfer_backup(backup, ctx=ctx, keep=keep_backup)
+                await self._close_transfer_backup(backup, keep=keep_backup)
         finally:
             await self._async_agfs.pathlock_release(lease_ref)
 
@@ -1049,7 +1063,9 @@ class _OpsMixin:
                 prepared_vectors is not None and prepared_vectors.has_changes
             )
             if is_dir and vectors_change:
-                backup = await self._backup_transfer_overwrites(manifest, operation_id, ctx=ctx)
+                backup = await self._backup_transfer_overwrites(
+                    manifest, operation_id, ctx=ctx, lease_ref=lease
+                )
 
             # Check if it's temp directory (files already encrypted)
             is_temp = old_uri.startswith("viking://temp/")
@@ -1141,7 +1157,7 @@ class _OpsMixin:
             )
             return result
         finally:
-            await self._finish_transfer(backup, lease, ctx=ctx, keep_backup=keep_backup)
+            await self._finish_transfer(backup, lease, keep_backup=keep_backup)
 
     async def _copy_for_mv(
         self,

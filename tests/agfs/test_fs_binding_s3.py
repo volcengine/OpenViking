@@ -79,16 +79,16 @@ def s3_writer(tmp_path):
 @pytest.fixture(scope="module")
 def s3_long_prefix_fs(tmp_path_factory):
     prefix = (AGFS_CONF.s3.prefix or "").rstrip("/")
-    remaining = 900 - len(prefix.encode("utf-8")) - bool(prefix)
+    remaining = 950 - len(prefix.encode("utf-8")) - bool(prefix)
     if remaining < 64:
-        pytest.skip("configured prefix leaves too little space for an isolated 900-byte prefix")
+        pytest.skip("configured prefix leaves too little space for an isolated 950-byte prefix")
     isolated = uuid.uuid4().hex + "a" * (remaining - 32)
     suffix = "/".join(isolated[start : start + 180] for start in range(0, remaining, 180))
     suffix = suffix[:remaining]
     if suffix.endswith("/"):
         suffix = suffix[:-1] + "a"
     prefix = "/".join(filter(None, (prefix, suffix)))
-    assert len(prefix.encode("utf-8")) == 900
+    assert len(prefix.encode("utf-8")) == 950
     s3 = AGFS_CONF.s3.model_copy(update={"prefix": prefix})
     config = AGFS_CONF.model_copy(
         update={"path": str(tmp_path_factory.mktemp("agfs-s3-long-prefix")), "s3": s3}
@@ -154,9 +154,11 @@ class TestVikingFSBindingS3:
         self, s3_long_prefix_fs, monkeypatch, operation, fail_vectors
     ):
         fs = s3_long_prefix_fs
-        ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
-        root = f"viking://resources/t{uuid.uuid4().hex[:8]}"
-        source, target = f"{root}/s", f"{root}/t"
+        # Both transfer trees fit, even with account IDs that made the old
+        # account-relative backup lock exceed the S3 key limit.
+        account = "transfer" + uuid.uuid4().hex[:23]
+        ctx = RequestContext(user=UserIdentifier(account, "root"), role=Role.ROOT)
+        source, target = "viking://s", "viking://t"
         error = RuntimeError("vector write failed")
         prepare_vector_phase(fs, monkeypatch, operation, error if fail_vectors else None)
         kwargs = {"recursive": True} if operation == "cp" else {}
@@ -173,7 +175,9 @@ class TestVikingFSBindingS3:
                 b"old" if fail_vectors else b"new"
             )
         finally:
-            await fs.rm(root, recursive=True, ctx=ctx)
+            for uri in (source, target):
+                if await fs.exists(uri, ctx=ctx):
+                    await fs.rm(uri, recursive=True, ctx=ctx)
 
     @pytest.mark.parametrize("operation", ["cp", "mv"])
     @pytest.mark.parametrize("cached_exists", [False, True])
