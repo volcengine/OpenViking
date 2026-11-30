@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import unquote
 
 import yaml
+from markdown_it import MarkdownIt
 
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.parse.accessors.mime_types import IANA_MEDIA_TYPE_TO_EXTENSION
@@ -68,6 +69,11 @@ _MD_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
 _MD_FRAGMENT_RE = re.compile(r"^([^#?]*)([#?].*)?$")
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
 _MD_DIR_EXTS = {".md", ".markdown", ".mdown", ".mkd"}
+# Keep existing entity spelling for slug matching while recognizing escaped HTML.
+_HEADING_INLINE_PARSER = MarkdownIt("commonmark").disable("entity")
+_HEADING_FORMATTING_TAGS = frozenset(
+    "b code del em i ins kbd mark s samp small span strike strong sub sup u var".split()
+)
 
 
 def _smart_stem(path_or_name: str | Path) -> str:
@@ -113,6 +119,25 @@ def _gh_slug(text: str) -> str:
     # while GitHub generates "foo--bar", breaking intra-doc anchor links.
     s = re.sub(r"\s", "-", s)
     return s
+
+
+def _cross_document_heading_slug(title: str) -> str:
+    """Match otherwise plain headings by their text, without inline formatting tags."""
+    if "<" not in title:
+        return _gh_slug(title)
+
+    tokens = _HEADING_INLINE_PARSER.parseInline(title)[0].children or []
+    if any(token.type not in {"text", "html_inline"} for token in tokens):
+        return _gh_slug(title)
+
+    visible = []
+    for token in tokens:
+        if token.type == "html_inline":
+            tag = token.content.lstrip("</").split(maxsplit=1)[0].rstrip("/>").lower()
+            if tag in _HEADING_FORMATTING_TAGS:
+                continue
+        visible.append(token.content)
+    return _gh_slug("".join(visible))
 
 
 @dataclass
@@ -1144,7 +1169,8 @@ class MarkdownParser(BaseParser):
                     rel
                     for rel, text in layout.items()
                     if any(
-                        _gh_slug(title) == anchor for _, _, title, _ in self._find_headings(text)
+                        _cross_document_heading_slug(title) == anchor
+                        for _, _, title, _ in self._find_headings(text)
                     )
                 ]
                 if len(hits) == 1:

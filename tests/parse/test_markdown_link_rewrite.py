@@ -41,6 +41,44 @@ async def test_parse_rewrites_rendered_links_and_preserves_examples(tmp_path, ot
     )
 
 
+@pytest.mark.parametrize(
+    ("heading", "fragment"),
+    [
+        ("Use <kbd>Enter</kbd>", "use-enter"),
+        ('Use <strong title="a > b"><kbd>Enter</kbd></strong>', "use-enter"),
+        (r"Use \<kbd>Enter\</kbd>", "use-kbdenterkbd"),
+        ("Use `<kbd>Enter</kbd>`", "use-kbdenterkbd"),
+        ("Use <example>Enter</example>", "use-exampleenterexample"),
+        ("Use &amp; <kbd>Enter</kbd>", "use-amp-enter"),
+    ],
+)
+async def test_split_target_routes_fragment_to_formatted_heading(tmp_path, heading, fragment):
+    source = tmp_path / "index.md"
+    source.write_text(f"[Target](target.md#{fragment})", encoding="utf-8")
+    target = tmp_path / "target.md"
+    body = "Section body. " * 100
+    target.write_text(f"# {heading}\n\n{body}\n\n# Other\n\n{body}", encoding="utf-8")
+
+    parser = MarkdownParser()
+    store = LocalParseOutputStore(str(tmp_path / "out"))
+    result = await parser.parse(
+        source,
+        enable_link_rewrite=True,
+        link_rewrite_root=str(tmp_path),
+        parse_output_store=store,
+    )
+    assert result.artifact_ref is not None
+    rewritten = (await store.read_bytes(result.artifact_ref, "index/index.md")).decode()
+    assert rewritten.startswith("[Target](../target/")
+    assert rewritten.endswith(f"#{fragment})")
+    section = rewritten.removeprefix("[Target](../").removesuffix(f"#{fragment})")
+
+    parsed_target = await parser.parse(target, parse_output_store=store)
+    assert parsed_target.artifact_ref is not None
+    content = await store.read_bytes(parsed_target.artifact_ref, section)
+    assert content.decode().startswith(f"# {heading}\n")
+
+
 class TestRewriteRelativeLinks:
     def _parser(self) -> MarkdownParser:
         return MarkdownParser()
