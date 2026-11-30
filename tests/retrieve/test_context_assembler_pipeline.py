@@ -28,7 +28,7 @@ from openviking.retrieve.context_assembler.params import (
 )
 from openviking.retrieve.context_assembler.pipeline import assemble_context
 from openviking.retrieve.context_assembler.render import render_context, render_entry
-from openviking.retrieve.context_assembler.tiers import tier_window
+from openviking.retrieve.context_assembler.tiers import prefetch_contents, tier_window
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext, Role
 from openviking.utils.token_estimation import estimate_text_tokens
@@ -101,7 +101,7 @@ def _service(
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read=fake_read, read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(get=fake_get),
         viking_fs=None,
         vlm_resolver=vlm_resolver,
@@ -314,7 +314,7 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read=fake_read, read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -480,7 +480,7 @@ async def test_only_candidates_that_can_deepen_are_read():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read),
+        fs=SimpleNamespace(read=fake_read, read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -501,6 +501,19 @@ async def test_only_candidates_that_can_deepen_are_read():
         "events": "full",
         "entities": "abstract",
     }
+
+
+async def test_prefetch_uses_visibility_filtered_reads():
+    candidate = _resource_candidate("abstract")
+    read = AsyncMock()
+    read_visible = AsyncMock(return_value="safe")
+    service = SimpleNamespace(fs=SimpleNamespace(read=read, read_visible=read_visible))
+
+    contents = await prefetch_contents(service=service, candidates=[candidate])
+
+    assert contents[candidate.base_uri] == "safe"
+    read_visible.assert_awaited_once_with(candidate.base_uri, ctx=candidate.read_ctx)
+    read.assert_not_called()
 
 
 def _resource_candidate(abstract, category="resources", uri=f"{USER_ROOT}/resources/creds.md"):
@@ -703,7 +716,7 @@ def _skill_service(hits, abstracts=None, *, finds=None, reads=None, bodies=None)
 
     return SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read=fake_read, read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1013,7 +1026,7 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read=fake_read, read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1081,7 +1094,7 @@ async def test_preset_scope_directories_are_not_served():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read),
+        fs=SimpleNamespace(read=fake_read, read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
