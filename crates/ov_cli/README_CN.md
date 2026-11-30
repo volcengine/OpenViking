@@ -174,11 +174,7 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
 
 `search --mode list`（默认）返回排序命中列表。`search --mode context` 按服务端默认配置组装上下文并输出文本；使用 `-o json` 可保留完整的 `entries`、`rendered`、`digest` 和 `stats` 结果。context 模式支持 `--events-time-decay-protection`，但拒绝 `--uri` 和 `--read-content`，服务端会忽略 `--level`。CLI 暂未提供 `max_tokens`、`detail` 等 context 专用选项。
 
-`find` 和 `search --mode list` 可用 `--search-as-item` 返回 Item 根。参数见 [Item Search](../../docs/zh/api/06-retrieval.md#item-search-preview)。
-
-```bash
-ov search "service startup failure" --search-as-item --aggregation sum
-```
+`find` 和 `search --mode list` 可用 `--search-as-item` 返回 [Item 根](../../docs/zh/api/06-retrieval.md#item-search-preview)。
 
 ### Session 与记忆
 

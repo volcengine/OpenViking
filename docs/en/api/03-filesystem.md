@@ -605,11 +605,11 @@ Create a directory.
 |-----------|------|----------|---------|-------------|
 | uri | str | Yes | - | Viking URI for the new directory |
 | description | str | No | `null` | Initial directory description. When omitted, the directory name is used as the default L0; when provided, this description is used. Both forms write `.abstract.md` and queue L0 vectorization. |
-| as_item | bool | No | False | Declare a new directory as an Item or retry an existing Item declaration |
+| as_item | bool | No | False | Declare a new directory as an [Item](06-retrieval.md#item-search-preview) or retry an existing declaration |
 | item_attrs | object | No | omitted | String map on the Item root. Requires `as_item=true` |
 
 
-[Item Search](06-retrieval.md#item-search-preview) declarations return `item_uuid` and `item_attrs` over HTTP. Python SDK `mkdir()` returns `None`.
+With `as_item=true`, HTTP returns `item_uuid` and `item_attrs`. Python SDK `mkdir()` returns `None`.
 
 **Python SDK (HTTP)**
 

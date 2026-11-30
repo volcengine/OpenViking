@@ -19,17 +19,28 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 - `search(mode="list")` 在配置了可用的 `rerank` 时对文本查询执行 Rerank。
 - `search(mode="context")` 仅在服务端设置 `retrieval.apply_rerank_to_context=true`（默认 `false`）且 `rerank` 配置可用时执行 Rerank：每次组装在配额和 token 预算之前对合并后的候选统一重排一次，仅限文本查询，Rerank 调用失败时回退到向量分数。
 
-分数阈值遵循同一规则：请求中的 `score_threshold` 优先，过滤该路径产出的任何分数；未指定时，`rerank.threshold`（默认 `0.1`）只过滤 Reranker 产出的分数，仅用向量分数的路径（包括 `find()` 和 Rerank 失败后的回退）默认阈值为 `0`。
+普通检索用 `score_threshold` 指定最低分数。省略时，Rerank 分数使用 `rerank.threshold`（默认 `0.1`），仅使用向量分数的路径默认阈值为 `0`，包括 `find()` 和 Rerank 失败后的回退。
 
 ## Item Search（预览） {#item-search-preview}
 
-Item Search 按素材归并文件命中。字幕和镜头说明都匹配时，同一视频只返回一个 Item。
+Item Search 按声明的目录归并文件命中。字幕和镜头说明同时命中时，同一视频目录只出现一次。
 
-用 `mkdir` 或 `add_resource` 的 `as_item=true` 创建 Item。`item_attrs` 是可选的根目录字符串键值对。新 Skill 包默认作为 Item。重试、重导入和可索引目录间移动保留 UUID。移入 `viking://system` 时清理源子树声明。
+通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。支持 Item 的后端会默认声明首次安装的 Skill。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
 
-HTTP、SDK 和 MCP 的 `find` 和列表模式的 `search` 传 `search_as_item: {}`，CLI 用 `--search-as-item`。`level` 过滤成员，结果返回 Item 根 URI、UUID、属性和分数。默认 `max` 取最高成员分，`sum` 对成员分求和，纯过滤得 0 分。Item 检索跳过会话上下文，`read_content`、`include_provenance` 和事件时间衰减需关闭。
+HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item={}`，CLI 用 `--search-as-item` 和 `--aggregation`。声明视频目录并索引字幕和镜头说明后，可向 `POST /api/v1/search/find` 发送以下请求体。
 
-VikingDB 需要按账号分片，`uri` 为 path，`item_uuids` 继承，`item_attrs` 仅存根。首次通过导入声明需用 `semantic_and_vectors` 建 L0。向量和 BM25 用 union `group_by`，纯过滤走标量分页。VikingDB 按候选记录判断属性条件，属性只存根上时可能滤掉成员。
+```json
+{
+  "query": "港口日落",
+  "target_uri": "viking://resources/videos/harbor",
+  "level": [2],
+  "search_as_item": {}
+}
+```
+
+`level: [2]` 匹配正文文件，结果返回 `level=0` 的 Item 根。`search_as_item.aggregation` 默认取最高成员分（`max`），也可以求和（`sum`）。文本和图片查询在聚合后应用 `score_threshold`，纯过滤结果为 0 分。Item 检索直接使用引擎分数，跳过会话上下文，`read_content`、`include_provenance` 和 `events_time_decay_protection` 使用默认值。
+
+VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。过滤 `item_attrs` 时传 `key=value` 条件。本地引擎检查 Item 根。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
 
 ## 检索流程
 
@@ -74,7 +85,7 @@ VikingDB 需要按账号分片，`uri` 为 path，`item_uuids` 继承，`item_at
 | query | str | 否 | "" | 查询文本；图片查询或仅按过滤条件查询时可省略 |
 | image_url | str 或 list[str] | 否 | None | 单个图片 URI 或有序图片 URI 数组，每项支持 `data:image/...;base64,...`、`http(s)://` 或 `viking://` URI；需要 multimodal embedding 模型 |
 | target_uri | str \| List[str] | 否 | "" | 限制搜索范围到指定的 URI 前缀 |
-| search_as_item | object \| null | 否 | null | 省略或 `null` 沿用普通检索；`{}` 开启 Item Search；`aggregation` 支持 `max`（默认）和 `sum`。只支持 list 结果，见 [Item Search](#item-search-preview) |
+| search_as_item | object \| null | 否 | null | 传 `{}` 开启 [Item Search](#item-search-preview) |
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
 | tags | List[str] | 否 | None | 显式检索标签，必须是严格的 `k=v` 格式。多个 tags 之间是 AND 关系，结果必须同时包含所有请求的标签 |
@@ -422,7 +433,7 @@ ov find "红色海报风格" --image ./poster.png --uri "viking://resources/imag
 | target_uri | str \| List[str] | 否 | "" | 限制搜索范围到指定的 URI 前缀 |
 | session | Session | 否 | None | 用于上下文感知搜索的会话（SDK）|
 | session_id | str | 否 | None | 用于上下文感知搜索的会话 ID（HTTP）；Item 模式忽略且不加载会话 |
-| search_as_item | object \| null | 否 | null | 省略或 `null` 沿用普通检索；`{}` 开启 Item Search；`aggregation` 支持 `max`（默认）和 `sum`。只支持 list 结果，见 [Item Search](#item-search-preview) |
+| search_as_item | object \| null | 否 | null | 在 list 模式传 `{}` 开启 [Item Search](#item-search-preview) |
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
 | args | Dict | 否 | null | `search_type="keywords"` 且 `mode="list"` 时的高级引擎参数。支持 `bm25_k1`（float，> 0）、`bm25_b`（float，`[0, 1]`）、`post_process_input_limit`（int，有效 `limit`/`node_limit` 到 `2000000`）。未知 key 会被拒绝 |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
