@@ -963,10 +963,12 @@ class _OpsMixin:
                     )
                 raise
 
-            # Old mv semantics: source deletion is the last step, with no copy-back on failure.
+            # Remove the source only after the target and its vectors are ready.
             await self._async_agfs.rm(
                 old_path, recursive=is_dir, fs_ctx=self._pathlock_fs_ctx(ctx, lease)
             )
+            if is_dir and vector_mode == "delete_source":
+                await delete_catalog_subtree(self, old_uri, ctx)
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
                 "operation": "move",

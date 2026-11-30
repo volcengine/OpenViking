@@ -50,14 +50,7 @@ async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
         fs._prepare_vector_store_uris.return_value,
         ctx=ctx,
     )
-    fs.vector_store.catalog_execute.assert_awaited_once_with(
-        {
-            "op": "move_subtree",
-            "from_uri": "viking://user/default/peers/vaka/memories/profile.md",
-            "to_uri": "viking://user/default/memories/profile.md",
-        },
-        ctx=ctx,
-    )
+    fs.vector_store.catalog_execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio

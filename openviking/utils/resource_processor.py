@@ -586,7 +586,7 @@ class ResourceProcessor:
                 and action.operation
                 in {ContentTreeOperation.DELETE, ContentTreeOperation.REPLACE_KIND}
             ]
-            if target_preexisting and removed_directories:
+            if target_preexisting and removed_directories and (vectorize or as_item):
                 await validate_resource_item_update(
                     self.vikingdb,
                     root_uri,
@@ -594,7 +594,6 @@ class ResourceProcessor:
                     as_item=as_item,
                     is_dir=not root_is_file,
                     directory_uris=removed_directories,
-                    build_index=vectorize,
                 )
         except Exception:
             telemetry.set(

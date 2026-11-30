@@ -922,8 +922,6 @@ async def search(
     ctx = _get_ctx()
     if search_type == "keywords" and not query.strip():
         raise InvalidArgumentError("query must not be empty when search_type='keywords'")
-    if search_as_item is None and min_score is None:
-        min_score = 0.35
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -1031,6 +1029,8 @@ async def search(
     if search_as_item is None and session_id and service.search.is_intent_enabled():
         session = service.sessions.session(ctx, session_id)
         await session.load()
+    if search_as_item is None and min_score is None:
+        min_score = 0.35
     result = await service.search.search(
         query=query,
         search_type=search_type,

@@ -606,6 +606,10 @@ class FSService:
                 raise InvalidArgumentError(
                     f"directory descriptions are not supported for namespace: {directory_uri}"
                 )
+            if as_item:
+                raise InvalidArgumentError(
+                    "Item declarations are not supported for the system namespace"
+                )
 
         # Ordinary mkdir rejects occupied targets before the Tree lock can scan
         # their subtree. Item replay must validate its declaration under the lock.
@@ -669,8 +673,7 @@ class FSService:
                 include_overview=False,
             )
 
-        async def create_item_directory(ingest_options, lease, item_uuid):
-            await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
+        async def initialize_item_directory(ingest_options, lease, item_uuid):
             initialization_error = None
             try:
                 levels = await initialize(ingest_options, lease)
@@ -715,11 +718,17 @@ class FSService:
                 if acl is not None and not file_only
                 else None
             )
-            declaration = None
-            if as_item:
+            if not as_item:
+                await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
+                if not file_only:
+                    await initialize(IngestOptions(acl_update=acl_update), lease)
+                return None
 
-                async def declare():
-                    return await declare_item(
+            async def create_item():
+                if not item_replay:
+                    await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
+                try:
+                    declaration = await declare_item(
                         viking_fs,
                         directory_uri,
                         ctx,
@@ -728,32 +737,36 @@ class FSService:
                         is_dir=True,
                         existing_only=item_replay,
                     )
+                except Exception as exc:
+                    if not item_replay:
+                        try:
+                            await viking_fs.remove_files(directory_uri, ctx=ctx, lease_ref=lease)
+                        except Exception as cleanup_error:
+                            raise exc from cleanup_error
+                    raise
 
-                declaration = await run_to_completion(declare)
-            item_root = declaration.pop("_item_root", None) if declaration else None
-            ingest_options = IngestOptions(acl_update=acl_update, item_root=item_root)
-            if item_root:
-                if file_only:
-                    raise InvalidArgumentError("A new Item requires indexing its directory root")
-                # Keep the creation and its rollback under the lease if the client disconnects.
-                await run_to_completion(
-                    partial(
-                        run_tracked_operation,
+                item_root = declaration.pop("_item_root", None)
+                ingest_options = IngestOptions(acl_update=acl_update, item_root=item_root)
+                if item_root:
+                    await run_tracked_operation(
                         "mkdir",
                         account_id=ctx.account_id,
                         user_id=ctx.user.user_id,
                         operation=partial(
-                            create_item_directory, ingest_options, lease, item_root["item_uuids"][0]
+                            initialize_item_directory,
+                            ingest_options,
+                            lease,
+                            item_root["item_uuids"][0],
                         ),
                         wait=True,
                         resource_id=directory_uri,
                     )
-                )
-            else:
-                await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease, exist_ok=item_replay)
-                if not file_only:
+                else:
                     await initialize(ingest_options, lease, preserve_existing=item_replay)
-            return declaration
+                return declaration
+
+            # Hold the lease through Item creation and cleanup on client cancellation.
+            return await run_to_completion(create_item)
 
     def _tree_lock_request(self, uri: str, ctx: RequestContext) -> Dict[str, str]:
         """Lock the target subtree, including when the target does not exist."""

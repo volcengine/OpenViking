@@ -217,8 +217,6 @@ class VikingDBCatalog:
         ):
             # The ordinary vector lifecycle already moves and deletes Item roots.
             raise NotImplementedError(f"VikingDB Catalog operation is not supported: {op}")
-        if op == "validate_resource_update" and request.get("build_index") is False:
-            return {"valid": True}
         mode = self._schema_mode()
         scope = request.get("scope")
         if not isinstance(scope, str) or not scope or "\0" in scope:
