@@ -35,7 +35,6 @@ from openviking.session.memory.tools import (
     add_tool_call_pair_to_messages,
     get_tool,
     list_memory_directory_entries,
-    verified_preference_directory_owner,
 )
 from openviking.session.memory.utils.resource_refs import contains_resource_uri
 from openviking.session.memory.utils.uri import render_template
@@ -59,7 +58,6 @@ _PREFETCH_SEARCH_QUERY_MAX_CHARS = 5000
 _PREFETCH_SEARCH_TEXT_PART_MAX_CHARS = 1000
 _PREFETCH_SEARCH_ASSISTANT_TEXT_PART_MAX_CHARS = 500
 _PREFETCH_SEARCH_TOOL_FIELD_MAX_CHARS = 500
-_DIRECTORY_MEMORY_TYPES = {"entities", "preferences"}
 _RESOURCE_REASON_LANGUAGE_RE = re.compile(
     r"(?im)^\s*(?:User reason|用户说明|用户原因|用户理由)[:：]\s*(.+?)\s*$"
 )
@@ -112,7 +110,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._link_enabled = config.memory.link_enabled if config.memory else False
         self._vision_messages_prepared = False
         self._vision_vlm = None
-        self._directory_roots: dict[str, str] = {}
+        self._directory_roots: set[str] = set()
         self._directory_inventory: dict[str, dict[str, Any]] = {}
 
     @property
@@ -233,9 +231,10 @@ class SessionExtractContextProvider(ExtractContextProvider):
             tools = "the native tools supplied with this request"
             tool_rule = "Use the supplied tools for inspection and the output contract for changes"
             directory_inspection = (
-                "\n- Use the directory inventory to choose candidates. Before creating a card for "
-                "an unchecked identity, use `ls` on its category and relevant siblings, then `read` "
-                "any likely match. Before an entity directory merge, use `ls` with `recursive=false` "
+                "\n- Use the directory inventory to choose candidates. Before creating an entity "
+                "card for an unchecked identity, use `ls` on its category and relevant siblings, "
+                "then `read` any likely match. Before an entity directory merge, use `ls` with "
+                "`recursive=false` "
                 "on each candidate, including the destination, in one tool round. If a listing "
                 "fails or is truncated, defer the merge. Compare card names across categories, "
                 "including aliases and translations, and use `read` on each possible duplicate "
@@ -549,27 +548,27 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         self._directory_inventory[uri] = listing
         return listing
 
-    def _register_directory_root(self, uri: str, memory_type: str) -> None:
+    def _register_directory_root(self, uri: str) -> None:
         scope = classify_uri(uri)
         if (
             scope.scope == "user"
             and scope.is_memory
             and scope.content_index is not None
             and len(scope.parts) == scope.content_index + 2
-            and scope.parts[-1] == memory_type
+            and scope.parts[-1] == "entities"
             and scope.parts[1] == self._ctx.user.user_id
             and (scope.content_index != 4 or self._isolation_handler.peer_memory_enabled)
         ):
-            self._directory_roots[uri.rstrip("/")] = memory_type
+            self._directory_roots.add(uri.rstrip("/"))
 
     async def _build_directory_inventory(self) -> dict[str, Any]:
         inventory = {}
-        for uri, memory_type in sorted(self._directory_roots.items()):
+        for uri in sorted(self._directory_roots):
             listing = await self._directory_listing(uri)
             if "error" in listing:
                 continue
             inventory[uri] = {
-                "memory_type": memory_type,
+                "memory_type": "entities",
                 "directories": [entry["name"] for entry in listing["entries"] if entry["isDir"]],
                 "truncated": listing["truncated"],
             }
@@ -615,11 +614,6 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if any(entry["name"].casefold() == target_name.casefold() for entry in entries):
                 return None
         elif root != self._visible_directory_root(target):
-            return None
-        memory_type = self._directory_roots[root]
-        if memory_type == "preferences" and not verified_preference_directory_owner(
-            source, target, self._ctx
-        ):
             return None
         return operation.model_copy(update={"source_uri": source, "target_uri": target})
 
@@ -706,8 +700,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if schema.filename_has_variables():
                 for dir_path in schema_dirs:
                     ls_dirs.add(dir_path)
-                    if maintain_directories and schema.memory_type in _DIRECTORY_MEMORY_TYPES:
-                        self._register_directory_root(dir_path, schema.memory_type)
+                    if maintain_directories and schema.memory_type == "entities":
+                        self._register_directory_root(dir_path)
             else:
                 for dir_path in schema_dirs:
                     file_uri = f"{dir_path}/{schema.filename_template}"
@@ -836,7 +830,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 list[DirectoryOperation],
                 Field(
                     default_factory=list,
-                    description="Directory merge and rename operations for this extraction.",
+                    description="Entity directory merge and rename operations for this extraction.",
                 ),
             ),
         )
@@ -853,7 +847,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return False
         schemas = self.get_memory_schemas(self._ctx)
         return all(schema.memory_type != "directory_merges" for schema in schemas) and any(
-            schema.memory_type in _DIRECTORY_MEMORY_TYPES
+            schema.memory_type == "entities"
             and schema.operation_mode != "add_only"
             and schema.filename_has_variables()
             for schema in schemas

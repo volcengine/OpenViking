@@ -10,7 +10,6 @@ import json
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
-from openviking.core.namespace import uri_parts
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.session.memory.utils import add_line_numbers, line_count, slice_content_lines
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils, _serialize_datetime
@@ -130,37 +129,6 @@ async def memory_search_tags(store, uri: str, ctx: "RequestContext") -> list[str
         if records
         else []
     )
-
-
-def verified_preference_directory_owner(
-    source_uri: str, target_uri: str, request_ctx: "RequestContext"
-) -> Optional[str]:
-    """Verify a formatting alias of a scoped owner ID after scope authorization."""
-    source = uri_parts(source_uri)
-    target = uri_parts(target_uri)
-    root = target[:-1]
-    if not root or source[:-1] != root or source[-1] == target[-1]:
-        return None
-    user_id = request_ctx.user.user_id
-    if root == ["user", user_id, "memories", "preferences"]:
-        owner = user_id
-    elif (
-        len(root) == 6
-        and root[:3] == ["user", user_id, "peers"]
-        and root[4:] == ["memories", "preferences"]
-    ):
-        owner = root[3]
-    else:
-        return None
-    canonical_owner = owner.lower()
-    source_label = source[-1]
-    if (
-        target[-1] == canonical_owner
-        and source_label.isascii()
-        and source_label.strip(" ").lower() == canonical_owner
-    ):
-        return canonical_owner
-    return None
 
 
 def memory_maintenance_notice(

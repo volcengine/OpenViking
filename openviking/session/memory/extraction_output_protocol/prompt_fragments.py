@@ -37,7 +37,7 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_CATEGORY_RULES = (
-    "- Maintain existing memory directories during this extraction. Reuse an equivalent "
+    "- Maintain existing entity directories during this extraction. Reuse an equivalent "
     "category's exact name from the directory inventory, regardless of its language. Use the "
     "requested language for new category names.",
     "- Merge sibling directories only when their cards show the same practical purpose and "
@@ -45,8 +45,6 @@ DIRECTORY_CATEGORY_RULES = (
     "similar cards, or a broader label is insufficient. Keep both directories when each "
     "serves a distinct purpose or the evidence is inconclusive. For several sources, check "
     "each source against the same existing destination and submit one merge per accepted source.",
-    "- Consolidate preference directories only when their names are verifiable formatting "
-    "aliases of the same scoped owner ID.",
     "- For every entity confirmed to have multiple cards in the merge group, pick one existing "
     "canonical card, preferably in the destination. Update it with the distinct facts from all "
     "copies. Submit a delete-with-replacement for every other copy, including aliases with "

@@ -1715,23 +1715,11 @@ class MemoryUpdater:
                     patch_value = resolved_op.memory_fields[field.name]
                     if (
                         directory_migration
-                        and (memory_type, field.name)
-                        in {("entities", "category"), ("preferences", "user")}
+                        and memory_type == "entities"
+                        and field.name == "category"
                         and patch_value == uri.rsplit("/", 2)[1]
                     ):
-                        # Maintenance changes only the verified directory identity field.
-                        # Ordinary updates continue to apply their configured merge policy.
-                        if memory_type == "preferences":
-                            old_user = old_content.extra_fields.get("user")
-                            if (
-                                not isinstance(old_user, str)
-                                or not old_user.isascii()
-                                or old_user.strip(" ").lower() != patch_value
-                            ):
-                                raise ConflictError(
-                                    "Stored preference owner changed before directory migration",
-                                    resource=source_content.uri,
-                                )
+                        # Directory migration sets category to the verified destination name.
                         continue
                     # Get current value for this URI
                     if old_content is None:

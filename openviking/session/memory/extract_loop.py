@@ -49,7 +49,6 @@ from openviking.session.memory.tools import (
     discardable_memory_directory_file,
     memory_directory_entries,
     memory_search_tags,
-    verified_preference_directory_owner,
 )
 from openviking.session.memory.utils.json_parser import JsonUtils
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
@@ -1164,7 +1163,6 @@ class ExtractLoop:
 
         incomplete: set[str] = set()
         uri_changes: dict[str, str] = {}
-        preference_cards: dict[str, MemoryFile] = {}
         for plan in plans:
             source, target = plan.source_uri, plan.target_uri
             rename = plan.operation == "rename"
@@ -1185,37 +1183,11 @@ class ExtractLoop:
 
             schema = schemas[plan.memory_type]
             occupied = {name.casefold() for name in (*physical.get(target, {}), *entries[target])}
-            owner = None
-            if plan.memory_type == "preferences":
-                owner = verified_preference_directory_owner(source, target, ctx)
-                if owner is None:
-                    plan._status = "blocked"
-                    incomplete.add(target)
-                    continue
-            identity_field = "user" if owner else "category"
-            target_identity = {identity_field: target.rsplit("/", 1)[-1]}
+            target_identity = {"category": target.rsplit("/", 1)[-1]}
             user_space = source.partition("/memories/")[0].removeprefix("viking://user/")
             try:
                 await fs._ensure_access(source, ctx, action=AclAction.MANAGE)
                 await fs._ensure_access(target, ctx, action=AclAction.WRITE)
-                if owner:
-                    # A wrong owner in either directory invalidates the whole alias merge.
-                    for directory in (source, target):
-                        for name, is_dir in physical.get(directory, {}).items():
-                            if is_dir or name.startswith(".") or not name.endswith(".md"):
-                                continue
-                            uri = f"{directory}/{name}"
-                            card = preference_cards.get(uri)
-                            if card is None:
-                                raw = await fs.read_file(uri, ctx=ctx)
-                                card = MemoryFileUtils.read(raw, uri=uri)
-                                preference_cards[uri] = card
-                            if card.memory_type == "preferences" and not self._matches_owner(
-                                card, owner
-                            ):
-                                raise ValueError(
-                                    "Stored preference owner does not match directory owner"
-                                )
 
                 moves = []
                 remaining = False
@@ -1235,20 +1207,18 @@ class ExtractLoop:
                         continue
                     op = writes.get(uri)
                     if op is None:
-                        card = preference_cards.get(uri)
-                        if card is None:
-                            raw = await fs.read_file(uri, ctx=ctx)
-                            card = MemoryFileUtils.read(raw, uri=uri)
+                        raw = await fs.read_file(uri, ctx=ctx)
+                        card = MemoryFileUtils.read(raw, uri=uri)
                         if card.memory_type != plan.memory_type:
                             remaining = True
                             continue
                         # Noncanonical legacy files need explicit card repair before moving.
                         fields = card.extra_fields
                         if (
-                            not owner and generate_uri(schema, fields, user_space) != uri
-                        ) or generate_uri(
-                            schema, fields | target_identity, user_space
-                        ) != destination:
+                            generate_uri(schema, fields, user_space) != uri
+                            or generate_uri(schema, fields | target_identity, user_space)
+                            != destination
+                        ):
                             remaining = True
                             continue
                         op = ResolvedOperation(
@@ -1304,11 +1274,6 @@ class ExtractLoop:
             operations.delete_replacements[source] = target
 
     @staticmethod
-    def _matches_owner(card: MemoryFile, owner: str) -> bool:
-        user = card.extra_fields.get("user")
-        return isinstance(user, str) and user.isascii() and user.strip(" ").lower() == owner
-
-    @staticmethod
     def _stage_directory_rename_writes(
         operations: list[ResolvedOperation], plans: list[DirectoryOperation]
     ) -> None:
@@ -1332,12 +1297,11 @@ class ExtractLoop:
                 source = (old_card.uri or "").rpartition("/")[0]
                 if source != plan.source_uri and merge_targets.get(source) != plan.source_uri:
                     continue
-            field = "category" if plan.memory_type == "entities" else "user"
             operation.uris = [f"{source}/{filename}"]
             if old_card:
-                operation.memory_fields.pop(field, None)
+                operation.memory_fields.pop("category", None)
             else:
-                operation.memory_fields[field] = source.rsplit("/", 1)[1]
+                operation.memory_fields["category"] = source.rsplit("/", 1)[1]
 
     async def _updated_uri_for_existing_operation(
         self,
