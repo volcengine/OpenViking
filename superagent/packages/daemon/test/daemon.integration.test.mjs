@@ -298,12 +298,12 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('gives a generic group receipt only when the failed message names this bot', async () => {
+  it('gives a categorized group error only when the failed message names this bot', async () => {
     const env = await startMockEnv({
       codex: {
         behavior: 'fail',
         failBlob: JSON.stringify({
-          type: 'error', error: { type: 'invalid_request_error', message: 'private runtime detail' }, status: 400,
+          type: 'error', error: { type: 'server_error', message: 'request timed out: private runtime detail' }, status: 500,
         }),
       },
     });
@@ -313,12 +313,12 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
         text: '@_user_1 帮我看下',
         mentions: [{ key: '@_user_1', name: 'TestBot', id: { open_id: 'ou_mockSelf123456' } }],
       }));
-      await env.waitForReply(/没处理成功/);
+      await env.waitForReply(/请求超时/);
       await env.waitFor(() => env.replies().length === 2);
       const source = env.replies().find((args) => args.includes('+messages-reply')).join(' ');
       const owner = env.replies().find((args) => args.includes('+messages-send')).join(' ');
       assert.match(source, /--message-id om-fail-mentioned/);
-      assert.match(source, /这条消息没处理成功，请稍后重试/);
+      assert.match(source, /请求超时，请稍后重试/);
       assert.doesNotMatch(source, /private runtime detail/);
       assert.match(owner, /--user-id ou_mockOwner12345/);
       assert.match(owner, /private runtime detail/);

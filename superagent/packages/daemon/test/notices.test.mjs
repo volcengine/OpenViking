@@ -4,9 +4,32 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createLogger } from '../src/logger.mjs';
-import { FailurePolicy } from '../src/notices.mjs';
+import { FailurePolicy, publicFailureNotice } from '../src/notices.mjs';
 import { mentionTarget as mentionTargetOf } from '../src/runtime-input.mjs';
 import { chatEvent } from './event-fixture.mjs';
+
+describe('public failure notice', () => {
+  const cases = [
+    ['cancelled', null, /已取消/],
+    ['unsupported effort', { kind: 'effort', status: 0, retryable: false }, /调整 \/effort/],
+    ['model missing', { kind: 'unknown-model', status: 0, retryable: false }, /调整 \/model/],
+    [Object.assign(new Error('denied'), { status: 403 }), null, /检查授权/],
+    ['quota exceeded', null, /限流或额度不足/],
+    ['request timed out', null, /请求超时/],
+    ['context length exceeded', null, /上下文过长/],
+    ['Tool call "send": invalid JSON; Received arguments: {"private":"value"}', null, /工具调用失败/],
+    [Object.assign(new Error('unsupported value'), { status: 400 }), null, /请求参数/],
+    ['service unavailable', null, /服务暂时不可用/],
+    ['unclassified private detail', null, /没处理成功/],
+  ];
+  for (const [error, modelError, expected] of cases) {
+    it(`maps ${String(error)} to a bounded reason`, () => {
+      const notice = publicFailureNotice(error, modelError);
+      assert.match(notice, expected);
+      assert.doesNotMatch(notice, /private|Received arguments/);
+    });
+  }
+});
 
 describe('automatic claude fallback', () => {
   function makeFallbackPolicy({ runtime = 'claude', setModelError = null, fallbackModel } = {}) {
@@ -363,7 +386,7 @@ describe('failure notice mute', () => {
     assert.equal(ownerNotices.length, 1);
   });
 
-  it('always gives a generic source receipt when a later group message names the bot', async () => {
+  it('always gives a safe source reason when a later group message names the bot', async () => {
     const mention = { key: '@_user_1', name: 'Alpha', id: 'ou_bot123456' };
     const rows = {
       1: inbound(1, { chatType: 'group', mentions: [mention] }),
@@ -395,7 +418,7 @@ describe('failure notice mute', () => {
     assert.equal(ownerNotices.length, 1);
   });
 
-  it('gives the same generic source receipt for a recoverable runtime failure', async () => {
+  it('gives a categorized source reason for a recoverable runtime failure', async () => {
     const row = inbound(1, {
       chatType: 'group', mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot123456' }],
     });
@@ -403,7 +426,7 @@ describe('failure notice mute', () => {
     const { policy, originalReplies, ownerNotices } = makePolicy({ 1: row }, { mentionTarget });
     assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: 'quota exceeded' }), false);
     assert.deepEqual(originalReplies, [{
-      messageId: 'om_failed_1', text: '⚠️ 这条消息没处理成功，请稍后重试。',
+      messageId: 'om_failed_1', text: '⚠️ 当前服务触发限流或额度不足，请稍后重试。',
     }]);
     assert.match(ownerNotices[0].text, /Runtime 处理失败/);
     assert.match(ownerNotices[0].text, /quota exceeded/);
