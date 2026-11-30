@@ -40,9 +40,11 @@ DIRECTORY_CATEGORY_RULES = (
     "- Maintain existing memory directories during this extraction. Reuse an equivalent "
     "category's exact name from the directory inventory, regardless of its language. Use the "
     "requested language for new category names.",
-    "- Merge siblings whose cards fit one useful category, even if their names differ or cover "
-    "only part of the combined category. For several sources, use one merge operation per "
-    "source and the same existing destination.",
+    "- Merge sibling directories only when their cards show the same practical purpose and "
+    "scope, such as aliases or an accidental split of one category. A shared topic, a few "
+    "similar cards, or a broader label is insufficient. Keep both directories when each "
+    "serves a distinct purpose or the evidence is inconclusive. For several sources, check "
+    "each source against the same existing destination and submit one merge per accepted source.",
     "- Consolidate preference directories only when their names are verifiable formatting "
     "aliases of the same scoped owner ID.",
     "- For every entity confirmed to have multiple cards in the merge group, pick one existing "
