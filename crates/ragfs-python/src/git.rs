@@ -42,6 +42,7 @@ use ragfs::git::{CasMode, S3Config, S3IndexStore, S3ObjectStore, S3RefStore};
 pub fn build_git_service(
     cfg: &GitConfig,
     vfs: Arc<dyn FileSystem>,
+    service_name: &str,
 ) -> PyResult<Option<Arc<GitService>>> {
     if !cfg.enabled {
         return Ok(None);
@@ -83,7 +84,7 @@ pub fn build_git_service(
         }
     };
 
-    let (snapshot_log_store, commit_index) = build_snapshot_log_store(cfg)?;
+    let (snapshot_log_store, commit_index) = build_snapshot_log_store(cfg, service_name)?;
 
     let svc = GitService::with_index(vfs, object_store, ref_store, index_store)
         .with_gc(gc_enabled, std::time::Duration::from_secs(cfg.snapshot.gc.grace_seconds))
@@ -100,7 +101,7 @@ type SnapshotStores = (
     Option<Arc<dyn ragfs::git::CommitIndexStore>>,
 );
 
-fn build_snapshot_log_store(cfg: &GitConfig) -> PyResult<SnapshotStores> {
+fn build_snapshot_log_store(cfg: &GitConfig, service_name: &str) -> PyResult<SnapshotStores> {
     match cfg.snapshot.log.provider.as_str() {
         "none" => Ok((None, None)),
         "sqlite" => {
@@ -112,8 +113,11 @@ fn build_snapshot_log_store(cfg: &GitConfig) -> PyResult<SnapshotStores> {
                     "git.snapshot.log.sqlite.path is required for sqlite provider",
                 )
             })?;
+            let service_name = service_name.to_string();
             match handle
-                .block_on(async move { ragfs::git::SqliteSnapshotLogStore::connect(&path).await })
+                .block_on(async move {
+                    ragfs::git::SqliteSnapshotLogStore::connect(&service_name, &path).await
+                })
             {
                 Ok(store) => {
                     let store = Arc::new(store);
@@ -140,8 +144,10 @@ fn build_snapshot_log_store(cfg: &GitConfig) -> PyResult<SnapshotStores> {
             })?;
             let max_connections = mysql.max_connections;
             let connect_timeout_ms = mysql.connect_timeout_ms;
+            let service_name = service_name.to_string();
             match handle.block_on(async move {
                 ragfs::git::MySqlSnapshotLogStore::connect(
+                    &service_name,
                     &dsn,
                     max_connections,
                     connect_timeout_ms,
@@ -172,6 +178,7 @@ fn build_snapshot_log_store(cfg: &GitConfig) -> PyResult<SnapshotStores> {
                 PyRuntimeError::new_err("build_snapshot_log_store must run inside a tokio runtime")
             })?;
             match handle.block_on(ragfs::git::PostgresSnapshotLogStore::connect_with_timeout(
+                service_name,
                 &dsn,
                 postgres.max_connections,
                 postgres.connect_timeout_ms,
@@ -908,7 +915,7 @@ mod tests {
         Python::initialize();
         let mut cfg = local_cfg("/tmp/snapshot-pg-config");
         cfg.snapshot.log.provider = "postgres".into();
-        let err = match build_snapshot_log_store(&cfg) {
+        let err = match build_snapshot_log_store(&cfg, "test-service") {
             Err(err) => err,
             Ok(_) => panic!("missing PostgreSQL section must fail"),
         };
@@ -921,7 +928,7 @@ mod tests {
             connect_timeout_ms: 1000,
             operation_timeout_ms: 1000,
         });
-        let err = match build_snapshot_log_store(&cfg) {
+        let err = match build_snapshot_log_store(&cfg, "test-service") {
             Err(err) => err,
             Ok(_) => panic!("missing PostgreSQL DSN environment must fail"),
         };
@@ -943,9 +950,13 @@ mod tests {
         });
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let _enter = runtime.enter();
-        let (store, commit_index) = build_snapshot_log_store(&cfg).unwrap();
+        let (store, commit_index) = build_snapshot_log_store(&cfg, "test-service").unwrap();
         let store = store.expect("PG path index enabled");
         assert!(commit_index.is_some(), "PG commit index enabled");
+        let other = build_snapshot_log_store(&cfg, "other-service")
+            .unwrap()
+            .0
+            .expect("PG index enabled for another service");
         runtime.block_on(async {
             let account = uuid::Uuid::new_v4().simple().to_string();
             let oid = "1234567890123456789012345678901234567890";
@@ -970,6 +981,11 @@ mod tests {
                     .1,
                 oid
             );
+            assert!(other
+                .load_latest_indexed_commit(&account, "main")
+                .await
+                .unwrap()
+                .is_none());
         });
     }
 
@@ -978,7 +994,7 @@ mod tests {
         let fs = Arc::new(MountableFS::new()) as Arc<dyn ragfs::core::FileSystem>;
         let mut cfg = local_cfg("/tmp/ov-git-test-disabled");
         cfg.enabled = false;
-        let svc = build_git_service(&cfg, fs).expect("build ok");
+        let svc = build_git_service(&cfg, fs, "test-service").expect("build ok");
         assert!(svc.is_none());
     }
 
@@ -986,7 +1002,7 @@ mod tests {
     async fn build_git_service_local_returns_some() {
         let fs = Arc::new(MountableFS::new()) as Arc<dyn ragfs::core::FileSystem>;
         let cfg = local_cfg("/tmp/ov-git-test-local");
-        let svc = build_git_service(&cfg, fs).expect("build ok");
+        let svc = build_git_service(&cfg, fs, "test-service").expect("build ok");
         assert!(svc.is_some());
     }
 
@@ -999,7 +1015,7 @@ mod tests {
         let mut cfg = local_cfg("/tmp/ov-git-test-bad");
         cfg.backend = "bogus".into();
         // `GitService` is not `Debug`, so we can't use `unwrap_err()`; match instead.
-        let err = match build_git_service(&cfg, fs) {
+        let err = match build_git_service(&cfg, fs, "test-service") {
             Ok(_) => panic!("expected error for bogus backend"),
             Err(e) => e,
         };
@@ -1012,7 +1028,7 @@ mod tests {
         let fs = Arc::new(MountableFS::new()) as Arc<dyn ragfs::core::FileSystem>;
         let mut cfg = local_cfg("/tmp/ov-git-test-nolocal");
         cfg.local = None;
-        let err = match build_git_service(&cfg, fs) {
+        let err = match build_git_service(&cfg, fs, "test-service") {
             Ok(_) => panic!("expected error when [git.local] missing"),
             Err(e) => e,
         };

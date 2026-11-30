@@ -126,7 +126,7 @@ async fn delete_oldest_in_100k_history_reads_constant_objects() {
     let (dir, vfs, objects, refs, svc) = make_service(&account);
     let sqlite = || async {
         Arc::new(
-            SqliteSnapshotLogStore::connect(dir.path().join("history.db").to_str().unwrap())
+            SqliteSnapshotLogStore::connect("test-service", dir.path().join("history.db").to_str().unwrap())
                 .await
                 .unwrap(),
         )
@@ -135,7 +135,7 @@ async fn delete_oldest_in_100k_history_reads_constant_objects() {
         #[cfg(feature = "postgres")]
         if let Ok(dsn) = std::env::var("SNAPSHOT_LOG_TEST_PG_DSN") {
             Arc::new(
-                crate::git::PostgresSnapshotLogStore::connect(&dsn, 4, 5000)
+                crate::git::PostgresSnapshotLogStore::connect("test-service", &dsn, 4, 5000)
                     .await
                     .unwrap(),
             )

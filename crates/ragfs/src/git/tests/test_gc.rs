@@ -68,7 +68,7 @@ async fn gc_rejects_inconsistent_index_and_walks() {
     let (dir, vfs, _, _, svc) = make_service("acct");
     let db = dir.path().join("history.db");
     let index = Arc::new(
-        SqliteSnapshotLogStore::connect(db.to_str().unwrap())
+        SqliteSnapshotLogStore::connect("test-service", db.to_str().unwrap())
             .await
             .unwrap(),
     );

@@ -19,7 +19,7 @@ pub(super) fn decode_path(bytes: Vec<u8>) -> Result<String, SnapshotLogError> {
 }
 
 macro_rules! impl_path_history_repair {
-    ($store:ty, $db:ty, $begin:literal, $insert:literal, $lock:literal, $path:literal, $p1:literal, $p2:literal, $p3:literal) => {
+    ($store:ty, $db:ty, $begin:literal, $insert:literal, $lock:literal, $path:literal, $p1:literal, $p2:literal, $p3:literal, $p4:literal) => {
         impl $store {
             async fn lock_generation<'a>(
                 &self,
@@ -28,19 +28,23 @@ macro_rules! impl_path_history_repair {
                 branch: &str,
             ) -> Result<String, SnapshotLogError> {
                 sqlx::query($insert)
+                    .bind(&self.service_name)
                     .bind(account)
                     .bind(branch)
                     .execute(&mut **tx)
                     .await?;
                 Ok(sqlx::query_scalar(concat!(
                     concat!(
-                        "SELECT root FROM snapshot_log_generation WHERE account=",
+                        "SELECT root FROM snapshot_log_generation WHERE service_name=",
                         $p1,
+                        " AND account=",
+                        $p2,
                         " AND branch=",
-                        $p2
+                        $p3
                     ),
                     $lock
                 ))
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(branch)
                 .fetch_one(&mut **tx)
@@ -60,14 +64,17 @@ macro_rules! impl_path_history_repair {
                     "SELECT id, ",
                     $path,
                     concat!(
-                        " FROM snapshot_log WHERE account=",
+                        " FROM snapshot_log WHERE service_name=",
                         $p1,
-                        " AND branch=",
+                        " AND account=",
                         $p2,
+                        " AND branch=",
+                        $p3,
                         " AND commit_oid=",
-                        $p3
+                        $p4
                     )
                 ))
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(branch)
                 .bind(&run.child)
@@ -78,10 +85,16 @@ macro_rules! impl_path_history_repair {
                 }
                 for (id, path) in rows {
                     if !missing.remove(super::repair::decode_path(path)?.as_str()) {
-                        sqlx::query(concat!("DELETE FROM snapshot_log WHERE id=", $p1))
-                            .bind(id)
-                            .execute(&mut **tx)
-                            .await?;
+                        sqlx::query(concat!(
+                            "DELETE FROM snapshot_log WHERE service_name=",
+                            $p1,
+                            " AND id=",
+                            $p2
+                        ))
+                        .bind(&self.service_name)
+                        .bind(id)
+                        .execute(&mut **tx)
+                        .await?;
                     }
                 }
                 let mut reusable = HashMap::new();
@@ -90,14 +103,17 @@ macro_rules! impl_path_history_repair {
                         "SELECT id, ",
                         $path,
                         concat!(
-                            " FROM snapshot_log WHERE account=",
+                            " FROM snapshot_log WHERE service_name=",
                             $p1,
-                            " AND branch=",
+                            " AND account=",
                             $p2,
+                            " AND branch=",
+                            $p3,
                             " AND commit_oid=",
-                            $p3
+                            $p4
                         )
                     ))
+                    .bind(&self.service_name)
                     .bind(account)
                     .bind(branch)
                     .bind(oid)
@@ -118,23 +134,29 @@ macro_rules! impl_path_history_repair {
                     sqlx::query(concat!(
                         "UPDATE snapshot_log SET commit_oid=",
                         $p1,
-                        " WHERE id=",
-                        $p2
+                        " WHERE service_name=",
+                        $p2,
+                        " AND id=",
+                        $p3
                     ))
                     .bind(&run.child)
+                    .bind(&self.service_name)
                     .bind(id)
                     .execute(&mut **tx)
                     .await?;
                 }
                 for oid in &run.deleted {
                     sqlx::query(concat!(
-                        "DELETE FROM snapshot_log WHERE account=",
+                        "DELETE FROM snapshot_log WHERE service_name=",
                         $p1,
-                        " AND branch=",
+                        " AND account=",
                         $p2,
+                        " AND branch=",
+                        $p3,
                         " AND commit_oid=",
-                        $p3
+                        $p4
                     ))
+                    .bind(&self.service_name)
                     .bind(account)
                     .bind(branch)
                     .bind(oid)
@@ -153,11 +175,14 @@ macro_rules! impl_path_history_repair {
                 branch: &str,
             ) -> Result<String, SnapshotLogError> {
                 Ok(sqlx::query_scalar(concat!(
-                    "SELECT root FROM snapshot_log_generation WHERE account=",
+                    "SELECT root FROM snapshot_log_generation WHERE service_name=",
                     $p1,
+                    " AND account=",
+                    $p2,
                     " AND branch=",
-                    $p2
+                    $p3
                 ))
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(branch)
                 .fetch_optional(&self.pool)
@@ -174,11 +199,14 @@ macro_rules! impl_path_history_repair {
                 let mut tx = self.pool.begin_with($begin).await?;
                 if self.lock_generation(&mut tx, account, branch).await? != root {
                     sqlx::query(concat!(
-                        "DELETE FROM snapshot_log WHERE account=",
+                        "DELETE FROM snapshot_log WHERE service_name=",
                         $p1,
+                        " AND account=",
+                        $p2,
                         " AND branch=",
-                        $p2
+                        $p3
                     ))
+                    .bind(&self.service_name)
                     .bind(account)
                     .bind(branch)
                     .execute(&mut *tx)
@@ -186,12 +214,15 @@ macro_rules! impl_path_history_repair {
                     sqlx::query(concat!(
                         "UPDATE snapshot_log_generation SET root=",
                         $p1,
-                        " WHERE account=",
+                        " WHERE service_name=",
                         $p2,
+                        " AND account=",
+                        $p3,
                         " AND branch=",
-                        $p3
+                        $p4
                     ))
                     .bind(root)
+                    .bind(&self.service_name)
                     .bind(account)
                     .bind(branch)
                     .execute(&mut *tx)
@@ -220,12 +251,15 @@ macro_rules! impl_path_history_repair {
                 sqlx::query(concat!(
                     "UPDATE snapshot_log_generation SET root=",
                     $p1,
-                    " WHERE account=",
+                    " WHERE service_name=",
                     $p2,
+                    " AND account=",
+                    $p3,
                     " AND branch=",
-                    $p3
+                    $p4
                 ))
                 .bind(root)
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(branch)
                 .execute(&mut *tx)

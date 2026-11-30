@@ -154,7 +154,7 @@ pub trait CommitIndexStore: Send + Sync {
 
 // Bind markers and transaction syntax vary by backend. Keep the queries and row checks shared.
 macro_rules! impl_commit_index {
-    ($store:ty, $select:literal, $begin:literal, $lock:literal, $p1:literal, $p2:literal, $p3:literal, $values:literal) => {
+    ($store:ty, $select:literal, $begin:literal, $lock:literal, $p1:literal, $p2:literal, $p3:literal, $p4:literal, $values:literal) => {
         #[async_trait]
         impl super::CommitIndexStore for $store {
             async fn append_with_raw_parent(
@@ -169,12 +169,14 @@ macro_rules! impl_commit_index {
             ) -> Result<i64, SnapshotLogError> {
                 let mut tx = self.pool.begin_with($begin).await?;
                 let latest = sqlx::query_as::<_, (i64, String)>(concat!(
-                            "SELECT seq, commit_oid FROM snapshot_commit WHERE account=", $p1, " AND branch=", $p2, " ORDER BY seq DESC LIMIT 1", $lock))
+                            "SELECT seq, commit_oid FROM snapshot_commit WHERE service_name=", $p1, " AND account=", $p2, " AND branch=", $p3, " ORDER BY seq DESC LIMIT 1", $lock))
+                            .bind(&self.service_name)
                             .bind(account).bind(branch).fetch_optional(&mut *tx).await?;
                 ensure_latest_matches(previous, latest.as_ref().map(|(_, oid)| oid.as_str()))?;
                 let seq = latest.map_or(1, |(seq, _)| seq + 1);
                 let integrity = super::commit_index::row_integrity(account, branch, seq, commit, raw_parent, tree, time);
-                sqlx::query(concat!("INSERT INTO snapshot_commit(account, branch, seq, commit_oid, parent_oid, tree_oid, committed_at, integrity) VALUES ", $values))
+                sqlx::query(concat!("INSERT INTO snapshot_commit(service_name, account, branch, seq, commit_oid, parent_oid, tree_oid, committed_at, integrity) VALUES ", $values))
+                    .bind(&self.service_name)
                     .bind(account).bind(branch).bind(seq).bind(commit).bind(raw_parent)
                     .bind(tree).bind(time).bind(integrity).execute(&mut *tx).await?;
                 tx.commit().await?;
@@ -188,8 +190,9 @@ macro_rules! impl_commit_index {
             ) -> Result<Option<super::CommitIndexRow>, SnapshotLogError> {
                 let row = sqlx::query_as::<_, super::commit_index::StoredCommitRow>(concat!(
                     $select,
-                    " WHERE account=", $p1, " AND branch=", $p2, " ORDER BY seq DESC LIMIT 1"
+                    " WHERE service_name=", $p1, " AND account=", $p2, " AND branch=", $p3, " ORDER BY seq DESC LIMIT 1"
                 ))
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(branch)
                 .fetch_optional(&self.pool)
@@ -204,8 +207,9 @@ macro_rules! impl_commit_index {
             ) -> Result<Option<super::CommitIndexRow>, SnapshotLogError> {
                 let row = sqlx::query_as::<_, super::commit_index::StoredCommitRow>(concat!(
                     $select,
-                    " WHERE account=", $p1, " AND commit_oid=", $p2
+                    " WHERE service_name=", $p1, " AND account=", $p2, " AND commit_oid=", $p3
                 ))
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(oid)
                 .fetch_optional(&self.pool)
@@ -221,8 +225,9 @@ macro_rules! impl_commit_index {
             ) -> Result<Option<super::CommitIndexRow>, SnapshotLogError> {
                 let row = sqlx::query_as::<_, super::commit_index::StoredCommitRow>(concat!(
                     $select,
-                    " WHERE account=", $p1, " AND branch=", $p2, " AND seq<", $p3, " AND deleted_at IS NULL ORDER BY seq DESC LIMIT 1"
+                    " WHERE service_name=", $p1, " AND account=", $p2, " AND branch=", $p3, " AND seq<", $p4, " AND deleted_at IS NULL ORDER BY seq DESC LIMIT 1"
                 ))
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(branch)
                 .bind(before)
@@ -239,8 +244,9 @@ macro_rules! impl_commit_index {
             ) -> Result<Option<super::CommitIndexRow>, SnapshotLogError> {
                 let row = sqlx::query_as::<_, super::commit_index::StoredCommitRow>(concat!(
                     $select,
-                    " WHERE account=", $p1, " AND branch=", $p2, " AND seq>", $p3, " AND deleted_at IS NULL ORDER BY seq LIMIT 1"
+                    " WHERE service_name=", $p1, " AND account=", $p2, " AND branch=", $p3, " AND seq>", $p4, " AND deleted_at IS NULL ORDER BY seq LIMIT 1"
                 ))
+                .bind(&self.service_name)
                 .bind(account)
                 .bind(branch)
                 .bind(after)
@@ -255,8 +261,8 @@ macro_rules! impl_commit_index {
                 branch: &str,
             ) -> Result<Vec<super::CommitIndexRow>, SnapshotLogError> {
                 let rows = sqlx::query_as::<_, super::commit_index::StoredCommitRow>(concat!(
-                    $select, " WHERE account=", $p1, " AND branch=", $p2, " ORDER BY seq"
-                )).bind(account).bind(branch).fetch_all(&self.pool).await?;
+                    $select, " WHERE service_name=", $p1, " AND account=", $p2, " AND branch=", $p3, " ORDER BY seq"
+                )).bind(&self.service_name).bind(account).bind(branch).fetch_all(&self.pool).await?;
                 rows.into_iter().map(|row| row.verify(account)).collect()
             }
 
@@ -268,8 +274,9 @@ macro_rules! impl_commit_index {
             ) -> Result<(), SnapshotLogError> {
                 let mut tx = self.pool.begin().await?;
                 for oid in oids {
-                    sqlx::query(concat!("UPDATE snapshot_commit SET deleted_at=", $p1, " WHERE account=", $p2, " AND commit_oid=", $p3))
+                    sqlx::query(concat!("UPDATE snapshot_commit SET deleted_at=", $p1, " WHERE service_name=", $p2, " AND account=", $p3, " AND commit_oid=", $p4))
                         .bind(at)
+                        .bind(&self.service_name)
                         .bind(account)
                         .bind(oid)
                         .execute(&mut *tx)
@@ -281,14 +288,16 @@ macro_rules! impl_commit_index {
             async fn purge_commits(&self, account: &str, oids: &[String]) -> Result<(), SnapshotLogError> {
                 let mut tx = self.pool.begin().await?;
                 for oid in oids {
-                    sqlx::query(concat!("DELETE FROM snapshot_commit WHERE account=", $p1, " AND commit_oid=", $p2))
+                    sqlx::query(concat!("DELETE FROM snapshot_commit WHERE service_name=", $p1, " AND account=", $p2, " AND commit_oid=", $p3))
+                                .bind(&self.service_name)
                                 .bind(account).bind(oid).execute(&mut *tx).await?;
                 }
                 Ok(tx.commit().await?)
             }
 
             async fn clear_branch(&self, account: &str, branch: &str) -> Result<(), SnapshotLogError> {
-                sqlx::query(concat!("DELETE FROM snapshot_commit WHERE account=", $p1, " AND branch=", $p2))
+                sqlx::query(concat!("DELETE FROM snapshot_commit WHERE service_name=", $p1, " AND account=", $p2, " AND branch=", $p3))
+                    .bind(&self.service_name)
                     .bind(account)
                     .bind(branch)
                     .execute(&self.pool)

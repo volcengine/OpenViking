@@ -343,28 +343,36 @@ pub async fn handle_add_skill(
 
 pub async fn handle_export(
     uri: String,
-    to: String,
+    to: Option<String>,
     include_vectors: bool,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
     commands::pack::export(
         &client,
         &uri,
-        &to,
+        to.as_deref(),
         include_vectors,
+        wait,
         ctx.output_format,
         ctx.compact,
     )
     .await
 }
 
-pub async fn handle_backup(to: String, include_vectors: bool, ctx: CliContext) -> Result<()> {
+pub async fn handle_backup(
+    to: Option<String>,
+    include_vectors: bool,
+    wait: bool,
+    ctx: CliContext,
+) -> Result<()> {
     let client = ctx.get_client();
     commands::pack::backup(
         &client,
-        &to,
+        to.as_deref(),
         include_vectors,
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -376,6 +384,7 @@ pub async fn handle_import(
     target_uri: String,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -385,6 +394,7 @@ pub async fn handle_import(
         &target_uri,
         on_conflict.as_deref(),
         vector_mode.as_deref(),
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -395,6 +405,7 @@ pub async fn handle_restore(
     file_path: String,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -403,6 +414,7 @@ pub async fn handle_restore(
         &file_path,
         on_conflict.as_deref(),
         vector_mode.as_deref(),
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -785,6 +797,54 @@ pub async fn handle_admin(cmd: AdminCommands, ctx: CliContext) -> Result<()> {
                 &client,
                 &account_id,
                 acl_enabled,
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
+        AdminCommands::FreezeFile {
+            account_id,
+            user_id,
+            path,
+        } => {
+            commands::admin::frozen_file(
+                &client,
+                &account_id,
+                &user_id,
+                &path,
+                Some(true),
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
+        AdminCommands::UnfreezeFile {
+            account_id,
+            user_id,
+            path,
+        } => {
+            commands::admin::frozen_file(
+                &client,
+                &account_id,
+                &user_id,
+                &path,
+                Some(false),
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
+        AdminCommands::FrozenFileStatus {
+            account_id,
+            user_id,
+            path,
+        } => {
+            commands::admin::frozen_file(
+                &client,
+                &account_id,
+                &user_id,
+                &path,
+                None,
                 ctx.output_format,
                 ctx.compact,
             )
@@ -2112,7 +2172,7 @@ pub async fn handle_acl(action: crate::cli::AclCommands, ctx: CliContext) -> Res
 }
 
 pub async fn handle_grep(
-    uri: String,
+    uri: Vec<String>,
     exclude_uri: Option<String>,
     pattern: String,
     ignore_case: bool,
@@ -2125,17 +2185,17 @@ pub async fn handle_grep(
     ctx: CliContext,
 ) -> Result<()> {
     // Prevent grep from root directory to avoid excessive server load and timeouts
-    if uri == "viking://" || uri == "viking:///" {
+    if uri
+        .iter()
+        .any(|scope| scope == "viking://" || scope == "viking:///")
+    {
         return Err(Error::Client(format!(
             "Cannot grep from root directory 'viking://'. Use a more specific scope, for example `ov grep --uri=viking://resources {pattern}`."
         )));
     }
 
-    let mut params = vec![
-        format!("--uri={}", uri),
-        format!("-n {}", node_limit),
-        format!("-L {}", level_limit),
-    ];
+    let mut params: Vec<_> = uri.iter().map(|scope| format!("--uri={scope}")).collect();
+    params.extend([format!("-n {node_limit}"), format!("-L {level_limit}")]);
     if let Some(excluded) = &exclude_uri {
         params.push(format!("-x {}", excluded));
     }
@@ -2177,18 +2237,15 @@ pub async fn handle_grep(
 
 pub async fn handle_glob(
     pattern: String,
-    uri: String,
+    uri: Vec<String>,
     node_limit: i32,
     simple: bool,
     fields: Option<Vec<String>>,
     tags: Vec<String>,
     ctx: CliContext,
 ) -> Result<()> {
-    let mut params = vec![
-        format!("--uri={}", uri),
-        format!("-n {}", node_limit),
-        format!("\"{}\"", pattern),
-    ];
+    let mut params: Vec<_> = uri.iter().map(|scope| format!("--uri={scope}")).collect();
+    params.extend([format!("-n {node_limit}"), format!("\"{pattern}\"")]);
     if simple {
         params.push("-s".to_string());
     }
