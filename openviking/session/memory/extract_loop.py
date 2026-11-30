@@ -34,6 +34,9 @@ from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputProtocol,
     create_extraction_output_protocol,
 )
+from openviking.session.memory.extraction_output_protocol.prompt_fragments import (
+    ENTITY_CATEGORY_SELECTION_GUIDANCE,
+)
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.merge_op import (
     FieldType,
@@ -1533,6 +1536,8 @@ class ExtractLoop:
         if not self._disable_tools_for_iteration and self._tool_schemas:
             tools = self._tool_schemas
             tool_choice = "auto"
+        if self._output_context and self._output_context.supports_directory_merges:
+            messages = [*messages, {"role": "user", "content": ENTITY_CATEGORY_SELECTION_GUIDANCE}]
         with bind_telemetry_stage("memory_extract"):
             response = await self.vlm.get_completion_async(
                 messages=messages,

@@ -36,10 +36,23 @@ PYTHON_COMMIT_RULE = (
     "If there are no changes, return only sdk.commit()."
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
+ENTITY_CATEGORY_SELECTION_GUIDANCE = (
+    "Before sdk.commit(), check the category of each new entity. First name a concrete "
+    "group as if the directory list were empty. The name should tell a reader which "
+    "kind of question it answers. Reuse an existing name only if it is equally specific. "
+    "A search hit's category is for that old card and is not a default for new cards. "
+    "For example, if you only see 向量库操作流程, use 索引字段约定 for a field definition "
+    "and 检索故障排查 for diagnosis. Use 资源申请流程 for an application procedure, "
+    "代码评审工具 for review tools, and 值班联系人 for on-call contacts. "
+    "Use a reusable group, not the name of each individual entity."
+)
 DIRECTORY_CATEGORY_RULES = (
-    "- Maintain existing entity directories during this extraction. Reuse an equivalent "
-    "category's exact name from the directory inventory, regardless of its language. Use the "
-    "requested language for new category names.",
+    "- Choose a specific recurring lookup purpose for each new card before comparing "
+    "existing categories. Reuse an existing name at the same level of detail, including "
+    "across languages. Looking up a field definition, a routine change, and a failure "
+    "calls for different groups even within one product. A recall hit or broad category "
+    "is not a default for new cards. Create a specific reusable group when none fits. "
+    "Update an existing card for the same entity in its current category.",
     "- Merge sibling directories only when their cards show the same practical purpose and "
     "scope, such as aliases or an accidental split of one category. A shared topic, a few "
     "similar cards, or a broader label is insufficient. Keep both directories when each "
@@ -51,7 +64,7 @@ DIRECTORY_CATEGORY_RULES = (
     "different filenames, pointing to that same canonical card. Keep distinct or uncertain "
     "identities separate.",
     "- Leave distinct existing cards in their current categories for the directory operations "
-    "to move. Write new cards to the surviving existing directory using its current name.",
+    "to move. Use the surviving category for a new card only when the card fits its scope.",
     "- Keep the destination name if it describes the combined cards. Otherwise, put one rename "
     "to an unused sibling after all merges into that destination. A language change alone does "
     "not warrant a rename.",
