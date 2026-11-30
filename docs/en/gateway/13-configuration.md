@@ -48,6 +48,7 @@ An embedded and a standalone gateway share most fields; they differ in which fil
 | `request_log_path` | Both | empty | File path | File for the `file` sink; required with it |
 | `request_log_rotation_interval_hours` | Both | `1` | 1 or more | Hours after which the `file` sink rotates its file, as the server's [usage log](../guides/01-configuration.md#usage-reporter) does; old files are named after the UTC hour they started, such as `requests.jsonl.2026-01-31_13`. The parent directory is created if missing |
 | `request_log_backup_count` | Both | `168` | 0 or more | Old `file` sink files kept; `0` keeps all |
+| `request_log_limit` | Both | `10000` | 1 or more | Maximum records read for an overview; also Redis's retained request-log count per account. SQLite writes are not trimmed by this count. Each overview read scans the loaded records. For capacity planning, roughly 10 MB per 10,000 Redis records is a starting estimate; actual size depends on per-call metadata. Does not retain stdout/file logs |
 | `snapshot_interval_seconds` | Both | `0` | 0 or more | Seconds between [status lines](../guides/22-gateway-operations.md#status-line) with this process's counters. `0` writes none |
 | `trusted_host_headers` | Both | `false` | `true`, `false` | Record `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` from a service in front of the gateway as `resource_id` and `request_source`; see [Host integration contract](../guides/22-gateway-operations.md#host-integration-contract). Turn it on only when clients cannot reach the gateway directly; see [Headers from a host](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | Both | `30` | 1 or more | Days to keep request logs in storage; stdout and file retention is managed by the log collector |
@@ -292,6 +293,26 @@ In Studio: **Upstreams** → an upstream. The tables follow the editor's four se
 | Models | `models` | `[]` | Model names | Model names served; empty accepts any name. |
 | Model aliases | `aliases` | `{}` | Name clients use → model sent to the upstream | |
 | Context windows | `context_windows` | `{}` | Model → tokens, each at least 1,024 | Each model's context window; see [Set the model's context window](05-long-conversations.md#context-window). |
+
+### Prices {#upstream-prices}
+
+These fields are accepted both by the upstream API and in `default_upstreams`. See [Prices](07-upstreams.md#prices) for model lookup, authentication exclusions and the upgrade order.
+
+| Studio label | API name | Default | Accepted values | Meaning |
+| --- | --- | --- | --- | --- |
+| Prices | `prices` | `{}` | Nonempty model name → price object | All prices are per million tokens; estimates use current prices when logs are read. |
+| Currency | `currency` | `""` | Free label, at most 16 characters | For example `USD` or `CNY`; labels are not converted or added together. |
+
+Each price object requires `input` and `output`. Optional `cache_read` and `cache_write` default to `null`, meaning use `input`. All supplied numeric prices must be finite and at least zero; unknown fields are rejected. For example, an upstream can include:
+
+```json
+{
+  "prices": {
+    "example-model": {"input": 2, "output": 8, "cache_read": 0.2}
+  },
+  "currency": "USD"
+}
+```
 
 ### Routing {#upstream-routing}
 

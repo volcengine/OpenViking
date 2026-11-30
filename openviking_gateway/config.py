@@ -120,6 +120,7 @@ class GatewayConfig(BaseModel):
     session_ttl_seconds: int = Field(default=86400, ge=3600)
     response_ttl_seconds: int = Field(default=30 * 86400, ge=60)
     request_log_sink: Literal["store", "stdout", "file"] = "store"
+    request_log_limit: int = Field(default=10000, ge=1)
     # The file sink's JSON lines, rotated in UTC like the server's usage log.
     request_log_path: str = ""
     request_log_rotation_interval_hours: int = Field(default=1, gt=0)

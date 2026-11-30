@@ -209,6 +209,10 @@ const common = {
       "Claude subscription logins aren't supported. Use a model API key.",
   },
   validation: {
+    priceModel: 'Enter a model name for each price row',
+    priceValue:
+      'Enter finite, non-negative input and output prices for “{{name}}”; cache prices are optional',
+    currencyLength: 'The currency label must be at most 16 characters',
     anthropicBaseUrl: 'Remove the trailing /v1 to save',
     required: 'Required',
     number: 'Enter a number',

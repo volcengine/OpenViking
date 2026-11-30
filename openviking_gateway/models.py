@@ -102,6 +102,14 @@ class Policy(BaseModel):
         return self
 
 
+class ModelPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cache_read: float | None = Field(default=None, ge=0)
+    cache_write: float | None = Field(default=None, ge=0)
+
+
 class Upstream(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -126,6 +134,15 @@ class Upstream(BaseModel):
     allow_coding_plan: bool = False
     cache_min_tokens: int = Field(default=1024, ge=0)
     context_windows: dict[str, int] = Field(default_factory=dict)
+    prices: dict[str, ModelPrice] = Field(default_factory=dict)
+    currency: str = Field(default="", max_length=16)
+
+    @field_validator("prices")
+    @classmethod
+    def validate_prices(cls, value: dict[str, ModelPrice]) -> dict[str, ModelPrice]:
+        if any(not name.strip() for name in value):
+            raise ValueError("price model names must not be empty")
+        return value
 
     @field_validator("context_windows")
     @classmethod

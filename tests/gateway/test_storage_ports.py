@@ -338,13 +338,16 @@ async def test_redis_missing_credential_object_does_not_remove_index(redis_manag
 
 
 async def test_redis_logs_are_bounded_and_user_deletion_preserves_ttl(redis_management_store):
+    from openviking_gateway.redis_store import RedisManagementStore
+
     store, backend = redis_management_store, redis_management_store.backend
+    store = RedisManagementStore(backend, log_ttl=store.log_ttl, log_limit=17)
     key = store.account_prefix("account") + "log"
     # Seed old entries in one command; the next production write must enforce the cap.
     await backend.client.lpush(key, *([b"0\0\0{}"] * 10005))
     await store.log("account", {"message": "keep"}, user_id="two")
     await store.log("account", {"message": "remove"}, user_id="one")
-    assert await backend.client.llen(key) == 10000
+    assert await backend.client.llen(key) == 17
     await backend.client.pexpire(key, 2000)
     await store.delete_user("account", "one")
     assert 0 < await backend.client.pttl(key) <= 2000
@@ -943,3 +946,19 @@ async def test_open_stores_shares_redis_and_reads_across_instances(provider, tmp
             await close()
     [handle] = handles
     handle.close.assert_awaited_once()
+
+
+async def test_redis_log_user_scan_stops_at_configured_cap(redis_management_store):
+    from openviking_gateway.redis_store import RedisManagementStore, h
+
+    backend = redis_management_store.backend
+    store = RedisManagementStore(backend, log_ttl=86400, log_limit=1001)
+    await store.log("account", {"message": "visible"}, user_id="alice")
+    key = store.account_prefix("account") + "log"
+    encoded = await backend.codec.encode({"message": "other"})
+    prefix = f"{int(time.time() * 1000)}\0{h('bob')}\0".encode()
+    await backend.client.lpush(key, *([prefix + encoded] * 1000))
+    # Existing rows beyond a newly lowered limit must not leak into the last scan page.
+    hidden = f"{int(time.time() * 1000)}\0{h('alice')}\0".encode()
+    await backend.client.rpush(key, hidden + await backend.codec.encode({"message": "outside"}))
+    assert [row["message"] for row in await store.logs("account", user_id="alice")] == ["visible"]

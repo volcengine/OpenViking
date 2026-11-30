@@ -150,6 +150,43 @@ Fetching needs write access and uses the saved URL, credentials and headers. If 
 
 The gateway requests the provider's model list once; it does not follow pagination. If the provider reports more pages, Studio marks the result as incomplete. A response larger than 1 MiB cannot be imported. If the provider returns 404 or 405, enter model names manually. Providers, including Ark, ModelArk and Coding Plan endpoints, may not expose this API. Coding Plan upstreams can fetch names even before model requests are allowed; this does not approve plan use. See the [API contract](../api/25-gateway.md#fetch-upstream-models).
 
+## Prices {#prices}
+
+In **Prices**, optionally enter one row per model, with prices **per million tokens**. Input and output prices are required; cache-read and cache-write prices are optional and each falls back to the input price. Prices must be finite, nonnegative numbers; zero is allowed. **Currency** is a free label of up to 16 characters, such as `USD` or `CNY`. Amounts with different labels stay separate, including within one request; the gateway does not convert currencies.
+
+Use the model name reported by the upstream response, available as `upstream_calls[].model` in the [request log API](../api/25-gateway.md#log-records). A provider may report a dated snapshot name. The gateway looks for a price in this order: the recorded response model, the client's model after the upstream's current alias mapping, then the original client model. For Ark or BytePlus endpoint IDs (`ep-…`), check the name actually reported by your endpoint; do not assume it always reports the endpoint ID or the underlying model name. Pricing the alias target provides a fallback when a returned snapshot name has no price.
+
+Prices produce **estimates** on the [Overview and Requests tabs](10-overview-and-requests.md#estimated-cost), using the current settings every time records are read. Editing prices or aliases changes estimates for old requests too; amounts are never stored in the request log. With no configured prices, cost displays stay hidden. Deployment [`default_upstreams`](13-configuration.md#upstream-prices) accepts the same `prices` and `currency` fields; the gateway uses these defaults only when the account has no stored upstreams.
+
+Only calls whose recorded authentication mode is `api_key` are estimated. Calls recorded as `coding_plan` or `unknown` show tokens without a cost; a `ChatGPT-Account-ID` header makes the authentication classification unknown. Changing an upstream to Coding Plan later does not erase estimates for earlier calls recorded as API-key calls. The gateway cannot discover subscription authentication hidden by a relay such as CPA; leave per-token prices unset on such subscription upstreams.
+
+### How estimates are calculated {#cost-calculation}
+
+Each request adds up its main model calls, OpenViking tool continuation calls and compaction summary calls. Each call uses its own upstream's prices, falling back to the request's upstream ID for older call records. A summary with recorded usage and an identifiable upstream can still contribute when the main request subsequently fails. The estimate is:
+
+```text
+uncached input = total input - cache read - cache write
+cost = (uncached input × input price + cache read × cache-read price
+        + cache write × cache-write price + output × output price) / 1,000,000
+```
+
+The gateway normalizes provider usage before applying this formula: Anthropic input excludes cached tokens, while OpenAI input includes them. An Anthropic-compatible relay that reports only OpenAI-style `prompt_tokens` is treated as cache-inclusive.
+
+Missing prices, a deleted upstream or a successful call without usage leave a gap. If any call can be priced, the request shows the known amount as **Partial**; incomplete input/output counters also make it partial. If no call can be priced, it shows a dash. Failed calls with usage contribute their reported usage; failed calls without usage contribute zero and do not make another call's estimate partial. A cut-off stream is estimated from whatever usage was reported.
+
+Older records without `upstream_calls` use their top-level normalized token counts. They can be estimated only when the current upstream has a stored managed API key, is not marked Coding Plan, and has no `ChatGPT-Account-ID` header; other old records cannot establish API-key authentication.
+
+Estimates have these limits:
+
+- Chat streaming calls without `stream_options.include_usage` often have no usage. The gateway does not add this option; the [usage coverage](10-overview-and-requests.md#estimated-cost) shows the gap.
+- Anthropic one-hour cache writes use the ordinary cache-write price. Long-context tiers, off-peak discounts, service tiers, server-side tool charges and account discounts are not included.
+- Relays that report different cache/input semantics can produce an overestimate or underestimate.
+- Overview totals cover only the available request log, up to `request_log_limit`, and never form a complete provider bill.
+
+### Upgrade before entering prices {#price-upgrade}
+
+Upgrade every gateway replica before saving `prices` or `currency`. Older replicas reject these unknown upstream fields and can mark the upstream invalid during a VLM re-import. The same ordering applies before enabling failover on versions that support it.
+
 ## Routing {#routing}
 
 The upstream list shows the gateway's routing order. For a new conversation, the gateway picks the first enabled [upstream](#upstreams) bound to the key that uses the request's API and serves the requested model. Order therefore matters between upstreams with the same protocol. Once a conversation starts, it stays on its upstream as long as that upstream can still serve it; reordering affects only new conversations.

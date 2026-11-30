@@ -9,6 +9,7 @@ import { CopyButton } from '#/features/admin/gateway/components/copy-button'
 import { DocsLink } from '#/features/admin/gateway/components/docs-link'
 import { recallFailed } from '#/features/admin/gateway/components/memory-cell'
 import { Notice } from '#/features/admin/gateway/components/notice'
+import { RequestCost } from '#/features/admin/gateway/components/request-cost'
 import {
   CaptureStatusBadge,
   ProtocolBadge,
@@ -394,6 +395,11 @@ export function RequestDetails({
             className="sm:col-span-2"
           >
             <TokenDetails record={record} />
+          </DetailItem>
+        ) : null}
+        {record.estimated_cost !== undefined ? (
+          <DetailItem label={t('requests.cost.label')}>
+            <RequestCost record={record} details />
           </DetailItem>
         ) : null}
         {record.cache_eligible !== undefined ? (

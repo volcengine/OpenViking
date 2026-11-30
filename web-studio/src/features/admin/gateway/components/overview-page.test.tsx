@@ -45,6 +45,7 @@ import type {
 } from '#/features/admin/gateway/lib/api'
 import { GatewayError } from '#/features/admin/gateway/lib/api'
 import { gatewayDocsUrl } from '#/features/admin/gateway/lib/client-guides'
+import { formatDateTime } from '#/features/admin/gateway/lib/format'
 import { PROFILE_DEFAULTS } from '#/features/admin/gateway/lib/profile-schema'
 import { UPSTREAM_DEFAULTS } from '#/features/admin/gateway/lib/upstream-schema'
 
@@ -423,6 +424,174 @@ describe('OverviewPage', () => {
         'Figures cover the latest 10,000 entries of the request log. Entries are kept for 7 days.',
       ),
     ).toBeTruthy()
+  })
+
+  it.each([undefined, null])(
+    'keeps the four traffic metrics and hides cost when cost is %s',
+    async (cost) => {
+      api.getOverview.mockResolvedValue({ ...BUSY_OVERVIEW, cost })
+      renderOverview()
+
+      expect(await screen.findByText('92%')).toBeTruthy()
+      for (const label of [
+        'Requests',
+        'First-call cache hit rate',
+        'Within-turn cache hit rate',
+        'Memory entries recalled',
+      ]) {
+        expect(
+          screen.getByText(label, { selector: 'span.truncate' }),
+        ).toBeTruthy()
+      }
+      expect(
+        screen.queryByRole('region', { name: 'Estimated cost' }),
+      ).toBeNull()
+    },
+  )
+
+  it('shows today estimates by currency and model with usage coverage gaps', async () => {
+    const since = 1795996800
+    api.getOverview.mockResolvedValue({
+      ...BUSY_OVERVIEW,
+      cost: {
+        scope: 'today',
+        since,
+        request_count: 10,
+        totals: [
+          { currency: 'USD', amount: 0.03 },
+          { currency: 'CNY', amount: 0.2 },
+        ],
+        models: [
+          { model: 'gpt-5', currency: 'USD', amount: 0.01 },
+          { model: 'gpt-5', currency: 'CNY', amount: 0.2 },
+          { model: 'claude-sonnet-4-5', currency: 'USD', amount: 0.02 },
+        ],
+        usage_reported: 3,
+        usage_eligible: 4,
+      },
+    })
+    renderOverview()
+
+    const card = within(
+      await screen.findByRole('region', { name: 'Estimated cost' }),
+    )
+    expect(card.getByText('Today', { exact: false })).toBeTruthy()
+    expect(card.getByText(`Since ${formatDateTime(since, 'en')}`)).toBeTruthy()
+    expect(card.getByText('Estimated 0.03 USD')).toBeTruthy()
+    expect(card.getByText('Estimated 0.2 CNY')).toBeTruthy()
+    expect(card.queryByText(/0\.23/)).toBeNull()
+    const table = within(
+      card.getByRole('table', { name: 'Estimated cost by model' }),
+    )
+    expect(table.getAllByRole('row')).toHaveLength(4)
+    expect(table.getByRole('row', { name: 'gpt-5 0.01 USD' })).toBeTruthy()
+    expect(table.getByRole('row', { name: 'gpt-5 0.2 CNY' })).toBeTruthy()
+    expect(
+      table.getByRole('row', { name: 'claude-sonnet-4-5 0.02 USD' }),
+    ).toBeTruthy()
+    expect(
+      card.getByText('Usage coverage: 3 / 4 successful API-key requests (75%)'),
+    ).toBeTruthy()
+    expect(
+      card.getByText(
+        /^Missing token usage leaves part of the cost uncounted\./,
+      ),
+    ).toBeTruthy()
+  })
+
+  it('labels bounded recent estimates with their own request count and start time', async () => {
+    const since = NOW - 3600
+    api.getOverview.mockResolvedValue({
+      ...BUSY_OVERVIEW,
+      cost: {
+        scope: 'recent',
+        since,
+        request_count: 1200,
+        totals: [{ currency: 'credits', amount: 0 }],
+        models: [{ model: 'gpt-5', currency: 'credits', amount: 0 }],
+        usage_reported: 900,
+        usage_eligible: 900,
+      },
+    })
+    renderOverview()
+
+    const card = within(
+      await screen.findByRole('region', { name: 'Estimated cost' }),
+    )
+    expect(
+      card.getByText('Recent 1,200 requests', { exact: false }),
+    ).toBeTruthy()
+    expect(card.getByText(`Since ${formatDateTime(since, 'en')}`)).toBeTruthy()
+    expect(card.queryByText('Today')).toBeNull()
+    expect(card.getByText('Estimated 0 credits')).toBeTruthy()
+    expect(
+      card.getByText(
+        'Usage coverage: 900 / 900 successful API-key requests (100%)',
+      ),
+    ).toBeTruthy()
+    expect(card.queryByText(/^Missing token usage/)).toBeNull()
+  })
+
+  it('does not invent a zero price or coverage percentage when no estimate exists', async () => {
+    api.getOverview.mockResolvedValue({
+      ...BUSY_OVERVIEW,
+      cost: {
+        scope: 'recent',
+        since: NOW - 3600,
+        request_count: 1,
+        totals: [],
+        models: [],
+        usage_reported: 0,
+        usage_eligible: 0,
+      },
+    })
+    renderOverview()
+
+    const card = within(
+      await screen.findByRole('region', { name: 'Estimated cost' }),
+    )
+    expect(card.getByText('Recent 1 request', { exact: false })).toBeTruthy()
+    expect(
+      card.getByText('No cost estimate available for this period.'),
+    ).toBeTruthy()
+    expect(
+      card.getByText('Usage coverage: 0 / 0 successful API-key requests (—)'),
+    ).toBeTruthy()
+    expect(card.queryByRole('table')).toBeNull()
+    expect(card.queryByText(/^Missing token usage/)).toBeNull()
+  })
+
+  it('localizes cost scope, coverage, and missing usage in Chinese', async () => {
+    await i18n.changeLanguage('zh-CN')
+    try {
+      api.getOverview.mockResolvedValue({
+        ...BUSY_OVERVIEW,
+        cost: {
+          scope: 'recent',
+          since: NOW - 3600,
+          request_count: 2,
+          totals: [{ currency: 'CNY', amount: 0.0000123 }],
+          models: [],
+          usage_reported: 1,
+          usage_eligible: 2,
+        },
+      })
+      renderOverview()
+
+      const card = within(
+        await screen.findByRole('region', { name: '预估费用' }),
+      )
+      expect(card.getByText('最近 2 次请求', { exact: false })).toBeTruthy()
+      expect(card.getByText('预估 0.0000123 CNY')).toBeTruthy()
+      expect(
+        card.getByText('用量上报覆盖率：1 / 2 次成功的 API Key 请求（50%）'),
+      ).toBeTruthy()
+      expect(
+        card.getByText(/^缺少 Token 用量会导致部分费用无法计入估算。/),
+      ).toBeTruthy()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it('warns about long conversations that keep missing the prompt cache', async () => {

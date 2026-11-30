@@ -477,3 +477,55 @@ describe('URL corrections and changed secrets', () => {
     ).toEqual({})
   })
 })
+
+describe('model prices', () => {
+  it('accepts legacy upstreams without pricing and fills editor defaults', () => {
+    const { prices: _prices, currency: _currency, ...legacy } = stored
+    expect(toUpstreamInput(legacy)).toMatchObject({ prices: {}, currency: '' })
+    expect(
+      validateUpstream(input({ prices: undefined, currency: undefined })),
+    ).toEqual({})
+  })
+
+  it('accepts zero rates and optional cache rates without changing them', () => {
+    const prices = { model: { input: 0, output: 1.5, cache_read: null } }
+    expect(validateUpstream(input({ prices, currency: 'credits' }))).toEqual({})
+    expect(
+      toUpstreamInput({ ...stored, prices, currency: 'CNY' }),
+    ).toMatchObject({ prices, currency: 'CNY' })
+  })
+
+  it.each([-1, NaN, Infinity, -Infinity])(
+    'rejects invalid rate %s in every price field',
+    (value) => {
+      for (const field of ['input', 'output', 'cache_read', 'cache_write']) {
+        expect(
+          validateUpstream(
+            input({
+              prices: { model: { input: 1, output: 2, [field]: value } },
+            }),
+          ).prices?.key,
+        ).toBe('validation.priceValue')
+      }
+    },
+  )
+
+  it('requires model names and both input and output rates', () => {
+    expect(
+      validateUpstream(input({ prices: { '  ': { input: 1, output: 2 } } }))
+        .prices?.key,
+    ).toBe('validation.priceModel')
+    expect(
+      validateUpstream(input({ prices: { model: { input: NaN, output: 2 } } }))
+        .prices?.key,
+    ).toBe('validation.priceValue')
+    expect(
+      validateUpstream(input({ prices: { model: { input: 1, output: NaN } } }))
+        .prices?.key,
+    ).toBe('validation.priceValue')
+    expect(
+      validateUpstream(input({ currency: 'x'.repeat(17) })).currency?.key,
+    ).toBe('validation.currencyLength')
+    expect(validateUpstream(input({ currency: 'x'.repeat(16) }))).toEqual({})
+  })
+})
