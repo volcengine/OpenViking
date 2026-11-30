@@ -11,6 +11,7 @@ const daemon = {
   agentRuntime: { snapshot: async () => snapshot },
   connectors: { isOwner: () => true },
   tasks: null, workerSettings: null,
+  runtimesAvailableHere: () => null,
   recordSystemActivity() {},
 };
 const run = (line, chatType) => PersonalAgentDaemon.prototype.runCommand.call(daemon,
