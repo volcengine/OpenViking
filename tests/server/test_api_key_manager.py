@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import pytest
 import pytest_asyncio
 
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.pyagfs import AGFSNotFoundError
 from openviking.server.api_keys import APIKeyManager
 from openviking.server.identity import Role
@@ -178,25 +180,65 @@ async def test_account_reads_and_mutations_cross_loops_after_waiter_cancellation
     }
 
 
-async def test_ensure_trusted_identities_creates_missing_users_once(
-    manager: APIKeyManager,
+async def test_trusted_registration_reports_committed_identities_once(
+    manager: APIKeyManager, manager_service, monkeypatch
 ):
-    """Trusted identity batches add only missing users and never mint keys."""
     acme = _uid()
     globex = _uid()
+    identities = {acme: {"alice", "bob"}, globex: {"eve"}}
+    agfs = manager_service.viking_fs.agfs
+    write = agfs.write
 
-    result = await manager.ensure_trusted_identities({acme: {"alice", "bob"}, globex: {"eve"}})
+    def fail_membership_write(path, content, ctx=None):
+        if path == f"/local/{globex}/_system/users.json":
+            raise OSError("membership write failed")
+        return write(path, content, ctx)
 
-    assert result == {"created_accounts": 2, "created_users": 3}
+    monkeypatch.setattr(runtime, "is_reporting_enabled", lambda: True)
+    rows = []
+    register_event_subscriber(
+        "trusted-registration", runtime.make_subscriber(SimpleNamespace(report=rows.append), {})
+    )
+    try:
+        with monkeypatch.context() as failure:
+            failure.setattr(agfs, "write", fail_membership_write)
+            with pytest.raises(OSError, match="membership write failed"):
+                await manager.ensure_trusted_identities(identities)
+        assert sorted(
+            (row["event_name"], row["ov_account_id"], row["ov_user_id"]) for row in rows
+        ) == sorted(
+            [
+                ("space_change", acme, ""),
+                ("space_change", globex, ""),
+                ("membership_change", acme, "alice"),
+                ("membership_change", acme, "bob"),
+            ]
+        )
+        rows.clear()
+
+        result = await manager.ensure_trusted_identities(identities)
+        repeat = await manager.ensure_trusted_identities(identities)
+    finally:
+        unregister_event_subscriber("trusted-registration")
+
+    assert result == {"created_accounts": 0, "created_users": 1}
+    assert repeat == {"created_accounts": 0, "created_users": 0}
+    (member,) = rows
+    assert (member["event_name"], member["ov_account_id"], member["ov_user_id"]) == (
+        "membership_change",
+        globex,
+        "eve",
+    )
+    assert (member["change_type"], member["registration_source"], member["role"]) == (
+        "created",
+        "trusted_auto",
+        "user",
+    )
     assert await manager.get_registered_user_role(acme, "alice") == Role.USER
     assert await _list_users(manager, acme, expose_key=True) == [
         {"user_id": "alice", "role": "user"},
         {"user_id": "bob", "role": "user"},
     ]
-
-    repeat = await manager.ensure_trusted_identities({acme: {"alice", "bob"}, globex: {"eve"}})
-
-    assert repeat == {"created_accounts": 0, "created_users": 0}
 
 
 async def test_management_writer_preserves_a_trusted_identity_from_another_instance(
