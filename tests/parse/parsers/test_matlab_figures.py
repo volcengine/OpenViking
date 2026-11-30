@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -30,8 +31,18 @@ from openviking.parse.parsers.matlab.parser import MatlabParser
 # in that shape so the reader is exercised the way a saved figure exercises it.
 _NODE = np.dtype([("type", "O"), ("handle", "O"), ("properties", "O"), ("children", "O")])
 
-GALLERY_FIXTURES = Path("tests/matlab_repos/matlab-ingest-fixture")
-GT_FIXTURES = Path("tests/matlab_repos/fig_gt")
+# Only the tests that read the official R2025b figure gallery need the corpus; it
+# is not distributed with this repository, so point OPENVIKING_MATLAB_FIXTURES at
+# a checkout of it to run them and they skip otherwise.
+CORPUS = Path(
+    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).parents[2] / "matlab_repos")
+)
+GALLERY_FIXTURES = CORPUS / "matlab-ingest-fixture"
+GT_FIXTURES = CORPUS / "fig_gt"
+needs_sample = pytest.mark.skipif(
+    not GALLERY_FIXTURES.is_dir() or not GT_FIXTURES.is_dir(),
+    reason="official MATLAB example corpus is not in the repository",
+)
 
 
 def _node(object_type: str, properties: dict | None = None, children=()) -> np.ndarray:
@@ -283,6 +294,7 @@ def test_polar_and_geographic_axes_keep_their_coordinates(tmp_path):
     assert payload["charts"][0]["series"][0]["values"]["latitude"] == [39.9, 31.2]
 
 
+@needs_sample
 def test_r2025b_polar_and_geo_figures_are_not_plain_lines():
     """The axes block names the chart: same Line class, different coordinates."""
     for name, kind, axis_type in (
@@ -420,6 +432,7 @@ def test_large_series_is_inlined_in_the_json(tmp_path):
 # --- real fixtures and the text view -------------------------------------------------
 
 
+@needs_sample
 def test_gui_figure_lists_its_controls(tmp_path):
     source = (
         GALLERY_FIXTURES
@@ -433,6 +446,7 @@ def test_gui_figure_lists_its_controls(tmp_path):
     assert payload["figures"][0]["name"] == "sfcdplayergui_STT"
 
 
+@needs_sample
 def test_teapotdemo_fixture_reads_its_axes():
     payload, files = parse_figure(GALLERY_FIXTURES / "data/teapotdemo.fig")
     # The demo draws its surface from a callback, so only the axes are saved.
@@ -523,6 +537,7 @@ def test_legacy_hg2_class_names_are_read(tmp_path):
     assert payload["charts"][0]["series"][0]["values"]["y"] == [3.0, 4.0]
 
 
+@needs_sample
 def test_r2025b_figure_yields_its_classes_and_plotted_values():
     """R2025b keeps no handle tree; classes and arrays come from the MCOS payload."""
     payload, files = parse_figure(GALLERY_FIXTURES / "fig/01_line_basic.fig")
@@ -542,6 +557,7 @@ def test_r2025b_figure_yields_its_classes_and_plotted_values():
     assert "MCOS" in page and "Line" in page
 
 
+@needs_sample
 def test_r2025b_container_reads_a_sample_of_the_corpus():
     """The container layer must open every saved variant, not one lucky file."""
     from openviking.parse.parsers.matlab.figures.mcos import read_payload
@@ -570,6 +586,7 @@ def test_r2025b_container_reads_a_sample_of_the_corpus():
         assert payload.store_names, name
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_r2025b_figure_keeps_only_its_json_page(tmp_path):
     """A partial MCOS read still ships its JSON page; the source bytes are not added."""
@@ -586,6 +603,7 @@ async def test_r2025b_figure_keeps_only_its_json_page(tmp_path):
     assert result.meta["original_preserved"] is False
 
 
+@needs_sample
 def test_mat_v73_hdf5_figure_reads_its_handle_tree():
     """hgsave -v7.3 keeps hgS_070000 inside HDF5; h5py recovers the same tree."""
     payload, files = parse_figure(GALLERY_FIXTURES / "fig/136_fig_hgsave_v73.fig")
@@ -600,6 +618,7 @@ def test_mat_v73_hdf5_figure_reads_its_handle_tree():
     assert chart["axes"]["x_lim"] == [0.0, 30.0]
 
 
+@needs_sample
 def test_every_corpus_figure_yields_data():
     """No saved variant is left behind: each file returns values, not a skip status."""
     corpus = sorted((GALLERY_FIXTURES / "fig").glob("*.fig"))
@@ -616,6 +635,7 @@ def test_every_corpus_figure_yields_data():
     assert empty == []
 
 
+@needs_sample
 def test_hgsave_v6_corpus_file_reads_its_series():
     """One corpus file keeps a handle tree and yields real plotted values."""
     payload, _ = parse_figure(GALLERY_FIXTURES / "fig/137_fig_hgsave_v6.fig")
@@ -637,6 +657,7 @@ def _ground_truth(path: Path) -> dict[str, str]:
     return values
 
 
+@needs_sample
 def test_r2025b_figure_matches_matlab_ground_truth():
     """Axes, labels, limits, legend and values agree with MATLAB's own dump.
 
@@ -686,6 +707,7 @@ def test_r2025b_figure_matches_matlab_ground_truth():
             )
 
 
+@needs_sample
 def test_r2025b_yyaxis_keeps_both_y_axes():
     """The extra y-axis of a yyaxis chart stores its values before its labels."""
     payload, _ = parse_figure(GALLERY_FIXTURES / "fig/108_yyaxis.fig")
@@ -693,6 +715,7 @@ def test_r2025b_yyaxis_keeps_both_y_axes():
     assert sum(len(chart["series"]) for chart in payload["charts"]) == 2
 
 
+@needs_sample
 def test_property_names_recovered_from_the_store_stream():
     """Differencing two figures recovers the property names the store records."""
     from openviking.parse.parsers.matlab.figures.mcos import property_names_seen, read_payload
@@ -715,6 +738,7 @@ def test_property_names_recovered_from_the_store_stream():
     } <= extra
 
 
+@needs_sample
 def test_r2025b_series_are_named_arrays_not_guesses():
     """The plotted array sits three slots past its record, its x right before it."""
     from openviking.parse.parsers.matlab.figures.mcos import read_payload, series
@@ -731,6 +755,7 @@ def test_r2025b_series_are_named_arrays_not_guesses():
     assert item["index"] is False
 
 
+@needs_sample
 def test_r2025b_series_match_the_handle_tree_of_the_same_figure():
     """137 stores the same figure as an old handle tree and as a MCOS payload."""
     from openviking.parse.parsers.matlab.figures.mcos import read_payload, series
@@ -751,6 +776,7 @@ def test_r2025b_series_match_the_handle_tree_of_the_same_figure():
         assert (points, x_range, y_range) in found
 
 
+@needs_sample
 def test_r2025b_surface_keeps_its_matrix_and_coordinates():
     from openviking.parse.parsers.matlab.figures.mcos import read_payload, series
 
@@ -765,6 +791,7 @@ def test_r2025b_surface_keeps_its_matrix_and_coordinates():
     assert item["z_range"][1] == pytest.approx(8.0918, abs=1e-3)
 
 
+@needs_sample
 def test_r2025b_subplots_give_one_series_each():
     """A 2×2 tiled figure yields four data runs, not one merged blob."""
     from openviking.parse.parsers.matlab.figures.mcos import read_payload, series
@@ -774,6 +801,7 @@ def test_r2025b_subplots_give_one_series_each():
     assert sorted(item["points"] for item in found) == [6, 14, 20, 100]
 
 
+@needs_sample
 def test_r2025b_histogram_keeps_its_bin_edges():
     from openviking.parse.parsers.matlab.figures.mcos import read_payload, series
 
@@ -785,6 +813,7 @@ def test_r2025b_histogram_keeps_its_bin_edges():
     assert item["y_range"][1] == pytest.approx(161.0)
 
 
+@needs_sample
 def test_r2025b_texts_are_the_strings_the_figure_shows():
     from openviking.parse.parsers.matlab.figures.mcos import read_payload, texts
 
@@ -796,6 +825,7 @@ def test_r2025b_texts_are_the_strings_the_figure_shows():
     assert {"File", "Parameters"} <= set(gui)
 
 
+@needs_sample
 def test_property_names_read_the_stream_bounds_from_the_file():
     """The stream moves with the file size; a fixed window only fit one figure."""
     from openviking.parse.parsers.matlab.figures.mcos import (

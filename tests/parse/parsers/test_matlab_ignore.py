@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Tests for skipping MATLAB/Simulink build and cache artifacts on import."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,17 @@ from openviking.parse.parsers.matlab.ignore import (
     project_resources_index,
 )
 
-SAMPLE = Path(__file__).parents[2] / "matlab_repos" / "matlab-ingest-fixture"
+# Only the tests that read the official example corpus need it; it is not
+# distributed with this repository, so point OPENVIKING_MATLAB_FIXTURES at a
+# checkout of it to run them and they skip otherwise.
+CORPUS = Path(
+    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).parents[2] / "matlab_repos")
+)
+SAMPLE = CORPUS / "matlab-ingest-fixture"
+needs_sample = pytest.mark.skipif(
+    not SAMPLE.is_dir(),
+    reason="official MATLAB example corpus is not in the repository",
+)
 
 DEFAULT_SCRIPT = """
 cfg = Simulink.fileGenControl('getConfig');
@@ -41,6 +52,7 @@ def write(root: Path, relative: str, content: str = "x = 1;") -> Path:
     return path
 
 
+@needs_sample
 def test_detects_custom_cache_folder_from_file_gen_control():
     assert detect_build_folders(SAMPLE) == (("build",), ("cache",))
     rules = matlab_ignore_for(SAMPLE)
@@ -239,6 +251,7 @@ def test_scan_keeps_unrelated_folder_with_similar_name(tmp_path: Path):
     assert "Results/summary.md" in [entry.rel_path for entry in result.processable]
 
 
+@needs_sample
 def test_whole_sample_project_still_imports_every_source_file(tmp_path: Path):
     result = scan_directory(SAMPLE, strict=True, matlab_project=True)
 

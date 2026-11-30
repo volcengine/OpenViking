@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import os
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,17 @@ from openviking.parse.parsers.matlab.classification import (
     resolve_redundancy,
 )
 
-SAMPLE = Path(__file__).parents[2] / "matlab_repos" / "matlab-ingest-fixture"
+# Only the tests that read the official example corpus need it; it is not
+# distributed with this repository, so point OPENVIKING_MATLAB_FIXTURES at a
+# checkout of it to run them and they skip otherwise.
+CORPUS = Path(
+    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).parents[2] / "matlab_repos")
+)
+SAMPLE = CORPUS / "matlab-ingest-fixture"
+needs_sample = pytest.mark.skipif(
+    not SAMPLE.is_dir(),
+    reason="official MATLAB example corpus is not in the repository",
+)
 
 
 def test_extensions_can_have_multiple_categories():
@@ -210,6 +221,7 @@ def test_app_screenshot_is_only_flagged_as_possible_redundant():
     assert redundancy.redundant == {}
 
 
+@needs_sample
 def test_fixture_account_and_project_table():
     result = scan_directory(SAMPLE, matlab_project=True)
 

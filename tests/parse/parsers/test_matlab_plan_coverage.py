@@ -1,14 +1,19 @@
 """Plan-level checks for the 65 MATLAB file types.
 
-These tests use the committed ingest fixture, not generated approximations, so a
-regression in any of the documented container formats is caught early.
+These tests read the official ingest fixture, which is not distributed with this
+repository: they skip unless ``OPENVIKING_MATLAB_FIXTURES`` points at a checkout
+of it. The self-made sample under ``parsers/matlab_mini`` keeps the container
+paths covered without it.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import zipfile
 from pathlib import Path
+
+import pytest
 
 from openviking.parse.parsers.matlab.figures import parse_figure
 from openviking.parse.parsers.matlab.formats import archive_manifest
@@ -27,7 +32,14 @@ from openviking.parse.parsers.matlab.structured import (
     sldd_entry_rows,
 )
 
-SAMPLE = Path(__file__).resolve().parents[2] / "matlab_repos" / "matlab-ingest-fixture"
+CORPUS = Path(
+    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).resolve().parents[2] / "matlab_repos")
+)
+SAMPLE = CORPUS / "matlab-ingest-fixture"
+pytestmark = pytest.mark.skipif(
+    not SAMPLE.is_dir(),
+    reason="official MATLAB example corpus is not in the repository",
+)
 
 
 def test_legacy_mdl_library_blocks_and_nested_edges():

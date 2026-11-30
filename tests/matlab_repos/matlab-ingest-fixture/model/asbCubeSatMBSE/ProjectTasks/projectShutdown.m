@@ -1,1 +1,0 @@
-systemcomposer.profile.Profile.closeAll;

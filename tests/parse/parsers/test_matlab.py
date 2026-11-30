@@ -4,6 +4,7 @@
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import zipfile
@@ -41,7 +42,17 @@ from openviking.parse.parsers.matlab.structured import (
 )
 from openviking.parse.registry import ParserRegistry
 
-SAMPLE = Path(__file__).parents[2] / "matlab_repos" / "matlab-ingest-fixture"
+# The official MATLAB example corpus is not distributed with this repository; it
+# is only needed by the tests that read real models, figures and packages. Point
+# OPENVIKING_MATLAB_FIXTURES at a checkout of it to run those, otherwise they skip.
+CORPUS = Path(
+    os.environ.get("OPENVIKING_MATLAB_FIXTURES", Path(__file__).parents[2] / "matlab_repos")
+)
+SAMPLE = CORPUS / "matlab-ingest-fixture"
+needs_sample = pytest.mark.skipif(
+    not SAMPLE.is_dir(),
+    reason="official MATLAB example corpus is not in the repository",
+)
 CONTROLLER = (
     SAMPLE
     / "model"
@@ -58,6 +69,7 @@ def flatten(system):
         yield from flatten(child)
 
 
+@needs_sample
 def test_slx_nested_systems_ports_parameters_and_branches():
     model = parse_slx(CONTROLLER)
     systems = list(flatten(model))
@@ -106,6 +118,7 @@ def test_slx_nested_systems_ports_parameters_and_branches():
     )
 
 
+@needs_sample
 def test_system_json_carries_a_description_per_block_instead_of_parameters():
     documents = system_json_documents(parse_slx(CONTROLLER), language="zh-CN")
     power_path = next(
@@ -124,6 +137,7 @@ def test_system_json_carries_a_description_per_block_instead_of_parameters():
     assert len(payload) < 20_000
 
 
+@needs_sample
 def test_block_descriptions_are_chinese_by_default():
     documents = system_json_documents(parse_slx(CONTROLLER))
     power_path = next(
@@ -199,6 +213,7 @@ def test_keydes_leaves_blocks_without_a_template_undescribed():
     )
 
 
+@needs_sample
 def test_slx_deduplicates_colliding_directory_names():
     model = parse_slx(CONTROLLER)
     documents = system_json_documents(model)
@@ -282,6 +297,7 @@ def keys_of(value):
             yield from keys_of(item)
 
 
+@needs_sample
 def test_stateflow_charts_name_every_component_and_keep_actions():
     charts = parse_stateflow(CONTROLLER)
     assert [chart.name for chart in charts] == [
@@ -340,6 +356,7 @@ def test_stateflow_charts_name_every_component_and_keep_actions():
     assert op_mode["outputs"] == ["EngPwrCmd", "MotPwrCmd"]
 
 
+@needs_sample
 def test_stateflow_data_keeps_type_precision_and_fixed_point_props():
     chart = chart_json(
         parse_stateflow(
@@ -368,6 +385,7 @@ def test_stateflow_data_keeps_type_precision_and_fixed_point_props():
     }
 
 
+@needs_sample
 def test_stateflow_data_keeps_fraction_length_for_binary_point_types():
     chart = chart_json(
         parse_stateflow(
@@ -391,6 +409,7 @@ def test_stateflow_data_keeps_fraction_length_for_binary_point_types():
     assert data["cn"]["props"]["fractionLength"] == "26"
 
 
+@needs_sample
 def test_stateflow_example_data_keeps_type_props():
     counts = {"data": 0, "wordLength": 0, "bias": 0, "slope": 0, "fractionLength": 0}
     for path in stateflow_examples():
@@ -409,6 +428,7 @@ def test_stateflow_example_data_keeps_type_props():
     }
 
 
+@needs_sample
 def test_stateflow_sfx_keeps_hierarchy_notes_and_matlab_functions():
     chart = chart_json(parse_stateflow(SAMPLE / "model" / "TargetStateChart.sfx")[0])
     assert chart["schema"] == STATE_FLOW_SCHEMA
@@ -462,6 +482,7 @@ def test_stateflow_sfx_keeps_hierarchy_notes_and_matlab_functions():
     assert {item["name"] for item in chart["events"]} >= {"connected", "disconnect", "loaded"}
 
 
+@needs_sample
 def test_stateflow_output_carries_no_machine_identifiers():
     charts = [
         chart_json(chart) for chart in parse_stateflow(SAMPLE / "model" / "TargetStateChart.sfx")
@@ -709,6 +730,7 @@ def test_stateflow_transition_count_counts_states_not_junctions(tmp_path):
     }
 
 
+@needs_sample
 def test_stateflow_flow_steps_are_not_counted_as_transitions():
     chart = chart_json(
         parse_stateflow(STATE_FLOW_EXAMPLES / "PatternWizard" / "sf_pw_ifelseifelseifelse_.sfx")[0]
@@ -719,6 +741,7 @@ def test_stateflow_flow_steps_are_not_counted_as_transitions():
     assert chart["summary"]["transitions"] == 0
 
 
+@needs_sample
 def test_stateflow_example_unnamed_ports_are_named_in_english():
     document = example_documents("LaunchAbortController", "sf_launchabort.slx")[0]
     references = {
@@ -802,6 +825,7 @@ def example_documents(name, filename=None):
     return documents
 
 
+@needs_sample
 def test_stateflow_examples_all_parse_and_are_complete():
     files = stateflow_examples()
     assert len(files) == 211
@@ -843,6 +867,7 @@ def test_stateflow_examples_all_parse_and_are_complete():
     assert charts == 276
 
 
+@needs_sample
 def test_stateflow_example_chart_kinds():
     kinds = {}
     for path in stateflow_examples():
@@ -870,6 +895,7 @@ def test_stateflow_example_chart_kinds():
     assert "transitions" not in document  # the call that runs the function is plumbing
 
 
+@needs_sample
 def test_stateflow_example_truth_table_reads_its_table():
     document = example_documents("ClimateController")[0]
     assert document["type"] == "truth table"
@@ -898,6 +924,7 @@ def test_transition_label_keeps_a_matlab_transpose():
     assert transition_label("[strcmp(s,'abc')]")["condition"] == "strcmp(s,'abc')"
 
 
+@needs_sample
 def test_stateflow_example_names_the_action_language():
     # Chart actions are written in MATLAB by default; these charts say C.
     assert example_documents("Traffic Controller")[0]["action_language"] == "MATLAB"
@@ -905,6 +932,7 @@ def test_stateflow_example_names_the_action_language():
     assert c_chart["action_language"] == "C"
 
 
+@needs_sample
 def test_stateflow_example_state_transition_table_is_a_state_machine():
     document = example_documents("Debouncer Logic Table")[0]
     assert document["type"] == "state transition table"
@@ -917,6 +945,7 @@ def test_stateflow_example_state_transition_table_is_a_state_machine():
     )
 
 
+@needs_sample
 def test_stateflow_example_atomic_subchart_ports_and_history():
     document = example_documents("Bang-Bang\nController", "sf_boiler.slx")[0]
     assert document["sample_time"] == "1"
@@ -941,6 +970,7 @@ def test_stateflow_example_atomic_subchart_ports_and_history():
     assert find_state(variant, "Dimmer2")["history"] is True
 
 
+@needs_sample
 def test_stateflow_example_messages_and_functions():
     documents = []
     for path in STATE_FLOW_EXAMPLES.rglob("sf_message_strings.slx"):
@@ -965,6 +995,7 @@ def test_stateflow_example_messages_and_functions():
     assert function["block"] == "selection_state.calc_th"
 
 
+@needs_sample
 def test_stateflow_flow_chart_reads_as_if_else_without_junctions():
     else_if = chart_json(
         parse_stateflow(STATE_FLOW_EXAMPLES / "PatternWizard" / "sf_pw_ifelseifelseifelse_.sfx")[0]
@@ -991,6 +1022,7 @@ def test_stateflow_flow_chart_reads_as_if_else_without_junctions():
     assert not re.search(r"里的 decision \d", json.dumps(switch, ensure_ascii=False))
 
 
+@needs_sample
 def test_stateflow_flow_chart_writes_loops_as_loops():
     model = STATE_FLOW_EXAMPLES / "FixedPointMandelbrotSetExample" / "sf_mandelbrot_fixpt.slx"
     chart = next(chart_json(chart) for chart in parse_stateflow(model) if chart.name == "Chart")
@@ -1009,6 +1041,7 @@ def test_stateflow_flow_chart_writes_loops_as_loops():
     assert cases[1]["to"] == "Wait"
 
 
+@needs_sample
 def test_sldd_entries_dimensions_types_and_references():
     dictionary = (
         SAMPLE
@@ -1060,6 +1093,7 @@ def test_sldd_entries_dimensions_types_and_references():
         assert column in altitude
 
 
+@needs_sample
 def test_slx_block_ports_edges_and_children_have_no_generated_ids():
     model = parse_slx(
         SAMPLE / "model" / "asbCubeSatMBSE" / "CubeSatMBSEModel" / "asbCubeSatArchModel.slx"
@@ -1089,6 +1123,7 @@ def test_slx_block_ports_edges_and_children_have_no_generated_ids():
         assert child["path"].endswith(".json")
 
 
+@needs_sample
 def test_slx_unnamed_ports_fall_back_to_port_index():
     documents = system_json_documents(parse_slx(CONTROLLER))
     document = documents["main.json"]
@@ -1100,6 +1135,7 @@ def test_slx_unnamed_ports_fall_back_to_port_index():
     assert "block_type" not in lookup
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_sldd_arrays_go_to_npy_and_original_is_dropped(tmp_path):
     np = pytest.importorskip("numpy")
@@ -1142,6 +1178,7 @@ async def test_sldd_arrays_go_to_npy_and_original_is_dropped(tmp_path):
     assert not (root / "data").exists()
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_sldd_one_dimensional_values_stay_inline(tmp_path):
     dictionary = (
@@ -1270,6 +1307,7 @@ async def test_mat_that_cannot_be_read_keeps_its_bytes(tmp_path, monkeypatch):
     assert any("MAT 解析失败" in warning for warning in result.warnings)
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_parsed_containers_are_not_stored_as_originals(tmp_path):
     """A file whose content is fully parsed is kept only as that parsed content."""
@@ -1341,6 +1379,7 @@ def test_mat_sparse_array_is_exported_in_full(tmp_path):
     assert not warnings
 
 
+@needs_sample
 def test_mlx_blocks_are_code_markdown_and_output():
     live_script = (
         SAMPLE / "model" / "asbCubeSatMBSE" / "MissionAnalysis" / "mappingToolboxAnalysis.mlx"
@@ -1627,6 +1666,7 @@ def test_mlapp_keeps_classdef_and_component_tree(tmp_path):
     assert "components.json" in files
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_mlapp_writes_source_tree_and_screenshot(tmp_path):
     """An app keeps its classdef, the design component tree and the screenshot."""
@@ -1699,6 +1739,7 @@ async def test_mlapp_keeps_only_the_classdef_source(tmp_path):
     assert result.meta["original_preserved"] is False
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_mlapp_reads_parents_from_the_mcos_object_graph(tmp_path):
     """Containers nest by their serialized children, not by position overlap."""
@@ -1732,6 +1773,7 @@ async def test_mlapp_reads_parents_from_the_mcos_object_graph(tmp_path):
     assert "Slider" not in {node["name"] for node in figure["children"]}
 
 
+@needs_sample
 def test_mlapp_menus_and_tabs_nest_by_the_object_graph(tmp_path):
     """Menus, context menus and tabs keep the hierarchy the app saved."""
     pytest.importorskip("scipy.io")
@@ -1758,6 +1800,7 @@ def test_mlapp_menus_and_tabs_nest_by_the_object_graph(tmp_path):
     assert "AboutCommunicationsToolboxMenu" in {node["name"] for node in help_menu["children"]}
 
 
+@needs_sample
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "relative",
@@ -1845,6 +1888,7 @@ async def test_parser_keeps_protected_original_and_requirement_json(tmp_path):
     assert "Battery below 45 C" in rows[0]["description"]
 
 
+@needs_sample
 def test_mat_shapes_struct_fields_and_m_source():
     flames = SAMPLE / "data" / "flames.mat"
     content, warnings = parse_mat(flames)
@@ -1879,6 +1923,7 @@ def test_mat_shapes_struct_fields_and_m_source():
     assert "opaque_object" in agent or "DLBatteryTestData[1]._ObjectMetadata" in agent
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_builtin_parser_writes_real_nested_artifact(tmp_path):
     store = LocalParseOutputStore(tmp_path)
@@ -1936,6 +1981,7 @@ async def test_builtin_parser_writes_real_nested_artifact(tmp_path):
     assert not list(model_root.rglob("*.md"))
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_unpacked_artifacts_keep_the_source_suffix(tmp_path):
     """A parsed file keeps its own name and suffix, so its origin stays visible."""
@@ -1960,6 +2006,7 @@ async def test_unpacked_artifacts_keep_the_source_suffix(tmp_path):
     assert all(path.name.endswith(".mat.npy") for path in mat_root.glob("*.npy"))
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_whole_joint_project_upload_including_p_code(tmp_path):
     store = LocalParseOutputStore(tmp_path)
@@ -2051,6 +2098,7 @@ async def test_whole_joint_project_upload_including_p_code(tmp_path):
     assert len(sources) > 3000
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_directory_import_keeps_one_folder_per_slx_model(tmp_path):
     """Each model folder carries its own name, so sibling models cannot collide."""
@@ -2111,6 +2159,7 @@ async def test_explicit_arg_routes_one_file_to_the_matlab_parser(tmp_path):
     assert ordinary.parser_name != "MatlabParser"
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_directory_without_the_argument_imports_nothing_as_matlab(tmp_path):
     """A tree of models is an ordinary directory unless args.matlab=true was given."""
@@ -2191,6 +2240,7 @@ def test_subsystem_types_controls_variant_choices_and_physical_ports(tmp_path):
     assert by_name["Torque"]["ports"]["conn"] == ["Torque"]
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_legacy_mdl_requirements_and_binary_metadata(tmp_path):
     mdl = SAMPLE / "src" / "slctrlobsolete.mdl"
@@ -2224,6 +2274,7 @@ async def test_legacy_mdl_requirements_and_binary_metadata(tmp_path):
     ]
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_unpackable_and_installer_files_resolve_as_file_nodes(tmp_path):
     """Only the source file is produced, and it resolves as one flat file node."""
@@ -2257,6 +2308,7 @@ async def test_unpackable_and_installer_files_resolve_as_file_nodes(tmp_path):
         assert resolved.doc_rel == name, rel_path
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_non_matlab_formats_keep_the_general_pipeline(tmp_path):
     """A workbook or a script in a project is handled like it is anywhere else."""
@@ -2318,6 +2370,7 @@ def test_project_classification_owns_only_matlab_formats():
         assert "OpenViking" in str(labels["reason"])
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_template_members_are_expanded_into_the_tree(tmp_path):
     """A template archive ships its project: every fsroot member is parsed."""
@@ -2359,6 +2412,7 @@ async def test_template_members_are_expanded_into_the_tree(tmp_path):
     ).is_file()
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_binary_containers_are_the_resource_themselves(tmp_path):
     """A jar or ctf expands into nothing readable: the file is the resource."""
@@ -2382,6 +2436,7 @@ async def test_binary_containers_are_the_resource_themselves(tmp_path):
         assert result.meta["original_preserved"] is True, rel_path
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_toolbox_members_are_expanded_but_binaries_are_not(tmp_path):
     """A toolbox archive ships its source; its binaries are only named."""
@@ -2410,6 +2465,7 @@ async def test_toolbox_members_are_expanded_but_binaries_are_not(tmp_path):
     assert result.meta["original_preserved"] is False
 
 
+@needs_sample
 @pytest.mark.asyncio
 async def test_project_archive_members_already_in_the_tree_are_not_duplicated(tmp_path):
     """A project export repeats its own tree: only what the tree lacks is added."""
