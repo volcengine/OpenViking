@@ -293,6 +293,61 @@ export const TOOLS = [
     annotations: LOCAL_WRITE,
   },
   {
+    // Agent Teams: a Pi worker's Lead and the teammates it spawns share these
+    // four tools over one durable board (team-board.mjs). No other runtime's
+    // worker is offered them.
+    name: 'team_task_create',
+    team: true,
+    title: 'Add a task to the team board',
+    description: 'Add one task to the shared board your teammates work from: a title, what done means, the tasks that must finish first, and the files it will touch. Board ids come back as task-1, task-2, …; teammates claim ready tasks themselves, so split work into disjoint scopes and give each task a write scope. Use it before spawning teammates, so every member knows what is left.',
+    inputSchema: schema({
+      title: { type: 'string', minLength: 1, maxLength: 200, description: 'Short imperative title ("Parse the remaining 12 pages").' },
+      description: { type: 'string', maxLength: 4_000, description: 'What the task covers, its acceptance criteria, and anything a member must know. Defaults to empty.' },
+      owner: { type: 'string', maxLength: 40, description: 'Optional teammate name to assign it to at once (a lower-case name the Lead will spawn). Omit to leave it for a member to claim.' },
+      depends_on: { type: 'array', maxItems: 20, items: { type: 'string', pattern: '^task-[0-9]{1,6}$' }, description: 'Board task ids that must be done before this one is claimable.' },
+      write_scopes: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 }, description: 'Workspace-relative files or directories this task will write. Overlaps with another in-progress task are reported, never blocked.' },
+    }, ['title']),
+    annotations: LOCAL_WRITE,
+  },
+  {
+    name: 'team_task_list',
+    team: true,
+    title: 'List the team board',
+    description: 'The board\'s tasks (id, status, owner, revision, readiness, dependencies, write scopes) and the teammates that have joined. Filter with status, owner or unowned. A task is ready when it is open and everything it depends on is done. Read a task again right before claiming it: the claim carries the revision you read.',
+    inputSchema: schema({
+      status: { type: 'string', enum: ['open', 'in_progress', 'done'], description: 'Only tasks in this state.' },
+      owner: { type: 'string', maxLength: 40, description: 'Only tasks owned by this teammate name.' },
+      unowned: { type: 'boolean', description: 'true for tasks nobody owns, false for assigned ones. Cannot be combined with owner.' },
+      limit: LIMIT(100, 50),
+    }),
+    annotations: READ,
+  },
+  {
+    name: 'team_task_get',
+    team: true,
+    title: 'Read one board task',
+    description: 'One board task in full: description, status, owner, dependencies, write scopes and its current revision (which team_task_update must echo).',
+    inputSchema: schema({ id: { type: 'string', pattern: '^task-[0-9]{1,6}$', description: 'The board task id.' } }, ['id']),
+    annotations: READ,
+  },
+  {
+    name: 'team_task_update',
+    team: true,
+    title: 'Claim, complete or change a board task',
+    description: 'Change one board task. Claim a ready task with status in_progress (it becomes yours); complete it with done; release or reopen it with open. expected_revision is the revision you read: a stale one is refused, so read the task again. A member changes only the task it owns; only the Lead reassigns (owner) or edits another member\'s task. Task changes start nobody: a teammate acts when it is already running.',
+    inputSchema: schema({
+      id: { type: 'string', pattern: '^task-[0-9]{1,6}$' },
+      expected_revision: { type: 'integer', minimum: 1, description: 'The revision team_task_get or team_task_list showed.' },
+      status: { type: 'string', enum: ['open', 'in_progress', 'done'], description: 'New state: in_progress claims, done completes, open releases or reopens.' },
+      owner: { type: 'string', maxLength: 40, description: 'Lead only: assign to a teammate name, or an empty string to unassign.' },
+      title: { type: 'string', maxLength: 200 },
+      description: { type: 'string', maxLength: 4_000 },
+      depends_on: { type: 'array', maxItems: 20, items: { type: 'string', pattern: '^task-[0-9]{1,6}$' } },
+      write_scopes: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 } },
+    }, ['id', 'expected_revision']),
+    annotations: LOCAL_WRITE,
+  },
+  {
     name: 'list_chats',
     query: 'chat.list',
     title: 'List joined group chats',
@@ -589,6 +644,10 @@ export const TOOLS = [
     annotations: WRITE,
   },
 ];
+
+// The Agent Teams tools: offered to a Pi worker (its Lead) and, narrowed to
+// only these, to the teammates it spawns (team-board.mjs).
+export const TEAM_TOOLS = new Set(['team_task_create', 'team_task_list', 'team_task_get', 'team_task_update']);
 
 // A tool as this instance offers it. With explicit silence on, its
 // `silenceInput` fields join the schema as optional properties; off, the

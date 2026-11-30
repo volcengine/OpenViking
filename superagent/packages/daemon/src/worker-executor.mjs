@@ -12,7 +12,9 @@ import { sanitizePiEnv } from './pi.mjs';
 import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
-import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
+import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, PI_TEAM_EXTENSION, PI_TEAM_MEMBER_TIMEOUT_MS, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
+import { teamEnv } from './pi-team-extension.mjs';
+import { TEAM_MAX_MEMBERS } from './tasks.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
@@ -198,7 +200,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
   pi: {
-    async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
+    async command({ config, task, prompt, authority, model, effort, policyFile, scratch, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
@@ -222,11 +224,39 @@ const RUNTIMES = {
         '--approve',
         ...isolation,
         '--extension', PI_MCP_EXTENSION,
+        // Agent Teams: this worker is a Lead and may spawn teammates into its
+        // board (pi-team-extension.mjs). The teammates run this same command,
+        // without their own team config, so they cannot spawn further.
+        '--extension', PI_TEAM_EXTENSION,
         ...piToolArgs(),
         ...(model ? ['--model', model] : []),
         prompt,
       ];
       const command = piCommand(config.piBin, args);
+      // What a teammate runs and how it reaches the Core: the same flags
+      // without this turn's session, prompt and lead-only arguments.
+      const teammate = piCommand(config.piBin, [
+        '--mode', 'json', '-p',
+        ...(effort ? ['--thinking', effort] : []),
+        '--approve',
+        ...isolation,
+        '--extension', PI_MCP_EXTENSION,
+        '--extension', PI_TEAM_EXTENSION,
+        ...piToolArgs(),
+        ...(model ? ['--model', model] : []),
+      ]);
+      env.PERSONAL_AGENT_TEAM_CONFIG = teamEnv({
+        socketPath: config.actionSocketPath,
+        mcpPath: config.actionMcpPath,
+        authority,
+        piBin: teammate.command,
+        args: teammate.args,
+        workdir: task.workdir,
+        sessionRoot: path.join(scratch, 'team'),
+        maxMembers: TEAM_MAX_MEMBERS,
+        memberTimeoutMs: PI_TEAM_MEMBER_TIMEOUT_MS,
+        mcpTimeoutMs: Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5),
+      });
       return { ...command, env };
     },
     reader() {

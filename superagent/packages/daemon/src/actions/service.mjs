@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { createHash, randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
 import {
@@ -23,8 +25,9 @@ import {
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { TOOLS, TEAM_TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
+import { TeamBoards } from '../team-board.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -50,6 +53,10 @@ const HANDLERS = {
   task_check: 'taskCheck',
   task_report: 'taskReport',
   task_handback: 'taskHandback',
+  team_task_create: 'teamTaskCreate',
+  team_task_list: 'teamTaskList',
+  team_task_get: 'teamTaskGet',
+  team_task_update: 'teamTaskUpdate',
   list_chats: 'listChats',
   list_chat_members: 'listChatMembers',
   list_chat_messages: 'listChatMessages',
@@ -165,11 +172,14 @@ export class ActionService {
     onPreferencesChanged = () => {},
     onNoProgress = null,
     loopBreakAfter = LOOP_BREAK_AFTER,
+    // The Agent Teams boards (team-board.mjs); a daemon builds its own once
+    // its tasks are attached. A test or a narrower instance may pass one.
+    team = null,
     logger,
   }) {
     Object.assign(this, {
       config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, clock, onTimersChanged, onPreferencesChanged,
-      onNoProgress, loopBreakAfter, logger,
+      onNoProgress, loopBreakAfter, team, logger,
     });
     // Loop guard: duplicate outcomes per input in the current turn, cleared
     // by resetLoopGuard() at every turn end.
@@ -200,6 +210,12 @@ export class ActionService {
     this.tasks = tasks;
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
+    if (!this.team) {
+      // Beside the task's own sessions (worker-executor.mjs writes them under
+      // <dataDir>/workers/<task>), so a board outlives a turn and a restart.
+      const root = path.join(this.config.dataDir ?? this.config.workspace ?? os.tmpdir(), 'workers');
+      this.team = new TeamBoards({ root, workspace: this.config.workspace ?? null });
+    }
   }
 
   // The accepted inputs a router names by event=, oldest first.
@@ -356,6 +372,64 @@ export class ActionService {
     };
   }
 
+  // Agent Teams (team-board.mjs): a Pi worker's Lead and its teammates share
+  // one durable board. The Lead is `lead`; a teammate acts under its own name,
+  // so it can only change what it owns.
+  teamTaskCreate(input, caller) {
+    const board = this.boardFor(caller);
+    const { task, warnings } = board.create(input, { actor: caller.member?.name ?? 'lead' });
+    return {
+      text: `${task.id} created (${task.status}${task.owner ? `, owner ${task.owner}` : ''}, revision ${task.revision}): ${task.title}`
+        + (warnings.length ? `\nWrite scope overlap with work in progress: ${warnings.join('; ')}.` : ''),
+      data: { task, warnings },
+    };
+  }
+
+  teamTaskList(input, caller) {
+    const board = this.boardFor(caller);
+    const page = board.list(input);
+    const lines = page.tasks.map((task) => `${task.id} [${task.status}] rev ${task.revision}${task.owner ? ` owner ${task.owner}` : ''}
+    ${task.title}${task.ready && task.status === 'open' ? ' (ready to claim)' : ''}${task.depends_on.length ? ` (after ${task.depends_on.join(', ')})` : ''}${task.write_scopes.length ? ` [${task.write_scopes.join(', ')}]` : ''}`);
+    const head = page.has_more ? `Board tasks, first ${page.tasks.length} of ${page.total} (raise limit for more):` : `Board tasks (${page.total}):`;
+    const roster = page.members.length ? `\nTeammates: ${page.members.join(', ')}.` : '';
+    return {
+      text: `${head}${lines.length ? `\n${lines.join('\n')}` : '\nnone'}${roster}`,
+      data: page,
+    };
+  }
+
+  teamTaskGet(input, caller) {
+    const { task } = this.boardFor(caller).get(input);
+    return { text: `${task.id} [${task.status}] rev ${task.revision}${task.owner ? ` owner ${task.owner}` : ''}: ${task.title}\n${task.description}`.trim(), data: { task } };
+  }
+
+  teamTaskUpdate(input, caller) {
+    const board = this.boardFor(caller);
+    const { task, warnings } = board.update(input, { actor: caller.member?.name ?? 'lead', lead: !caller.member });
+    return {
+      text: `${task.id} is ${task.status}${task.owner ? ` (owner ${task.owner})` : ''}, revision ${task.revision}.`
+        + (warnings.length ? `\nWrite scope overlap with work in progress: ${warnings.join('; ')}.` : ''),
+      data: { task, warnings },
+    };
+  }
+
+  // Mints one teammate's authority (actions/api.mjs /v1/team/member). The
+  // Pi extension calls it under the Lead's token when it spawns a teammate;
+  // the token names the task and the teammate, and dies with the Lead's turn.
+  mintTeamMember(name, { authority = null } = {}) {
+    this.assertAuthority(authority);
+    const taskId = this.workerTask(authority);
+    if (!taskId) throw blocked('unknown_tool', `Only a task worker starts teammates. ${NO_ACTION}`);
+    if (!this.teamEnabled(taskId)) throw blocked('unsupported', `Agent Teams run only on the Pi runtime. ${NO_ACTION}`);
+    let member;
+    try { member = this.tasks.mintMember(authority, name); } catch (error) {
+      if (error.code) throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
+      throw error;
+    }
+    this.team.board(taskId).registerMember(member.name);
+    return { name: member.name, authority: member.token };
+  }
+
   // message_check: the waiting inputs, oldest first, as the model's next input.
   async messageCheck(input) {
     if (!this.inbox) throw blocked('unsupported', `There is no inbox on this instance. ${NO_ACTION}`);
@@ -422,13 +496,22 @@ export class ActionService {
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
     if (tool.worker) return false;
+    // Agent Teams tools are a Pi worker's own; `tools()` adds them there.
+    if (tool.team) return false;
     return true;
   }
 
-  // The tools this authority may call: a worker's own set, or the instance's.
+  // The tools this authority may call: a worker's own set, one teammate's,
+  // or the instance's.
   tools({ authority = null } = {}) {
-    if (this.workerTask(authority)) {
-      return TOOLS.filter((tool) => this.workerMay(tool)).map((tool) => publicTool(this.definition(tool)));
+    const member = this.teamMember(authority);
+    if (member) {
+      if (!this.teamBoard(member.taskId)) return [];
+      return TOOLS.filter((tool) => this.memberMay(tool)).map((tool) => publicTool(this.definition(tool)));
+    }
+    const task = this.workerTask(authority);
+    if (task) {
+      return TOOLS.filter((tool) => this.workerMay(tool, { team: this.teamEnabled(task) })).map((tool) => publicTool(this.definition(tool)));
     }
     return TOOLS.filter((tool) => this.offered(tool)).map((tool) => publicTool(this.definition(tool)));
   }
@@ -437,8 +520,42 @@ export class ActionService {
     return this.tasks?.workerFor(authority) ?? null;
   }
 
-  workerMay(tool) {
-    return Boolean(tool) && WORKER_TOOLS.has(tool.name) && (tool.worker || this.offered(tool));
+  // A teammate the Lead spawned during its turn (tasks.mjs): its own token,
+  // bound to the task and the name it works under. Its turn is the Lead's.
+  teamMember(authority) {
+    return this.tasks?.teamMemberFor?.(authority) ?? null;
+  }
+
+  // Agent Teams run only on Pi, where the worker's extension spawns real
+  // teammate processes (pi-team-extension.mjs); another runtime's worker
+  // never sees the board tools.
+  teamEnabled(taskId) {
+    if (!this.team || !this.tasks || this.config.scheduler !== 'workers' || !taskId) return false;
+    return this.tasks.get(taskId)?.runtime === 'pi';
+  }
+
+  teamBoard(taskId) {
+    return this.teamEnabled(taskId) ? this.team.board(taskId) : null;
+  }
+
+  // The board a call works on: the Lead's own, or the one of the team the
+  // calling teammate belongs to.
+  boardFor(caller) {
+    const board = this.teamBoard(caller.member?.taskId ?? caller.task);
+    if (!board) {
+      throw blocked('unsupported', 'Agent Teams are not available for this task (they run on the Pi runtime only; no action was taken).');
+    }
+    return board;
+  }
+
+  memberMay(tool) {
+    return Boolean(tool) && TEAM_TOOLS.has(tool.name);
+  }
+
+  workerMay(tool, { team = false } = {}) {
+    if (!tool) return false;
+    if (WORKER_TOOLS.has(tool.name)) return Boolean(tool.worker || this.offered(tool));
+    return Boolean(team && TEAM_TOOLS.has(tool.name));
   }
 
   definition(tool) {
@@ -462,7 +579,12 @@ export class ActionService {
     const silence = name === 'stay_silent' && Boolean(this.config.explicitSilence);
     try {
       caller.task = this.workerTask(authority);
-      if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
+      caller.member = this.teamMember(authority);
+      if (caller.member) caller.task = caller.member.taskId;
+      if (caller.task) {
+        const allowed = caller.member ? this.memberMay(tool) : this.workerMay(tool, { team: this.teamEnabled(caller.task) });
+        if (!allowed) throw blocked('unknown_tool', `unknown tool: ${name}`);
+      } else if (!tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
       try { validateInput(this.definition(tool).inputSchema, input); } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
@@ -650,8 +772,10 @@ export class ActionService {
   }
 
   assertAuthority(authority) {
-    // A worker's authority holds for its turn only (TaskManager.runTurn).
+    // A worker's authority holds for its turn only (TaskManager.runTurn); so
+    // does a teammate's, which cannot outlive the turn that spawned it.
     if (this.workerTask(authority)) return;
+    if (this.teamMember(authority)) return;
     if (!authority || authority !== this.store.getCognitionState().authorityToken) {
       throw blocked('authority_revoked', `Blocked: this model runtime no longer owns tool authority. ${NO_ACTION}`);
     }

@@ -321,6 +321,26 @@ function runtimeCompletionSection(runtime) {
   ].join('\n\n');
 }
 
+// Agent Teams on Pi: a worker that can split its task spawns teammates and
+// coordinates through the shared board. Only Pi workers get the board tools
+// (actions/service.mjs, worker-executor.mjs), so only they are told about them.
+function teamSection(runtime) {
+  if (runtime !== 'pi') return '';
+  return [
+    '## Agent Teams',
+    '',
+    'This task runs on Pi, so you can work as a team: a shared board (team_task_create, team_task_list, team_task_get, team_task_update) and teammates that run in this same directory as separate Pi processes (team_spawn).',
+    '',
+    'Teammates cost money, tokens and wall-clock time, and most work is not split-shaped: a single fix, a single lookup, anything where one piece has to be read before the next can be written is better done alone. Split only when the work falls into pieces that do not depend on each other: several independent files or pages, several sources to check in parallel, or implementation plus an independent verification that must not see your reasoning first. When in doubt, do it yourself.',
+    '',
+    'When you do split:',
+    '1. Write the board first: one task per teammate, with what done means, the files it may write, and depends_on where order matters. Keep areas separate so two members never write the same file.',
+    '2. Spawn members with a brief each that names the board task id to claim, the deliverable, the file scope and how to prove it is done. They do not see this conversation; the brief must stand alone.',
+    '3. Read what each returns, check it against the task, and complete or reopen board tasks yourself. Their report is evidence, not the answer: you are still the one who reports on the task.',
+    '4. Keep the team small: at most six members at once, four of them run concurrently, each stopped after thirty minutes. Never spawn a member to do something you could finish in a couple of tool calls, and never let members spawn their own.',
+  ].join('\n');
+}
+
 // The owner's and the requester's preferences from OpenViking (ov-recall.mjs),
 // read again for every worker turn: the router sees them after each line, a
 // worker here, near the end so the policy before them stays a stable prefix.
@@ -353,6 +373,7 @@ export function assembleWorkerPolicy(config = {}, { runtime = null, preferences 
     renderPrompt(config, 'worker.md'),
     ...workerSharedSections(config),
     shellSection(config, { runtime, worker: true }),
+    teamSection(runtime),
     roleSection(config),
     naturalWritingSection(config),
     standingPreferencesSection(preferences),

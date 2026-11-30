@@ -37,6 +37,9 @@ async function readJson(request) {
 // relays to it; the ActionService decides and executes.
 //   GET  /v1/tools -> { tools }
 //   POST /v1/call  { tool, input } -> { ok, result: { text, data, media? } } | { ok: false, error }
+//   POST /v1/team/member { name } -> { ok, result: { name, authority } }
+// The last one is not a model tool: the Pi team extension calls it under the
+// Lead's own authority when it spawns a teammate (pi-team-extension.mjs).
 export async function startActionApi({ socketPath, service, logger }) {
   if (!isNamedPipe(socketPath)) {
     fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
@@ -47,7 +50,7 @@ export async function startActionApi({ socketPath, service, logger }) {
       send(response, 200, { tools: service.tools({ authority: request.headers[AUTHORITY_HEADER] }) });
       return;
     }
-    if (request.method !== 'POST' || !['/v1/call', '/v1/router-tool-check'].includes(request.url)) {
+    if (request.method !== 'POST' || !['/v1/call', '/v1/router-tool-check', '/v1/team/member'].includes(request.url)) {
       send(response, 404, { ok: false, error: 'not found' });
       return;
     }
@@ -57,6 +60,11 @@ export async function startActionApi({ socketPath, service, logger }) {
       return;
     }
     try {
+      if (request.url === '/v1/team/member') {
+        const result = service.mintTeamMember(body.name, { authority: request.headers[AUTHORITY_HEADER] });
+        send(response, 200, { ok: true, result });
+        return;
+      }
       if (request.url === '/v1/router-tool-check') {
         const result = service.checkRouterTool(body, { authority: request.headers[AUTHORITY_HEADER] });
         send(response, 200, { ok: true, result });
