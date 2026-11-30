@@ -214,6 +214,13 @@ async def test_dashboard_lifecycle_and_usage_are_written_with_source_identity(tm
     ]
     assert [row["ov_user_id"] for row in events[2:5]] == ["alice"] * 3
     assert events[3]["role"] == "admin"
+    assert [row.get("registration_source") for row in events[:5]] == [
+        "admin_api",
+        "admin_api",
+        "admin_api",
+        None,
+        None,
+    ]
     assert events[5]["usage_purpose"] == "search_query"
     assert events[5]["call_count"] == 1
     assert events[5]["prompt_tokens"] == 12

@@ -26,6 +26,17 @@ _deferred_file_changes: ContextVar[DeferredFileChanges | None] = ContextVar(
 _copy_targets: ContextVar[set[str] | None] = ContextVar("metric_copy_targets", default=None)
 
 
+def report_registry_change(event: str, account_id: str, user_id: str, change: str, **fields):
+    """Report a committed space or membership change through the existing event bus."""
+    from .runtime import is_reporting_enabled
+
+    if is_reporting_enabled():
+        try_publish_event(
+            event,
+            {"account_id": account_id, "user_id": user_id, "change_type": change, **fields},
+        )
+
+
 @dataclass
 class DeferredFileChanges:
     events: list = field(default_factory=list)

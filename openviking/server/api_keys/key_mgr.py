@@ -10,8 +10,9 @@ from typing import Optional, Tuple, TypeGuard
 
 from typing_extensions import deprecated
 
-from openviking.observability.events import try_publish_event
-from openviking.observability.reporting.runtime import is_reporting_enabled
+from openviking.observability.reporting.facts import (
+    report_registry_change as _report_registry_change,
+)
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import DeletionRecord, UserSummary
 from openviking.server.identity import ResolvedIdentity, Role
@@ -22,14 +23,6 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     UnauthenticatedError,
 )
-
-
-def _report_registry_change(event: str, account_id: str, user_id: str, change: str, **fields):
-    if is_reporting_enabled():
-        try_publish_event(
-            event,
-            {"account_id": account_id, "user_id": user_id, "change_type": change, **fields},
-        )
 
 
 def _encode_segment(data: str) -> str:
@@ -192,9 +185,16 @@ class APIKeyManager:
             await self._store.create_account_with_api_key(
                 account_id, admin_user_id, key, lease_ref=lease_ref
             )
-        _report_registry_change("space_change", account_id, "", "created")
         _report_registry_change(
-            "membership_change", account_id, admin_user_id, "created", role="admin"
+            "space_change", account_id, "", "created", registration_source="admin_api"
+        )
+        _report_registry_change(
+            "membership_change",
+            account_id,
+            admin_user_id,
+            "created",
+            role="admin",
+            registration_source="admin_api",
         )
         return key
 
@@ -215,7 +215,14 @@ class APIKeyManager:
         else:
             key = generate_api_key(account_id, user_id, seed)
             await self._store.create_user_with_api_key(account_id, user_id, role, key)
-        _report_registry_change("membership_change", account_id, user_id, "created", role=str(role))
+        _report_registry_change(
+            "membership_change",
+            account_id,
+            user_id,
+            "created",
+            role=str(role),
+            registration_source="admin_api",
+        )
         return key
 
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):

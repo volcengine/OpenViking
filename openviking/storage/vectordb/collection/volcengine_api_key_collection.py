@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
 
 from openviking.observability.log_safety import safe_path_for_log
@@ -24,6 +25,10 @@ from openviking.utils.search_filters import VALID_TIME_FIELDS
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+vikingdb_index_partition: ContextVar[Optional[str]] = ContextVar(
+    "vikingdb_index_partition", default=None
+)
 
 
 class VolcengineApiKeyCollection(ICollection):
@@ -245,6 +250,9 @@ class VolcengineApiKeyCollection(ICollection):
         }
         if index_name:
             payload["index_name"] = index_name
+            partition = vikingdb_index_partition.get()
+            if partition:
+                payload["partition"] = partition
         return payload
 
     def update(

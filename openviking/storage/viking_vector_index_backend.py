@@ -55,6 +55,9 @@ from openviking.storage.vector_migration import (
 )
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.result import UpdateResult
+from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
+    vikingdb_index_partition,
+)
 from openviking.storage.vectordb.utils.logging_init import init_cpp_logging
 from openviking.storage.vectordb_adapters import create_collection_adapter
 from openviking.utils.tags import (
@@ -413,9 +416,13 @@ class _SingleAccountBackend:
             if self._retired and task not in self._operations:
                 raise RuntimeError("Account vector backend is closing")
             self._operations[task] = self._operations.get(task, 0) + 1
+        # The adapter may be shared by multiple spaces. asyncio.to_thread carries this
+        # operation's space into the synchronous VikingDB client.
+        partition_token = vikingdb_index_partition.set(self._bound_account_id)
         try:
             yield
         finally:
+            vikingdb_index_partition.reset(partition_token)
             with self._operation_condition:
                 self._operations[task] -= 1
                 if not self._operations[task]:
