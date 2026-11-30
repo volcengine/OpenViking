@@ -19,7 +19,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
-import { QueueStatusCard } from '#/features/workbench/monitoring/components/queue-status-card'
+import {
+  parseQueueStatus,
+  QueueStatusCard,
+} from '#/features/workbench/monitoring/components/queue-status-card'
 import { commitSession } from '#/features/workbench/sessions/lib/api'
 import { TaskDetailSheet } from '#/features/workbench/tasks/components/task-detail-sheet'
 import { localizeSkippedCommit } from '#/features/workbench/tasks/lib/localize-commit-result'
@@ -27,7 +30,7 @@ import type {
   TaskStatusFilter,
   TaskTypeFilter,
 } from '#/features/workbench/tasks/lib/task-list'
-import { fetchTasks, MAX_TASKS } from '#/features/workbench/tasks/lib/task-list'
+import { fetchTasks } from '#/features/workbench/tasks/lib/task-list'
 import { getTaskPipelineGroups } from '#/features/workbench/tasks/lib/task-pipeline'
 import type { TaskRecord } from '#/features/workbench/tasks/lib/task-record'
 import { normalizeTaskStatus } from '#/features/workbench/tasks/lib/task-record'
@@ -38,7 +41,11 @@ import {
   getTaskDate,
 } from '#/features/workbench/tasks/lib/task-time'
 import { postResources } from '#/gen/ov-client'
-import { getOvResult, ovClient } from '#/shared/api/ov-client/index'
+import {
+  getObserverQueue,
+  getOvResult,
+  ovClient,
+} from '#/shared/api/ov-client/index'
 import { cn } from '#/shared/lib/utils'
 import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
@@ -96,15 +103,30 @@ export function TasksRoute() {
   const [taskType, setTaskType] = React.useState<TaskTypeFilter>('all')
   const [statusFilter, setStatusFilter] =
     React.useState<TaskStatusFilter>('all')
-  const [dedupByResource, setDedupByResource] = React.useState<boolean>(true)
+  const [dedupByResource, setDedupByResource] = React.useState<boolean>(false)
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(
     null,
   )
   const tasksQuery = useQuery({
-    queryFn: () => fetchTasks(taskType, statusFilter),
+    queryFn: ({ signal }) => fetchTasks(taskType, statusFilter, signal),
     queryKey: ['tasks', identityScopeKey, taskType, statusFilter],
     refetchInterval: 10_000,
   })
+  const queueQuery = useQuery({
+    queryFn: () =>
+      getOvResult<{ status?: string; is_healthy?: boolean }>(
+        getObserverQueue(),
+      ),
+    queryKey: ['tasks-queue', identityScopeKey],
+    refetchInterval: 10_000,
+  })
+  const queueTotal = React.useMemo(
+    () =>
+      parseQueueStatus(queueQuery.data?.status ?? '').find(
+        (row) => row.name.toUpperCase() === 'TOTAL',
+      ),
+    [queueQuery.data],
+  )
   const rawTasks = tasksQuery.data ?? []
   const allTasks = React.useMemo(() => {
     if (!dedupByResource) return rawTasks
@@ -393,91 +415,6 @@ export function TasksRoute() {
     )
   }
 
-  const queueRows = React.useMemo(() => {
-    const map: Record<
-      string,
-      { processing: number; pending: number; completed: number; errors: number }
-    > = {
-      Embedding: { processing: 0, pending: 0, completed: 0, errors: 0 },
-      Semantic: { processing: 0, pending: 0, completed: 0, errors: 0 },
-      ExternalParse: { processing: 0, pending: 0, completed: 0, errors: 0 },
-      SessionCommit: { processing: 0, pending: 0, completed: 0, errors: 0 },
-      'Semantic-Nodes': { processing: 0, pending: 0, completed: 0, errors: 0 },
-    }
-
-    for (const item of allTasks) {
-      const st = normalizeTaskStatus(item.status)
-      const qStatus = (item.result as any)?.queue_status
-
-      if (item.task_type === 'session_commit') {
-        if (st === 'running') map.SessionCommit.processing++
-        else if (st === 'pending') map.SessionCommit.pending++
-        else if (st === 'completed') map.SessionCommit.completed++
-        else if (st === 'failed') map.SessionCommit.errors++
-      } else if (
-        item.task_type === 'admin_reindex' ||
-        item.task_type === 'snapshot_restore_reindex'
-      ) {
-        if (st === 'pending') map.ExternalParse.pending++
-        else map.ExternalParse.completed++
-
-        if (st === 'running') map.Embedding.processing++
-        else if (st === 'pending') map.Embedding.pending++
-        else if (st === 'completed') map.Embedding.completed++
-        else if (st === 'failed') map.Embedding.errors++
-      } else {
-        // add_resource / add_skill / connector_import 包含：解析 (ExternalParse) -> 语义提炼 (Semantic) + 向量落库 (Embedding)
-        if (st === 'running') {
-          map.ExternalParse.processing++
-          map.Semantic.processing++
-          map.Embedding.processing++
-        } else if (st === 'pending') {
-          map.ExternalParse.pending++
-          map.Semantic.pending++
-          map.Embedding.pending++
-        } else if (st === 'completed') {
-          map.ExternalParse.completed++
-          map.Semantic.completed++
-          map.Embedding.completed++
-        } else if (st === 'failed') {
-          map.ExternalParse.errors++
-          map.Semantic.errors++
-          map.Embedding.errors++
-        }
-      }
-    }
-
-    let totProc = 0
-    let totPend = 0
-    let totComp = 0
-    let totErr = 0
-    const rows = Object.entries(map).map(([name, data]) => {
-      totProc += data.processing
-      totPend += data.pending
-      totComp += data.completed
-      totErr += data.errors
-      return {
-        name,
-        processing: data.processing,
-        pending: data.pending,
-        completed: data.completed,
-        errors: data.errors,
-        total: data.processing + data.pending + data.completed,
-      }
-    })
-
-    rows.push({
-      name: 'TOTAL',
-      processing: totProc,
-      pending: totPend,
-      completed: totComp,
-      errors: totErr,
-      total: totProc + totPend + totComp,
-    })
-
-    return rows
-  }, [allTasks])
-
   const kpiData = React.useMemo(() => {
     const total = allTasks.length
     const completed = allTasks.filter(
@@ -601,8 +538,10 @@ export function TasksRoute() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={tasksQuery.isFetching}
-            onClick={() => void tasksQuery.refetch()}
+            disabled={tasksQuery.isFetching || queueQuery.isFetching}
+            onClick={() =>
+              void Promise.all([tasksQuery.refetch(), queueQuery.refetch()])
+            }
           >
             <RefreshCwIcon
               className={tasksQuery.isFetching ? 'animate-spin' : undefined}
@@ -673,11 +612,17 @@ export function TasksRoute() {
           </div>
           <div className="flex items-baseline gap-1">
             <span className="font-mono text-xl font-bold tabular-nums text-foreground">
-              {kpiData.running} / {kpiData.pending}
+              {queueTotal
+                ? `${queueTotal.processing} / ${queueTotal.pending}`
+                : '-'}
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground truncate">
-            {t('labels.runningPending')}
+            {t(
+              queueQuery.isError
+                ? 'labels.queueLoadFailed'
+                : 'labels.runningPending',
+            )}
           </p>
         </Card>
       </div>
@@ -697,8 +642,8 @@ export function TasksRoute() {
         <div>
           <QueueStatusCard
             title={t('labels.processQueueStatus')}
-            customRows={queueRows}
-            isHealthy={kpiData.failed === 0}
+            status={queueQuery.data?.status}
+            isHealthy={queueQuery.data?.is_healthy}
           />
         </div>
       </div>
@@ -968,7 +913,6 @@ export function TasksRoute() {
               <p className="text-xs text-muted-foreground">
                 {t('pagination.scope', {
                   count: allTasks.length,
-                  limit: MAX_TASKS,
                 })}
               </p>
             </div>

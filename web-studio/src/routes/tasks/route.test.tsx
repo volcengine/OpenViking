@@ -5,6 +5,7 @@ import en from '#/i18n/locales/en/workspace'
 import zh from '#/i18n/locales/zh-CN/workspace'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type * as TanStackRouter from '@tanstack/react-router'
+import type * as QueueStatusModule from '#/features/workbench/monitoring/components/queue-status-card'
 import {
   cleanup,
   render,
@@ -32,7 +33,10 @@ import { postResources } from '#/gen/ov-client'
 import { Route } from '#/routes/tasks/route'
 import { toast } from 'sonner'
 
-const clientMocks = vi.hoisted(() => ({ getTasks: vi.fn() }))
+const clientMocks = vi.hoisted(() => ({
+  getTasks: vi.fn(),
+  getObserverQueue: vi.fn(),
+}))
 
 const navigationMocks = vi.hoisted(() => ({ navigate: vi.fn() }))
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -43,6 +47,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 vi.mock('#/shared/api/ov-client/index', () => ({
   getOvResult: async (value: unknown) => value,
   getTasks: clientMocks.getTasks,
+  getObserverQueue: clientMocks.getObserverQueue,
   ovClient: { instance: { post: vi.fn() } },
 }))
 
@@ -56,9 +61,13 @@ vi.mock('sonner', () => ({
 vi.mock('#/features/connection/hooks/use-app-connection', () => ({
   useAppConnection: () => ({ identityScopeKey: 'test/test' }),
 }))
-vi.mock('#/features/workbench/monitoring/components/queue-status-card', () => ({
-  QueueStatusCard: () => null,
-}))
+vi.mock(
+  '#/features/workbench/monitoring/components/queue-status-card',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof QueueStatusModule>()),
+    QueueStatusCard: () => null,
+  }),
+)
 vi.mock('#/features/workbench/tasks/components/task-detail-sheet', () => ({
   TaskDetailSheet: () => null,
 }))
@@ -121,14 +130,30 @@ beforeEach(() => {
   vi.clearAllMocks()
   records = runningTasks(12)
   clientMocks.getTasks.mockReset()
-  // Model the API contract: filtering precedes ordering and the result limit.
-  clientMocks.getTasks.mockImplementation(({ query }) =>
-    records
+  clientMocks.getObserverQueue.mockResolvedValue({
+    status: [
+      '+-------+---------+-------------+-----------+--------+-------+',
+      '| Queue | Pending | In Progress | Processed | Errors | Total |',
+      '+-------+---------+-------------+-----------+--------+-------+',
+      '| TOTAL | 99 | 1 | 3 | 0 | 103 |',
+      '+-------+---------+-------------+-----------+--------+-------+',
+    ].join('\n'),
+    is_healthy: true,
+  })
+  // Server filters and ordering precede cursor pagination.
+  clientMocks.getTasks.mockImplementation(({ query }) => {
+    const matching = records
       .filter((task) => !query.status || task.status === query.status)
       .filter((task) => !query.task_type || task.task_type === query.task_type)
       .sort((left, right) => Number(right.created_at) - Number(left.created_at))
-      .slice(0, query.limit),
-  )
+    const offset = Number(query.cursor ?? 0)
+    const nextOffset = offset + query.limit
+    return {
+      items: matching.slice(offset, nextOffset),
+      has_more: nextOffset < matching.length,
+      next_cursor: nextOffset < matching.length ? String(nextOffset) : null,
+    }
+  })
 })
 
 afterEach(() => {
@@ -137,12 +162,12 @@ afterEach(() => {
 })
 
 describe('task status presentation', () => {
-  it('keeps all twelve running tasks running in both rows and the count', async () => {
+  it('preserves running task rows while showing independent live queue counts', async () => {
     await renderPage()
     await screen.findByRole('row', { name: 'View details for task task-12' })
 
     expectRunningRows(12)
-    expect(screen.getByText('12 / 0')).toBeDefined()
+    expect(screen.getByText('1 / 99')).toBeDefined()
   })
 
   it('shows no pending tasks when all tasks are running, including after type filtering', async () => {
@@ -153,7 +178,7 @@ describe('task status presentation', () => {
     await user.click(await screen.findByRole('option', { name: 'Pending' }))
     await screen.findByText('No matching tasks')
     expect(taskRows()).toHaveLength(0)
-    expect(screen.getByText('0 / 0')).toBeDefined()
+    expect(screen.getByText('1 / 99')).toBeDefined()
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }))
     await screen.findByRole('row', { name: 'View details for task task-12' })
@@ -161,7 +186,7 @@ describe('task status presentation', () => {
     await user.click(
       await screen.findByRole('option', { name: 'Resource processing' }),
     )
-    await screen.findByText('4 / 0')
+    await screen.findByText('1 / 99')
     expectRunningRows(4)
   })
 
@@ -182,13 +207,13 @@ describe('task status presentation', () => {
       )
       const user = await renderPage(lng)
       await screen.findByRole('row', { name: /pending-2/ })
-      expect(screen.getByText('12 / 2')).toBeDefined()
+      expect(screen.getByText('1 / 99')).toBeDefined()
 
       await user.click(screen.getByRole('combobox', { name: filterLabel }))
       await user.click(
         await screen.findByRole('option', { name: pendingLabel }),
       )
-      await screen.findByText('0 / 2')
+      await screen.findByText('1 / 99')
       expect(taskRows()).toHaveLength(2)
       for (const row of taskRows()) {
         expect(within(row).getByText(pendingLabel)).toBeDefined()
@@ -202,17 +227,19 @@ describe('task status presentation', () => {
     const user = await renderPage()
     await screen.findByRole('row', { name: 'View details for task task-26' })
     expectRunningRows(20)
-    expect(screen.getByText('25 / 0')).toBeDefined()
+    expect(screen.getByText('All 26 matching tasks loaded')).toBeDefined()
+
+    await user.click(screen.getByRole('button', { name: 'Individual Tasks' }))
+    expect(screen.getByText('All 25 matching tasks loaded')).toBeDefined()
+    expectRunningRows(20)
 
     await user.click(
       screen.getByRole('button', { name: 'Latest per Resource' }),
     )
-    expect(screen.getByText('26 / 0')).toBeDefined()
-    expectRunningRows(20)
 
     await user.click(screen.getByRole('button', { name: 'Go to next page' }))
     expectRunningRows(6)
-    expect(screen.getByText('26 / 0')).toBeDefined()
+    expect(screen.getByText('1 / 99')).toBeDefined()
   })
   it('keeps separate compile runs and opens their dedicated detail page', async () => {
     records = ['cmp_one', 'cmp_two'].map((task_id) => ({
