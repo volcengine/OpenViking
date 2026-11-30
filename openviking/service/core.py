@@ -618,7 +618,9 @@ class OpenVikingService:
         """Bind account capabilities without taking ownership of the auth plugin."""
         from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
 
-        self._viking_fs.set_frozen_file_reader(getattr(manager, "get_frozen_files", None))
+        self._viking_fs.set_frozen_file_reader(
+            getattr(manager, "get_frozen_files", None), getattr(manager, "list_frozen_files", None)
+        )
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )

@@ -19,25 +19,26 @@ class EmptyFrozenFileCache:
 
     def __init__(self, ttl_seconds: float = 60.0):
         self.ttl_seconds = ttl_seconds
-        self._deadlines: dict[str, float] = {}
+        self._deadlines: dict[tuple[str, str], float] = {}
         self.revision = 0
         self._lock = Lock()
 
-    def contains(self, account_id: str) -> bool:
-        return self._deadlines.get(account_id, 0.0) > monotonic()
+    def contains(self, account_id: str, user_id: str) -> bool:
+        return self._deadlines.get((account_id, user_id), 0.0) > monotonic()
 
-    def remember(self, account_id: str, started_at: float, revision: int) -> None:
+    def remember(self, account_id: str, user_id: str, started_at: float, revision: int) -> None:
         with self._lock:
             if revision != self.revision:
                 return
-            if account_id not in self._deadlines and len(self._deadlines) >= 1024:
+            key = (account_id, user_id)
+            if key not in self._deadlines and len(self._deadlines) >= 1024:
                 self._deadlines.pop(next(iter(self._deadlines)))
-            self._deadlines[account_id] = started_at + self.ttl_seconds
+            self._deadlines[key] = started_at + self.ttl_seconds
 
-    def invalidate(self, account_id: str) -> None:
+    def invalidate(self, account_id: str, user_id: str) -> None:
         with self._lock:
             self.revision += 1
-            self._deadlines.pop(account_id, None)
+            self._deadlines.pop((account_id, user_id), None)
 
     def clear(self) -> None:
         with self._lock:
@@ -60,29 +61,27 @@ def frozen_file_uri(user_id: str, path: str) -> str:
     return f"viking://user/{user_id}/{path}"
 
 
-def validate_frozen_files(value: object) -> tuple[str, ...]:
+def validate_frozen_files(value: object, user_id: str) -> tuple[str, ...]:
     """Reject corrupt authorization metadata instead of treating it as empty."""
     if not isinstance(value, (list, tuple)) or len(value) > MAX_FROZEN_FILES:
-        raise InvalidArgumentError(
-            f"Account frozen files must contain at most {MAX_FROZEN_FILES} paths"
-        )
+        raise InvalidArgumentError(f"Each user may freeze at most {MAX_FROZEN_FILES} files")
     for uri in value:
         if not isinstance(uri, str) or not uri.startswith("viking://user/"):
-            raise InvalidArgumentError("Account frozen files require canonical user file URIs")
-        user_id, separator, path = uri[len("viking://user/") :].partition("/")
-        if not separator or frozen_file_uri(user_id, path) != uri:
-            raise InvalidArgumentError("Account frozen files require canonical user file URIs")
+            raise InvalidArgumentError("Frozen files require canonical user file URIs")
+        owner_id, separator, path = uri[len("viking://user/") :].partition("/")
+        if owner_id != user_id or not separator or frozen_file_uri(user_id, path) != uri:
+            raise InvalidArgumentError("Frozen files must belong to the target user")
     return tuple(sorted(set(value)))
 
 
-def update_frozen_files(value: object, uri: str, frozen: bool) -> tuple[str, ...]:
+def update_frozen_files(value: object, user_id: str, uri: str, frozen: bool) -> tuple[str, ...]:
     """Apply an idempotent change to a persisted snapshot under its storage guard."""
-    paths = set(validate_frozen_files(value))
+    paths = set(validate_frozen_files(value, user_id))
     if frozen:
         paths.add(uri)
     else:
         paths.discard(uri)
-    return validate_frozen_files(tuple(paths))
+    return validate_frozen_files(tuple(paths), user_id)
 
 
 class DeletionRecord(TypedDict, total=False):

@@ -341,7 +341,7 @@ class DeletionService:
             user=UserIdentifier(account_id, user_id or SYSTEM_TASK_USER_ID),
             role=Role.ROOT,
             # The matching deletion fence authorizes removal of all identity data.
-            frozen_files=(),
+            frozen_files_all_loaded=True,
         )
         await tracker.start(task_id, **owner)
         try:

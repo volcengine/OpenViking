@@ -129,7 +129,7 @@ def pg_database():
         admin.execute(script, prepare=False)
         migration = (
             Path(__file__).parents[2]
-            / "openviking/server/account_stores/sql/changes/0002_account_frozen_files.sql"
+            / "openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql"
         ).read_text()
         admin.execute(migration, prepare=False)
         admin.execute(
@@ -480,3 +480,49 @@ async def test_pg_missing_schema_fails_without_ddl_or_runtime_lease(pg_database)
         await store.load()
     assert store._engine is None and not store._sql_lease
     await store.close()
+
+
+async def test_pg_frozen_files_use_independent_user_rows(pg_manager, monkeypatch):
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    manager = pg_manager
+    await manager.create_account("frozen-users", "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user("frozen-users", user_id)
+        for i in range(10):
+            await manager.set_frozen_file("frozen-users", user_id, f"resources/{i}.md", True)
+        with pytest.raises(InvalidArgumentError):
+            await manager.set_frozen_file("frozen-users", user_id, "resources/overflow.md", True)
+        assert len(await manager.get_frozen_files("frozen-users", user_id)) == 10
+    assert set(await manager.list_frozen_files("frozen-users")) == {"alice", "bob"}
+
+    entered, release = threading.Event(), threading.Event()
+    store = manager._store
+    original_lock = store._lock_user
+
+    async def hold_alice(session, account, user_id):
+        user = await original_lock(session, account, user_id)
+        if user_id == "alice":
+            entered.set()
+            if not await asyncio.to_thread(release.wait, 10):
+                raise TimeoutError("Alice row lock was not released")
+        return user
+
+    monkeypatch.setattr(store, "_lock_user", hold_alice)
+    alice = asyncio.create_task(
+        manager.set_frozen_file("frozen-users", "alice", "resources/0.md", True)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert (
+            len(
+                await asyncio.wait_for(
+                    manager.set_frozen_file("frozen-users", "bob", "resources/0.md", True), 5
+                )
+            )
+            == 10
+        )
+        assert not alice.done()
+    finally:
+        release.set()
+        await alice

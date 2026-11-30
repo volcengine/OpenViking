@@ -298,6 +298,7 @@ class _OpsMixin:
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(uri, guard_ctx, action=AclAction.MANAGE)
         ctx.frozen_files = guard_ctx.frozen_files
+        ctx.frozen_files_all_loaded = guard_ctx.frozen_files_all_loaded
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
         path = self._uri_to_path(uri, ctx=ctx)
         target_uri = self._path_to_uri(path, ctx=ctx)
@@ -794,6 +795,7 @@ class _OpsMixin:
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(old_uri, guard_ctx, action=AclAction.MANAGE)
         ctx.frozen_files = guard_ctx.frozen_files
+        ctx.frozen_files_all_loaded = guard_ctx.frozen_files_all_loaded
         await self._ensure_access(old_uri, ctx, action=AclAction.WRITE)
         await self._ensure_access(new_uri, ctx, action=AclAction.WRITE)
         old_scope = old_uri.rstrip("/")

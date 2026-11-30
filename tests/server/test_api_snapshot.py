@@ -738,7 +738,7 @@ async def test_restore_without_project_dir_restores_full_account_tree(
     assert c2_resp.status_code == 200, c2_resp.text
     c2_oid = c2_resp.json()["result"]["commit_oid"]
 
-    service.viking_fs.set_frozen_file_reader(AsyncMock(return_value=()))
+    service.viking_fs.set_frozen_file_reader(AsyncMock(return_value=()), AsyncMock(return_value={}))
     preflight = AsyncMock(wraps=service.viking_fs._ensure_restore_plan_access)
     monkeypatch.setattr(service.viking_fs, "_ensure_restore_plan_access", preflight)
     restore_resp = await client.post(

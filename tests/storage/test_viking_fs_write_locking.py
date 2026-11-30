@@ -15,7 +15,7 @@ async def test_admin_frozen_file_restore_checks_missing_final_destination():
     raw = AsyncMock()
     fs._async_agfs = raw
     ctx = RequestContext(user=UserIdentifier("acme", "agent"), role=Role.USER)
-    ctx.bind_frozen_files(["viking://user/agent/skills/a.md"])
+    ctx.bind_frozen_files("agent", ["viking://user/agent/skills/a.md"])
     with pytest.raises(PermissionDeniedError):
         await fs._ensure_restore_plan_access(
             {"diff": {"to_write": [{"path": "skills/a.md"}], "to_delete": []}},
@@ -23,6 +23,47 @@ async def test_admin_frozen_file_restore_checks_missing_final_destination():
             ctx=ctx,
         )
     raw.stat.assert_not_awaited()
+
+
+async def test_frozen_checks_load_target_users_once_and_skip_other_namespaces():
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    reader = AsyncMock(side_effect=lambda account, user: (f"viking://user/{user}/skills/keep.md",))
+    lister = AsyncMock()
+    fs.set_frozen_file_reader(reader, lister)
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    await fs._ensure_file_changes_allowed(["viking://resources/project/a.md"], ctx)
+    reader.assert_not_awaited()
+    await fs._ensure_file_changes_allowed(
+        [
+            "viking://user/alice/skills/a.md",
+            "viking://user/bob/skills/a.md",
+        ],
+        ctx,
+    )
+    assert reader.await_args_list == [(("acme", "alice"),), (("acme", "bob"),)]
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed(["viking://user/bob/skills/keep.md"], ctx)
+    assert reader.await_count == 2
+    lister.assert_not_awaited()
+
+
+@pytest.mark.parametrize("uri", ["viking://", "viking://user"])
+async def test_recursive_user_roots_check_all_users(uri):
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    reader = AsyncMock()
+    lister = AsyncMock(return_value={"bob": ("viking://user/bob/skills/keep.md",)})
+    fs.set_frozen_file_reader(reader, lister)
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed([uri], ctx, recursive=True)
+    lister.assert_awaited_once_with("acme")
+    reader.assert_not_awaited()
+    await fs._ensure_file_changes_allowed(["viking://user/alice/skills/a.md"], ctx)
+    reader.assert_not_awaited()
 
 
 class _FakeAGFS:
