@@ -683,10 +683,9 @@ class FSService:
                 initialization_error = exc
             try:
                 await wait_for_enqueued_work("Embedding")
-                result = await viking_fs._get_vector_store().catalog_execute(
-                    {"op": "resolve", "uris": [directory_uri]}, ctx=ctx
+                root = await viking_fs._get_vector_store().catalog_execute(
+                    {"op": "declare_item", "uri": directory_uri}, ctx=ctx
                 )
-                (root,) = result["data"]
                 if not root["has_root_record"]:
                     await viking_fs.remove_files(
                         directory_uri, recursive=True, ctx=ctx, lease_ref=lease
@@ -732,9 +731,7 @@ class FSService:
                         viking_fs,
                         directory_uri,
                         ctx,
-                        as_item=True,
                         item_attrs=item_attrs,
-                        is_dir=True,
                         existing_only=item_replay,
                     )
                 except Exception as exc:

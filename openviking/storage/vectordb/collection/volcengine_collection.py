@@ -14,8 +14,8 @@ from openviking.storage.vectordb.collection.result import (
     SearchResult,
     parse_remote_search_result,
 )
-from openviking.storage.vectordb.collection.vikingdb_catalog import is_account_sharded
 from openviking.storage.vectordb.collection.vikingdb_query_scope import (
+    is_account_sharded,
     is_search_or_agg,
     with_account_partition,
 )

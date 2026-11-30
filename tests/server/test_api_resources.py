@@ -719,10 +719,10 @@ async def test_temp_upload_can_import_normally_after_failed_item_preparation(
     read = await client.get("/api/v1/content/read", params={"uri": f"{root}/sample.md"})
     assert read.status_code == 200, read.text
     assert read.json()["result"].strip() == content
-    (resolved,) = (
-        await service.vikingdb_manager.catalog_execute({"op": "resolve", "uris": [root]}, ctx=ctx)
-    )["data"]
-    assert not resolved.get("item_uuids")
+    resolved = await service.vikingdb_manager.catalog_execute(
+        {"op": "declare_item", "uri": root}, ctx=ctx
+    )
+    assert "item_uuid" not in resolved
 
 
 async def test_shared_temp_upload_can_be_added_repeatedly(

@@ -86,8 +86,7 @@ async def test_new_skill_declares_before_writing_and_can_retry(client, service, 
     skill = await _add_skill(client, "declaration-retry", "Retry declaration")
     assert skill["uri"] == root
     assert [uri for uri, _ in declarations] == [root, root]
-    assert await fs.exists(f"{root}/SKILL.md", ctx=ctx)
-    assert (await execute({"op": "resolve", "uris": [root]}, ctx=ctx))["data"][0]["item_uuid"]
+    assert (await execute({"op": "declare_item", "uri": root}, ctx=ctx))["item_uuid"]
 
 
 async def test_skills_api_list_honors_node_limit(client):

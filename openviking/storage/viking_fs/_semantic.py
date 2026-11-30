@@ -227,25 +227,13 @@ class _SemanticMixin:
         for group, root_uri in zip(groups, root_uris, strict=True):
             if access is not None and not access.get(root_uri, False):
                 continue
-            candidate_uris = [
-                uri for uri in group.get("candidate_members_uri", []) if isinstance(uri, str)
-            ]
             extra_info = None
-            count = group.get("candidate_members_count")
-            if count is not None:
-                truncated = group.get("candidate_members_truncated", False)
-                if (
-                    type(count) is not int
-                    or type(truncated) is not bool
-                    or count < len(candidate_uris)
-                    or (not truncated and count != len(candidate_uris))
-                ):
-                    raise RuntimeError("Item group candidate count does not match its URI list")
+            if "candidate_members_count" in group:
                 extra_info = {
-                    "candidate_members_count": count,
-                    "candidate_members_uri": candidate_uris,
+                    "candidate_members_count": group["candidate_members_count"],
+                    "candidate_members_uri": group["candidate_members_uri"],
                 }
-                if truncated:
+                if group["candidate_members_truncated"]:
                     extra_info["candidate_members_truncated"] = True
             attrs = group["entity_attrs"]
             context_type = ContextType(context_type_for_uri(root_uri))

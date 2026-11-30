@@ -24,8 +24,8 @@ from openviking.storage.vectordb.collection.volcengine_clients import (
 from openviking.utils.search_filters import VALID_TIME_FIELDS
 from openviking_cli.utils.logger import get_logger
 
-from .vikingdb_catalog import is_account_sharded
 from .vikingdb_item_collection import VikingDBItemCollectionMixin
+from .vikingdb_query_scope import is_account_sharded
 
 logger = get_logger(__name__)
 
@@ -50,7 +50,6 @@ class VolcengineApiKeyCollection(VikingDBItemCollectionMixin, ICollection):
         self.project_name = self.meta_data.get("ProjectName", "default")
         self.collection_name = self.meta_data.get("CollectionName", "")
         self.index_name = self.meta_data.get("IndexName", "default")
-        self._initialize_item_collection()
 
     def _item_metadata(self) -> None:
         # The API-key data plane validates the pre-created schema itself.

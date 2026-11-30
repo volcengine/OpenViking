@@ -460,7 +460,6 @@ class ResourceProcessor:
                 fs,
                 root_uri,
                 ctx,
-                as_item=True,
                 item_attrs=item_attrs,
                 is_dir=not root_is_file,
                 existing_only=True,
@@ -640,9 +639,9 @@ class ResourceProcessor:
                         await fs.mkdir(root_uri, ctx=ctx, lease_ref=lease_ref)
                         try:
                             declaration = await declare_item(
-                                fs, root_uri, ctx, as_item=True, item_attrs=item_attrs, is_dir=True
+                                fs, root_uri, ctx, item_attrs=item_attrs
                             )
-                            item_root = declaration.get("_item_root") if declaration else None
+                            item_root = declaration.get("_item_root")
                             if item_root and (not vectorize or processing_mode == VECTORS_ONLY):
                                 raise InvalidArgumentError(
                                     "A new Item requires indexing its directory root"

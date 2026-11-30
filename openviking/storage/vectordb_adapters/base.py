@@ -501,11 +501,7 @@ class CollectionAdapter(ABC):
                 request[field] = self._encode_uri_field_value(request[field])
         if "uris" in request:
             request["uris"] = [self._encode_uri_field_value(uri) for uri in request["uris"]]
-        result = collection.catalog_execute(request)
-
-        if "data" in result:
-            result["data"] = [self._normalize_record_for_read(row) for row in result["data"]]
-        return self._normalize_record_for_read(result)
+        return self._normalize_record_for_read(collection.catalog_execute(request))
 
     def search_item_groups(
         self,

@@ -617,38 +617,25 @@ fn render_item_search_details(
     let Some(item) = object.filter(|item| item.contains_key("item_uuid")) else {
         return false;
     };
-    let mut attrs = item
+    let mut attrs: Vec<String> = item
         .get("item_attrs")
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
         .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
-        .collect::<Vec<_>>();
-    attrs.sort();
+        .collect();
+    attrs.sort_unstable();
+    let attrs = if attrs.is_empty() { "{}".to_owned() } else { attrs.join(", ") };
+    let uuid = item["item_uuid"].as_str().unwrap_or_default().trim();
+    let count = item
+        .get("item_extra_info")
+        .and_then(|info| info["candidate_members_count"].as_u64());
     let values = [
-        (
-            "item_uuid:",
-            item["item_uuid"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_owned(),
-        ),
-        (
-            "item_attrs:",
-            if attrs.is_empty() {
-                "{}".to_owned()
-            } else {
-                attrs.join(", ")
-            },
-        ),
+        ("item_uuid:", uuid.to_owned()),
+        ("item_attrs:", attrs),
         (
             "candidate_members:",
-            item.get("item_extra_info")
-                .and_then(|info| info.get("candidate_members_count"))
-                .and_then(Value::as_u64)
-                .map(|count| count.to_string())
-                .unwrap_or_default(),
+            count.map(|n| n.to_string()).unwrap_or_default(),
         ),
     ];
     for (label, value) in values {

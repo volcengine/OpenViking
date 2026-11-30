@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.models.embedder.base import EmbedResult
+from openviking.storage.vectordb.engine import CatalogEngine
 
 
 async def post(client, path, **payload):
@@ -43,6 +44,22 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
     scores = [hit["score"] for hit in ordinary["resources"]]
 
     predicate = {"op": "must", "field": "item_attrs", "conds": ["asset_id=V1"]}
+    aggregate = CatalogEngine.aggregate_filter
+
+    def retry_after_change(catalog, index, store, row, request, matches=None):
+        assert matches and matches[0]
+        monkeypatch.setattr(CatalogEngine, "aggregate_filter", aggregate)
+        catalog.execute(
+            {
+                "op": "declare_item",
+                "scope": request["scope"],
+                "uri": f"{root}/new",
+                "item_uuids": ["new"],
+            }
+        )
+        raise RuntimeError("Catalog changed during Item aggregation")
+
+    monkeypatch.setattr(CatalogEngine, "aggregate_filter", retry_after_change)
     for aggregation, score in {"max": max(scores), "sum": sum(scores)}.items():
         result = await post(
             client,

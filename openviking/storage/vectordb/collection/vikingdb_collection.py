@@ -13,9 +13,6 @@ from openviking.storage.vectordb.collection.result import (
     SearchResult,
     parse_remote_search_result,
 )
-from openviking.storage.vectordb.collection.vikingdb_catalog import (
-    is_account_sharded,
-)
 from openviking.storage.vectordb.collection.vikingdb_clients import (
     VIKINGDB_APIS,
     VikingDBClient,
@@ -23,6 +20,7 @@ from openviking.storage.vectordb.collection.vikingdb_clients import (
 from openviking_cli.utils.logger import get_logger
 
 from .vikingdb_item_collection import VikingDBItemCollectionMixin
+from .vikingdb_query_scope import is_account_sharded
 
 logger = get_logger(__name__)
 
@@ -46,7 +44,6 @@ class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
         self.meta_data = meta_data if meta_data is not None else {}
         self.project_name = self.meta_data.get("ProjectName", "default")
         self.collection_name = self.meta_data.get("CollectionName", "")
-        self._initialize_item_collection()
 
     @staticmethod
     def _build_response_error(response: Any, action: str) -> VikingDBException:

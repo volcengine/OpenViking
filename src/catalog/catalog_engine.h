@@ -3,9 +3,17 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
+
+#include <rapidjson/fwd.h>
 
 namespace vectordb {
 
@@ -17,16 +25,65 @@ class BytesRow;
 class CatalogEngine {
  public:
   explicit CatalogEngine(const std::string& path);
-  ~CatalogEngine();
   std::string execute(const std::string& request_json);
-  // Caller holds a collection Store/index snapshot for the duration of this scan.
+  // The caller checks the Store/index snapshot and retries on concurrent writes.
   std::string aggregate_filter(IndexEngine& index, KVStore& candidates,
                                const BytesRow& row, const std::string& request_json,
                                const std::vector<uint64_t>* labels = nullptr,
                                const std::vector<float>* scores = nullptr);
  private:
-  class Impl;
-  std::unique_ptr<Impl> impl_;
+  using JsonDoc = rapidjson::Document;
+  using JsonValue = rapidjson::Value;
+  using JsonAllocator = rapidjson::MemoryPoolAllocator<rapidjson::CrtAllocator>;
+
+  struct Candidate {
+    std::string label;
+    std::string uri;
+    double score;
+  };
+  using CandidateConsumer = std::function<void(uint64_t, const Candidate&)>;
+  using CandidateSource = std::function<void(const CandidateConsumer&)>;
+  static std::optional<Candidate> project_candidate(const JsonValue& fields,
+                                                      const std::string& primary_key,
+                                                      double score);
+  struct Declaration {
+    std::string item_uuid;
+    std::string root_uri;
+    std::vector<std::string> item_attrs;
+    // Use the original declaration when building a move/undo snapshot.
+    std::string payload;
+  };
+  using GroupFilter = std::function<bool(const Declaration&, uint64_t)>;
+
+  void group_candidates(const JsonValue& request, const std::string& scope,
+                        const GroupFilter& filter, JsonDoc& result,
+                        const CandidateSource& source) const;
+
+  std::shared_ptr<KVStore> store_;
+  std::map<std::string, Declaration> declarations_;
+  std::map<std::string, std::string> uuid_roots_;
+  std::map<std::string, std::set<std::string>> attribute_roots_;
+  std::mutex mutex_;
+  std::map<std::string, uint64_t> scope_revisions_;
+  bool enabled_ = false;
+
+  const Declaration* resolve_item(const std::string& scope,
+                                  const std::string& uri) const;
+  std::vector<std::string> subtree_keys(const std::string& scope,
+                                        const std::string& uri) const;
+  std::string identity_revision(const std::string& scope) const;
+  void unindex_declaration(const std::string& record_key);
+  void load_record(const std::string& record_key, const std::string& payload);
+  std::unordered_set<const Declaration*> matching_attribute_roots(
+      const std::string& scope, const JsonValue& filter) const;
+  void expand_attribute_filter(const std::string& scope, JsonValue& filter,
+                               JsonAllocator& allocator) const;
+  JsonValue compile_item_filter(const std::string& scope, const JsonValue& filter,
+                                JsonAllocator& allocator) const;
+  GroupFilter compile_group_filter(IndexEngine& index, const std::string& scope,
+                                   const JsonValue& filter, bool prefiltered) const;
+  using Changes = std::map<std::string, std::optional<std::string>>;
+  void commit(const std::string& scope, const Changes& changes);
 };
 
 }  // namespace vectordb

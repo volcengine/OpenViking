@@ -276,11 +276,9 @@ class SkillProcessor:
                 # Leave SKILL.md unwritten if the declaration needs to be retried.
                 with suppress(UnimplementedError):
                     declaration = await run_to_completion(
-                        lambda: declare_item(
-                            viking_fs, skill_dir_uri, ctx, as_item=True, is_dir=True, new_skill=True
-                        )
+                        lambda: declare_item(viking_fs, skill_dir_uri, ctx, new_skill=True)
                     )
-                    item_root = (declaration or {}).get("_item_root")
+                    item_root = declaration.get("_item_root")
             write_start = time.perf_counter()
             await run_to_completion(
                 lambda: self._write_skill_content(

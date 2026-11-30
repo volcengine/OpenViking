@@ -371,16 +371,9 @@ class LocalCollection(ICollection):
             with self._index_mutation_barrier.exclusive_mutation():
                 with self._catalog_lock:
                     result = self._open_catalog().execute(request)
-                    self._catalog_enabled = self._catalog.execute(
-                        {"op": "capabilities", "scope": "_engine"}
-                    )["enabled"]
+                    self._catalog_enabled = True
                     return result
         with self._catalog_lock:
-            if not self._catalog_enabled and op == "resolve":
-                return {
-                    "data": [{"uri": uri} for uri in request["uris"]],
-                    "revision": "0",
-                }
             if not self._catalog_enabled and op == "validate_resource_update":
                 return {"valid": True, "revision": "0"}
             if not self._catalog_enabled and op in (

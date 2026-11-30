@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import suppress
 from typing import Any, Mapping
 
 from openviking.core.namespace_policy import is_system_uri
@@ -24,7 +25,6 @@ def validate_item_attrs(item_attrs: Any) -> dict[str, str]:
     """Validate the public flat string map without exposing engine sentinels."""
     if not isinstance(item_attrs, dict):
         raise InvalidArgumentError("item_attrs must be a flat string-to-string object")
-    normalized: dict[str, str] = {}
     for key, value in item_attrs.items():
         if not isinstance(key, str) or not isinstance(value, str):
             raise InvalidArgumentError("item_attrs must be a flat string-to-string object")
@@ -32,8 +32,7 @@ def validate_item_attrs(item_attrs: Any) -> dict[str, str]:
             raise InvalidArgumentError(
                 "item_attrs keys must be non-empty strings without '=' or NUL"
             )
-        normalized[key] = value
-    return normalized
+    return item_attrs
 
 
 def validate_item_declaration(
@@ -74,16 +73,13 @@ async def declare_item(
     uri: str,
     ctx,
     *,
-    as_item: bool,
     item_attrs: Any = ITEM_ATTRS_OMITTED,
-    is_dir: bool,
+    is_dir: bool = True,
     existing_only: bool = False,
     new_skill: bool = False,
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     """Replay a root declaration, proposing a UUID only when creation is allowed."""
-    normalized_attrs = validate_item_declaration(as_item, item_attrs, is_dir=is_dir)
-    if not as_item:
-        return None
+    normalized_attrs = validate_item_declaration(True, item_attrs, is_dir=is_dir)
 
     if is_system_uri(uri):
         raise InvalidArgumentError("Item declarations are not supported for the system namespace")
@@ -158,10 +154,8 @@ async def validate_resource_item_update(
 async def _catalog_lifecycle(fs, request: dict[str, Any], ctx) -> dict[str, Any]:
     execute = getattr(fs._get_vector_store(), "catalog_execute", None)
     if execute is not None:
-        try:
+        with suppress(UnimplementedError):
             return await execute(request, ctx=ctx)
-        except UnimplementedError:
-            pass
     return {}
 
 
@@ -176,18 +170,9 @@ async def move_catalog_subtree(fs, from_uri: str, to_uri: str, ctx) -> dict[str,
     result = await _catalog_lifecycle(
         fs, {"op": "move_subtree", "from_uri": from_uri, "to_uri": to_uri}, ctx
     )
-    if not result.get("moved_nodes"):
-        return None
-    undo = result.get("undo")
-    if not isinstance(undo, dict):
-        raise RuntimeError("Catalog move did not return rollback state")
-    return undo
+    return result.get("undo")
 
 
 async def restore_catalog_move(fs, undo: dict[str, Any], ctx) -> None:
     """Restore both source and pre-existing target metadata after a failed move."""
-    storage = fs._get_vector_store()
-    execute = getattr(storage, "catalog_execute", None)
-    if execute is None:
-        raise RuntimeError("Catalog rollback is unavailable")
-    await execute({"op": "restore_move", "undo": undo}, ctx=ctx)
+    await fs._get_vector_store().catalog_execute({"op": "restore_move", "undo": undo}, ctx=ctx)

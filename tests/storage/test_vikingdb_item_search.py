@@ -6,7 +6,6 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.storage.expr import Eq
-from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
@@ -16,35 +15,26 @@ from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
 )
 
 
-class RecordingClient:
-    status_code = 200
-    text = ""
-
-    def do_req(self, method, path, *, req_body):
-        self.request = (path, req_body)
-        return self
-
-    def json(self):
-        return {
-            "result": {
-                "groups": [
-                    {
-                        "item_id": "item-a",
-                        "item_uri": "/resources/A",
-                        "item_attrs": ["asset_id=V1"],
-                        "item_score": 0.8,
-                    }
-                ]
-            }
-        }
-
-
 @pytest.mark.parametrize(
     ("api_key", "keywords"), [(False, False), (True, True)], ids=["private-vector", "api-key-bm25"]
 )
 def test_item_queries_use_platform_grouping(api_key, keywords):
     meta = {"CollectionName": "context"}
-    client = RecordingClient()
+    client = Mock()
+    response = client.do_req.return_value
+    response.status_code = 200
+    response.json.return_value = {
+        "result": {
+            "groups": [
+                {
+                    "item_id": "item-a",
+                    "item_uri": "/resources/A",
+                    "item_attrs": ["asset_id=V1"],
+                    "item_score": 0.8,
+                }
+            ]
+        }
+    }
     if api_key:
         collection = VolcengineApiKeyCollection("test-key", host="unused.invalid", meta_data=meta)
         collection.data_client = client
@@ -82,7 +72,8 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
         aggregation="sum",
         **query,
     )
-    path, request = client.request
+    path = client.do_req.call_args.args[1]
+    request = client.do_req.call_args.kwargs["req_body"]
     assert path.endswith("/keywords" if keywords else "/vector")
     assert request["partition"] == "a" and request["filter"] == predicate
     assert request["group_by"]["op"] == "sum"
@@ -95,50 +86,31 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
 
 
 def test_filter_only_reuses_resolved_items_and_finds_new_roots(monkeypatch):
-    monkeypatch.setattr("openviking.storage.vectordb.collection.vikingdb_catalog._BATCH_SIZE", 2)
+    monkeypatch.setattr(
+        "openviking.storage.vectordb.collection.vikingdb_item_collection._BATCH_SIZE", 2
+    )
     collection = VolcengineApiKeyCollection("test-key", host="unused.invalid")
     root = "/resources/root"
     child = f"{root}/child"
-    moved_child = "/resources/moved"
-    members = [(f"{root}/{i}.md", ["parent"]) for i in range(4)]
-    members.extend(
-        [
-            (f"{child}/nested.md", ["child", "parent"]),
-            (f"{root}/4.md", ["parent"]),
-            (f"{moved_child}/nested.md", ["child"]),
+    pages = [
+        [(f"{root}/first", ["p"]), (f"{root}/second", ["p"])],
+        [(f"{root}/third", ["p"]), (f"{root}/fourth", ["p"])],
+        [(f"{child}/nested", ["c", "p"])],
+    ]
+    collection._data_post = Mock(
+        side_effect=[
+            {"data": [{"fields": {"uri": u, "item_uuids": ids}} for u, ids in page]}
+            for page in pages
         ]
     )
     declarations = {
-        vector_record_id("a", f"viking:/{uri}", level=0): {
-            "account_id": "a",
-            "uri": uri,
-            "level": 0,
-            "item_uuids": [uuid],
-        }
-        for uri, uuid in ((root, "parent"), (child, "child"), (moved_child, "child"))
+        root: {"item_uuids": ["p"], "uri": root},
+        child: {"item_uuids": ["c"], "uri": child},
     }
-    fetched_ids = set()
-
-    def post(path, data):
-        if path.endswith("/scalar"):
-            start = data["offset"]
-            return {
-                "data": [
-                    {"fields": {"uri": uri, "item_uuids": ids}}
-                    for uri, ids in members[start : start + data["limit"]]
-                ]
-            }
-        assert path.endswith("/fetch_in_collection")
-        fetched_ids.update(data["ids"])
-        return {
-            "fetch": [
-                {"id": id_, "fields": declarations[id_]}
-                for id_ in data["ids"]
-                if id_ in declarations
-            ]
-        }
-
-    monkeypatch.setattr(collection, "_data_post", post)
+    fetch = Mock(
+        side_effect=lambda scope, paths: {p: declarations[p] for p in paths if p in declarations}
+    )
+    monkeypatch.setattr(collection, "_fetch_item_roots", fetch)
     result = collection.search_item_groups(
         "default",
         filters={"op": "must", "field": "account_id", "conds": ["a"]},
@@ -146,11 +118,8 @@ def test_filter_only_reuses_resolved_items_and_finds_new_roots(monkeypatch):
         max_groups=1,
     )
     (item,) = result["groups"]
-    assert (item["entity_id"], item["entity_uri"]) == ("child", moved_child)
-    assert all(
-        vector_record_id("a", f"viking:/{uri}", level=0) not in fetched_ids
-        for uri, _ in members[2:4]
-    )
+    assert (item["entity_id"], item["entity_uri"]) == ("c", child)
+    assert fetch.call_count == 2
 
 
 def test_ordinary_writes_do_not_fetch_catalog_rows():

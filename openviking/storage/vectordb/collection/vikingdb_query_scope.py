@@ -6,6 +6,10 @@ from typing import Any
 from openviking.storage.expr import required_account_ids
 
 
+def is_account_sharded(meta: dict[str, Any]) -> bool:
+    return meta.get("ShardBy", meta.get("PartitionBy")) == "account_id"
+
+
 def is_search_or_agg(path: str) -> bool:
     return path.startswith("/api/vikingdb/data/search/") or path == "/api/vikingdb/data/agg"
 
