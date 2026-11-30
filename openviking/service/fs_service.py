@@ -725,9 +725,9 @@ class FSService:
                 return None
 
             async def create_item():
-                if not item_replay:
-                    await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
                 try:
+                    if not item_replay:
+                        await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
                     declaration = await declare_item(
                         viking_fs,
                         directory_uri,
@@ -738,7 +738,8 @@ class FSService:
                         existing_only=item_replay,
                     )
                 except Exception as exc:
-                    if not item_replay:
+                    # A remote mkdir can create the directory before reporting an error.
+                    if not item_replay and not isinstance(exc, AGFSAlreadyExistsError):
                         try:
                             await viking_fs.remove_files(directory_uri, ctx=ctx, lease_ref=lease)
                         except Exception as cleanup_error:

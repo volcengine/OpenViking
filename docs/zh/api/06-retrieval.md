@@ -23,7 +23,7 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 
 ## Item Search（预览） {#item-search-preview}
 
-用 `mkdir` 或 `add_resource` 的 `as_item=true` 声明新目录。可选的字符串键值对 `item_attrs` 只属于根。新 Skill 包会自动声明为 Item。重试、重导入和移动保留 Item UUID。
+用 `mkdir` 或 `add_resource` 的 `as_item=true` 声明新目录。可选的字符串键值对 `item_attrs` 只属于根。新 Skill 包会自动声明为 Item。重试、重导入以及在可索引目录之间移动都会保留 Item UUID。目录移入只存文件的 `viking://system` 后，源子树的 Item 声明会被清理。
 
 HTTP、SDK 和 MCP 的 list 模式 `find`、`search` 用 `search_as_item: {}`，CLI 用 `--search-as-item`。Item 检索跳过会话上下文，拒绝 `read_content`、`include_provenance` 和事件时间衰减。`level` 过滤成员。结果沿用原分类数组，返回 Item 根 URI、UUID、属性和分数。默认 `max` 取最高成员分，`sum` 对成员分求和。空查询配过滤条件时，每个 Item 的分数为 0。
 

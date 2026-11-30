@@ -23,7 +23,7 @@ Score thresholds follow one rule: a request `score_threshold` overrides everythi
 
 ## Item Search (preview)
 
-Use `as_item=true` in `mkdir` or `add_resource` to declare a new directory. The optional `item_attrs` string map applies to the root only. New Skill packages declare Items automatically. Retries, reimports and moves preserve the Item UUID.
+Use `as_item=true` in `mkdir` or `add_resource` to declare a new directory. The optional `item_attrs` string map applies to the root only. New Skill packages declare Items automatically. Retries, reimports, and moves between indexed directories preserve the Item UUID. Moving a directory into the file-only `viking://system` namespace removes the source subtree's Item declarations.
 
 Pass `search_as_item: {}` to list-mode `find` or `search` over HTTP, SDK or MCP. In the CLI use `--search-as-item`. Item queries skip session context and reject `read_content`, `include_provenance` and event time decay. The `level` filter applies to members. Each result gives the Item root URI, UUID, attributes and score in the existing result arrays. The default `max` uses the best member score. `sum` adds member scores. An empty query with a filter gives each Item a score of zero.
 
