@@ -115,7 +115,7 @@ class InternalStoreHTTP:
         if type(request) is not route.request:
             raise TypeError(f"Expected {route.request.__name__} for {route.path}")
 
-        payload = request.model_dump(mode="json")
+        payload = request.model_dump(mode="json", by_alias=True)
         if self._field_cipher is not None:
             try:
                 payload = self._field_cipher.transform(payload, route.request_secrets, encrypt=True)

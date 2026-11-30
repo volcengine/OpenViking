@@ -78,6 +78,13 @@ def build_account_store(
             watch_interval_seconds=account_store_watch_interval_seconds,
             bootstrap_default_account=bootstrap_default_account,
         )
+    if provider == "http":
+        from openviking.server.account_stores.http import HTTPAccountStore
+
+        return HTTPAccountStore(
+            params=account_store_params,
+            bootstrap_default_account=bootstrap_default_account,
+        )
     if provider == "postgres":
         try:
             from openviking.server.account_stores.postgres import PostgresAccountStore
@@ -118,5 +125,5 @@ def build_account_store(
         )
     raise InvalidArgumentError(
         f"Unknown account store provider '{account_store_provider}'. "
-        "Available providers: file, mysql, redis_mysql, postgres"
+        "Available providers: file, mysql, redis_mysql, postgres, http"
     )

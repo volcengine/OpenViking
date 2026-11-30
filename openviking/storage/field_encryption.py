@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Client-side encryption for credentials stored opaquely by TaskService."""
+"""Client-side encryption for credentials stored opaquely by internal services."""
 
 import base64
 import json
