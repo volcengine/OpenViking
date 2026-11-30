@@ -45,8 +45,12 @@ export function policyHashOf(text, ...parts) {
 }
 
 // Where the soul is kept unless the instance names another place
-// (agents[].soulUri): its own OV user's memories.
-export const OV_SOUL_URI = 'viking://~/memories/soul.md';
+// (agents[].soulUri): its own OV user's memories. The lowercase address was
+// the former default and remains a read fallback for old manifests.
+export const OV_SOUL_URI = 'viking://~/SOUL.md';
+// TODO(2027-03-31): Remove automatic legacy fallback no later than this date.
+// Explicit agents[].soulUri values remain configurable Viking addresses.
+export const LEGACY_OV_SOUL_URI = 'viking://~/memories/soul.md';
 
 // agents[].soulUri may also name a local file (an absolute path), so the soul
 // is not bound to OpenViking.
@@ -258,26 +262,36 @@ export async function loadSoul(config, client, {
     return text.trim() !== '';
   }
   config.soulMissing = false;
-  for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
-    try {
-      text = String(await client.read(uri, 0, -1) ?? '');
-      config.soulMissing = text.trim() === '';
-      config.soulLoad = config.soulMissing ? 'missing' : 'loaded';
+  const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+  for (const candidate of candidates) {
+    let unavailable = false;
+    for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
+      try {
+        text = String(await client.read(candidate, 0, -1) ?? '');
+        config.soulMissing = text.trim() === '';
+        config.soulLoad = config.soulMissing ? 'missing' : 'loaded';
+        break;
+      } catch (error) {
+        const status = error?.httpStatus;
+        if (status === 404) {
+          config.soulMissing = true;
+          config.soulLoad = 'missing';
+          break;
+        }
+        const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (lasting || attempt >= attempts) {
+          logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
+          config.soulLoad = lasting ? 'refused' : 'unavailable';
+          unavailable = true;
+          break;
+        }
+        await sleep(delayMs * attempt);
+      }
+    }
+    config.soulMissing = config.soulLoad === 'missing';
+    if (unavailable || !config.soulMissing) {
+      if (text.trim()) config.soulUri = candidate;
       break;
-    } catch (error) {
-      const status = error?.httpStatus;
-      if (status === 404) {
-        config.soulMissing = true;
-        config.soulLoad = 'missing';
-        break;
-      }
-      const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
-      if (lasting || attempt >= attempts) {
-        logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
-        config.soulLoad = lasting ? 'refused' : 'unavailable';
-        break;
-      }
-      await sleep(delayMs * attempt);
     }
   }
   config.soulText = text;
@@ -288,6 +302,13 @@ export async function loadSoul(config, client, {
 // On unless the instance turns it off (agents[].naturalWriting).
 function naturalWritingSection(config) {
   return config.naturalWriting === false ? '' : renderPrompt(config, 'natural-writing.md');
+}
+
+// Only with agents[].groupAddressedOnly on, after the Role it overrides and
+// before explicit silence, which turns its "stay silent" into stay_silent. Off,
+// the policy (and policyHash) is what it was without it.
+function groupAddressedOnlySection(config = {}) {
+  return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
 }
 
 // Appended last, and only with OV_SUPERAGENT_EXPLICIT_SILENCE on, so an instance with it
@@ -444,6 +465,7 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     config.meetingNotes ? renderPrompt(config, 'meeting-notes.md') : '',
     roleSection(config),
     naturalWritingSection(config),
+    groupAddressedOnlySection(config),
     explicitSilencePromptSection(config),
     inboxSection(config),
     workersSection(config),
@@ -496,6 +518,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     ...extra,
     roleSection(config),
     naturalWritingSection(config),
+    groupAddressedOnlySection(config),
   ]);
 }
 

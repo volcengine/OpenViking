@@ -103,6 +103,59 @@ const AGENT_VISIBLE_MESSAGE_TYPES = new Set([
 ]);
 const IMAGE_KEY = /^img_[A-Za-z0-9_-]{8,}$/;
 
+// A card can carry its text in up to 16 languages, and the client shows the
+// one its own language asks for. The message JSON keeps them all, so one
+// locale is read, once: English first, then Chinese, then whatever the card
+// lists first. Reading every copy would put the same sentence in the prompt
+// two or three times, in languages the reader never chose.
+const LOCALES = new Set([
+  'zh_cn', 'zh_hk', 'zh_tw', 'en_us', 'ja_jp', 'id_id', 'vi_vn', 'th_th',
+  'pt_br', 'es_es', 'ko_kr', 'de_de', 'fr_fr', 'it_it', 'ru_ru', 'ms_my',
+]);
+const LOCALE_PRIORITY = ['en', 'zh'];
+// A field translated per language beside the field it translates
+// (局部多语言): that field keeps the default text and stays the one read.
+const LOCAL_I18N = { i18n_content: 'content', i18n_default_value: 'default_value' };
+// A block configured in every language in place of a whole field (全局多语言):
+// the locale map decides the field, and the field it replaces is not read.
+// i18n_header is the JSON 1.0 header, i18n_elements and i18n the body and its
+// title, i18n_text_tag_list the title's tags.
+const GLOBAL_I18N = {
+  i18n: 'content', i18n_header: 'header', i18n_elements: 'elements', i18n_text_tag_list: 'text_tag_list',
+};
+
+function localeRank(locale) {
+  const rank = LOCALE_PRIORITY.indexOf(String(locale).toLowerCase().split('_')[0]);
+  return rank === -1 ? LOCALE_PRIORITY.length : rank;
+}
+
+// Reads the first language of a locale-keyed map ({en_us: ..., zh_cn: ...})
+// that actually yields text, into `output`. A block of its own may hold
+// nothing readable (a divider, an empty array), and then the language after
+// it is read instead, rather than nothing standing in for it.
+function readLocale(map, output, mediaKeys, depth) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
+  const filled = Object.entries(map).filter(([locale]) => LOCALES.has(locale.toLowerCase()));
+  // The sort is stable, so locales of one rank keep the card's own order.
+  filled.sort(([left], [right]) => localeRank(left) - localeRank(right));
+  for (const [, text] of filled) {
+    const scratch = [];
+    collectText(text, scratch, mediaKeys, depth + 1);
+    if (scratch.length === 0) continue;
+    output.push(...scratch);
+    return true;
+  }
+  return false;
+}
+
+// The image of an i18n_img_key map in the language the card text is read in.
+function cardImageKey(map) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return undefined;
+  return Object.entries(map)
+    .filter(([locale, key]) => LOCALES.has(locale.toLowerCase()) && typeof key === 'string' && IMAGE_KEY.test(key))
+    .sort(([left], [right]) => localeRank(left) - localeRank(right))[0]?.[1];
+}
+
 function parseJson(value) {
   if (typeof value !== 'string') return value;
   try {
@@ -110,6 +163,40 @@ function parseJson(value) {
   } catch {
     return value;
   }
+}
+
+// The media references a composite keeps (the model can still resolve them)
+// and where its embedded card JSON starts. The first `{` whose remainder
+// parses is the payload: the prefix is the client's fallback text, and a `{`
+// inside that prefix never parses because the card JSON follows it.
+const MEDIA_REFERENCE = /\[(?:image|file|audio|media|video|sticker)[^\]]*\]/g;
+
+// Reads one language out of interactive content, or null when no embedded
+// object parses (the caller keeps the string as it was). The one-language
+// rule is collectText's: the default field when the card carries one beside
+// its i18n map, then the locale priority.
+function humanizeCompositeCard(text) {
+  if (typeof text !== 'string' || !text.includes('{')) return null;
+  let card = null;
+  let index = -1;
+  while ((index = text.indexOf('{', index + 1)) !== -1) {
+    const candidate = parseJson(text.slice(index).trim());
+    if (candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      card = candidate;
+      break;
+    }
+  }
+  if (card === null) return null;
+  const refs = text.match(MEDIA_REFERENCE) ?? [];
+  const parts = [];
+  // An image the event already references is not listed a second time.
+  const seen = new Set(refs.flatMap((ref) => {
+    const key = /image_key=(\S+?)\]/.exec(ref)?.[1];
+    return key ? [`image:${key}`] : [];
+  }));
+  collectText(card, parts, seen);
+  if (parts.length === 0) return refs.length > 0 ? refs.join('\n') : '[card]';
+  return [...refs, ...parts].join('\n').trim();
 }
 
 function collectText(value, output, mediaKeys = new Set(), depth = 0) {
@@ -129,12 +216,24 @@ function collectText(value, output, mediaKeys = new Set(), depth = 0) {
   // content. Preserve only the resource pointer that the matching MCP tool
   // can retrieve; keep the generic sensitive-key filter below for everything
   // else.
-  if ((value.tag === 'img' || value.tag === 'image')
-    && typeof value.image_key === 'string' && IMAGE_KEY.test(value.image_key)) {
-    const key = `image:${value.image_key}`;
-    if (!mediaKeys.has(key)) output.push(`[image image_key=${value.image_key}]`);
-    mediaKeys.add(key);
-    return;
+  // Any card image counts, not only an img element: a cover or background
+  // ({img_key}), the items of an img_combination, a list or panel picture.
+  // A custom_icon is decoration and stays out.
+  if (!['custom_icon', 'media', 'file'].includes(value.tag) && (value.tag === 'img' || value.tag === 'image'
+    || 'img_key' in value || 'image_key' in value || 'i18n_img_key' in value)) {
+    // Posts name the image image_key; card img elements name it img_key, or
+    // only i18n_img_key per language, read by the same one-language rule.
+    const imageKey = [value.image_key, value.img_key, cardImageKey(value.i18n_img_key)]
+      .find((candidate) => typeof candidate === 'string' && IMAGE_KEY.test(candidate));
+    if (imageKey) {
+      const key = `image:${imageKey}`;
+      if (!mediaKeys.has(key)) output.push(`[image image_key=${imageKey}]`);
+      mediaKeys.add(key);
+      const alt = [];
+      collectText(value.alt, alt, mediaKeys, depth + 1);
+      output.push(...alt);
+      return;
+    }
   }
   if ((value.tag === 'media' || value.tag === 'file')
     && typeof value.file_key === 'string' && value.file_key) {
@@ -144,16 +243,58 @@ function collectText(value, output, mediaKeys = new Set(), depth = 0) {
     return;
   }
 
-  const priorityKeys = ['text', 'title', 'content', 'name', 'file_name'];
   const visited = new Set();
-  for (const key of priorityKeys) {
-    if (Object.hasOwn(value, key)) {
-      collectText(value[key], output, mediaKeys, depth + 1);
-      visited.add(key);
-    }
+  // A multi-language post carries its whole body under a locale key
+  // ({zh_cn: {...}, en_us: {...}}), so it is read through the same rule.
+  if (Object.keys(value).every((key) => LOCALES.has(key.toLowerCase()))) {
+    readLocale(value, output, mediaKeys, depth);
+    return;
   }
+  // Text read through a locale map, kept until the title and the other plain
+  // fields are in, so a card reads in its own order.
+  const translated = [];
+  for (const [key, base] of Object.entries(LOCAL_I18N)) {
+    // The default field shields its translations only while it says something:
+    // an empty default (content: "") leaves the card's text in the map, and
+    // reading nothing there would drop the whole card to [card].
+    const shields = Object.hasOwn(value, base)
+      && (typeof value[base] !== 'string' || value[base].trim() !== '');
+    if (!Object.hasOwn(value, key) || shields) continue;
+    if (readLocale(value[key], translated, mediaKeys, depth)) visited.add(key);
+  }
+  for (const [key, base] of Object.entries(GLOBAL_I18N)) {
+    if (!Object.hasOwn(value, key)) continue;
+    // A map that reads nothing leaves the field it would replace readable.
+    if (readLocale(value[key], translated, mediaKeys, depth)) visited.add(key).add(base);
+  }
+  const priorityKeys = ['text', 'title', 'content', 'name', 'file_name'];
+  // A card's title sits under header and reads before the body.
+  if (Object.hasOwn(value, 'header') && !visited.has('header')) {
+    collectText(value.header, output, mediaKeys, depth + 1);
+    visited.add('header');
+  }
+  for (const key of priorityKeys) {
+    // A field a language map already replaced is not read a second time.
+    if (visited.has(key) || !Object.hasOwn(value, key)) continue;
+    collectText(value[key], output, mediaKeys, depth + 1);
+    visited.add(key);
+  }
+  for (const field of translated) collectText(field, output, mediaKeys, depth + 1);
   for (const [key, child] of Object.entries(value)) {
-    if (visited.has(key) || ['tag', 'style', 'language'].includes(key) || /(?:_key|_id|url|token|secret)$/i.test(key)) continue;
+    // Layout metadata a card carries beside its text: reading it would put
+    // `vertical`, `12px 12px` and `2.0` in front of every card's sentence.
+    if (visited.has(key) || /^i18n/i.test(key)
+      || ['tag', 'style', 'language', 'schema', 'direction', 'padding', 'fallback',
+        'template', 'type', 'size', 'width'].includes(key)
+      || /(?:_key|_id|url|token|secret)$/i.test(key)) {
+      // A picture named by a field of its own (cover_img_key, bg_image_key).
+      if (value.tag !== 'custom_icon' && /(?:img|image)_key$/i.test(key) && typeof child === 'string' && IMAGE_KEY.test(child)
+        && !mediaKeys.has(`image:${child}`)) {
+        output.push(`[image image_key=${child}]`);
+        mediaKeys.add(`image:${child}`);
+      }
+      continue;
+    }
     collectText(child, output, mediaKeys, depth + 1);
   }
 }
@@ -161,6 +302,15 @@ function collectText(value, output, mediaKeys = new Set(), depth = 0) {
 export function humanizeContent(messageType, rawContent) {
   if (messageType === 'interactive' && (rawContent == null
     || (typeof rawContent === 'string' && !rawContent.trim()))) return '[card]';
+  // A card arrives as clean JSON, as a composite (media references and a
+  // "please upgrade the client" note around the card's JSON), or as the note
+  // alone. Left verbatim, every language copy in a composite travels into the
+  // journal and the OV session sync, so interactive content is read through
+  // the same one-language rule whatever shape it arrives in.
+  if (messageType === 'interactive') {
+    const humanized = humanizeCompositeCard(rawContent);
+    if (humanized !== null) return humanized;
+  }
   if (typeof rawContent === 'string' && !rawContent.trim().startsWith('{') && !rawContent.trim().startsWith('[')) {
     return rawContent.trim();
   }
