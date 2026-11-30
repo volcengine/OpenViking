@@ -35,22 +35,22 @@ check the result. Omit the local output path for asynchronous export and backup,
 
 ### Resumable uploads
 
-Upload one `.ovpack` in parts. Pass the resulting `temp_file_id` to `POST /api/v1/pack/import`
-or `POST /api/v1/pack/restore`. The submitting user owns the upload session.
+Use the existing `POST /api/v1/resources/temp_upload` endpoint. Whole-file uploads use
+the existing `file` and `upload_mode` fields. To upload an OVPack in parts, add a
+`resume` form field containing JSON.
 
-1. `POST /api/v1/pack/uploads` accepts `filename`, `size` in bytes, and the archive's `sha256`.
-   It returns `upload_id` and `part_size`.
-2. `PUT /api/v1/pack/uploads/{upload_id}/parts/{part_number}` accepts raw part bytes and an
-   `X-Content-SHA256` header containing the part's SHA-256. Number parts from 1. The final
-   part may be shorter than `part_size`.
-3. After an interruption, `GET /api/v1/pack/uploads/{upload_id}` returns `uploaded_parts`.
-   Check the archive's `sha256` and send the missing parts. Identical part retries succeed.
-   Reusing a part number with different bytes returns `409`.
-4. `POST /api/v1/pack/uploads/{upload_id}/complete` returns `temp_file_id` once every part has
-   been received. This request can be retried. Import and restore verify the full archive's
-   SHA-256 before opening the ZIP.
+1. Send the first part in `file` with an `.ovpack` filename. In `resume`, include the
+   whole archive's byte `size` and `sha256`, and the first part's `part_sha256`.
+   Use 8 MiB parts. The last part may be shorter.
+2. For a subsequent part, send its bytes in `file`. In `resume`, include the returned
+   `upload_id`, the one-based `part_number`, and the part's `part_sha256`.
+3. After an interruption, send only `upload_id` in `resume` and omit `file` to query
+   `uploaded_parts`. Send the missing parts. Parts can be retried safely.
+4. The response includes `temp_file_id` once every part has been received. Use it to
+   submit an import or restore. Both operations verify the full SHA-256 before opening the ZIP.
 
-The archive size and retention limits use `temp_upload.shared_max_size_bytes` and `temp_upload.ttl_seconds`.
+Resumable uploads use shared temporary storage. The archive size and retention limits use
+`temp_upload.shared_max_size_bytes` and `temp_upload.ttl_seconds`.
 
 ## API Reference
 

@@ -29,18 +29,15 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 
 ### 上传断点续传
 
-客户端可以通过 Pack API 分片上传一个 `.ovpack`，完成后将同一个 `temp_file_id` 传给
-`POST /api/v1/pack/import` 或 `POST /api/v1/pack/restore`。上传会话归创建会话的用户所有。
+继续使用 `POST /api/v1/resources/temp_upload`。整文件上传只需原有的 `file` 和 `upload_mode`。
+分片上传在同一请求中增加名为 `resume` 的表单字段，其值为 JSON。
 
-1. `POST /api/v1/pack/uploads` 接收 `filename`、`size`（字节数）和整包的 `sha256`，返回 `upload_id` 和 `part_size`。
-2. `PUT /api/v1/pack/uploads/{upload_id}/parts/{part_number}` 的请求体是分片原始字节，
-   请求头 `X-Content-SHA256` 带该分片的 SHA-256。分片从 1 开始编号，最后一片可以小于 `part_size`。
-3. 中断后，用 `GET /api/v1/pack/uploads/{upload_id}` 查看 `uploaded_parts`，核对整包的 `sha256` 并补传缺失分片。
-   重传内容相同的分片会成功，重用片号上传不同内容会返回 `409`。
-4. `POST /api/v1/pack/uploads/{upload_id}/complete` 在所有分片都已接收后返回 `temp_file_id`。
-   完成请求可以重试。导入或恢复在读取 ZIP 之前会校验整包 SHA-256。
+1. 发送第一片的 `file`，同时在 `resume` 中传整包字节数 `size`、整包 `sha256` 和第一片的 `part_sha256`。`file` 的文件名以 `.ovpack` 结尾。分片按 8 MiB 切分，最后一片可以更短。
+2. 上传后续分片时，发送该片的 `file`，并在 `resume` 中传上一步返回的 `upload_id`、从 1 开始的 `part_number` 和该片的 `part_sha256`。
+3. 中断后只在 `resume` 中传 `upload_id`，省略 `file`，即可查询 `uploaded_parts` 并补传缺失分片。同一分片可以重试。
+4. 所有分片传齐时，响应直接返回 `temp_file_id`。用它提交导入或恢复，服务端打开 ZIP 前会校验整包 SHA-256。
 
-整包大小和暂存保留期使用 `temp_upload.shared_max_size_bytes` 和 `temp_upload.ttl_seconds`。
+分片上传使用共享暂存，整包大小和保留期分别使用 `temp_upload.shared_max_size_bytes` 和 `temp_upload.ttl_seconds`。
 
 ## API 参考
 

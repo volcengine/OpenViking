@@ -18,7 +18,9 @@ from hashlib import sha256
 from pathlib import Path
 from queue import Full, Queue
 from threading import Lock, Thread
-from typing import TYPE_CHECKING, Any, AsyncIterator, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+from starlette.datastructures import UploadFile
 
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.error_mapping import is_not_found_error
@@ -112,6 +114,10 @@ class _PackUpload:
     size: int
     part_size: int
     sha256: str
+
+    @classmethod
+    def from_metadata(cls, meta: dict[str, Any]) -> "_PackUpload":
+        return cls(meta["storage_uri"], meta["size"], meta["part_size"], meta["sha256"])
 
     @property
     def part_count(self) -> int:
@@ -282,7 +288,7 @@ class TempUploadStore:
 
     async def create_pack_upload(
         self, filename: str, size: int, checksum: str, ctx: RequestContext
-    ) -> dict[str, Any]:
+    ) -> str:
         limit = self.temp_cfg.shared_max_size_bytes
         if size > limit:
             raise InvalidArgumentError(f"Upload exceeds size limit ({limit} bytes).")
@@ -309,7 +315,7 @@ class TempUploadStore:
             auto_pathlock=False,
         )
         self._schedule_shared_cleanup(ctx)
-        return {"upload_id": upload_id, "part_size": _PACK_UPLOAD_PART_SIZE}
+        return upload_id
 
     async def _read_pack_upload(self, upload_id: str, ctx: RequestContext) -> _PackUpload:
         if _split_shared_upload_id(upload_id) is None:
@@ -318,7 +324,7 @@ class TempUploadStore:
         self._validate_shared_meta(meta, f"shared_{upload_id}", ctx)
         if meta.get("version") != _PACK_UPLOAD_VERSION:
             raise NotFoundError(upload_id, "OVPack upload")
-        return _PackUpload(meta["storage_uri"], meta["size"], meta["part_size"], meta["sha256"])
+        return _PackUpload.from_metadata(meta)
 
     async def _pack_uploaded_parts(self, upload: _PackUpload, ctx: RequestContext) -> list[int]:
         vfs = get_viking_fs()
@@ -334,16 +340,20 @@ class TempUploadStore:
 
     async def pack_upload_status(self, upload_id: str, ctx: RequestContext) -> dict[str, Any]:
         upload = await self._read_pack_upload(upload_id, ctx)
-        internal_ctx = self._internal_ctx(ctx)
-        complete = await get_viking_fs().exists(f"{upload.content_uri}/complete", ctx=internal_ctx)
+        return await self._pack_upload_progress(upload_id, upload, self._internal_ctx(ctx))
+
+    async def _pack_upload_progress(
+        self, upload_id: str, upload: _PackUpload, ctx: RequestContext
+    ) -> dict[str, Any]:
+        received = await self._pack_uploaded_parts(upload, ctx)
         result = {
             "upload_id": upload_id,
             "size": upload.size,
             "part_size": upload.part_size,
             "sha256": upload.sha256,
-            "uploaded_parts": await self._pack_uploaded_parts(upload, internal_ctx),
+            "uploaded_parts": received,
         }
-        if complete:
+        if len(received) == upload.part_count:
             result["temp_file_id"] = f"shared_{upload_id}"
         return result
 
@@ -352,18 +362,14 @@ class TempUploadStore:
         upload_id: str,
         part_number: int,
         checksum: str,
-        stream: AsyncIterator[bytes],
+        file: UploadFile,
         ctx: RequestContext,
-    ) -> None:
+    ) -> dict[str, Any]:
         upload = await self._read_pack_upload(upload_id, ctx)
         if not 1 <= part_number <= upload.part_count:
             raise InvalidArgumentError("Part number is outside the upload's declared size.")
         expected = upload.part_length(part_number)
-        data = bytearray()
-        async for chunk in stream:
-            if len(data) + len(chunk) > expected:
-                raise InvalidArgumentError(f"Part must contain exactly {expected} bytes.")
-            data.extend(chunk)
+        data = await file.read(expected + 1)
         if len(data) != expected:
             raise InvalidArgumentError(f"Part must contain exactly {expected} bytes.")
         if sha256(data).hexdigest() != checksum:
@@ -378,35 +384,26 @@ class TempUploadStore:
             await self._read_pack_upload(upload_id, ctx)
             if await vfs.exists(receipt_uri, ctx=internal_ctx):
                 saved_part = await vfs.read_file_bytes(part_uri, ctx=internal_ctx)
-                if sha256(saved_part).hexdigest() == checksum:
-                    return
-                raise ConflictError("An upload part with different content already exists.")
-            await vfs.write_file_bytes(part_uri, bytes(data), ctx=internal_ctx, lease_ref=lease)
-            # Publish a receipt only after the content write succeeds.
-            await vfs.write_file_bytes(receipt_uri, b"", ctx=internal_ctx, lease_ref=lease)
+                if saved_part != data:
+                    raise ConflictError("An upload part with different content already exists.")
+            else:
+                await vfs.write_file_bytes(part_uri, data, ctx=internal_ctx, lease_ref=lease)
+                # Publish a receipt only after the content write succeeds.
+                await vfs.write_file_bytes(receipt_uri, b"", ctx=internal_ctx, lease_ref=lease)
+            return await self._pack_upload_progress(upload_id, upload, internal_ctx)
 
-    async def complete_pack_upload(self, upload_id: str, ctx: RequestContext) -> str:
-        upload = await self._read_pack_upload(upload_id, ctx)
-        internal_ctx = self._internal_ctx(ctx)
-        vfs = get_viking_fs()
-        complete_uri = f"{upload.content_uri}/complete"
-        async with self._lock_shared_upload_dir(upload.content_uri, internal_ctx) as lease:
-            await self._read_pack_upload(upload_id, ctx)
-            if not await vfs.exists(complete_uri, ctx=internal_ctx):
-                received = await self._pack_uploaded_parts(upload, internal_ctx)
-                if received != list(range(1, upload.part_count + 1)):
-                    raise FailedPreconditionError("Some OVPack upload parts are missing.")
-                await vfs.write_file_bytes(complete_uri, b"", ctx=internal_ctx, lease_ref=lease)
-        return f"shared_{upload_id}"
-
-    async def _ensure_shared_content(self, meta: dict[str, Any], ctx: RequestContext) -> None:
-        content_uri = meta["storage_uri"]
+    async def _ensure_shared_content(
+        self, meta: dict[str, Any], ctx: RequestContext
+    ) -> _PackUpload | None:
         internal_ctx = self._internal_ctx(ctx)
         if meta.get("version") == _PACK_UPLOAD_VERSION:
-            if not await get_viking_fs().exists(f"{content_uri}/complete", ctx=internal_ctx):
+            upload = _PackUpload.from_metadata(meta)
+            if len(await self._pack_uploaded_parts(upload, internal_ctx)) != upload.part_count:
                 raise FailedPreconditionError("Complete the OVPack upload before using it.")
-        elif not await get_viking_fs().exists(content_uri, ctx=internal_ctx):
+            return upload
+        if not await get_viking_fs().exists(meta["storage_uri"], ctx=internal_ctx):
             raise PermissionDeniedError("Temporary upload is invalid: content missing.")
+        return None
 
     async def resolve_shared_reference(
         self,
@@ -712,7 +709,7 @@ class TempUploadStore:
     ) -> ResolvedTempUpload:
         meta = await self._read_shared_meta(upload_id, ctx)
         self._validate_shared_meta(meta, temp_file_id, ctx)
-        await self._ensure_shared_content(meta, ctx)
+        upload = await self._ensure_shared_content(meta, ctx)
 
         content_uri = meta["storage_uri"]
         vfs = get_viking_fs()
@@ -723,8 +720,7 @@ class TempUploadStore:
             _create_temp_file, prefix="ov_shared_upload_", suffix=file_ext
         )
         try:
-            if meta.get("version") == _PACK_UPLOAD_VERSION:
-                upload = _PackUpload(content_uri, meta["size"], meta["part_size"], meta["sha256"])
+            if upload is not None:
                 digest = sha256()
                 async with self._lock_shared_upload_dir(content_uri, internal_ctx):
                     with open(temp_path, "wb") as output:

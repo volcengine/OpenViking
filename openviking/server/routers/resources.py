@@ -6,7 +6,8 @@ from typing import Any, Dict, Literal, Optional
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri, validate_request_viking_uri
@@ -32,6 +33,29 @@ from openviking_cli.exceptions import InvalidArgumentError
 router = APIRouter(prefix="/api/v1", tags=["resources"])
 
 _SHARED_RESOURCES_ROOT = "viking://resources"
+_SHA256_PATTERN = "^[0-9a-fA-F]{64}$"
+
+
+class _PackUploadStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    upload_id: str
+
+
+class _PackUploadPart(_PackUploadStatus):
+    part_number: int = Field(ge=1)
+    part_sha256: str = Field(pattern=_SHA256_PATTERN)
+
+
+class _PackUploadStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    size: int = Field(gt=0)
+    sha256: str = Field(pattern=_SHA256_PATTERN)
+    part_sha256: str = Field(pattern=_SHA256_PATTERN)
+
+
+_PACK_UPLOAD_FORM = TypeAdapter(_PackUploadStart | _PackUploadPart | _PackUploadStatus)
 
 
 def _validate_shared_resource_uri(
@@ -137,9 +161,10 @@ class AddSkillRequest(BaseModel):
 @router.post("/resources/temp_upload")
 async def temp_upload(
     request: Request,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
     telemetry: bool = Form(False),
     upload_mode: Optional[Literal["local", "shared"]] = Form(None),
+    resume: str | None = Form(None),
     _ctx: RequestContext = Depends(get_upload_request_context),
 ):
     """Upload a temporary file for add_resource or import_ovpack.
@@ -158,6 +183,46 @@ async def temp_upload(
 
     async def _upload() -> dict[str, Any]:
         store = TempUploadStore.build(request.app.state.config)
+        if resume is not None:
+            if signed is not None or upload_mode == "local":
+                raise InvalidArgumentError("OVPack resume requires an authenticated shared upload.")
+            try:
+                part = _PACK_UPLOAD_FORM.validate_json(resume)
+            except ValidationError as exc:
+                raise InvalidArgumentError("Invalid OVPack resume metadata.") from exc
+
+            if isinstance(part, _PackUploadStart):
+                if file is None or not (file.filename or "").lower().endswith(".ovpack"):
+                    raise InvalidArgumentError(
+                        "The first OVPack part requires an .ovpack filename."
+                    )
+                upload_id = await store.create_pack_upload(
+                    file.filename, part.size, part.sha256.lower(), _ctx
+                )
+                return await store.put_pack_upload_part(
+                    upload_id, 1, part.part_sha256.lower(), file, _ctx
+                )
+            if isinstance(part, _PackUploadPart):
+                if file is None:
+                    raise InvalidArgumentError("An OVPack part requires a file.")
+                return await store.put_pack_upload_part(
+                    part.upload_id, part.part_number, part.part_sha256.lower(), file, _ctx
+                )
+            if file is not None:
+                raise InvalidArgumentError("Do not send a file when querying OVPack upload status.")
+            return await store.pack_upload_status(part.upload_id, _ctx)
+
+        if file is None:
+            raise RequestValidationError(
+                [
+                    {
+                        "type": "missing",
+                        "loc": ("body", "file"),
+                        "msg": "Field required",
+                        "input": None,
+                    }
+                ]
+            )
         temp_file_id = await store.save_upload(file, effective_upload_mode, _ctx)
         if signed is None:
             return {"temp_file_id": temp_file_id}

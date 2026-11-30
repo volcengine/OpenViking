@@ -5,13 +5,13 @@
 import os
 import re
 import tempfile
-from typing import Annotated, Literal, Optional
+from typing import Literal, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import Response as HTTPResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from starlette.background import BackgroundTask
 
 from openviking.core.path_variables import resolve_path_variables
@@ -28,7 +28,6 @@ from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
-_SHA256_PATTERN = "^[0-9a-fA-F]{64}$"
 
 
 class ExportRequest(BaseModel):
@@ -77,59 +76,6 @@ class RestoreRequest(BaseModel):
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
     wait: bool = True
-
-
-class PackUploadRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    filename: str = Field(min_length=1, max_length=255)
-    size: int = Field(gt=0)
-    sha256: str = Field(pattern=_SHA256_PATTERN)
-
-
-@router.post("/uploads")
-@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
-async def create_pack_upload(
-    request: Request, body: PackUploadRequest, ctx: RequestContext = Depends(get_request_context)
-):
-    store = TempUploadStore.build(request.app.state.config)
-    result = await store.create_pack_upload(body.filename, body.size, body.sha256.lower(), ctx)
-    return Response(status="ok", result=result)
-
-
-@router.get("/uploads/{upload_id}")
-@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
-async def get_pack_upload(
-    request: Request, upload_id: str, ctx: RequestContext = Depends(get_request_context)
-):
-    store = TempUploadStore.build(request.app.state.config)
-    return Response(status="ok", result=await store.pack_upload_status(upload_id, ctx))
-
-
-@router.put("/uploads/{upload_id}/parts/{part_number}")
-@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
-async def put_pack_upload_part(
-    request: Request,
-    upload_id: str,
-    part_number: int,
-    x_content_sha256: Annotated[str, Header(pattern=_SHA256_PATTERN)],
-    ctx: RequestContext = Depends(get_request_context),
-):
-    store = TempUploadStore.build(request.app.state.config)
-    await store.put_pack_upload_part(
-        upload_id, part_number, x_content_sha256.lower(), request.stream(), ctx
-    )
-    return Response(status="ok", result={"part_number": part_number})
-
-
-@router.post("/uploads/{upload_id}/complete")
-@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
-async def complete_pack_upload(
-    request: Request, upload_id: str, ctx: RequestContext = Depends(get_request_context)
-):
-    store = TempUploadStore.build(request.app.state.config)
-    temp_file_id = await store.complete_pack_upload(upload_id, ctx)
-    return Response(status="ok", result={"temp_file_id": temp_file_id})
 
 
 @router.post("/export")

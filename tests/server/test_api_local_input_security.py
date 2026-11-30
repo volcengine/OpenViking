@@ -5,6 +5,7 @@
 
 import asyncio
 import io
+import json
 import threading
 import zipfile
 from hashlib import sha256
@@ -277,54 +278,52 @@ async def test_ovpack_http_round_trip(
     assert backup_tail.status_code == 206
     assert backup_tail.content == backup_file.content[-23:]
     monkeypatch.setattr("openviking.server.temp_upload_store._PACK_UPLOAD_PART_SIZE", 512)
-    started = await client.post(
-        "/api/v1/pack/uploads",
-        json={
-            "filename": "backup.ovpack",
-            "size": len(backup_file.content),
-            "sha256": sha256(backup_file.content).hexdigest(),
-        },
+    upload_path = "/api/v1/resources/temp_upload"
+
+    async def upload_resume(metadata, data=None):
+        files = None
+        if data is not None:
+            metadata = {**metadata, "part_sha256": sha256(data).hexdigest()}
+            files = {"file": ("backup.ovpack", data, "application/octet-stream")}
+        return await client.post(upload_path, data={"resume": json.dumps(metadata)}, files=files)
+
+    started = await upload_resume(
+        {"size": len(backup_file.content), "sha256": sha256(backup_file.content).hexdigest()},
+        backup_file.content[:512],
     )
     assert started.status_code == 200, started.text
     upload = started.json()["result"]
-    upload_path = f"/api/v1/pack/uploads/{upload['upload_id']}"
+    upload_id = upload["upload_id"]
     part_size = upload["part_size"]
     parts = [
         backup_file.content[offset : offset + part_size]
         for offset in range(0, len(backup_file.content), part_size)
     ]
-
-    async def put_part(number, data):
-        return await client.put(
-            f"{upload_path}/parts/{number}",
-            content=data,
-            headers={"X-Content-SHA256": sha256(data).hexdigest()},
-        )
-
-    assert (await put_part(1, parts[0][:-1])).status_code == 400
-    assert (await put_part(1, parts[0])).status_code == 200
-    assert (await put_part(1, parts[0])).status_code == 200
+    first_part = {"upload_id": upload_id, "part_number": 1}
+    assert (await upload_resume(first_part, parts[0][:-1])).status_code == 400
+    assert (await upload_resume(first_part, parts[0])).status_code == 200
     different = bytes([parts[0][0] ^ 1]) + parts[0][1:]
-    assert (await put_part(1, different)).status_code == 409
-    assert (await client.post(f"{upload_path}/complete")).status_code == 412
+    assert (await upload_resume(first_part, different)).status_code == 409
     unfinished = await client.post(
         "/api/v1/pack/restore",
-        json={"temp_file_id": f"shared_{upload['upload_id']}", "wait": False},
+        json={"temp_file_id": f"shared_{upload_id}", "wait": False},
     )
     assert unfinished.status_code == 412
-    denied = await client.get(upload_path, headers={"X-OpenViking-Account": "another-account"})
+    denied = await client.post(
+        upload_path,
+        data={"resume": json.dumps({"upload_id": upload_id})},
+        headers={"X-OpenViking-Account": "another-account"},
+    )
     assert denied.status_code == 403
-
-    status = (await client.get(upload_path)).json()["result"]
+    status = (await upload_resume({"upload_id": upload_id})).json()["result"]
     assert status["uploaded_parts"] == [1]
     assert "temp_file_id" not in status
     for number, data in enumerate(parts[1:], start=2):
-        accepted = await put_part(number, data)
+        accepted = await upload_resume({"upload_id": upload_id, "part_number": number}, data)
         assert accepted.status_code == 200, accepted.text
-    completed = await client.post(f"{upload_path}/complete")
-    assert completed.status_code == 200, completed.text
-    temp_file_id = completed.json()["result"]["temp_file_id"]
-    assert (await client.post(f"{upload_path}/complete")).json()["result"][
+        status = accepted.json()["result"]
+    temp_file_id = status["temp_file_id"]
+    assert (await upload_resume({"upload_id": upload_id})).json()["result"][
         "temp_file_id"
     ] == temp_file_id
     restored = await wait_for_task(
