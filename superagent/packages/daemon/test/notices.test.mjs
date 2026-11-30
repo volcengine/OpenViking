@@ -363,16 +363,50 @@ describe('failure notice mute', () => {
     assert.equal(ownerNotices.length, 1);
   });
 
-  it('always notifies when a later failed message mentions the bot', async () => {
+  it('always gives a generic source receipt when a later group message names the bot', async () => {
+    const mention = { key: '@_user_1', name: 'Alpha', id: 'ou_bot123456' };
     const rows = {
-      1: inbound(1),
-      2: inbound(2, { mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot123456' }] }),
+      1: inbound(1, { chatType: 'group', mentions: [mention] }),
+      2: inbound(2, { chatType: 'group', mentions: [mention] }),
     };
     const mentionTarget = (row) => mentionTargetOf(row.mentions, 'ou_bot123456');
-    const { policy, ownerNotices } = makePolicy(rows, { mentionTarget });
+    const { policy, originalReplies, ownerNotices } = makePolicy(rows, { mentionTarget });
     await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
     await policy.notifyTurnFailure({ inboundSeqs: [2], error: 'model exploded' });
-    assert.equal(ownerNotices.length, 2);
+    assert.equal(ownerNotices.length, 1, 'the owner notice is still muted after the first failure');
+    assert.match(ownerNotices[0].text, /model exploded/);
+    assert.match(ownerNotices[0].text, /明确 @ 机器人已收到失败回执/);
+    assert.deepEqual(originalReplies, [1, 2].map((seq) => ({
+      messageId: `om_failed_${seq}`, text: '⚠️ 这条消息没处理成功，请稍后重试。',
+    })));
+    assert.doesNotMatch(originalReplies[0].text, /model exploded/);
+  });
+
+  it('does not reply in the group for @all or a mention of somebody else', async () => {
+    const rows = {
+      1: inbound(1, { chatType: 'group', mentions: [{ key: '@_all', name: '所有人', id: 'all' }] }),
+      2: inbound(2, { chatType: 'group', mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_other' }] }),
+    };
+    const mentionTarget = (row) => mentionTargetOf(row.mentions, 'ou_bot123456');
+    const { policy, originalReplies, ownerNotices } = makePolicy(rows, { mentionTarget });
+    await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
+    await policy.notifyTurnFailure({ inboundSeqs: [2], error: 'model exploded' });
+    assert.equal(originalReplies.length, 0);
+    assert.equal(ownerNotices.length, 1);
+  });
+
+  it('gives the same generic source receipt for a recoverable runtime failure', async () => {
+    const row = inbound(1, {
+      chatType: 'group', mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot123456' }],
+    });
+    const mentionTarget = (event) => mentionTargetOf(event.mentions, 'ou_bot123456');
+    const { policy, originalReplies, ownerNotices } = makePolicy({ 1: row }, { mentionTarget });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: 'quota exceeded' }), false);
+    assert.deepEqual(originalReplies, [{
+      messageId: 'om_failed_1', text: '⚠️ 这条消息没处理成功，请稍后重试。',
+    }]);
+    assert.match(ownerNotices[0].text, /Runtime 处理失败/);
+    assert.match(ownerNotices[0].text, /quota exceeded/);
   });
 
   it('treats threads of the same group as one chat', async () => {

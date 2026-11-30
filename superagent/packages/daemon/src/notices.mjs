@@ -34,6 +34,21 @@ function affectedInput(event) {
   ].filter(Boolean).join(' ');
 }
 
+function ownerFailureGuidance(sourceNotice, chatMessage) {
+  if (sourceNotice === 'sent') {
+    return '原会话因明确 @ 机器人已收到失败回执；消息不会自动重试，请检查后决定是否重试。';
+  }
+  if (sourceNotice === 'failed') {
+    return '原会话明确 @ 了机器人，但失败回执发送失败；消息不会自动重试，请检查后决定是否重试。';
+  }
+  if (sourceNotice === 'no-target') {
+    return '原会话明确 @ 了机器人，但没有可用回复路径；消息不会自动重试，请检查后决定是否重试。';
+  }
+  return chatMessage
+    ? '原会话未收到报错；消息不会自动重试，请检查后决定是否重试。'
+    : '原事件渠道未收到报错；事件不会自动重试，请检查后决定是否重试。';
+}
+
 // What happens when a model turn fails: one bounded backup window, then one
 // failure notice per conversation until the
 // runtime recovers, so a failure is reported once and never repeated.
@@ -243,12 +258,57 @@ export class FailurePolicy {
     return true;
   }
 
+  // A group message that explicitly names this bot gets a short receipt in its
+  // own conversation. Runtime/tool details still go only to the owner. @all or
+  // a mention of somebody else never counts, and a missing bot identity is not
+  // guessed from the visible name.
+  async notifyAddressedFailure(seqs, inbound, errorSummary) {
+    const rows = seqs.map((itemSeq) => (itemSeq === inbound.seq ? inbound : this.store.inboundBySeq(itemSeq)))
+      .filter(Boolean);
+    const addressedInbound = rows.toReversed().find((row) => row.chatType === 'group'
+      && ['me', 'mixed'].includes(this.mentionTarget(row)));
+    if (!addressedInbound) return 'not-addressed';
+    this.recordActivity('agent.failure_notice', {
+      summary: errorSummary,
+      status: addressedInbound.replyRoute ? 'NOTIFYING' : 'NO_TARGET',
+      conversationKey: addressedInbound.conversationKey,
+      inboundSeq: addressedInbound.seq ?? undefined,
+      metadata: { notify: 'source', reason: 'bot_addressed' },
+    });
+    if (!addressedInbound.replyRoute) return 'no-target';
+    const sourceText = '⚠️ 这条消息没处理成功，请稍后重试。';
+    const sent = await this.actions.replyToEvent(addressedInbound, sourceText, 'addressed-failure-notice');
+    if (sent.ok) return 'sent';
+    this.recordActivity('agent.failure_notice', {
+      summary: safeChatLookupError(sent.error),
+      status: 'FAILED',
+      conversationKey: addressedInbound.conversationKey,
+      inboundSeq: addressedInbound.seq ?? undefined,
+      metadata: { notify: 'source', reason: 'bot_addressed' },
+    });
+    return 'failed';
+  }
+
   async notifyRuntimeFailure({ inboundSeqs, error }) {
     if (this.isStopping()) return;
     const seqs = Array.isArray(inboundSeqs) ? inboundSeqs : [];
     const seq = seqs.at(-1) ?? null;
     const inbound = seq === null || seq === undefined ? null : this.store.inboundBySeq(seq);
     const errorSummary = safeError(error);
+    const sourceNotice = inbound
+      ? await this.notifyAddressedFailure(seqs, inbound, errorSummary)
+      : 'not-addressed';
+    const scopeKey = inbound?.chatId ?? inbound?.scopeKey ?? inbound?.conversationKey;
+    if (scopeKey && this.failureNoticeMutes.has(scopeKey)) {
+      this.recordActivity('agent.failure_notice', {
+        summary: errorSummary,
+        status: 'MUTED',
+        conversationKey: inbound.conversationKey,
+        inboundSeq: seq ?? undefined,
+        metadata: { notify: 'owner', reason: 'already_notified_until_recovery' },
+      });
+      return;
+    }
     this.recordActivity('agent.failure_notice', {
       summary: errorSummary,
       status: inbound ? 'NOTIFYING_OWNER' : 'NO_TARGET',
@@ -257,18 +317,22 @@ export class FailurePolicy {
       metadata: { notify: 'owner' },
     });
     if (!inbound) return;
-    const notice = (`Runtime 处理失败，未向原用户暴露异常。\n异常：${errorSummary}\n`
-      + `受影响消息：${affectedInput(inbound)}`).slice(0, 1200);
+    const chatMessage = inbound.chatId && inbound.messageId && inbound.kind?.startsWith('message.');
+    const guidance = ownerFailureGuidance(sourceNotice, chatMessage);
+    const notice = (`Runtime 处理失败。\n异常：${errorSummary}\n`
+      + `受影响消息：${affectedInput(inbound)}\n（${guidance}）`).slice(0, 1200);
     const sent = await this.actions.notifyOwnerForEvent(inbound, notice, 'runtime-failure-notice');
     if (!sent.ok) {
       this.recordActivity('agent.failure_notice', {
         summary: safeChatLookupError(sent.error),
-        status: 'FAILED',
+        status: sent.stage === 'no-target' ? 'NO_TARGET' : 'FAILED',
         conversationKey: inbound.conversationKey,
         inboundSeq: seq ?? undefined,
         metadata: { notify: 'owner' },
       });
+      return;
     }
+    if (scopeKey) this.failureNoticeMutes.set(scopeKey, { summary: errorSummary, atMs: Date.now() });
   }
 
   // A failed turn consumes its messages without replying. Tell the owner on the
@@ -281,26 +345,6 @@ export class FailurePolicy {
     const seq = seqs.at(-1) ?? null;
     const inbound = seq === null || seq === undefined ? null : this.store.inboundBySeq(seq);
     const errorSummary = safeError(error);
-    // Mention bypass: an inbound of the failed turn that @-mentions the bot
-    // always gets the notice. When the Connector does not know the bot's id,
-    // any @-mention counts.
-    const mentioned = seqs.some((itemSeq) => {
-      const row = itemSeq === seq ? inbound : this.store.inboundBySeq(itemSeq);
-      const target = row ? this.mentionTarget(row) : null;
-      return target ? target !== 'other' : Array.isArray(row?.mentions) && row.mentions.length > 0;
-    });
-    // Keyed by chat, not by thread: one notice per group (or direct chat).
-    const scopeKey = inbound?.chatId ?? inbound?.scopeKey ?? inbound?.conversationKey;
-    if (scopeKey && !mentioned && this.failureNoticeMutes.has(scopeKey)) {
-      this.recordActivity('agent.failure_notice', {
-        summary: errorSummary,
-        status: 'MUTED',
-        conversationKey: inbound.conversationKey,
-        inboundSeq: seq ?? undefined,
-        metadata: { reason: 'already_notified_until_recovery' },
-      });
-      return;
-    }
     if (!inbound) {
       this.recordActivity('agent.failure_notice', {
         summary: errorSummary,
@@ -310,10 +354,22 @@ export class FailurePolicy {
       });
       return;
     }
+    const sourceNotice = await this.notifyAddressedFailure(seqs, inbound, errorSummary);
+    // Owner notices are keyed by chat, not by thread: one per group (or direct
+    // chat) until the runtime recovers. A direct @ reply above is never muted.
+    const scopeKey = inbound.chatId ?? inbound.scopeKey ?? inbound.conversationKey;
+    if (scopeKey && this.failureNoticeMutes.has(scopeKey)) {
+      this.recordActivity('agent.failure_notice', {
+        summary: errorSummary,
+        status: 'MUTED',
+        conversationKey: inbound.conversationKey,
+        inboundSeq: seq ?? undefined,
+        metadata: { notify: 'owner', reason: 'already_notified_until_recovery' },
+      });
+      return;
+    }
     const chatMessage = inbound.chatId && inbound.messageId && inbound.kind?.startsWith('message.');
-    const guidance = chatMessage
-      ? '原会话未收到报错；消息不会自动重试，请检查后决定是否重试。'
-      : '原事件渠道未收到报错；事件不会自动重试，请检查后决定是否重试。';
+    const guidance = ownerFailureGuidance(sourceNotice, chatMessage);
     const notice = (`⚠️ 这一轮处理异常：${errorSummary}\n`
       + `受影响消息：${affectedInput(inbound)}\n（${guidance}）`).slice(0, 1200);
     this.recordActivity('agent.failure_notice', {
