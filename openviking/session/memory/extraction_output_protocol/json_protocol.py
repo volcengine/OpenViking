@@ -61,8 +61,7 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
                 (
                     "## Directory Operations",
                     *prompts.DIRECTORY_CATEGORY_RULES,
-                    "- In directory_merges, list the merges first and any rename of a merge "
-                    "destination after them.\n",
+                    "- Put directory operations in the directory_merges array.\n",
                 )
             )
             if context.supports_directory_merges

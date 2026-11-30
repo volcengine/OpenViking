@@ -347,11 +347,7 @@ class SchemaModelGenerator:
                 list[DirectoryOperation],
                 Field(
                     default_factory=list,
-                    description=(
-                        "Use operation='merge' for equivalent siblings with an existing target, or "
-                        "operation='rename' with an unused sibling URI. Directory operations run after "
-                        "card writes. For a planned rename, write cards in the source category."
-                    ),
+                    description="Directory merge and rename operations for this extraction.",
                 ),
             )
 

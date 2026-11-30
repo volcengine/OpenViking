@@ -226,21 +226,19 @@ class SessionExtractContextProvider(ExtractContextProvider):
         output_language = self._output_language
         tools = "the available tools (read/search)"
         tool_rule = "ONLY read and search tools are available - DO NOT use write tool"
-        directory_rules = ""
+        directory_inspection = ""
         if self.supports_directory_merges():
             tools = "the native tools supplied with this request"
             tool_rule = "Use the supplied tools for inspection and the output contract for changes"
-            directory_rules = """
-
-## Existing Memory Directories
-- Maintain the directory list in this Commit. Reuse a relevant, equivalent category's exact inventory name, even when its language differs from the requested output language. Use the requested language for new category names and card content.
-- Before creating a card you have not read, use `ls` to check its category and relevant siblings in the same root. Read any matching card and keep distinct entities and facts separate.
-- Before planning an entity directory merge, call `ls` once per participating directory, including the common destination. Request these listings in one tool round with `recursive=false`. Compare all card names across the group, including aliases and different languages. In the next tool round, use `read` on every possible duplicate to confirm its identity and facts. If any listing fails or is truncated, defer that directory merge.
-- Use the cards to judge which sibling directories belong in one category. Choose an existing destination whose name fits the combined cards and submit one merge per source directory. If none of the names fits, rename the destination after all merges in the same output. A language change alone does not warrant a rename.
-- Consolidate preferences only when the names are verifiable formatting aliases of the scoped owner ID.
-- Directory operations follow card writes. Leave existing cards in their current categories so the directory operations can move them. Write new cards to the surviving existing directory, using its current name.
-- Include relevant directory operations even without card changes and keep them when revising the final output after a read.
-"""
+            directory_inspection = (
+                "\n- Use the directory inventory to choose candidates. Before creating a card for "
+                "an unchecked identity, use `ls` on its category and relevant siblings, then `read` "
+                "any likely match. Before an entity directory merge, use `ls` with `recursive=false` "
+                "on each candidate, including the destination, in one tool round. If a listing "
+                "fails or is truncated, defer the merge. Compare card names across categories, "
+                "including aliases and translations, and use `read` on each possible duplicate "
+                "in the next tool round."
+            )
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
             """
@@ -272,10 +270,10 @@ class SessionExtractContextProvider(ExtractContextProvider):
 ## Critical
 - {tool_rule}
 - Before editing ANY existing memory file, you MUST first read its complete content
-- ONLY read URIs that are explicitly listed in ls/search tool results, returned by previous tool calls{resource_deletion_read_source}
+- ONLY read URIs that are explicitly listed in ls/search tool results, returned by previous tool calls{resource_deletion_read_source}{directory_inspection}
 
 ## Target Output Language
-All memory content MUST be written in {output_language}.{directory_rules}
+All memory content MUST be written in {output_language}.
 
 ## URI Handling
 The system automatically generates URIs based on memory_type and fields. Just provide correct memory_type and fields.

@@ -37,30 +37,34 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_CATEGORY_RULES = (
+    "- Maintain existing memory directories during this extraction. Reuse an equivalent "
+    "category's exact name from the directory inventory, regardless of its language. Use the "
+    "requested language for new category names.",
     "- Merge siblings whose cards fit one useful category, even if their names differ or cover "
     "only part of the combined category. For several sources, use one merge operation per "
     "source and the same existing destination.",
+    "- Consolidate preference directories only when their names are verifiable formatting "
+    "aliases of the same scoped owner ID.",
     "- For every entity confirmed to have multiple cards in the merge group, pick one existing "
     "canonical card, preferably in the destination. Update it with the distinct facts from all "
     "copies. Submit a delete-with-replacement for every other copy, including aliases with "
     "different filenames, pointing to that same canonical card. Keep distinct or uncertain "
     "identities separate.",
-    "- A directory merge moves remaining cards as they are. Leave distinct cards in their "
-    "current categories for the directory merge to move.",
-    "- Keep the destination name if it describes the combined cards. Otherwise, include one "
-    "rename of that destination to an unused sibling in the same final output.",
+    "- Leave distinct existing cards in their current categories for the directory operations "
+    "to move. Write new cards to the surviving existing directory using its current name.",
+    "- Keep the destination name if it describes the combined cards. Otherwise, put one rename "
+    "to an unused sibling after all merges into that destination. A language change alone does "
+    "not warrant a rename.",
+    "- Include relevant directory operations even without card changes. When revising the "
+    "output after a read, keep the operations that still apply.",
 )
 PYTHON_DIRECTORY_MERGE_RULES = (
     "",
     "## Directory Operations",
     *DIRECTORY_CATEGORY_RULES,
-    "- sdk.merge_dirs(source_uri='...', target_uri='...') merges related siblings into an "
-    "existing target.",
-    "- sdk.rename_dir(source_uri='...', target_uri='...') renames a directory to an unused sibling URI. "
-    "Write cards in the source category until the rename. Let rename_dir change the category.",
-    "- Use standalone calls with directory URI strings, even when these are the only changes. "
-    "Put any rename of a merge destination after all merge calls. "
-    "Directory operations run after card writes.",
+    "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges.",
+    "- Use sdk.rename_dir(source_uri='...', target_uri='...') for renames.",
+    "- Use standalone calls with directory URI strings.",
 )
 PYTHON_ADD_ONLY_PREAMBLE = (
     *PYTHON_FORMAT_RULES,
