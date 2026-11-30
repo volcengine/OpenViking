@@ -40,8 +40,7 @@ function useMergedRef(
     (node: HTMLElement | null) => {
       target.current = node;
       if (typeof ref === 'function') ref(node);
-      else if (ref)
-        (ref as MutableRefObject<HTMLElement | null>).current = node;
+      else if (ref) ref.current = node;
     },
     [ref, target],
   );

@@ -1,15 +1,13 @@
 import { MonitoringFlow } from '../../shared/monitoring/flow-context.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
 import { useOpenExposure } from '../../shared/analytics/use-exposure.js';
-import { useRenderErrors, type ResolvedLabels } from './file-browser-labels.js';
+import { useRenderErrors } from './file-browser-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
 import SearchCloseIcon from '../../../../icons/svg/file-browser/search-close.svg?react';
 import { useOvClient } from '../../client/provider.js';
-import type { OvRequestOptions } from '../../client/types.js';
 import { Modal } from '../../shared/primitives/modal/modal.js';
-import type { Locale } from '../../shared/locale.js';
+import type { FileBrowserSearchProps } from './file-browser-search-props.js';
 import { FileBrowserSearchAdvanced } from './file-browser-search-advanced.js';
 import { FileBrowserSearchHeader } from './file-browser-search-header.js';
 import { FileBrowserSearchModeRow } from './file-browser-search-mode-row.js';
@@ -27,21 +25,6 @@ import { useFsSearch } from './use-fs-search.js';
 
 /** 输入停顿多久后才发请求。How long typing must pause before a request. */
 const DEBOUNCE_MS = 400;
-
-interface FileBrowserSearchProps {
-  open: boolean;
-  rootUri: string;
-  triggerRef: RefObject<HTMLElement | null>;
-  locale: Locale;
-  text: ResolvedLabels;
-  requestOptions?: OvRequestOptions;
-  /** 高级面板是否展开；由宿主组件持有，左栏漏斗与弹窗内开关共用。 */
-  advancedOpen: boolean;
-  onToggleAdvanced: (open: boolean) => void;
-  /** 打开搜索结果的 URI。Requests opening the search result URI. */
-  onOpenResource: (uri: string) => void;
-  onClose: () => void;
-}
 
 /**
  * 文件浏览模块的搜索弹窗：四种检索方式共用一套输入与结果列表。

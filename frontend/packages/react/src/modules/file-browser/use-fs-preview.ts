@@ -1,3 +1,4 @@
+import { previewCharacterCount } from './preview-character-count.js';
 import {
   beginWorkflow,
   type Workflow,
@@ -16,7 +17,7 @@ import { readDirectory } from './fs-read-directory.js';
 import { loadingTab } from './fs-preview-loading-tab.js';
 import { toSystemDirectoryTab } from './fs-system-directory-tab.js';
 import { createPreviewImageResolver as previewImages } from './fs-preview-images.js';
-import { readFile } from './fs-read-file.js';
+import { readFile, resolveWikiFileTab } from './fs-read-file.js';
 import { loadVideoDetails } from './fs-video-details.js';
 import { abortError, toPreviewError } from './fs-stat.js';
 import { useWikiSaveFeedback } from './use-wiki-save-feedback.js';
@@ -196,15 +197,7 @@ export function useFsPreview({
         }
         const tab = result.tab;
         setTabs([tab]);
-        if ('resolveWikiTab' in result)
-          void result.resolveWikiTab?.().then(
-            (updatedTab) => {
-              if (!signal.aborted && updatedTab) setTabs([updatedTab]);
-            },
-            (cause: unknown) => {
-              if (!signal.aborted) setError(toPreviewError(cause));
-            },
-          );
+        resolveWikiFileTab(result, signal, setTabs, setError);
         void loadVideoDetails(client, tab, options, (updatedTab) =>
           setTabs([updatedTab]),
         ).catch(() => undefined);
@@ -237,11 +230,12 @@ export function useFsPreview({
   const level = directoryTab?.levels.find(
     (item) => item.key === activeLevelKey,
   );
-  const count = directoryTab
-    ? (level?.source.content ?? '').length
-    : current?.key === uri && current.kind === 'file' && !current.loading
-      ? current.source.content?.length
-      : undefined;
+  const count = previewCharacterCount(
+    level?.source.content,
+    Boolean(directoryTab),
+    current,
+    uri,
+  );
   return {
     monitoring,
     tabs: directoryTab ? [directoryTab] : switching ? pendingTabs : tabs,

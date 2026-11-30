@@ -17,7 +17,7 @@ import {
 import { FilePreviewEditContext } from '../../components/file-preview/file-preview-edit-context.js';
 import { dashboardKey } from './dashboard-model.js';
 import { isEditableText } from './preview-policy.js';
-import { openPreviewLink } from './preview-links.js';
+import { decorateTabs } from './file-browser-detail-tabs.js';
 
 import type { FileBrowserLabels } from './types.js';
 import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
@@ -216,82 +216,4 @@ export function FileBrowserDetail({
       </FilePreviewEditContext.Provider>
     </div>
   );
-}
-
-function decorateTabs(
-  tabs: readonly FilePreviewTab[],
-  footer: ReactNode,
-  titleExtra: ReactNode,
-  readOnly?: boolean,
-  previewSlots?: FilePreviewHeaderSlots,
-  actions?: FilePreviewActionSource,
-  onOpenUri?: (
-    uri: string,
-    options?: FileBrowserOpenResourceOptions,
-  ) => Promise<boolean>,
-  onSave?: () => void,
-): readonly FilePreviewTab[] {
-  return tabs.map((tab) => {
-    if (tab.kind === 'content') return tab;
-    const editableTab =
-      tab.kind === 'file' && readOnly
-        ? {
-            ...tab,
-            editing: undefined,
-            levels: tab.levels?.map((level) => ({
-              ...level,
-              editing: undefined,
-            })),
-          }
-        : tab;
-    return {
-      ...editableTab,
-      ...(editableTab.kind === 'file' && editableTab.editing && onSave
-        ? {
-            editing: {
-              ...editableTab.editing,
-              onSave: (value: string) => {
-                editableTab.editing?.onSave?.(value);
-                onSave();
-              },
-            },
-          }
-        : {}),
-      actions: actions ?? tab.actions,
-      operations: {
-        ...tab.operations,
-        openUri:
-          tab.operations?.openUri ??
-          (onOpenUri
-            ? (target) => openPreviewLink(editableTab, target, onOpenUri)
-            : undefined),
-      },
-      slots: {
-        ...tab.slots,
-        hiddenPathMenu:
-          previewSlots?.hiddenPathMenu ?? tab.slots?.hiddenPathMenu,
-        breadcrumbPending:
-          previewSlots?.breadcrumbPending || tab.slots?.breadcrumbPending,
-        actions:
-          previewSlots?.actions === undefined
-            ? tab.slots?.actions
-            : previewSlots.actions,
-        footer: tab.slots?.footer ?? footer,
-        titleExtra: (
-          <>
-            {tab.slots?.titleExtra}
-            {titleExtra}
-          </>
-        ),
-        extraActions: previewSlots?.extraActions ? (
-          <>
-            {tab.slots?.extraActions}
-            {previewSlots?.extraActions}
-          </>
-        ) : (
-          tab.slots?.extraActions
-        ),
-      },
-    };
-  });
 }

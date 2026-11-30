@@ -1,13 +1,16 @@
 import { useLocale } from '../../shared/locale-context.js';
 import { Sender } from '@ark-design/ui/sender';
 import type { SenderInstance } from '@ark-design/ui/sender';
-import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useRef } from 'react';
 
 import { resolveVikingBotLabels } from './labels.js';
 import { VikingBotSubmitActions } from './composer-controls.js';
 import { composerEvents } from './composer-events.js';
 import { ComposerHeader } from './composer-header.js';
-import { attachmentsAreReady } from './composer-attachments.js';
+import {
+  attachmentSendTip,
+  attachmentsAreReady,
+} from './composer-attachments.js';
 import {
   ComposerReferenceContext,
   composerMention,
@@ -19,6 +22,7 @@ import {
   composerCaret,
   toPlainText,
   toRichText,
+  useComposerHandle,
   useSyncComposerValue,
   writeComposerText,
 } from './composer-text.js';
@@ -75,22 +79,7 @@ export const VikingBotComposerView = forwardRef<
   const canSubmit = hasContent && attachmentsAreReady(attachments);
   const isSubmitMode = !isSending || canSendWhileStreaming;
   const remaining = Math.max(0, maxAttachments - attachments.length);
-  // Name the step that blocks sending, so a disabled send button explains itself instead
-  // of leaving the person to guess. A failed attachment and an in-flight upload are
-  // different problems with different fixes.
-  //
-  // 说清是卡在哪一步，而不是让按钮只是变灰。上传失败与上传中处理方式不同。
-  const blockedAttachment = attachments.find(
-    ({ status = 'ready' }) => status === 'error',
-  );
-  const uploadingAttachment = attachments.find(
-    ({ status = 'ready' }) => status === 'pending' || status === 'uploading',
-  );
-  const sendTip = blockedAttachment
-    ? labels.sendBlockedByAttachment
-    : uploadingAttachment
-      ? labels.sendBlockedByUpload
-      : undefined;
+  const sendTip = attachmentSendTip(attachments, labels);
 
   const setText = useCallback(
     (text: string) => {
@@ -112,14 +101,7 @@ export const VikingBotComposerView = forwardRef<
     [locked, onFilesAdded, remaining],
   );
 
-  useImperativeHandle(ref, () => ({
-    setText,
-    appendText: (text: string) => setText(`${value}${text}`),
-    addFiles: (files: readonly File[]) => reportFiles(files),
-    isAttachmentLimitReached: () => remaining === 0,
-    clear: () => setText(''),
-    focus: () => senderRef.current?.getEditor()?.commands.focus('end'),
-  }));
+  useComposerHandle(ref, senderRef, value, setText, reportFiles, remaining);
 
   const submit = () => {
     if (!onSend || locked || !canSubmit) return;

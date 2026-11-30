@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
 import { ChevronRightIcon, FolderIcon } from '../../../icons/index.js';
 import { useLocale } from '../../../shared/locale-context.js';
@@ -25,6 +25,11 @@ export function TargetField({
   const manualInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [manual, setManual] = useState(false);
+  // Focus the input the user asked to reveal once it is mounted.
+  // The input is not available in the click handler and owns no subscription.
+  useEffect(() => {
+    if (manual) manualInput.current?.focus();
+  }, [manual]);
   const uri = parseCompileUri(field.value);
   const label = field.value
     ? formatCompileUriLabel(field.value)
@@ -64,7 +69,6 @@ export function TargetField({
         <Input
           {...field.controlProps}
           ref={manualInput}
-          autoFocus
           name="custom-answer"
           aria-label={labels.customDirectory}
           placeholder={labels.customDirectory}

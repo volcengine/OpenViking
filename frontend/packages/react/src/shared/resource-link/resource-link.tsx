@@ -14,7 +14,7 @@ interface ResourceLinkProps extends Omit<
 /** Let the host open a resource while exposing a native link to the user. */
 export const ResourceLink = forwardRef<HTMLAnchorElement, ResourceLinkProps>(
   function ResourceLink(
-    { uri, disabled, onOpenUri, className, ...props },
+    { uri, disabled, onOpenUri, className, children, ...props },
     ref,
   ) {
     const href = disabled || !onOpenUri ? undefined : getResourceLinkHref(uri);
@@ -34,7 +34,9 @@ export const ResourceLink = forwardRef<HTMLAnchorElement, ResourceLinkProps>(
               }
             : undefined
         }
-      />
+      >
+        {children}
+      </a>
     );
   },
 );

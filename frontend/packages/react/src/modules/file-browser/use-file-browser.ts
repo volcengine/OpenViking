@@ -18,7 +18,7 @@ import type {
   FileBrowserApi,
   UseFileBrowserOptions,
 } from './file-browser-state-types.js';
-import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
+import { usePreviewResourceOpening } from './use-preview-resource-opening.js';
 
 const allowLeave = () => true;
 
@@ -159,41 +159,22 @@ export function useFileBrowser({
     notifyUriChange.current(uri);
     await openTree(uri);
   });
-  const openResource = useMemo(
-    () =>
-      async (resource: string, options?: FileBrowserOpenResourceOptions) => {
-        const uri = requestUri(resource);
-        // The breadcrumb and the preview pane reach here directly, so this is where their
-        // navigation has to invalidate a pending link navigation.
-        //
-        // 面包屑与预览面板直接走这里，因此它们的导航也要在这里作废挂起的链接导航。
-        navigationSequence.current += 1;
-        setAnchor(uri, options?.anchor);
-        cancelReveal();
-        setPendingUri(uri);
-        notifyUriChange.current(uri);
-        const directory = tree.directoryUris.has(identifyUri(uri))
-          ? uri
-          : uri.slice(0, uri.lastIndexOf('/'));
-        await openPath(directory);
-      },
-    [
-      cancelReveal,
-      openPath,
-      setAnchor,
-      tree.directoryUris,
-      identifyUri,
-      requestUri,
-    ],
-  );
+  const openResource = usePreviewResourceOpening({
+    requestUri,
+    identifyUri,
+    directoryUris: tree.directoryUris,
+    openPath,
+    setAnchor,
+    cancelReveal,
+    setPendingUri,
+    notifyUriChange,
+    navigationSequence,
+  });
   // The actions object is what the preview pane actually calls, so the anchor must be
   // recorded there too; `openResource` above serves the host-facing handle.
   //
   // 预览面板实际调用的是 actions 对象，锚点也要在那里记录；上面的 `openResource`
   // 服务的是宿主句柄。
-  const recordAnchor = useStableCallback((uri: string, anchor?: string) => {
-    setAnchor(uri, anchor);
-  });
   const inRoot = useFileBrowserRootCheck({
     rootUri,
     requestOptions,
@@ -265,7 +246,7 @@ export function useFileBrowser({
     navigationSequenceRef: navigationSequence,
     rootCheck,
     callerSignal: requestOptions?.signal ?? providerSignal,
-    onAnchorChange: recordAnchor,
+    onAnchorChange: setAnchor,
     inRoot,
     confirmLeave,
     setActiveKey,

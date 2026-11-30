@@ -1,3 +1,4 @@
+import { taskNotices } from './task-notices.en-US.js';
 import { compileHelp } from './compile-help.js';
 import { transferErrors, transferSession } from './transfer-session.en-US.js';
 import { coreParameters } from './core-parameters.js';
@@ -63,40 +64,8 @@ const messages = {
   grepLimitReached: 'The search reached its limit. More matches may exist.',
   telemetryResult: (value: string) => `Telemetry: ${value}`,
   taskResult: 'Task result',
-  memoryCommit: {
-    success: 'Long-term memory extracted',
-    empty: 'There are no new messages to extract memories from.',
-    skipped: 'No new memories were generated.',
-    unconfirmed:
-      'The previous memory extraction request could not be confirmed. Retry only if you want to submit it again.',
-    retryUnconfirmed: 'Retry extraction',
-    storageUnavailable:
-      'Browser storage is unavailable. Memory extraction is temporarily unavailable.',
-    failed: 'Could not submit the session',
-    completed: 'Memory extraction completed.',
-    saved: 'Memories were generated and saved.',
-    view: 'View memory',
-  },
-  taskNotice: {
-    moreNotices: '{count} more notifications',
-    collapseAll: 'Collapse',
-    runningTitle: 'Task in progress',
-    completed: 'Task completed',
-    completedHint: 'Result is ready',
-    cancelledTitle: 'Task cancelled',
-    running: 'You can keep working',
-    cancelled: 'The task was cancelled',
-    queryFailed: 'Task status is temporarily unavailable',
-    failed: 'Task failed',
-    partialTitle: 'Task partially completed',
-    partialFailed: 'Some entries failed; retry or view the result',
-    progress: 'Running, {completed} of {total} done',
-    openResult: 'View result',
-    retry: 'Retry',
-    expand: 'Expand',
-    collapse: 'Collapse',
-    requery: 'Query again',
-  },
+  ...taskNotices,
+
   compileQuickInputs: {
     createWiki: {
       label: 'Wiki',

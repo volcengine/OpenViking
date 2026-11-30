@@ -122,8 +122,22 @@ export function createPersistence(
       parent?: MonitoringSpan,
     ) {
       if (enabled) {
-        enqueue(sessionId, messages, parent);
+        void enqueue(sessionId, messages, parent);
       }
     },
   };
+}
+
+export function closeChatLifetime(
+  lifetime: AbortController,
+  persistAfterLeaving: boolean,
+  pendingWrites: Promise<void>,
+) {
+  if (persistAfterLeaving) {
+    // The queued saves on this scope may finish after the UI unmounts.
+    // The provider signal still cancels writes when the identity changes.
+    void pendingWrites.finally(() => lifetime.abort());
+  } else {
+    lifetime.abort();
+  }
 }

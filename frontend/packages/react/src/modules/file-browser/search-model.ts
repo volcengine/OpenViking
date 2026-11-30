@@ -10,11 +10,15 @@
 import type {
   FilterAvailability,
   ScopeOption,
+  RawFindResult,
+  RawHit,
+  RawGrepMatch,
   SearchFilters,
   SearchHit,
   SearchMode,
   SearchResult,
 } from './search-types.js';
+export type { RawFindResult } from './search-types.js';
 
 /** 语义检索的两种模式。The two semantic modes. */
 const SEMANTIC: readonly SearchMode[] = ['find', 'search'];
@@ -230,21 +234,6 @@ export function normalizeGlobPattern(pattern: string): string {
 }
 
 /** 服务端语义检索返回的一条。One hit from the server's semantic search. */
-interface RawHit {
-  uri?: string;
-  abstract?: string;
-  context_type?: string;
-  level?: number;
-  score?: number;
-}
-
-/** 语义检索的分组响应。The grouped response of a semantic search. */
-export interface RawFindResult {
-  memories?: RawHit[];
-  resources?: RawHit[];
-  skills?: RawHit[];
-}
-
 const asHit = (
   raw: RawHit,
   fallback: SearchHit['contextType'],
@@ -295,12 +284,6 @@ export function normalizeFindResult(raw: RawFindResult): SearchResult {
 }
 
 /** grep 的一条命中。One grep match. */
-interface RawGrepMatch {
-  uri?: string;
-  line?: number;
-  content?: string;
-}
-
 /**
  * 把 grep 的 `matches` 归一。命中行内容进 `abstract`，行号单独保留——结果行
  * 把行号接在文件名后面，摘要位显示命中内容。

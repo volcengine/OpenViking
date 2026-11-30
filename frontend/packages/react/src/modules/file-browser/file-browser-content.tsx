@@ -3,7 +3,7 @@ import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
 import { forwardRef, useCallback, useEffect, useMemo, useRef } from 'react';
 
 import type { FilePreviewHandle } from '../../components/file-preview/index.js';
-import { ResizableHandle } from '../../shared/primitives/resizable/index.js';
+import { FileBrowserDivider } from './file-browser-divider.js';
 import { FileBrowserPreviewPane } from './file-browser-preview-pane.js';
 import { FileBrowserTreePane } from './file-browser-tree-pane.js';
 import { FileBrowserSearch } from './file-browser-search.js';
@@ -183,14 +183,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
           />
         </div>
 
-        {divider && (
-          <ResizableHandle
-            key={divider.orientation}
-            {...divider}
-            label={text.resizeTree}
-            className="ov-file-browser__resizer"
-          />
-        )}
+        <FileBrowserDivider divider={divider} label={text.resizeTree} />
 
         <FileBrowserPreviewPane
           previewRef={previewRef}

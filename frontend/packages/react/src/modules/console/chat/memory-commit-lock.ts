@@ -1,3 +1,5 @@
+import { asBotError } from './errors.js';
+
 const storeName = 'leases';
 const leaseDuration = 5 * 60_000;
 type ClaimAttempt = (write: () => boolean) => Promise<boolean>;
@@ -12,7 +14,10 @@ function openLockDatabase() {
     const request = window.indexedDB.open('openviking-memory-commit', 1);
     request.onupgradeneeded = () => request.result.createObjectStore(storeName);
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () =>
+      reject(
+        request.error ?? new Error('Could not open the memory commit lock'),
+      );
   });
 }
 
@@ -44,7 +49,11 @@ function updateLease(
       }
     };
     transaction.oncomplete = () => resolve(claimed);
-    transaction.onabort = () => reject(transaction.error);
+    transaction.onabort = () =>
+      reject(
+        transaction.error ??
+          new Error('The memory commit lock transaction was aborted'),
+      );
   });
 }
 
@@ -54,7 +63,7 @@ function waitForLease(signal: AbortSignal) {
       window.clearTimeout(timer);
       signal.removeEventListener('abort', finish);
       if (signal.aborted) {
-        reject(signal.reason);
+        reject(asBotError(signal.reason));
       } else {
         resolve();
       }

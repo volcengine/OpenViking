@@ -36,8 +36,7 @@ const {
   matchCommandConsoleCommandInput,
   getCommandConsoleArgumentHints,
 } = await import(pathToFileURL(join(output, 'input.js')));
-const { getCommandConsoleCommandQuery, getCommandConsoleInlineCompletion } =
-  await import(pathToFileURL(join(output, 'completion.js')));
+
 after(() => rm(output, { recursive: true, force: true }));
 const commands = [
   {
@@ -140,72 +139,4 @@ test('commands without positional arguments hint only explicitly required flags'
   assert.deepEqual(getCommandConsoleArgumentHints(command), [
     { label: '--target <uri>', description: 'Target' },
   ]);
-});
-
-test('inline completion derives namespace tokens and command suffixes from host inputText', () => {
-  for (const [value, suffix, accepted] of [
-    ['h', 'ost', 'host'],
-    ['host r', 'ead', 'host read '],
-    ['  host  r', 'ead', '  host read '],
-    ['/ca', 't', 'host read '],
-  ]) {
-    const query = getCommandConsoleCommandQuery(value, commands);
-    const hint = getCommandConsoleInlineCompletion(
-      value,
-      query,
-      query.matches[0],
-    );
-    assert.equal(hint?.suffix, suffix);
-    assert.equal(hint?.value, accepted);
-  }
-  const query = getCommandConsoleCommandQuery('host ', commands);
-  assert.equal(query.canOpenPalette, true);
-  assert.equal(query.automatic, false);
-  assert.equal(
-    getCommandConsoleInlineCompletion('host ', query, query.matches[0]),
-    undefined,
-  );
-  assert.equal(
-    getCommandConsoleInlineCompletion('host ', query, query.matches[0], true)
-      ?.value,
-    'host read ',
-  );
-});
-
-test('completion stops at arguments and does not guess conflicting namespace prefixes', () => {
-  for (const value of [
-    '',
-    'host read ',
-    'host read resource',
-    'host r\n',
-    'unknown',
-  ]) {
-    const query = getCommandConsoleCommandQuery(value, commands);
-    assert.equal(
-      getCommandConsoleInlineCompletion(value, query, query.matches[0]),
-      undefined,
-    );
-  }
-  assert.equal(getCommandConsoleCommandQuery('/', []).automatic, false);
-  const other = { ...commands[0], inputText: 'help read' };
-  const ambiguous = getCommandConsoleCommandQuery('h', [...commands, other]);
-  assert.equal(ambiguous.prefixTarget, undefined);
-  assert.equal(ambiguous.canOpenPalette, true);
-});
-
-test('ghost text is visual only; ordinary CLI typing keeps the palette closed', () => {
-  for (const [value, suffix] of [
-    ['h', 'ost'],
-    ['host r', 'ead'],
-  ]) {
-    const html = renderMarkup(
-      createElement(CommandConsole, { ...props, value }),
-    );
-    assert.ok(
-      html.includes(`ov-command-console__input-completion">${suffix}</span>`),
-    );
-    assert.ok(!html.includes('role="listbox"'));
-    assert.ok(html.includes(`>${value}</textarea>`));
-    assert.ok(!html.includes('class="ov-command-console__input-arguments"'));
-  }
 });

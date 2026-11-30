@@ -1,8 +1,9 @@
-import type { ReplyObservation } from './reply-monitoring.js';
+import { appendReplyError } from './reply-error-message.js';
 import {
-  startOperation,
-  errorKind,
-} from '../../../shared/analytics/reporter.js';
+  reportReplyFailure,
+  type ReplyObservation,
+} from './reply-monitoring.js';
+import { startOperation } from '../../../shared/analytics/reporter.js';
 import type {
   VikingBotDraft,
   VikingBotMessage,
@@ -106,17 +107,12 @@ export async function runChat({
       signal.throwIfAborted();
       if (
         !started &&
-        (((event.type === 'text' || event.type === 'reasoning') &&
-          event.text.length > 0) ||
-          event.type === 'tool')
+        (event.type === 'tool' ||
+          ((event.type === 'text' ||
+            event.type === 'reasoning' ||
+            event.type === 'complete') &&
+            Boolean(event.text)))
       ) {
-        started = true;
-        monitoring?.first(event);
-        if (operation) {
-          analytics?.current?.emit('viking_bot_reply_start', operation.finish);
-        }
-      }
-      if (!started && event.type === 'complete' && event.text) {
         started = true;
         monitoring?.first(event);
         if (operation) {
@@ -174,16 +170,7 @@ export async function runChat({
     if (!current()) {
       return false;
     }
-    if (operation) {
-      if (signal.aborted) {
-        analytics?.current?.emit('viking_bot_reply_cancel', operation.finish);
-      } else {
-        analytics?.current?.emit('viking_bot_reply_fail', () => ({
-          ...operation.finish(),
-          error_kind: errorKind(error),
-        }));
-      }
-    }
+    reportReplyFailure(analytics?.current, operation, signal.aborted, error);
     if (!delivered) {
       undelivered.push(draft);
     }
@@ -197,17 +184,7 @@ export async function runChat({
     const failure = error instanceof Error ? error : new Error(String(error));
     const messages = signal.aborted
       ? finished.messages
-      : [
-          ...finished.messages,
-          {
-            id: globalThis.crypto.randomUUID(),
-            turnId: finished.messages.at(-1)?.turnId,
-            role: 'system' as const,
-            tone: 'error' as const,
-            parts: [{ type: 'text' as const, text: failure.message }],
-            clientError: failure,
-          },
-        ];
+      : appendReplyError(finished.messages, failure);
     // Queue persisted history before announcing that the reply is idle.
     if (sessionId) {
       save(sessionId, finished.added);

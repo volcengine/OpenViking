@@ -43,7 +43,7 @@ function MessageTime({
       onDoubleClick={() =>
         void copy(async () => {
           if (!onCopy) return copyToClipboard(debugText());
-          await onCopy(debugText());
+          await Promise.resolve(onCopy(debugText()));
           return true;
         })
       }

@@ -1,4 +1,4 @@
-import { createContext, useMemo } from 'react';
+import { createContext, useRef } from 'react';
 
 export interface BreadcrumbLayout {
   hiddenCount: number;
@@ -20,5 +20,16 @@ export const BreadcrumbContinuity = createContext<{
 
 export function useBreadcrumbContinuity(scope: string, uri: string | null) {
   const parent = uri?.slice(0, uri.lastIndexOf('/'));
-  return useMemo<{ current?: BreadcrumbSnapshot }>(() => ({}), [scope, parent]);
+  const continuity = useRef<{
+    scope: string;
+    parent?: string;
+    cache: { current?: BreadcrumbSnapshot };
+  }>(undefined);
+  if (
+    continuity.current?.scope !== scope ||
+    continuity.current.parent !== parent
+  ) {
+    continuity.current = { scope, parent, cache: {} };
+  }
+  return continuity.current.cache;
 }

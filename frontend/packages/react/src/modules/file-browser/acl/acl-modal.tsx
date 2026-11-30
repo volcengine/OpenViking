@@ -4,19 +4,12 @@ import {
   errorMessage,
 } from '../../../shared/feedback/error-notification.js';
 import { Button } from '../../../shared/primitives/button/button.js';
-import { useEffect, useId, useRef, type RefObject } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { Modal } from '../../../shared/primitives/modal/modal.js';
-import type { Locale } from '../../../shared/locale.js';
-import type { OvIdentityValue } from '../../../client/types.js';
-import type {
-  FileBrowserAclContext,
-  FileBrowserAclOptions,
-  FileBrowserAclReport,
-} from '../acl-types.js';
+import type { AclModalProps } from './acl-modal-props.js';
 import { AclAddPrincipal } from './acl-add-principal.js';
 import { AclConfirmation } from './acl-confirmation.js';
 import { AclEntryList } from './acl-entry-list.js';
-import type { AclText } from './acl-labels.js';
 import { useAclReport } from './use-acl-report.js';
 
 export function AclModal({
@@ -32,20 +25,7 @@ export function AclModal({
   onClose,
   onUpdated,
   onPermissionDenied,
-}: {
-  uri: string;
-  open: boolean;
-  text: AclText;
-  locale: Locale;
-  context: FileBrowserAclContext;
-  triggerRef: RefObject<HTMLButtonElement | null>;
-  accountId?: OvIdentityValue;
-  userId?: OvIdentityValue;
-  options?: FileBrowserAclOptions;
-  onClose: () => void;
-  onPermissionDenied: () => void;
-  onUpdated: (_report: FileBrowserAclReport) => void;
-}) {
+}: AclModalProps) {
   const exposure = useExposure(
     'file_browser_acl_dialog_show',
     open,

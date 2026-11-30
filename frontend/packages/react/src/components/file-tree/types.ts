@@ -599,6 +599,14 @@ export interface FileTreeProps extends RootProps {
    */
   emptyFallback?: ReactNode;
   /**
+   * 不可选目录行的整行点击切换展开。默认关闭，点击保持忽略；
+   * 引用选择器等需要点击反馈的场景开启。
+   * Toggles expansion when an unselectable directory row is clicked. Off by
+   * default so such clicks stay inert; the reference picker turns it on for
+   * click feedback.
+   */
+  expandOnUnselectableClick?: boolean;
+  /**
    * 为行元素追加属性。返回的 `className` 会与组件自身的类名合并，
    * 其余属性覆盖到行元素上，用于一次性高亮、埋点或自定义 `data-*`。
    * Extra attributes for a row element. The returned `className` is merged with
@@ -634,14 +642,6 @@ export interface FileTreeProps extends RootProps {
    * component handles the delay, positioning and hover suppression.
    */
   renderRowTooltip?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 不可选目录行的整行点击切换展开。默认关闭，点击保持忽略；
-   * 引用选择器等需要点击反馈的场景开启。
-   * Toggles expansion when an unselectable directory row is clicked. Off by
-   * default so such clicks stay inert; the reference picker turns it on for
-   * click feedback.
-   */
-  expandOnUnselectableClick?: boolean;
   /**
    * 条目成功选中后触发，参数为选中的条目；失败时不触发。
    * Called after an entry is selected successfully; not called on failure.

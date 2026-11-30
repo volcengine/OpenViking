@@ -111,3 +111,26 @@ export function ComposerAttachments({
     </ul>
   );
 }
+
+/** Explain which upload condition is blocking the composer. */
+export function attachmentSendTip(
+  attachments: NonNullable<
+    import('./types.js').VikingBotComposerProps['attachments']
+  >,
+  labels: Pick<
+    ReturnType<typeof import('./labels.js').resolveVikingBotLabels>,
+    'sendBlockedByAttachment' | 'sendBlockedByUpload'
+  >,
+) {
+  const blockedAttachment = attachments.find(
+    ({ status = 'ready' }) => status === 'error',
+  );
+  const uploadingAttachment = attachments.find(
+    ({ status = 'ready' }) => status === 'pending' || status === 'uploading',
+  );
+  return blockedAttachment
+    ? labels.sendBlockedByAttachment
+    : uploadingAttachment
+      ? labels.sendBlockedByUpload
+      : undefined;
+}

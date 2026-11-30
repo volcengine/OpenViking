@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { startTests } from './test-process.mjs';
+import { runFrontendTests } from './test-process.mjs';
 
 // The build toolchain is declared by packages/react. Resolve it from there so the
 // script also runs under pnpm's strict node_modules, where nothing is hoisted.
@@ -198,28 +198,11 @@ try {
     join(modules, '@tanstack/react-query'),
     linkType,
   );
-  const { completed } = startTests(
-    [
-      '--import',
-      './packages/react/test/helpers/query-timers.mjs',
-      ...(process.argv.length > 2
-        ? process.argv.slice(2)
-        : [
-            'scripts/package.test.mjs',
-            'scripts/test-process.test.mjs',
-            'scripts/react-release*.test.mjs',
-            'scripts/release-notes*.test.mjs',
-            'packages/react/test/*.test.mjs',
-          ]),
-    ],
-    {
-      cwd: root,
-      env: { ...process.env, NODE_ENV: 'test', OV_UI_TEST_HOOKS: output },
-      // Full-suite runs need room for slower hosted runners; keep the watchdog.
-      timeout: 600_000,
-    },
+  process.exitCode = await runFrontendTests(
+    root,
+    output,
+    process.argv.slice(2),
   );
-  process.exitCode = await completed;
 } finally {
   await rm(output, { recursive: true, force: true });
 }

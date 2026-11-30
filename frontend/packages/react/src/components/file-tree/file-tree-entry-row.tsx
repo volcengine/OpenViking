@@ -206,20 +206,18 @@ export function FileTreeRowView({
     return rowNode;
   }
 
-  const tooltipContent = (
-    <FileTreeTooltipContent
-      row={row}
-      infoLabels={ctx.infoLabels}
-      renderRowTooltip={renderRowTooltip}
-    />
-  );
-
   // 悬停延迟、翻面与 portal 都由 Popover 负责：它渲染到 body，因此不会被树的
   // `overflow` 裁掉；方位固定在右侧，与设计稿一致。
   return (
     <Popover
       className={renderRowTooltip ? undefined : 'ov-file-tree__info-popover'}
-      content={tooltipContent}
+      content={
+        <FileTreeTooltipContent
+          row={row}
+          infoLabels={ctx.infoLabels}
+          renderRowTooltip={renderRowTooltip}
+        />
+      }
       placement="right"
       anchorRef={anchorRef}
       trigger="hover"

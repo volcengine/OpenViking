@@ -8,6 +8,7 @@ import {
 import {
   isHiddenBreadcrumbLevel,
   measureBreadcrumbLayout,
+  measureAvailable,
 } from './file-preview-breadcrumb-layout.js';
 import { FilePreviewBreadcrumbMenu } from './file-preview-breadcrumb-menu.js';
 import type { FilePreviewHeaderSlots } from './types.js';
@@ -24,39 +25,6 @@ export interface FilePreviewBreadcrumbProps {
   canOpen: boolean;
   disabled: boolean;
   onOpen: (uri: string) => void;
-}
-
-/**
- * 面包屑可用的宽度：父行宽度减去行内其他兄弟元素（复制按钮、插槽等）占的
- * 宽度与间距。
- *
- * 不能用面包屑自身的 `clientWidth`：它随折叠结果变化，收起后变窄，下一轮
- * 测量就会认为空间更不够，从此再也放不回来。父行宽度只由外部布局决定。
- *
- * The width available to the breadcrumb: the parent row's width minus the space
- * its siblings (copy button, slots) and the gaps take.
- *
- * The breadcrumb's own `clientWidth` cannot be used here: it shrinks as levels
- * collapse, so the next measurement would see even less room and never restore
- * them. The parent row's width is decided by the surrounding layout alone.
- */
-function measureAvailable(root: HTMLElement) {
-  const row = root.parentElement;
-  if (!row) return root.clientWidth;
-
-  const style = window.getComputedStyle(row);
-  const gap = Number.parseFloat(style.columnGap) || 0;
-  const siblings = Array.from(row.children).filter(
-    (child): child is HTMLElement =>
-      child !== root && child instanceof HTMLElement,
-  );
-  const siblingWidth = siblings.reduce(
-    (sum, child) => sum + child.getBoundingClientRect().width,
-    0,
-  );
-  const siblingGaps = gap * siblings.length;
-
-  return Math.max(0, row.clientWidth - siblingWidth - siblingGaps);
 }
 
 /**

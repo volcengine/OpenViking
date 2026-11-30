@@ -90,7 +90,9 @@ export function useFileBrowserResourceActions({
     return () => {
       mounted.current = false;
       navigationSequence.current += 1;
-      rootCheck.current?.abort();
+      const pending = rootCheck.current;
+      rootCheck.current = null;
+      pending?.abort();
     };
   }, [navigationSequence, rootCheck]);
   const navigateResource = useCallback<FileBrowserActions['openResource']>(
@@ -211,6 +213,7 @@ export function useFileBrowserResourceActions({
       findCurrentRow,
       isOpen,
       navigateResource,
+      navigationSequence,
       notifySelect,
       onAnchorChange,
       openConfirmedDashboard,
