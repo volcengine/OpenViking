@@ -7,7 +7,7 @@
   "Simulink/Sources/Counter_Free_Running.md",
   "HDL Coder/Sources/Counter_Free_Running.md"
  ],
- "text": "进行累加计数并在达到指定位数的最大值后溢出归零；输出 1 路；按 {采样时间} 指定采样之间的时间间隔；{位数}，按实例取值。",
+ "text": "向上计数，越过设定位宽能表示的最大值后回到零，输出 1 路、无直接馈通；按 {采样时间} 指定采样之间的时间间隔；{位数}，按实例取值。",
  "variants": [],
  "ports": [
   {

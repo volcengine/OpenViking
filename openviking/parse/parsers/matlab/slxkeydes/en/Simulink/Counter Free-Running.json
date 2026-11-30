@@ -7,7 +7,7 @@
   "Simulink/Sources/Counter_Free_Running.md",
   "HDL Coder/Sources/Counter_Free_Running.md"
  ],
- "text": "Count up and overflow back to zero after reaching maximum value for specified number of bits, 1 output, no direct feedthrough, {Sample time} sets Interval between samples; {Number of Bits}. Values come from the instance.",
+ "text": "Count upward and wrap back to zero when the maximum for the configured bit width is passed, 1 output, no direct feedthrough, {Sample time} sets Interval between samples; {Number of Bits}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

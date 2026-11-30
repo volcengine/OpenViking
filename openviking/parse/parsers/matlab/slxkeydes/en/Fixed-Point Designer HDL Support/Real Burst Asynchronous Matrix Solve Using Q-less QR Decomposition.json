@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Matrices and Linear Algebra/Linear System Solvers/Real_Burst_Asynchronous_Matrix_Solve_Using_Q_less_QR_Decomposit.md"
  ],
- "text": "Compute the value of X in the equation A ’ A X = B for real-valued matrices using asynchronous Q-less QR decomposition, 5 inputs, 4 outputs, {Output datatype} sets Data type of output matrix X; {Number of rows in matrix A}, {Number of columns in matrix A and rows in matrix B}, {Number of columns in matrix B} and {Regularization parameter}. Values come from the instance.",
+ "text": "Work out X of A ’ A X = B for real-valued matrices, factorising with an asynchronous Q-less QR decomposition in a burst layout, 5 inputs, 4 outputs, {Output datatype} sets Data type of output matrix X; {Number of rows in matrix A}, {Number of columns in matrix A and rows in matrix B}, {Number of columns in matrix B} and {Regularization parameter}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

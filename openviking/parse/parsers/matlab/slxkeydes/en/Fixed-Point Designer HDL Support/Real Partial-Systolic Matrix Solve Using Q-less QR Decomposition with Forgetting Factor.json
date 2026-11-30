@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Matrices and Linear Algebra/Linear System Solvers/Real_Partial_Systolic_Matrix_Solve_Using_Q_less_QR_Decomposit_2.md"
  ],
- "text": "Compute value of X in the equation A ’ A X = B for real-valued matrices with infinite number of rows using Q-less QR decomposition, 5 inputs, 4 outputs, {Output datatype} sets Data type of output matrix X; {Number of columns in matrix A and rows in matrix B}, {Number of columns in matrix B}, {Forgetting factor} and {Regularization parameter}. Values come from the instance.",
+ "text": "Work out X of A ’ A X = B when A is real-valued and its row count is unbounded; the factorisation is a Q-less QR decomposition arranged as a partial-systolic array, 5 inputs, 4 outputs, {Output datatype} sets Data type of output matrix X; {Number of columns in matrix A and rows in matrix B}, {Number of columns in matrix B}, {Forgetting factor} and {Regularization parameter}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

@@ -6,7 +6,7 @@
  "source_docs": [
   "Simulink Coder/Asynchronous/Interrupt Templates/Task_Sync.md"
  ],
- "text": "Run code of downstream function-call subsystem or Stateflow chart by spawning an example RTOS ( VxWorks ) task, 1 input, {Timer size} sets Number of bits to store clock tick; {Task name (10 characters or less)} sets the task function name, {Simulink task priority (0–255)} sets the rTOS task priority, {Stack size (bytes)} sets the maximum size for stack of the task, {Synchronize the data transfer of this task with the caller task} selects synchronization and {Timer resolution (seconds)} sets the resolution for timer. Values come from the instance.",
+ "text": "Run the code of a downstream function-call subsystem or Stateflow chart inside an example RTOS (VxWorks) task, 1 input, {Timer size} sets Number of bits to store clock tick; {Task name (10 characters or less)} sets the task function name, {Simulink task priority (0–255)} sets the rTOS task priority, {Stack size (bytes)} sets the maximum size for stack of the task, {Synchronize the data transfer of this task with the caller task} selects synchronization and {Timer resolution (seconds)} sets the resolution for timer. Values come from the instance.",
  "variants": [],
  "ports": [
   {

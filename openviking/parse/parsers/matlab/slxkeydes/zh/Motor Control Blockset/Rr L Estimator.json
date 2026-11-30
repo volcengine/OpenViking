@@ -6,7 +6,7 @@
  "source_docs": [
   "Motor Control Blockset/Parameter Estimation/ACIM Parameter Estimation/Rr_L_Estimator.md"
  ],
- "text": "估计交流感应电机 (ACIM) 的转子电阻 ( R r )、励磁电感 ( L m )、定子漏电感 ( L ls ) 和转子漏电感 ( L lr )，输入 4 路、输出 6 路。",
+ "text": "从所接的交流感应电机 (ACIM) 模型反推四个量：转子电阻 R r、励磁电感 L m、定子漏感 L ls、转子漏感 L lr，输入 4 路、输出 6 路。",
  "variants": [],
  "ports": [
   {

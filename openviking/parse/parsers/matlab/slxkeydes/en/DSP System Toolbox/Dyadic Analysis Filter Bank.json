@@ -7,7 +7,7 @@
   "DSP System Toolbox/Filtering/Multirate Filters/Dyadic_Analysis_Filter_Bank.md",
   "DSP System Toolbox/Transforms/DWT.md"
  ],
- "text": "Decompose signals into subbands with smaller bandwidths and slower sample rates or compute discrete wavelet transform (DWT), 1 input, 1 output, no direct feedthrough, {Filter} sets Type of filter used in subband decomposition; {Filter order [synthesis / analysis]} sets the analysis and synthesis filter orders for biorthogonal filters, {Wavelet order} sets the order for orthogonal wavelets, {Lowpass FIR filter coefficients}, {Highpass FIR filter coefficients}, {Number of levels} sets the number of filter bank levels used, {Tree structure} sets the structure of filter and {Output} sets the single port or multiple ports Multiple. Values come from the instance.",
+ "text": "Split a signal into half-band subbands, each with narrower bandwidth and lower rate, or run the discrete wavelet transform (DWT), 1 input, 1 output, no direct feedthrough, {Filter} sets Type of filter used in subband decomposition; {Filter order [synthesis / analysis]} sets the analysis and synthesis filter orders for biorthogonal filters, {Wavelet order} sets the order for orthogonal wavelets, {Lowpass FIR filter coefficients}, {Highpass FIR filter coefficients}, {Number of levels} sets the number of filter bank levels used, {Tree structure} sets the structure of filter and {Output} sets the single port or multiple ports Multiple. Values come from the instance.",
  "variants": [],
  "ports": [
   {

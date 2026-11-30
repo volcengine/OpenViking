@@ -6,7 +6,7 @@
  "source_docs": [
   "HDL Coder/Discrete/Unit_Delay_Enabled_Resettable_Synchronous.md"
  ],
- "text": "当外部使能信号为 true 且外部复位信号为 false 时，将输入信号延迟一个采样周期，输入 3 路、输出 1 路；按 {Initial condition} 指定仿真的初始输出；{Sample time} 指定采样之间的时间间隔，按实例取值。",
+ "text": "把输入推后一个采样周期输出，只在外部 Enable 有效、外部 Reset 无效时动作，输入 3 路、输出 1 路；按 {Initial condition} 指定仿真的初始输出；{Sample time} 指定采样之间的时间间隔，按实例取值。",
  "variants": [],
  "ports": [
   {

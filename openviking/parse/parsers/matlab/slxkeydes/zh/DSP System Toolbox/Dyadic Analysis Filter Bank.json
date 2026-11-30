@@ -7,7 +7,7 @@
   "DSP System Toolbox/Filtering/Multirate Filters/Dyadic_Analysis_Filter_Bank.md",
   "DSP System Toolbox/Transforms/DWT.md"
  ],
- "text": "将信号分解为带宽更小且采样率更低的子带，或计算离散小波变换 (DWT)，输入 1 路、输出 1 路、无直接馈通；按 {Filter} 指定子带分解中使用的滤波器类型；{Filter order [synthesis / analysis]} 指定双正交滤波器的分析和合成滤波器阶数、{Wavelet order} 指定正交 wavelet 的阶数、{Lowpass FIR filter coefficients}、{Highpass FIR filter coefficients}、{Number of levels} 指定分析、{Tree structure} 指定滤波器组的结构、{Output} 指定单端口或多端口 Multiple，按实例取值。",
+ "text": "把信号拆成带宽收窄、速率降低的半带子带，或做离散小波变换 (DWT)，输入 1 路、输出 1 路、无直接馈通；按 {Filter} 指定子带分解中使用的滤波器类型；{Filter order [synthesis / analysis]} 指定双正交滤波器的分析和合成滤波器阶数、{Wavelet order} 指定正交 wavelet 的阶数、{Lowpass FIR filter coefficients}、{Highpass FIR filter coefficients}、{Number of levels} 指定分析、{Tree structure} 指定滤波器组的结构、{Output} 指定单端口或多端口 Multiple，按实例取值。",
  "variants": [],
  "ports": [
   {

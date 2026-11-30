@@ -7,7 +7,7 @@
   "Simulink/Logic and Bit Operations/Detect_Fall_Negative.md",
   "HDL Coder/Logic and Bit Operations/Detect_Fall_Negative.md"
  ],
- "text": "Detect falling edge when signal value decreases to strictly negative value, and its previous value was nonnegative, 1 input, 1 output, direct feedthrough, {Initial condition} sets Initial condition for the previous input; {Input processing} sets the sample- or frame-based processing Elements and {Output data type} sets the data type. Values come from the instance.",
+ "text": "Flag a falling edge when the input is strictly negative now and the sample before it was zero or above, 1 input, 1 output, direct feedthrough, {Initial condition} sets Initial condition for the previous input; {Input processing} sets the sample- or frame-based processing Elements and {Output data type} sets the data type. Values come from the instance.",
  "variants": [],
  "ports": [
   {

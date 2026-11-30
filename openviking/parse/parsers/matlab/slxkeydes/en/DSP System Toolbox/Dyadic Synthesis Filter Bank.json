@@ -7,7 +7,7 @@
   "DSP System Toolbox/Filtering/Multirate Filters/Dyadic_Synthesis_Filter_Bank.md",
   "DSP System Toolbox/Transforms/IDWT.md"
  ],
- "text": "Reconstruct signals from subbands with smaller bandwidths and slower sample rates or compute inverse discrete wavelet transform (IDWT), 1 input, 1 output, no direct feedthrough, {Filter} sets Type of filter used in filter bank; {Filter order [synthesis / analysis]} sets the wavelet order for synthesis filter stage, {Wavelet order}, {Lowpass FIR filter coefficients}, {Highpass FIR filter coefficients}, {Number of levels} sets the number of filter bank levels, {Tree structure} sets the structure of filter and {Input}. Values come from the instance.",
+ "text": "Rebuild a signal from its half-band subbands, or run the inverse discrete wavelet transform (IDWT), 1 input, 1 output, no direct feedthrough, {Filter} sets Type of filter used in filter bank; {Filter order [synthesis / analysis]} sets the wavelet order for synthesis filter stage, {Wavelet order}, {Lowpass FIR filter coefficients}, {Highpass FIR filter coefficients}, {Number of levels} sets the number of filter bank levels, {Tree structure} sets the structure of filter and {Input}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

@@ -7,7 +7,7 @@
   "DSP System Toolbox/Filtering/Multirate Filters/Dyadic_Synthesis_Filter_Bank.md",
   "DSP System Toolbox/Transforms/IDWT.md"
  ],
- "text": "从具有较小带宽和较慢采样率的子带重构信号，或计算逆离散小波变换 (IDWT)，输入 1 路、输出 1 路、无直接馈通；按 {Filter} 指定滤波器组中使用的滤波器类型；{Filter order [synthesis / analysis]} 指定合成滤波器级的小波阶数、{Wavelet order} 指定小波阶数、{Lowpass FIR filter coefficients}、{Highpass FIR filter coefficients}、{Number of levels} 指定滤波器组级数、{Tree structure} 指定滤波器组的结构、{Input} 指定输入 Multiple，按实例取值。",
+ "text": "从半带子带重建信号，或做逆离散小波变换 (IDWT)，输入 1 路、输出 1 路、无直接馈通；按 {Filter} 指定滤波器组中使用的滤波器类型；{Filter order [synthesis / analysis]} 指定合成滤波器级的小波阶数、{Wavelet order} 指定小波阶数、{Lowpass FIR filter coefficients}、{Highpass FIR filter coefficients}、{Number of levels} 指定滤波器组级数、{Tree structure} 指定滤波器组的结构、{Input} 指定输入 Multiple，按实例取值。",
  "variants": [],
  "ports": [
   {

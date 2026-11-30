@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Coordinate Transformations/Euler_to_NED_Transformation_HDL_Optimized.md"
  ],
- "text": "Computes Euler to North-East-Down transformation using pipelined or burst architecture and generates optimized HDL code, 4 inputs, 3 outputs; {Architecture}. Values come from the instance.",
+ "text": "Turn Euler angles into North-East-Down coordinates, pipelined or burst according to the Architecture setting, and emit HDL-ready logic, 4 inputs, 3 outputs; {Architecture}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

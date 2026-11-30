@@ -6,7 +6,7 @@
  "source_docs": [
   "DSP System Toolbox/Filtering/Adaptive Filters/RLS_Filter.md"
  ],
- "text": "Compute filtered output, filter error, and filter weights for given input and desired signal using RLS adaptive filter algorithm, 5 inputs, 3 outputs, {Reset port} sets Enable Reset port; {Filter length} sets the length of FIR filter coefficients vector, {Specify forgetting factor via} sets the forgetting factor, {Forgetting factor (0 to 1)} sets the rLS forgetting factor, {Initial value of filter weights} sets the initial value of FIR filter weights, {Initial input variance estimate} sets the initial input covariance estimate, {Adapt port} and {Output filter weights}. Values come from the instance.",
+ "text": "Take an input and a desired signal and return the filtered output, the filter error and the adapted weights, updating with the RLS adaptive filter algorithm, 5 inputs, 3 outputs, {Reset port} sets Enable Reset port; {Filter length} sets the length of FIR filter coefficients vector, {Specify forgetting factor via} sets the forgetting factor, {Forgetting factor (0 to 1)} sets the rLS forgetting factor, {Initial value of filter weights} sets the initial value of FIR filter weights, {Initial input variance estimate} sets the initial input covariance estimate, {Adapt port} and {Output filter weights}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

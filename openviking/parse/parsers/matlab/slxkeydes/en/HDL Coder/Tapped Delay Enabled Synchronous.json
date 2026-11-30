@@ -6,7 +6,7 @@
  "source_docs": [
   "HDL Coder/Discrete/Tapped_Delay_Enabled_Synchronous.md"
  ],
- "text": "Delay scalar signal multiple sample periods and output all delayed versions when external Enable signal is true, 2 inputs, 1 output, {Sample time} sets Time between samples; {Initial condition} sets the initial output, {Number of delays} sets the number of discrete-time operators, {Order output vector starting with} sets the order of output and {Include current input in output vector}. Values come from the instance.",
+ "text": "Hold a scalar signal for several sample periods and emit every delayed copy, acting only while the external Enable input is asserted, 2 inputs, 1 output, {Sample time} sets Time between samples; {Initial condition} sets the initial output, {Number of delays} sets the number of discrete-time operators, {Order output vector starting with} sets the order of output and {Include current input in output vector}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Matrices and Linear Algebra/Linear System Solvers/Real_Burst_Matrix_Solve_Using_QR_Decomposition.md"
  ],
- "text": "Compute the value of x in the equation A x = B for real-valued matrices using QR decomposition, 4 inputs, 3 outputs, {Output datatype} sets Data type of the output matrix X; {Number of rows in matrices A and B}, {Number of columns in matrix A}, {Number of columns in matrix B} and {Regularization parameter}. Values come from the instance.",
+ "text": "Work out x of A x = B for real-valued matrices, factorising in a burst layout with the QR decomposition, 4 inputs, 3 outputs, {Output datatype} sets Data type of the output matrix X; {Number of rows in matrices A and B}, {Number of columns in matrix A}, {Number of columns in matrix B} and {Regularization parameter}. Values come from the instance.",
  "variants": [],
  "ports": [
   {

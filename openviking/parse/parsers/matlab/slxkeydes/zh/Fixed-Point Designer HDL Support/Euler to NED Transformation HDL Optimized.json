@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Coordinate Transformations/Euler_to_NED_Transformation_HDL_Optimized.md"
  ],
- "text": "使用流水线或突发架构计算 Euler 到 North-East-Down 变换，并生成优化的 HDL 代码，输入 4 路、输出 3 路；{Architecture} 指定架构类型 Pipelined，按实例取值。",
+ "text": "把 Euler 角换成 North-East-Down 坐标，按 Architecture 设置走流水线或 burst 结构，并给出适合 HDL 的实现，输入 4 路、输出 3 路；{Architecture} 指定架构类型 Pipelined，按实例取值。",
  "variants": [],
  "ports": [
   {

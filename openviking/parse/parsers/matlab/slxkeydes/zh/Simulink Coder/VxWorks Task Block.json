@@ -6,7 +6,7 @@
  "source_docs": [
   "Simulink Coder/Asynchronous/Interrupt Templates/Task_Sync.md"
  ],
- "text": "通过生成示例 RTOS（VxWorks）任务来运行下游函数调用子系统或 Stateflow 图的代码，输入 1 路；按 {Timer size} 指定用于存储时钟节拍的位数；{Task name (10 characters or less)} 指定任务函数名称、{Simulink task priority (0–255)} 指定 RTOS 任务优先级、{Stack size (bytes)} 指定任务堆栈的最大大小、{Synchronize the data transfer of this task with the caller task} 指定同步、{Timer resolution (seconds)} 指定模块计时器的分辨率，按实例取值。",
+ "text": "在示例 RTOS（VxWorks）任务里跑下游函数调用子系统或 Stateflow 图的代码，输入 1 路；按 {Timer size} 指定用于存储时钟节拍的位数；{Task name (10 characters or less)} 指定任务函数名称、{Simulink task priority (0–255)} 指定 RTOS 任务优先级、{Stack size (bytes)} 指定任务堆栈的最大大小、{Synchronize the data transfer of this task with the caller task} 指定同步、{Timer resolution (seconds)} 指定模块计时器的分辨率，按实例取值。",
  "variants": [],
  "ports": [
   {

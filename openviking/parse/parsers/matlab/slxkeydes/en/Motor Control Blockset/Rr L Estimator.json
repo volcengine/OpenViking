@@ -6,7 +6,7 @@
  "source_docs": [
   "Motor Control Blockset/Parameter Estimation/ACIM Parameter Estimation/Rr_L_Estimator.md"
  ],
- "text": "Estimate rotor resistance ( R r ), magnetizing inductance ( L m ), stator leakage inductance ( L ls ), and rotor leakage inductance ( L lr ) of AC induction motor (ACIM), 4 inputs, 6 outputs.",
+ "text": "Derive four induction machine quantities from the AC induction motor (ACIM) it is attached to: rotor resistance R r, magnetizing inductance L m, and the stator and rotor leakage inductances L ls and L lr, 4 inputs, 6 outputs.",
  "variants": [],
  "ports": [
   {

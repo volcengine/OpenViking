@@ -6,7 +6,7 @@
  "source_docs": [
   "Simulink Coder/Asynchronous/Interrupt Templates/Async_Interrupt.md"
  ],
- "text": "生成执行下游子系统或 Task Sync 模块的 Versa Module Eurocard (VME) 中断服务例程 (ISR)，输入 1 路、输出 1 路；按 {计时器大小} 指定存储时钟计时单元的；{VME 中断编号}、{VME 中断向量偏移} 指定对应于 VME 中断编号的中断向量偏移编号、{Simulink 任务优先级} 指定下游模块的优先级、{Preemption flag(s); preemptable-1; non-preemptable-0} 指定抢占、{管理自己的计时器} 指定计时器管理器、{计时器分辨率(秒)} 指定 ISR 计时器的分辨率、{启用仿真输入} 添加仿真输入端口，按实例取值。",
+ "text": "生成 VME（Versa Module Eurocard）中断服务例程，用它们调用下游子系统或 Task Sync 模块，输入 1 路、输出 1 路；按 {计时器大小} 指定存储时钟计时单元的；{VME 中断编号}、{VME 中断向量偏移} 指定对应于 VME 中断编号的中断向量偏移编号、{Simulink 任务优先级} 指定下游模块的优先级、{Preemption flag(s); preemptable-1; non-preemptable-0} 指定抢占、{管理自己的计时器} 指定计时器管理器、{计时器分辨率(秒)} 指定 ISR 计时器的分辨率、{启用仿真输入} 添加仿真输入端口，按实例取值。",
  "variants": [],
  "ports": [
   {

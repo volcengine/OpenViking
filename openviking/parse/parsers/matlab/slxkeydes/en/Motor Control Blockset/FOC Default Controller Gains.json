@@ -6,7 +6,7 @@
  "source_docs": [
   "Motor Control Blockset/Controls/Controllers/FOC_Default_Controller_Gains.md"
  ],
- "text": "Compute controller gains for the FOC based algorithms at run time based on empirical method or optimum theory, {Block Output} sets Output of the block Current controller (d,q-axes), and so does the port count; {Motor selection} sets the type of motor, {Output unit} sets the unit of the block output, {Specify filter and sensor delays} enables addition of filter and sensor, {Current sensor delay (s)} sets the delay due to current, {Speed sensor delay (s)} sets the delay due to speed and {Speed filter delay (s)} sets the delay due to speed filtering. Values come from the instance.",
+ "text": "Work out at run time the controller gains FOC algorithms need, either by the empirical method or from optimum theory, {Block Output} sets Output of the block Current controller (d,q-axes), and so does the port count; {Motor selection} sets the type of motor, {Output unit} sets the unit of the block output, {Specify filter and sensor delays} enables addition of filter and sensor, {Current sensor delay (s)} sets the delay due to current, {Speed sensor delay (s)} sets the delay due to speed and {Speed filter delay (s)} sets the delay due to speed filtering. Values come from the instance.",
  "variants": [],
  "ports": [
   {

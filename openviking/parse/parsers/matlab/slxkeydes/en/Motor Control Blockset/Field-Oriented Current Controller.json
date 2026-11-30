@@ -6,7 +6,7 @@
  "source_docs": [
   "Motor Control Blockset/Controls/Controllers/Field_Oriented_Current_Controller.md"
  ],
- "text": "Implement current control for three-phase motors using field-oriented control (FOC) technique, 7 inputs, 2 outputs, {Input electrical position unit} sets Unit of electrical position input; {Number of data points for sine-cosine lookup table} sets the size of lookup table array, {Alpha (phase-a) axis alignment} sets the dq reference frame, {Saturation method} and {PWM method} sets the modulation technique SVM: space vector. Values come from the instance.",
+ "text": "Close the current loops of a three-phase machine with field-oriented control (FOC), 7 inputs, 2 outputs, {Input electrical position unit} sets Unit of electrical position input; {Number of data points for sine-cosine lookup table} sets the size of lookup table array, {Alpha (phase-a) axis alignment} sets the dq reference frame, {Saturation method} and {PWM method} sets the modulation technique SVM: space vector. Values come from the instance.",
  "variants": [],
  "ports": [
   {

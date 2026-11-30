@@ -6,7 +6,7 @@
  "source_docs": [
   "Motor Control Blockset/Controls/Controllers/Field_Oriented_Current_Controller.md"
  ],
- "text": "使用磁场定向控制 (FOC) 技术实现三相电机的电流控制，输入 7 路、输出 2 路；按 {Input electrical position unit} 指定电位置输入的单位；{Number of data points for sine-cosine lookup table} 查找表数组大小、{Alpha (phase-a) axis alignment} 指定 dq 参考帧对齐、{Saturation method} 指定模块使用的饱和方法 D-Q、{PWM method} 指定调制技术 SVM: space vector，按实例取值。",
+ "text": "以磁场定向控制 (FOC) 对三相电机做电流闭环，输入 7 路、输出 2 路；按 {Input electrical position unit} 指定电位置输入的单位；{Number of data points for sine-cosine lookup table} 查找表数组大小、{Alpha (phase-a) axis alignment} 指定 dq 参考帧对齐、{Saturation method} 指定模块使用的饱和方法 D-Q、{PWM method} 指定调制技术 SVM: space vector，按实例取值。",
  "variants": [],
  "ports": [
   {

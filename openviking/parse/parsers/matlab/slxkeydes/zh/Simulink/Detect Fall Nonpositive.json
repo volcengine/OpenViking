@@ -7,7 +7,7 @@
   "Simulink/Logic and Bit Operations/Detect_Fall_Nonpositive.md",
   "HDL Coder/Logic and Bit Operations/Detect_Fall_Nonpositive.md"
  ],
- "text": "当信号值降至非正值且其前一值为严格正值时，检测下降沿，输入 1 路、输出 1 路、直接馈通；按 {Initial condition} 指定布尔表达式 U/z <=；{Input processing} 指定基于样本的处理还是基于帧的处理 Elements、{Output data type} 输出数据类型，按实例取值。",
+ "text": "输入从严格正值跌到零或负值这一刻，标记下降沿，输入 1 路、输出 1 路、直接馈通；按 {Initial condition} 指定布尔表达式 U/z <=；{Input processing} 指定基于样本的处理还是基于帧的处理 Elements、{Output data type} 输出数据类型，按实例取值。",
  "variants": [],
  "ports": [
   {

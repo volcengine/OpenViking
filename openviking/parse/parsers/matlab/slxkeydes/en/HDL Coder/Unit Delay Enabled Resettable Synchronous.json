@@ -6,7 +6,7 @@
  "source_docs": [
   "HDL Coder/Discrete/Unit_Delay_Enabled_Resettable_Synchronous.md"
  ],
- "text": "Delay input signal by one sample period when external Enable signal is true and external Reset signal is false, 3 inputs, 1 output, {Initial condition} sets Initial output of simulation; {Sample time} sets the time interval between samples. Values come from the instance.",
+ "text": "Postpone the input by one sample period, acting only while the external Enable input is asserted and the external Reset input is not, 3 inputs, 1 output, {Initial condition} sets Initial output of simulation; {Sample time} sets the time interval between samples. Values come from the instance.",
  "variants": [],
  "ports": [
   {

@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Matrices and Linear Algebra/Linear System Solvers/Real_Burst_Asynchronous_Matrix_Solve_Using_Q_less_QR_Decomposit.md"
  ],
- "text": "使用异步无 Q 的 QR 分解，为实值矩阵计算方程 A ’ A X = B 中 X 的值，输入 5 路、输出 4 路；按 {Output datatype} 指定输出矩阵 X 的数据类型；{Number of rows in matrix A} 指定矩阵 A 的行数、{Number of columns in matrix A and rows in matrix B} 指定矩阵 A 的列数和矩阵 B 的行数、{Number of columns in matrix B} 指定矩阵 B 的列数、{Regularization parameter} 指定正则化参数，按实例取值。",
+ "text": "实值矩阵的 A ’ A X = B，X 由 burst 布局下的异步无 Q QR 分解算出，输入 5 路、输出 4 路；按 {Output datatype} 指定输出矩阵 X 的数据类型；{Number of rows in matrix A} 指定矩阵 A 的行数、{Number of columns in matrix A and rows in matrix B} 指定矩阵 A 的列数和矩阵 B 的行数、{Number of columns in matrix B} 指定矩阵 B 的列数、{Regularization parameter} 指定正则化参数，按实例取值。",
  "variants": [],
  "ports": [
   {
