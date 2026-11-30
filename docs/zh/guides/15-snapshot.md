@@ -180,17 +180,27 @@ provider 取值：
 | `postgres` | 多实例部署。先建表，再配置 `git.snapshot.log.postgres.dsn_env` |
 | `none` | 关闭索引，保留原有历史扫描逻辑 |
 
-MySQL 部署时，由具备 DDL 权限的部署角色一次性建表：
+首次部署 MySQL，或从只有 `snapshot_log` 表且该表已含 `service_name` 列的版本升级时，请先用迁移账号执行建表脚本，再启动新版服务实例。升级时，脚本会新增 `snapshot_commit` 和 `snapshot_log_generation` 两张表，并在已有的 `snapshot_log` 表上补建 `idx_snapshot_log_commit` 索引。
 
 ```bash
-mysql "$OPENVIKING_SNAPSHOT_LOG_ADMIN_DSN" \
-  < openviking/service/sql/snapshot_log_mysql_init.sql
+mysql -h HOST -u MIGRATION_USER -p openviking < openviking/service/sql/snapshot_log_mysql_init.sql
+```
+
+接着，用具备授权权限的账号为运行账号授予以下表级权限。请将示例中的数据库名以及运行账号的 MySQL 用户名和主机名替换为实际值。
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_log TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_commit TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE ON openviking.snapshot_log_generation TO 'runtime_user'@'app_host';
+```
+
+将 `git.snapshot.log.mysql.dsn_env` 指定的环境变量设为运行账号的 DSN，然后启动服务或滚动升级。服务启动时会检查这三张表。任一表不可读，该实例就会停用索引，按路径查询历史时回退到 Git 扫描，最多检查 1,000 个候选提交。
+
+```bash
 export OPENVIKING_SNAPSHOT_LOG_DSN='mysql://user:password@host:3306/openviking'
 ```
 
-运行时不会创建或迁移 MySQL 表。运行账号只需要 `snapshot_log` 的 `SELECT`、`INSERT`
-权限，DDL 和 DML 权限可以分离。每行都带顶层 `service_name`，唯一键和全部索引都以它为
-前缀，因此多个 OV 部署可以共用同一个数据库而不串扰；每个部署使用独立库也仍然可行。
+索引数据按顶层 `service_name` 隔离，多个部署可以共用同一个数据库。
 
 PostgreSQL（14+）部署时，由管理员或 migration role 一次性建表：
 

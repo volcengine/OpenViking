@@ -179,23 +179,31 @@ Provider choices:
 | Provider | Use case |
 | --- | --- |
 | `sqlite` | Single-node deployments. By default the DB is stored at `{storage.workspace}/_system/snapshot/log/snapshot_log.db`; override with an absolute `git.snapshot.log.sqlite.path` if needed |
-| `mysql` | Multi-instance deployments. Provision the table first, then set the DSN in the environment variable named by `git.snapshot.log.mysql.dsn_env` |
+| `mysql` | Multi-instance deployments. Provision the tables first, then set the DSN in the environment variable named by `git.snapshot.log.mysql.dsn_env` |
 | `postgres` | Multi-instance deployments. Provision the schema first, then configure `git.snapshot.log.postgres.dsn_env` |
 | `none` | Disable the index and keep the original history scan path |
 
-For MySQL, provision the table once with a deployment role that has DDL privileges:
+For a new MySQL deployment or an upgrade from the single-table schema with `snapshot_log.service_name`, run the provisioning script with a migration account before starting any new service instances. On upgrade, the script adds `snapshot_commit`, `snapshot_log_generation`, and the `idx_snapshot_log_commit` index on the existing `snapshot_log` table.
 
 ```bash
-mysql "$OPENVIKING_SNAPSHOT_LOG_ADMIN_DSN" \
-  < openviking/service/sql/snapshot_log_mysql_init.sql
+mysql -h HOST -u MIGRATION_USER -p openviking < openviking/service/sql/snapshot_log_mysql_init.sql
+```
+
+Next, use an account with grant privileges to grant the following permissions to the runtime account. Substitute your database name and the runtime account’s MySQL user and host in the example.
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_log TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_commit TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE ON openviking.snapshot_log_generation TO 'runtime_user'@'app_host';
+```
+
+Set the environment variable named by `git.snapshot.log.mysql.dsn_env` to the runtime DSN, then start the service or roll out the upgrade. At startup the service checks all three tables. If it cannot read one, it disables the index for that instance and falls back to scanning up to 1,000 candidate commits for path-filtered queries.
+
+```bash
 export OPENVIKING_SNAPSHOT_LOG_DSN='mysql://user:password@host:3306/openviking'
 ```
 
-Runtime startup does not create or migrate MySQL tables. The runtime role needs
-only `SELECT` and `INSERT` on `snapshot_log`, so DDL and DML privileges can stay
-separate. Every row carries the top-level `service_name`, and the unique key plus
-all indexes are prefixed with it, so several OV deployments can share one database
-without cross-talk; a dedicated database per deployment still works.
+The top-level `service_name` scopes index data so multiple deployments can share a database.
 
 For PostgreSQL (14+), provision the schema once with a deployment role:
 
