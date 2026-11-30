@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.storage.expr import Eq
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
@@ -91,6 +92,65 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
     (item,) = result["groups"]
     assert item["entity_uri"] == "/resources/A"
     assert item["entity_attrs"] == ["asset_id=V1"]
+
+
+def test_filter_only_reuses_resolved_items_and_finds_new_roots(monkeypatch):
+    monkeypatch.setattr("openviking.storage.vectordb.collection.vikingdb_catalog._BATCH_SIZE", 2)
+    collection = VolcengineApiKeyCollection("test-key", host="unused.invalid")
+    root = "/resources/root"
+    child = f"{root}/child"
+    moved_child = "/resources/moved"
+    members = [(f"{root}/{i}.md", ["parent"]) for i in range(4)]
+    members.extend(
+        [
+            (f"{child}/nested.md", ["child", "parent"]),
+            (f"{root}/4.md", ["parent"]),
+            (f"{moved_child}/nested.md", ["child"]),
+        ]
+    )
+    declarations = {
+        vector_record_id("a", f"viking:/{uri}", level=0): {
+            "account_id": "a",
+            "uri": uri,
+            "level": 0,
+            "item_uuids": [uuid],
+        }
+        for uri, uuid in ((root, "parent"), (child, "child"), (moved_child, "child"))
+    }
+    fetched_ids = set()
+
+    def post(path, data):
+        if path.endswith("/scalar"):
+            start = data["offset"]
+            return {
+                "data": [
+                    {"fields": {"uri": uri, "item_uuids": ids}}
+                    for uri, ids in members[start : start + data["limit"]]
+                ]
+            }
+        assert path.endswith("/fetch_in_collection")
+        fetched_ids.update(data["ids"])
+        return {
+            "fetch": [
+                {"id": id_, "fields": declarations[id_]}
+                for id_ in data["ids"]
+                if id_ in declarations
+            ]
+        }
+
+    monkeypatch.setattr(collection, "_data_post", post)
+    result = collection.search_item_groups(
+        "default",
+        filters={"op": "must", "field": "account_id", "conds": ["a"]},
+        filter_only=True,
+        max_groups=1,
+    )
+    (item,) = result["groups"]
+    assert (item["entity_id"], item["entity_uri"]) == ("child", moved_child)
+    assert all(
+        vector_record_id("a", f"viking:/{uri}", level=0) not in fetched_ids
+        for uri, _ in members[2:4]
+    )
 
 
 def test_ordinary_writes_do_not_fetch_catalog_rows():

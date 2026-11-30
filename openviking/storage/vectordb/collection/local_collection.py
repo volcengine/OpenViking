@@ -856,9 +856,15 @@ class LocalCollection(ICollection):
             try:
                 grouped = index.aggregate_items(catalog, self.store_mgr.storage, request, **options)
             except RuntimeError:
-                if barrier.is_item_snapshot_current(snapshot):
-                    raise
-                continue
+                if not barrier.is_item_snapshot_current(snapshot):
+                    continue
+                if (
+                    revision is not None
+                    and self.catalog_execute({"op": "capabilities", "scope": scope})["revision"]
+                    != revision
+                ):
+                    continue
+                raise
             if (
                 revision is None or grouped["revision"] == revision
             ) and barrier.is_item_snapshot_current(snapshot):

@@ -656,7 +656,8 @@ std::string CatalogEngine::Impl::aggregate_filter(
   const auto scope = required_string(req, "scope");
   const auto table = required_string(req, "candidate_table");
   const auto primary_key = required_string(req, "primary_key");
-  std::lock_guard<std::mutex> guard(mutex_);
+  std::unique_lock<std::mutex> guard(mutex_);
+  const auto revision = identity_revision(scope);
   JsonDoc result(rapidjson::kObjectType);
   auto& allocator = result.GetAllocator();
   const auto group_filter = req.HasMember("filter")
@@ -670,7 +671,15 @@ std::string CatalogEngine::Impl::aggregate_filter(
     size_t batch_offset = 0;
     const auto flush = [&]() {
       if (keys.empty()) return;
+      // Recalled vector labels have a Catalog revision checked by the caller.
+      if (labels) guard.unlock();
       const auto records = candidates.get_data(keys);
+      if (labels) {
+        guard.lock();
+        if (identity_revision(scope) != revision) {
+          throw std::runtime_error("Catalog changed during Item aggregation");
+        }
+      }
       if (records.size() != keys.size()) {
         throw std::runtime_error("Incomplete Item candidate batch");
       }
@@ -727,7 +736,7 @@ std::string CatalogEngine::Impl::aggregate_filter(
     }
     flush();
   });
-  put_string(result, "revision", identity_revision(scope), allocator);
+  put_string(result, "revision", revision, allocator);
   return encode(result);
 }
 

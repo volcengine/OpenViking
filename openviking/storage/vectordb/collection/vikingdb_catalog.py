@@ -166,16 +166,28 @@ class VikingDBCatalog:
                 raise VikingDBException("Invalid VikingDB Item scalar response")
             if not page:
                 break
-            members = [item["fields"] for item in page if item["fields"].get("item_uuids")]
-            uris = list(dict.fromkeys(_uri(member["uri"]) for member in members))
+            members = []
+            for item in page:
+                fields = item["fields"]
+                item_uuids = fields.get("item_uuids")
+                if not item_uuids:
+                    continue
+                uri = _uri(fields["uri"])
+                for item_uuid in item_uuids:
+                    root = groups.get(item_uuid)
+                    root_uri = root["entity_uri"].rstrip("/") if root is not None else None
+                    if root_uri is None or (uri != root_uri and not uri.startswith(root_uri + "/")):
+                        members.append((uri, item_uuids))
+                        break
+            uris = list(dict.fromkeys(uri for uri, _ in members))
             self._validate_schema()
             roots = {
                 r["uri"]: r["items"] for r in self._resolve(scope, uris, include_items=True)["data"]
             }
-            for member in members:
+            for uri, item_uuids in members:
                 # Use identities selected by the engine's original member filter.
-                for root in roots[_uri(member["uri"])]:
-                    if root["entity_id"] in member["item_uuids"]:
+                for root in roots[uri]:
+                    if root["entity_id"] in item_uuids:
                         groups[root["entity_id"]] = root
             if len(page) < _BATCH_SIZE:
                 break
