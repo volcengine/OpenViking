@@ -317,13 +317,7 @@ class VikingDBItemCollectionMixin:
                 "has_root_record": bool(own),
             }
 
-        node_type = request.get("node_type", "dir")
-        paths = [_uri(p) for p in request.get("uris", [])]
-        if node_type != "dir":
-            paths.append(uri)
-        rows = self._fetch_item_roots(scope, paths)
-        if node_type != "dir" and rows.get(uri, {}).get("item_uuids"):
-            raise ValueError("Cannot change an Item root node type")
+        rows = self._fetch_item_roots(scope, [_uri(p) for p in request.get("uris", [])])
         if any(p != uri and row.get("item_uuids") for p, row in rows.items()):
             raise ValueError("Cannot replace a resource root containing independent child Items")
         return {"valid": True}

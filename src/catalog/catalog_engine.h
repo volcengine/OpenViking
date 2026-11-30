@@ -65,7 +65,6 @@ class CatalogEngine {
   std::map<std::string, std::set<std::string>> attribute_roots_;
   std::mutex mutex_;
   std::map<std::string, uint64_t> scope_revisions_;
-  bool enabled_ = false;
 
   const Declaration* resolve_item(const std::string& scope,
                                   const std::string& uri) const;

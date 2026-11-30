@@ -17,6 +17,7 @@ def test_native_catalog_subtree_lifecycle_after_reopen(tmp_path):
     del engine
     engine = CatalogEngine(directory)
 
+    assert execute("capabilities")["enabled"]
     item = execute("declare_item", uri="/A")
     assert (item["item_uuid"], item["item_attrs"]) == ("/A", ["asset_id=V1"])
     assert "item_uuid" not in execute("declare_item", scope="b", uri="/A")
@@ -30,3 +31,8 @@ def test_native_catalog_subtree_lifecycle_after_reopen(tmp_path):
     assert item_ids() == [None, None, "/A", "/A/child", "/A-other", "/B-other"]
     execute("delete_subtree", uri="/B")
     assert item_ids() == [None, None, None, None, "/A-other", "/B-other"]
+
+    execute("delete_subtree", uri="/")
+    del engine
+    engine = CatalogEngine(directory)
+    assert not execute("capabilities")["enabled"]

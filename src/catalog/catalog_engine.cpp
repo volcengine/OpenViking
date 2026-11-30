@@ -232,14 +232,10 @@ void CatalogEngine::unindex_declaration(const std::string& record_key) {
 
 void CatalogEngine::load_record(const std::string& record_key,
                                       const std::string& payload) {
-  const auto record = parse(payload);
-  if (record_key == "@catalog") {
-    enabled_ = true;
-    return;
-  }
-  if (!record.HasMember("item_uuids")) return;
   const auto separator = record_key.find('\0');
   if (separator == std::string::npos || record_key[separator + 1] != '/') return;
+  const auto record = parse(payload);
+  if (!record.HasMember("item_uuids")) return;
   Declaration item{
       required_item_uuid(record), record_key.substr(separator + 1),
       record.HasMember("item_attrs") ? read_item_attrs(record["item_attrs"])
@@ -633,7 +629,7 @@ std::string CatalogEngine::execute(const std::string& request_json) {
   auto& allocator = result.GetAllocator();
 
   if (op == "capabilities") {
-    result.AddMember("enabled", enabled_, allocator);
+    result.AddMember("enabled", !declarations_.empty(), allocator);
   } else if (op == "validate_resource_update") {
     const auto uri = canonical(required_string(req, "uri"));
     const auto own = declarations_.find(key(scope, uri));
@@ -680,7 +676,7 @@ std::string CatalogEngine::execute(const std::string& request_json) {
       declaration.AddMember("item_uuids", ids, declaration_allocator);
       declaration.AddMember("item_attrs", json_strings(attrs, declaration_allocator),
                             declaration_allocator);
-      commit(scope, {{"@catalog", "{}"}, {item_key, json_stringify(declaration)}});
+      commit(scope, {{item_key, json_stringify(declaration)}});
     }
     const auto found = declarations_.find(item_key);
     if (found != declarations_.end()) {
