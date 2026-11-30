@@ -1903,3 +1903,123 @@ def test_expiry_rejects_legacy_redis_configuration():
 def test_expiry_cache_instance_name_matches_named_cache_contract():
     with pytest.raises(ValueError, match="cache.instance"):
         ExpiryConfig(cache={"instance": "invalid instance"})
+
+
+def test_expiry_sqlite_configuration_and_backend_selection(tmp_path):
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "test",
+            "storage": {"workspace": str(tmp_path)},
+            "memory": {
+                "session_auto_commit": {
+                    "enabled": True,
+                    "idle_backend": "sqlite",
+                }
+            },
+        }
+    )
+
+    assert config.expiry.storage_backend() == "sqlite"
+    assert config.expiry.service_name == "test"
+    assert config.expiry.sqlite.path == str(
+        tmp_path / "_system" / "expiry" / "expiry.db"
+    )
+    assert config.expiry.sqlite.busy_timeout_ms == 5000
+    assert config.uses_expiry()
+    assert not config.uses_redis_expiry()
+
+
+def test_compile_and_ttl_only_sqlite_expiry_defaults_are_resolved(tmp_path):
+    compile_config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "compile",
+            "storage": {"workspace": str(tmp_path / "compile")},
+            "compile_api": {
+                "scheduler_enabled": True,
+                "scheduler_backend": "sqlite",
+            },
+        }
+    )
+    assert compile_config.expiry.service_name == "compile"
+    assert compile_config.expiry.sqlite.path == str(
+        tmp_path / "compile" / "_system" / "expiry" / "expiry.db"
+    )
+
+    ttl_config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "ttl",
+            "storage": {"workspace": str(tmp_path / "ttl")},
+            "expiry": {"sqlite": {}},
+        }
+    )
+    assert ttl_config.expiry.service_name == "ttl"
+    assert ttl_config.expiry.sqlite.path == str(
+        tmp_path / "ttl" / "_system" / "expiry" / "expiry.db"
+    )
+
+
+def test_expiry_sqlite_optional_overrides(tmp_path):
+    config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(tmp_path)},
+            "memory": {
+                "session_auto_commit": {
+                    "enabled": True,
+                    "idle_backend": "sqlite",
+                }
+            },
+            "expiry": {
+                "sqlite": {
+                    "busy_timeout_ms": 10000,
+                }
+            },
+        }
+    )
+
+    assert config.expiry.sqlite.path == str(
+        tmp_path / "_system" / "expiry" / "expiry.db"
+    )
+    assert config.expiry.sqlite.busy_timeout_ms == 10000
+
+
+def test_expiry_rejects_mixed_or_mismatched_backends(tmp_path):
+    path = str((tmp_path / "expiry.db").resolve())
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        ExpiryConfig(
+            cache={"instance": "expiry"},
+            sqlite={"path": path},
+        )
+    with pytest.raises(ValueError, match="requires expiry.sqlite"):
+        OpenVikingConfig.model_validate(
+            {
+                "memory": {
+                    "session_auto_commit": {
+                        "enabled": True,
+                        "idle_backend": "sqlite",
+                    }
+                },
+                "expiry": {
+                    "service_name": "test",
+                    "cache": {"instance": "expiry"},
+                },
+            }
+        )
+    with pytest.raises(ValueError, match="same scheduler backend"):
+        OpenVikingConfig.model_validate(
+            {
+                "memory": {
+                    "session_auto_commit": {
+                        "enabled": True,
+                        "idle_backend": "sqlite",
+                    }
+                },
+                "compile_api": {
+                    "scheduler_enabled": True,
+                    "scheduler_backend": "redis",
+                },
+                "expiry": {
+                    "service_name": "test",
+                    "sqlite": {"path": path},
+                },
+            }
+        )

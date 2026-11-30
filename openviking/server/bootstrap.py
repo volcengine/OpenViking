@@ -499,14 +499,14 @@ def _main(recovery):
             idle = getattr(getattr(ov_config, "memory", None), "session_auto_commit", None)
             compile_api = getattr(ov_config, "compile_api", None)
             expiry = getattr(ov_config, "expiry", None)
-            uses_redis = (
-                (idle is not None and idle.enabled and idle.idle_backend == "redis")
+            uses_expiry = (
+                (idle is not None and idle.enabled and idle.idle_backend != "local")
                 or (compile_api is not None and compile_api.scheduler_enabled)
                 or (config.ttl_adapter is not None and config.ttl_adapter.writer_enabled)
             )
             if (
                 "scheduler" in config.roles
-                and uses_redis
+                and uses_expiry
                 and expiry is not None
                 and expiry.publisher_separate_process
             ):

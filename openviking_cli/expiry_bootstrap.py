@@ -30,10 +30,10 @@ def load_expiry_config(path: Path):
     raw = json.loads(expand_config_environment(path.expanduser().read_text(encoding="utf-8-sig")))
     config = OpenVikingConfig.from_dict(raw)
     ttl = TTLAdapterConfig.model_validate(raw.get("server", {}).get("ttl_adapter") or {})
-    if not (config.uses_redis_expiry() or ttl.writer_enabled):
+    if not (config.uses_expiry() or ttl.writer_enabled):
         raise ValueError(
-            "expiry publisher requires memory.session_auto_commit.idle_backend='redis' "
-            "or compile_api.scheduler_enabled=true or an enabled TTL writer (Redis)"
+            "expiry publisher requires an expiry-backed Session or Compile scheduler "
+            "or an enabled TTL writer"
         )
     config.expiry.validate_for_runtime()
     if not config.expiry.publisher_separate_process:
@@ -60,7 +60,7 @@ def install_signal_handlers(stop: asyncio.Event) -> None:
 
 
 async def run_publisher(config, stop: asyncio.Event, startup_status: Path) -> None:
-    """Run the expiry publisher with the named CacheRuntime selected by config."""
+    """Run the expiry publisher with the configured persistence backend."""
     from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
     from openviking.utils.agfs_utils import build_runtime_ragfs_binding_config, create_agfs_client
 
@@ -70,14 +70,15 @@ async def run_publisher(config, stop: asyncio.Event, startup_status: Path) -> No
     wait_task: asyncio.Task[None] | None = None
     stop_task: asyncio.Task[bool] | None = None
     try:
-        binding_config, _ = build_runtime_ragfs_binding_config(config)
-        agfs = create_agfs_client(binding_config)
         expiry_config = config.expiry
-        if expiry_config.cache is None:
-            raise ValueError("expiry.cache.instance is required by the expiry publisher")
+        cache_runtime = None
+        if expiry_config.cache is not None:
+            binding_config, _ = build_runtime_ragfs_binding_config(config)
+            agfs = create_agfs_client(binding_config)
+            cache_runtime = agfs.cache_runtime(expiry_config.cache.instance)
         runtime = ExpiryRuntime(
             expiry_config,
-            cache_runtime=agfs.cache_runtime(expiry_config.cache.instance),
+            cache_runtime=cache_runtime,
             roles=ExpiryRuntimeRoles(publish=True),
         )
         await runtime.start_storage()

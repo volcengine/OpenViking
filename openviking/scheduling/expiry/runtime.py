@@ -26,6 +26,8 @@ from .publisher import ExpiryPublisher
 from .registry import HandlerRegistry
 from .service import ExpiryRuntimeState, _ExpirySchedulerFacade
 from .shard_runner import ShardRunner
+from .sqlite_store import SQLiteExpiryStore
+from .store import ExpiryStore
 
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
@@ -280,7 +282,7 @@ class ExpiryRuntime:
         self,
         config: ExpiryConfig,
         *,
-        cache_runtime: CacheRuntimeHandleProtocol,
+        cache_runtime: CacheRuntimeHandleProtocol | None,
         roles: ExpiryRuntimeRoles,
         metrics: ExpiryMetrics | None = None,
     ) -> None:
@@ -292,7 +294,22 @@ class ExpiryRuntime:
             max_inflight=config.max_inflight_requests,
             request_budget_seconds=config.request_budget_seconds,
         )
-        self._store = CacheRuntimeExpiryStore(cache_runtime, self._keys, self._io, self._metrics)
+        self._store: ExpiryStore
+        if config.sqlite is not None:
+            if config.sqlite.path is None:
+                raise ValueError("Expiry SQLite path has not been resolved")
+            self._store = SQLiteExpiryStore(
+                config.sqlite.path,
+                busy_timeout_ms=config.sqlite.busy_timeout_ms,
+                keys=self._keys,
+                executor=self._io,
+            )
+        elif config.cache is not None and cache_runtime is not None:
+            self._store = CacheRuntimeExpiryStore(
+                cache_runtime, self._keys, self._io, self._metrics
+            )
+        else:
+            raise ValueError("Expiry CacheRuntime is required by expiry.cache")
         self._registry = HandlerRegistry()
         self._state = ExpiryRuntimeState()
         self._facade = _ExpirySchedulerFacade(

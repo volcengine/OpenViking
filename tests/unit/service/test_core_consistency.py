@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from openviking.scheduling.expiry.config import ExpiryConfig
 from openviking.server.config import AccountStoreConfig, ServerConfig
 from openviking.service.core import OpenVikingService
 from openviking.storage.queuefs import get_queue_manager
@@ -61,6 +62,66 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
         await service.close()
         set_task_tracker(None)
         OpenVikingConfigSingleton.reset_instance()
+
+
+async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
+    tmp_path, monkeypatch
+) -> None:
+    scheduler = object()
+    created = []
+
+    class Runtime:
+        def __init__(self, config, *, cache_runtime, roles):
+            assert config.sqlite is not None
+            assert cache_runtime is None
+            assert roles.report and roles.publish and roles.consume
+            self.scheduler = scheduler
+            self.start_storage = AsyncMock()
+            created.append(self)
+
+    session = SimpleNamespace(configure_expiry=Mock())
+    compile_scheduler = SimpleNamespace(install_expiry=Mock())
+    ttl_adapter = SimpleNamespace(
+        supports_config=Mock(return_value=True),
+        install_expiry=Mock(),
+    )
+    expiry = ExpiryConfig(
+        service_name="test",
+        shard_count=1,
+        publisher_separate_process=False,
+        sqlite={"path": str((tmp_path / "expiry.db").resolve())},
+    )
+    config = SimpleNamespace(
+        expiry=expiry,
+        memory=SimpleNamespace(
+            session_auto_commit=SimpleNamespace(enabled=True, idle_backend="sqlite")
+        ),
+    )
+    service = OpenVikingService.__new__(OpenVikingService)
+    service._background_prepared = False
+    service._shared_initialized = True
+    service._compile_scheduler = compile_scheduler
+    service._ttl_adapter = ttl_adapter
+    service._agfs_client = None
+    service._session_service = session
+    service._expiry_runtime = None
+    service._config = SimpleNamespace(
+        pdf=SimpleNamespace(strategy="auto", mineru_endpoint=None, mineru_token=None)
+    )
+
+    monkeypatch.setattr("openviking.service.core.get_openviking_config", lambda: config)
+    monkeypatch.setattr("openviking.scheduling.expiry.runtime.ExpiryRuntime", Runtime)
+
+    await service.prepare_background(queue_worker=True, scheduler=True)
+
+    assert len(created) == 1
+    session.configure_expiry.assert_called_once_with(
+        scheduler,
+        consumer_concurrency=expiry.session_consumer_concurrency,
+    )
+    compile_scheduler.install_expiry.assert_called_once_with(scheduler)
+    ttl_adapter.install_expiry.assert_called_once_with(scheduler)
+    created[0].start_storage.assert_awaited_once()
 
 
 @pytest.mark.parametrize("source", ["file", "registered", "registered-over-file"])
