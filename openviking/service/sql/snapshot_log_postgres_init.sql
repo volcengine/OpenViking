@@ -20,6 +20,8 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_log_lookup
     ON snapshot_log (service_name, account, branch, path, id DESC);
 CREATE INDEX IF NOT EXISTS idx_snapshot_log_latest
     ON snapshot_log (service_name, account, branch, id DESC);
+CREATE INDEX IF NOT EXISTS idx_snapshot_log_commit
+    ON snapshot_log (service_name, account, branch, commit_oid);
 
 CREATE TABLE IF NOT EXISTS snapshot_log_generation (
     service_name TEXT COLLATE "C" NOT NULL CHECK (octet_length(service_name) BETWEEN 1 AND 64),

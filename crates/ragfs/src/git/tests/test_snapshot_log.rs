@@ -333,7 +333,7 @@ async fn test_snapshot_log_store_rejects_non_root_commit_when_empty() {
 }
 
 #[tokio::test]
-async fn log_index_matches_scan_after_middle_and_root_delete() {
+async fn test_snapshot_log_index_matches_scan_after_middle_and_root_delete() {
     use crate::git::DeleteRequest;
     let account = "acct_log_delete";
     let (_dir, vfs, _, _, svc) = make_service(account);
