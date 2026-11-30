@@ -179,6 +179,56 @@
         assert_eq!(paths, vec!["resources/b.md".to_string()]);
     }
 
+    #[tokio::test]
+    async fn commits_preserve_ordinary_files_around_transfer_backups() {
+        let (_dir, vfs, object_store, _ref_store, svc) = make_service("acct");
+        let tracked = [
+            "_ov_bak/note.md",
+            "_ov_bak2/transfer-backups/note.md",
+            "_ovt/ordinary.md",
+        ];
+        for path in tracked {
+            vfs.put(path, b"initial");
+        }
+        make_commit(&svc, "acct", "main", "initial").await;
+
+        let backup = "_ovt/0123456789abcdef0123456789abcdef/copy";
+        let legacy_backup = "_ov_bak2/transfer-backups/0123456789abcdef0123456789abcdef/copy";
+        vfs.put(backup, b"private");
+        vfs.put(legacy_backup, b"old private backup");
+        vfs.put(tracked[0], b"updated");
+        let full = make_commit(&svc, "acct", "main", "full snapshot").await;
+        assert_eq!(
+            commit_paths(object_store.as_ref(), "acct", full).await,
+            tracked,
+        );
+
+        for path in tracked {
+            vfs.put(path, b"explicit");
+        }
+        let partial = svc
+            .commit(req(
+                "acct", "main", "explicit snapshot",
+                Some(tracked.iter().map(|path| path.to_string()).collect()),
+            ))
+            .await
+            .unwrap();
+        assert!(matches!(
+            partial,
+            CommitResponse::Created { changed: 3, .. }
+        ));
+        let backup_only = svc
+            .commit(req(
+                "acct",
+                "main",
+                "private backup",
+                Some(vec![backup.to_string()]),
+            ))
+            .await
+            .unwrap();
+        assert!(matches!(backup_only, CommitResponse::Noop { .. }));
+    }
+
     // ── 4c ─────────────────────────────────────────────────────────────
     /// Full enumeration must capture deletion of an entire subdirectory.
     #[tokio::test]

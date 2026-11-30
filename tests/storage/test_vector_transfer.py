@@ -1474,7 +1474,7 @@ async def test_uri_mapping_failure_restores_previous_target_records(
     original_records = dict(backend.records)
 
     with pytest.raises(RuntimeError, match="injected vector (delete|write) failure"):
-        await getattr(backend, transfer_method)(_ctx(), source, target, recursive=False)
+        await getattr(backend, transfer_method)(_ctx(), source, target, recursive=True)
 
     assert backend.records == original_records
 

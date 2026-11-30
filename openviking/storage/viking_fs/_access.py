@@ -43,7 +43,11 @@ from openviking.storage.acl import (
     normalize_acl_level,
     normalize_acl_principal,
 )
-from openviking.storage.internal_names import TRANSFER_BACKUP_SCOPES, is_storage_internal_name
+from openviking.storage.internal_names import (
+    TRANSFER_BACKUP_DIR,
+    is_storage_internal_name,
+    is_transfer_backup_path,
+)
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -77,7 +81,6 @@ class _AccessMixin:
             "queue",
             "upload",
             ".path.ovlock",
-            *TRANSFER_BACKUP_SCOPES,
         }
     )
 
@@ -1067,6 +1070,12 @@ class _AccessMixin:
     def _is_accessible(self, uri: str, ctx: RequestContext) -> bool:
         """Check whether a URI is visible/accessible under current request context."""
         parts = self._safe_uri_parts(uri)
+        if is_transfer_backup_path(parts):
+            return False
+        if parts and parts[0].rstrip(" .").casefold() == TRANSFER_BACKUP_DIR:
+            # Reserve the parent and possible Windows short-name aliases.
+            if len(parts) == 1 or "~" in parts[1]:
+                return False
         if is_system_uri(uri):
             return self._system_permission_allows(uri, ctx, AclAction.READ)
         if ctx.data_access is not None and parts[:1] == ["user"]:
@@ -1091,7 +1100,7 @@ class _AccessMixin:
             return self._is_legacy_temp_uri_parts(parts)
         if scope == "upload":
             return ctx.role == Role.ROOT
-        if scope.rstrip(" .").casefold() in ("_system", *TRANSFER_BACKUP_SCOPES):
+        if scope.rstrip(" .").casefold() == "_system":
             return False
         return namespace_is_accessible(uri, ctx)
 
@@ -1155,7 +1164,7 @@ class _AccessMixin:
         first = parts[0]
         if first == "session":
             raise ValueError(f"Legacy session URI is not accepted internally: {uri}")
-        if first in self._GIT_INTERNAL_FIRST_SEGMENTS:
+        if first in self._GIT_INTERNAL_FIRST_SEGMENTS or is_transfer_backup_path(parts):
             raise ValueError(f"git tree path rejects internal scope/segment {first!r}: {uri!r}")
         return "/".join(parts)
 

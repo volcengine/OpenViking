@@ -1,7 +1,9 @@
 use super::super::envelope::QueryCacheEnvelope;
 use super::*;
 use crate::cache_runtime::{CacheRuntime, MemoryMockProvider, ScoredMember};
+use crate::core::context::{FsContextInner, FS_CTX};
 use crate::core::{FileInfo, FileSystem, WriteFlag};
+use crate::plugins::localfs::LocalFileSystem;
 use crate::plugins::memfs::MemFileSystem;
 use serde_json::json;
 use std::sync::Arc;
@@ -311,4 +313,32 @@ async fn query_bucket_expiration_uses_override_or_provider_default() {
             "expected TTL near {expected_seconds}s with override {override_seconds:?}, got {remaining:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn cachefs_bypass_stat_observes_external_create_and_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let present = dir.path().join("present");
+    let missing = dir.path().join("missing");
+    std::fs::write(&present, b"old").unwrap();
+    let backend = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+    let cache = CachedFileSystem::with_runtime(
+        Box::new(backend),
+        CacheRuntime::memory(),
+        "test-bypass-stat",
+    );
+    assert_eq!(cache.stat("/present").await.unwrap().size, 3);
+    assert!(cache.stat("/missing").await.is_err());
+
+    // An independent writer can change storage before invalidation arrives.
+    std::fs::remove_file(present).unwrap();
+    std::fs::write(missing, b"new file").unwrap();
+    assert!(cache.stat("/present").await.is_ok());
+
+    let ctx = Arc::new(FsContextInner::new("acct").with_bypass_cache(true));
+    FS_CTX.scope(ctx, async {
+        assert!(cache.stat("/present").await.is_err());
+        assert_eq!(cache.stat("/missing").await.unwrap().size, 8);
+    })
+    .await;
 }

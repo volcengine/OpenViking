@@ -76,6 +76,30 @@ def s3_writer(tmp_path):
         client.close()
 
 
+@pytest.fixture(scope="module")
+def s3_long_prefix_fs(tmp_path_factory):
+    prefix = (AGFS_CONF.s3.prefix or "").rstrip("/")
+    remaining = 900 - len(prefix.encode("utf-8")) - bool(prefix)
+    if remaining < 64:
+        pytest.skip("configured prefix leaves too little space for an isolated 900-byte prefix")
+    isolated = uuid.uuid4().hex + "a" * (remaining - 32)
+    suffix = "/".join(isolated[start : start + 180] for start in range(0, remaining, 180))
+    suffix = suffix[:remaining]
+    if suffix.endswith("/"):
+        suffix = suffix[:-1] + "a"
+    prefix = "/".join(filter(None, (prefix, suffix)))
+    assert len(prefix.encode("utf-8")) == 900
+    s3 = AGFS_CONF.s3.model_copy(update={"prefix": prefix})
+    config = AGFS_CONF.model_copy(
+        update={"path": str(tmp_path_factory.mktemp("agfs-s3-long-prefix")), "s3": s3}
+    )
+    client = create_agfs_client(RagfsBindingConfig(agfs=config))
+    try:
+        yield VikingFS(agfs=client)
+    finally:
+        client.close()
+
+
 def prepare_vector_phase(fs, monkeypatch, operation, error=None):
     monkeypatch.setattr(
         fs, "_prepare_vector_store_uris", AsyncMock(return_value=SimpleNamespace(has_changes=True))
@@ -123,6 +147,33 @@ class TestVikingFSBindingS3:
             await vfs.rm(root, recursive=True)
 
         assert all(e["name"] != root_name for e in await vfs.ls("viking://temp/"))
+
+    @pytest.mark.parametrize("operation", ["cp", "mv"])
+    @pytest.mark.parametrize("fail_vectors", [False, True])
+    async def test_merge_with_long_storage_prefix(
+        self, s3_long_prefix_fs, monkeypatch, operation, fail_vectors
+    ):
+        fs = s3_long_prefix_fs
+        ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+        root = f"viking://resources/t{uuid.uuid4().hex[:8]}"
+        source, target = f"{root}/s", f"{root}/t"
+        error = RuntimeError("vector write failed")
+        prepare_vector_phase(fs, monkeypatch, operation, error if fail_vectors else None)
+        kwargs = {"recursive": True} if operation == "cp" else {}
+        try:
+            await fs.write_file_bytes(f"{source}/f", b"new", ctx=ctx)
+            await fs.write_file_bytes(f"{target}/f", b"old", ctx=ctx)
+            if fail_vectors:
+                with pytest.raises(RuntimeError) as exc_info:
+                    await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+                assert exc_info.value is error
+            else:
+                await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+            assert await fs.read_file_bytes(f"{target}/f", ctx=ctx) == (
+                b"old" if fail_vectors else b"new"
+            )
+        finally:
+            await fs.rm(root, recursive=True, ctx=ctx)
 
     @pytest.mark.parametrize("operation", ["cp", "mv"])
     @pytest.mark.parametrize("cached_exists", [False, True])

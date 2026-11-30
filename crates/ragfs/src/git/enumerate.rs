@@ -7,7 +7,7 @@
 //!
 //! | Skip if account-relative path matches | Reason |
 //! |---|---|
-//! | First path segment is an internal scope | Internal state and transfer backups |
+//! | First path segment is an internal scope or path is an operation backup | Internal state |
 //! | Any segment equals `.path.ovlock` OR starts with `.path.ovlock` | Runtime lock |
 //! | File extension is `.faiss` or `.index`, OR path contains an `embedding_cache/` segment | Vector index — derived data |
 //! | File name ends with `.abstract.md` or `.overview.md` | L0/L1 summaries — derived data |
@@ -21,10 +21,24 @@ use crate::git::error::GitError;
 
 /// First-segment internal scope names that are pruned.
 ///
-/// Mirrors VikingFS's snapshot namespace guard, including transfer backups.
-const INTERNAL_FIRST_SEGMENTS: &[&str] = &[
-    "_system", "tasks", "temp", "queue", "upload", "_ov_bak", "_ov_bak2",
-];
+/// Mirrors VikingFS's snapshot namespace guard.
+const INTERNAL_FIRST_SEGMENTS: &[&str] = &["_system", "tasks", "temp", "queue", "upload"];
+
+fn is_transfer_backup_path(segments: &[&str]) -> bool {
+    let is_name = |part: &str, name: &str| part.trim_end_matches([' ', '.']).eq_ignore_ascii_case(name);
+    let operation = match segments {
+        [scope, operation, ..] if is_name(scope, "_ovt") => operation,
+        [scope, directory, operation, ..]
+            if (is_name(scope, "_ov_bak") || is_name(scope, "_ov_bak2"))
+                && is_name(directory, "transfer-backups") =>
+        {
+            operation
+        }
+        _ => return false,
+    };
+    let operation = operation.trim_end_matches([' ', '.']);
+    operation.len() == 32 && operation.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
 
 /// Returns true if this account-relative path must be excluded from commits.
 ///
@@ -43,8 +57,8 @@ pub fn prune_path(rel: &str) -> bool {
         return true;
     }
 
-    // Rule 1: first path segment in INTERNAL_FIRST_SEGMENTS
-    if INTERNAL_FIRST_SEGMENTS.contains(&segments[0]) {
+    // Rule 1: internal scopes and directory transfer backup paths.
+    if INTERNAL_FIRST_SEGMENTS.contains(&segments[0]) || is_transfer_backup_path(&segments) {
         return true;
     }
 
@@ -396,8 +410,12 @@ mod tests {
         assert!(prune_path("temp/x"));
         assert!(prune_path("queue/x"));
         assert!(prune_path("upload/x"));
-        assert!(prune_path("_ov_bak/transfer-backups/id/record"));
-        assert!(prune_path("_ov_bak2/transfer-backups/id/record"));
+        assert!(prune_path("_ovt/0123456789abcdef0123456789abcdef/record"));
+        assert!(prune_path("_ov_bak/transfer-backups/0123456789abcdef0123456789abcdef/record"));
+        assert!(prune_path("_ov_bak2/transfer-backups/0123456789abcdef0123456789abcdef/record"));
+        assert!(!prune_path("_ovt/ordinary.md"));
+        assert!(!prune_path("_ov_bak/transfer-backups/id/record"));
+        assert!(!prune_path("_ov_bak2/transfer-backups/id/record"));
         assert!(prune_path("resources/.path.ovlock"));
         assert!(prune_path(".path.ovlock"));
         assert!(prune_path(

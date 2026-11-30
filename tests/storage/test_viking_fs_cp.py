@@ -102,6 +102,12 @@ class _DirectoryCopyAGFS(_CopyAGFS):
         }
         self.exact_leases: list[tuple[str, dict]] = []
 
+    async def pathlock_acquire_tree(self, path):
+        self.directories.add(path)
+        lease = {"lease_ref": "backup-lease"}
+        self.events.append(("acquire-tree", path, lease))
+        return lease
+
     async def stat(self, path, fs_ctx=None, *, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
         if path in self.directories:
@@ -541,7 +547,7 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     fs = _viking_fs(monkeypatch, agfs)
     source, target = "viking://resources/source", "viking://resources/target"
     target_path = fs._uri_to_path(target, ctx=_ctx())
-    backup_parent = fs._uri_to_path("viking://_system/transfer-backups", ctx=_ctx())
+    backup_parent = fs._uri_to_path("viking://_ovt", ctx=_ctx())
     agfs.directories.add(target_path)
     agfs.files.update(
         {f"{target_path}/data.bin": b"old data", f"{target_path}/.hidden": b"old hidden"}

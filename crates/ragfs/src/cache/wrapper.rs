@@ -5,6 +5,7 @@ use super::CacheMetrics;
 use crate::cache_runtime::{
     CacheError, CacheResult, CacheRuntime, ScriptRequest, ScriptValue,
 };
+use crate::core::context::FsContextView;
 use crate::core::filesystem::{apply_read_dir_options, normalize_prefix_path};
 use crate::core::internal_names::is_hidden_internal_name;
 use crate::core::{
@@ -737,7 +738,7 @@ impl FileSystem for CachedFileSystem {
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
         let normalized = normalize_path(path);
-        if is_internal_cache_path(&normalized) {
+        if FsContextView::current().bypass_cache() || is_internal_cache_path(&normalized) {
             return self.backend.stat(path).await;
         }
 

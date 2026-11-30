@@ -58,7 +58,7 @@ impl FsContextInner {
         }
     }
 
-    /// Return a context copy that forces plugin-local caches to serve fresh reads.
+    /// Return a context copy that bypasses filesystem caches for supported reads.
     pub fn with_bypass_cache(mut self, bypass_cache: bool) -> Self {
         self.bypass_cache = bypass_cache;
         self
@@ -74,7 +74,7 @@ impl FsContextInner {
         self.pathlock.as_ref()
     }
 
-    /// Whether plugin-local caches must be bypassed for this operation.
+    /// Whether filesystem caches must be bypassed for this operation.
     pub fn bypass_cache(&self) -> bool {
         self.bypass_cache
     }

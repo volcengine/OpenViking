@@ -276,8 +276,7 @@ class AsyncAGFSClient:
     ) -> Dict[str, Any]:
         ctx = dict(_fs_ctx_or_default(path, fs_ctx))
         if bypass_cache:
-            # Force plugin-local metadata caches (e.g. S3FS stat cache) to serve
-            # fresh backend state so pollers observe writer-side changes.
+            # Bypass filesystem metadata caches so readers observe current backend state.
             ctx["bypass_cache"] = "true"
         return await self.run("stat", path, ctx=ctx)
 

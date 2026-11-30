@@ -164,12 +164,13 @@ class _PreparedVectorTransfer:
     recursive: bool
     source_records: tuple[Dict[str, Any], ...]
     batches: int
+    affected_target_ids: tuple[str, ...] = ()
     target_records: tuple[Dict[str, Any], ...] = ()
     target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
     @property
     def has_changes(self) -> bool:
-        return bool(self.source_records or self.target_records)
+        return bool(self.source_records or self.affected_target_ids)
 
 
 @dataclass
@@ -187,10 +188,18 @@ class VectorTransferResult:
 class VectorTransferRollbackError(RuntimeError):
     """Raised when a vector transfer and its compensation both fail."""
 
-    def __init__(self, message: str, *, phase: str, residual_count: int):
+    def __init__(
+        self,
+        message: str,
+        *,
+        phase: str,
+        residual_count: int,
+        target_compensation_incomplete: bool = False,
+    ):
         super().__init__(message)
         self.phase = phase
         self.residual_count = residual_count
+        self.target_compensation_incomplete = target_compensation_incomplete
 
 
 def normalize_upsert_options(
@@ -3376,15 +3385,15 @@ class VikingVectorIndexBackend:
                     entry_uris=target_entries[offset : offset + 100],
                 )
                 target_records.extend(records)
-        # Snapshot the full records, including their original direct ACLs, before deletion.
-        target_records = await self._fetch_transfer_records(
-            ctx,
-            [
-                record
-                for record in target_records
-                if record["uri"] not in preserved_acl_uris
-                and not await is_independent_target(str(record["uri"]))
-            ],
+        target_inventory = [
+            record
+            for record in target_records
+            if record["uri"] not in preserved_acl_uris
+            and not await is_independent_target(str(record["uri"]))
+        ]
+        # Directory rollback restores full records with their original direct ACLs.
+        target_records = (
+            await self._fetch_transfer_records(ctx, target_inventory) if recursive else []
         )
         target_acl_fields: Dict[str, Dict[str, Any]] = {}
         if self.acl_manager is not None and replacement_target_uris:
@@ -3402,6 +3411,9 @@ class VikingVectorIndexBackend:
             recursive=recursive,
             source_records=tuple(source_records),
             batches=batches,
+            affected_target_ids=tuple(
+                str(record["id"]) for record in (target_records if recursive else target_inventory)
+            ),
             target_records=tuple(target_records),
             target_acl_fields=target_acl_fields,
         )
@@ -3459,7 +3471,7 @@ class VikingVectorIndexBackend:
                     payload.update(acl_fields)
 
         result.written = await self._write_vector_transfer_targets(
-            ctx, prepared.target_records, target_payloads, raw=bool(target_acl_fields), mode="copy"
+            ctx, prepared, target_payloads, raw=bool(target_acl_fields), mode="copy"
         )
         return result
 
@@ -3530,7 +3542,7 @@ class VikingVectorIndexBackend:
                 payload.update(acl_fields)
             target_payloads.append(payload)
         result.written = await self._write_vector_transfer_targets(
-            ctx, prepared.target_records, target_payloads, raw=bool(target_acl_fields), mode="move"
+            ctx, prepared, target_payloads, raw=bool(target_acl_fields), mode="move"
         )
 
         source_ids = [str(record["id"]) for record in source_records]
@@ -3545,6 +3557,7 @@ class VikingVectorIndexBackend:
                 result.deleted += deleted
         except Exception as transfer_error:
             rollback_errors: List[Exception] = []
+            target_compensation_incomplete = False
             try:
                 await self._restore_vector_transfer_records(ctx, source_records)
             except Exception as rollback_error:
@@ -3556,14 +3569,16 @@ class VikingVectorIndexBackend:
                     [str(payload["id"]) for payload in target_payloads],
                     phase="move_target_cleanup",
                 )
-            except Exception as rollback_error:
+            except VectorTransferRollbackError as rollback_error:
                 rollback_errors.append(rollback_error)
+                target_compensation_incomplete = rollback_error.target_compensation_incomplete
             if rollback_errors:
                 raise VectorTransferRollbackError(
                     "Vector move source deletion failed and compensation was incomplete: "
                     + "; ".join(str(error) for error in rollback_errors),
                     phase="move_source_restore",
                     residual_count=len(source_records),
+                    target_compensation_incomplete=target_compensation_incomplete,
                 ) from transfer_error
             raise
         return result
@@ -3571,18 +3586,17 @@ class VikingVectorIndexBackend:
     async def _write_vector_transfer_targets(
         self,
         ctx: RequestContext,
-        previous_records: tuple[Dict[str, Any], ...],
+        prepared: _PreparedVectorTransfer,
         payloads: List[Dict[str, Any]],
         *,
         raw: bool,
         mode: str,
     ) -> int:
+        if not prepared.recursive and prepared.affected_target_ids:
+            await self._delete_vector_transfer_ids(ctx, list(prepared.affected_target_ids))
         attempted_ids: List[str] = []
+        attempted_deletions: List[str] = []
         try:
-            if previous_records:
-                await self._delete_vector_transfer_ids(
-                    ctx, [str(record["id"]) for record in previous_records]
-                )
             upsert = self._upsert_many_raw if raw else self.upsert_many
             for offset in range(0, len(payloads), 100):
                 batch = payloads[offset : offset + 100]
@@ -3592,10 +3606,28 @@ class VikingVectorIndexBackend:
                     raise RuntimeError(
                         f"Vector {mode} wrote {len(written_ids)} of {len(batch)} records"
                     )
+            if prepared.recursive:
+                # Submit replacements before removing stale IDs so the original ACL
+                # remains effective even when the backend rejects a new write.
+                replacement_ids = set(attempted_ids)
+                attempted_deletions = [
+                    record_id
+                    for record_id in prepared.affected_target_ids
+                    if record_id not in replacement_ids
+                ]
+                await self._delete_vector_transfer_ids(ctx, attempted_deletions)
         except Exception as transfer_error:
+            dirty_ids = set(attempted_ids).union(attempted_deletions)
             try:
                 await self._restore_vector_transfer_target(
-                    ctx, previous_records, attempted_ids, phase=f"{mode}_target_cleanup"
+                    ctx,
+                    tuple(
+                        record
+                        for record in prepared.target_records
+                        if str(record["id"]) in dirty_ids
+                    ),
+                    attempted_ids,
+                    phase=f"{mode}_target_cleanup",
                 )
             except VectorTransferRollbackError as rollback_error:
                 raise rollback_error from transfer_error
@@ -3628,8 +3660,13 @@ class VikingVectorIndexBackend:
         try:
             await self._restore_vector_transfer_records(ctx, previous_records)
         except Exception as exc:
-            failures.append(exc)
-            residual_count += len(previous_records)
+            # Keep any replacement ACL records until the originals can be restored.
+            raise VectorTransferRollbackError(
+                "Vector target record restoration was incomplete",
+                phase=phase,
+                residual_count=len(previous_records),
+                target_compensation_incomplete=True,
+            ) from exc
         try:
             await self._delete_vector_transfer_ids(ctx, new_ids)
         except Exception as exc:
@@ -3645,6 +3682,7 @@ class VikingVectorIndexBackend:
                 + "; ".join(str(error) for error in failures),
                 phase=phase,
                 residual_count=residual_count,
+                target_compensation_incomplete=True,
             ) from failures[0]
 
     def _build_scope_filter(
