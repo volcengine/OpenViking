@@ -48,27 +48,33 @@
  "params": [
   {
    "name": "Input axes",
-   "default": "Body"
+   "default": "Body",
+   "values": "输入系数的坐标系 Body (default) | Stability | Wind"
   },
   {
    "name": "Force axes",
-   "default": "Body"
+   "default": "Body",
+   "values": "气动力的坐标系 Body (default) | Stability | Wind"
   },
   {
    "name": "Moment axes",
-   "default": "Body"
+   "default": "Body",
+   "values": "气动力矩的坐标系 Body (default) | Stability | Wind"
   },
   {
    "name": "Reference area",
-   "default": "1"
+   "default": "1",
+   "values": "参考面积 1 (default) | any double value"
   },
   {
    "name": "Reference span",
-   "default": "1"
+   "default": "1",
+   "values": "参考展长 1 (default) | any double value"
   },
   {
    "name": "Reference length",
-   "default": "1"
+   "default": "1",
+   "values": "参考长度 1 (default) | any double value"
   }
  ]
 }

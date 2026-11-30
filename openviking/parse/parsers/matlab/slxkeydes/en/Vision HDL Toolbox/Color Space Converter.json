@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Conversion",
-   "default": "YCbCr"
+   "default": "YCbCr",
+   "values": "Type of color space conversion RGB to YCbCr (default) | YCbCr to RGB | RGB to intensity"
   },
   {
    "name": "Use conversion specified by",
-   "default": "(SDTV)"
+   "default": "(SDTV)",
+   "values": "Conversion equation Rec. 601 (SDTV) (default) | Rec. 709 (HDTV)"
   },
   {
    "name": "Scanning standard",
-   "default": "1250/50/2:1"
+   "default": "1250/50/2:1",
+   "values": "HDTV scanning standard 1250/50/2:1 (default) | 1125/60/2:1"
   }
  ]
 }

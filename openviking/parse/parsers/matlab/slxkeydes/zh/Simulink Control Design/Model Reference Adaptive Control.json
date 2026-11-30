@@ -48,147 +48,183 @@
  "params": [
   {
    "name": "A",
-   "default": "0"
+   "default": "0",
+   "values": "标称模型状态矩阵 0 (default) | square matrix"
   },
   {
    "name": "B",
-   "default": "1"
+   "default": "1",
+   "values": "标称模型控制有效矩阵 1 (default) | vector | matrix"
   },
   {
    "name": "Am",
-   "default": "-1"
+   "default": "-1",
+   "values": "参考模型状态矩阵 -1 (default) | matrix"
   },
   {
    "name": "Bm",
-   "default": "1"
+   "default": "1",
+   "values": "参考模型控制有效矩阵 1 (default) | vector | matrix"
   },
   {
    "name": "Ahat",
-   "default": "0"
+   "default": "0",
+   "values": "估计器被控对象模型状态矩阵 0 (default) | square matrix"
   },
   {
    "name": "Adapt Ahat",
-   "default": "on"
+   "default": "on",
+   "values": "用于自适应估计器被控对象模型状态矩阵的选项 on (default) | off"
   },
   {
    "name": "Learning rate (gamma_a)",
-   "default": "1"
+   "default": "1",
+   "values": "用于自适应估计器被控对象模型状态矩阵的学习率 1 (default) | finite positive scalar"
   },
   {
    "name": "Use learning modification",
-   "default": "on"
+   "default": "on",
+   "values": "用于启用学习修正以更新估计器模型状态矩阵的选项 on (default) | off"
   },
   {
    "name": "Bhat",
-   "default": "1"
+   "default": "1",
+   "values": "估计器被控对象模型控制有效矩阵 1 (default) | vector | matrix"
   },
   {
    "name": "Adapt Bhat",
-   "default": "on"
+   "default": "on",
+   "values": "用于自适应估计器被控对象模型控制有效矩阵的选项 on (default) | off"
   },
   {
    "name": "Learning rate (gamma_b)",
-   "default": "1"
+   "default": "1",
+   "values": "用于自适应估计器被控对象模型控制有效矩阵的学习率 1 (default) | finite positive scalar"
   },
   {
    "name": "Specify estimator feedback gain",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用估计器反馈增益指定的选项 off (default) | on"
   },
   {
    "name": "Estimator feedback gain",
-   "default": "-1"
+   "default": "-1",
+   "values": "估计器反馈增益 -1 (default) | matrix"
   },
   {
    "name": "Output estimated parameters",
-   "default": "off"
+   "default": "off",
+   "values": "用于输出估计器状态矩阵和控制有效矩阵的选项 off (default) | on"
   },
   {
    "name": "Feedback gains",
-   "default": "0"
+   "default": "0",
+   "values": "用于模型匹配的反馈增益 0 (default) | finite scalar | matrix of finite values"
   },
   {
    "name": "Adapt feedback gains",
-   "default": "on"
+   "default": "on",
+   "values": "用于自适应反馈增益的选项 on (default) | off"
   },
   {
    "name": "Learning rate (gamma_x)",
-   "default": "1"
+   "default": "1",
+   "values": "用于自适应反馈增益的学习率 1 (default) | finite positive scalar"
   },
   {
    "name": "Feedforward gains",
-   "default": "0"
+   "default": "0",
+   "values": "用于模型匹配的前馈增益 0 (default) | finite scalar | matrix of finite values"
   },
   {
    "name": "Adapt feedforward gains",
-   "default": "on"
+   "default": "on",
+   "values": "用于自适应前馈增益的选项 on (default) | off"
   },
   {
    "name": "Learning rate (gamma_r)",
-   "default": "1"
+   "default": "1",
+   "values": "用于自适应前馈增益的学习率 1 (default) | finite positive scalar"
   },
   {
    "name": "Enable disturbance adaptation",
-   "default": "on"
+   "default": "on",
+   "values": "用于启用对系统扰动和不确定性进行自适应的选项 on (default) | off"
   },
   {
    "name": "Learning rate (gamma_w)",
-   "default": "1"
+   "default": "1",
+   "values": "用于调整扰动模型参数的学习率 1 (default) | finite positive scalar"
   },
   {
    "name": "Channel learning rate (Q)",
-   "default": "1"
+   "default": "1",
+   "values": "用于 Lyapunov 求解的通道学习率 1 (default) | finite positive scalar | vector of length N containing positive finite values | symmetric positive definite matrix of size N -by- N"
   },
   {
    "name": "Feature type",
-   "default": "State"
+   "default": "State",
+   "values": "扰动模型特征类型 State (default) | Radial Basis Function | Single Hidden Layer Network | Use External Source for Feature"
   },
   {
    "name": "Number of RBF centers",
-   "default": "20"
+   "default": "20",
+   "values": "扰动模型的径向基函数中心数 20 (default) | positive integer"
   },
   {
    "name": "Centers min",
-   "default": "-1"
+   "default": "-1",
+   "values": "径向基函数中心的下限 -1 (default) | finite scalar | vector"
   },
   {
    "name": "Centers max",
-   "default": "1"
+   "default": "1",
+   "values": "径向基函数中心的上限 1 (default) | finite scalar | vector"
   },
   {
    "name": "Bandwidth",
-   "default": "5"
+   "default": "5",
+   "values": "径向基函数标准差 5 (default) | positive scalar | vector"
   },
   {
    "name": "Number of neurons in hidden layer",
-   "default": "10"
+   "default": "10",
+   "values": "神经元数 10 (default) | positive integer"
   },
   {
    "name": "Hidden layer learning rate (gamma_v)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "用于更新神经网络权重的学习率 0.1 (default) | positive scalar"
   },
   {
    "name": "Output disturbance/uncertancy estimate",
-   "default": "on"
+   "default": "on",
+   "values": "用于输出扰动和不确定性估计的选项 on (default) | off"
   },
   {
    "name": "Modification Methods",
-   "default": "None"
+   "default": "None",
+   "values": "用于更新参数的修正方法 None (default) | e-Modification | Sigma Modification"
   },
   {
    "name": "Sigma",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "参数更新的动量权重 0.1 (default) | scalar"
   },
   {
    "name": "Use discrete-time integration in adaptation",
-   "default": "off"
+   "default": "off",
+   "values": "在自适应中使用离散时间积分 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "采样时间 0.05 (default) | finite positive scalar"
   },
   {
    "name": "Integration method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "离散积分方法 Forward Euler (default) | Backward Euler | Trapezoidal"
   }
  ]
 }

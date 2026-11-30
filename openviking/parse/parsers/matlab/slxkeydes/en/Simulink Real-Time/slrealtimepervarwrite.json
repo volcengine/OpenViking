@@ -18,7 +18,8 @@
  "params": [
   {
    "name": "Variable name",
-   "default": "Variable1"
+   "default": "Variable1",
+   "values": "Name of persistent variable Variable1 (default) | character vector | string"
   }
  ]
 }

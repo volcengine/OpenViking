@@ -43,55 +43,68 @@
  "params": [
   {
    "name": "Nominal dc-link voltage (V)",
-   "default": "V"
+   "default": "V",
+   "values": "Rated DC voltage 300 V (default) | positive number"
   },
   {
    "name": "Maximum power (W)",
-   "default": "W"
+   "default": "W",
+   "values": "Maximum power 30000 W (default) | positive number"
   },
   {
    "name": "Maximum torque (N*m)",
-   "default": "N*m"
+   "default": "N*m",
+   "values": "Maximum torque 250 N*m (default) | positive number"
   },
   {
    "name": "Maximum field current (A)",
-   "default": "A"
+   "default": "A",
+   "values": "Maximum field current 25 A (default) | positive number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | -1 or positive number"
   },
   {
    "name": "Current references",
-   "default": "control"
+   "default": "control",
+   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based"
   },
   {
    "name": "Torque constant (N*m/A)",
-   "default": "0.0375"
+   "default": "0.0375",
+   "values": "Torque constant 0.0375 (default) | positive number"
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
-   "default": "3000]"
+   "default": "3000]",
+   "values": "Rotor speed lookup vector [0, 3000] (default) | positive monotonically increasing vector"
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
-   "default": "100]"
+   "default": "100]",
+   "values": "Torque reference lookup vector [-100, 0, 100] (default) | positive monotonically increasing vector"
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
-   "default": "350]"
+   "default": "350]",
+   "values": "DC-link voltage lookup vector [300, 350] (default) | positive monotonically increasing vector"
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc), (A)",
-   "default": "zeros(2,3,2)"
+   "default": "zeros(2,3,2)",
+   "values": "Reference d-axis current values zeros(2,3,2) (default) | real matrix"
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc), (A)",
-   "default": "zeros(2,3,2)"
+   "default": "zeros(2,3,2)",
+   "values": "Reference q-axis current values zeros(2,3,2) (default) | real matrix"
   },
   {
    "name": "Field current reference matrix, iq(wMechanical,TqRef,Vdc), (A)",
-   "default": "zeros(2,3,2)"
+   "default": "zeros(2,3,2)",
+   "values": "Reference field current values zeros(2,3,2) (default) | real matrix"
   }
  ]
 }

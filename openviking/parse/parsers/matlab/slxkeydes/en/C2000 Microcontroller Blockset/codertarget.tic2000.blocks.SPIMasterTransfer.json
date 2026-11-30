@@ -43,39 +43,48 @@
  "params": [
   {
    "name": "SPI module",
-   "default": "SPI_A"
+   "default": "SPI_A",
+   "values": "SPI module to write and read data SPI_A (default) | SPI_B | SPI_C | SPI_D"
   },
   {
    "name": "Clock polarity",
-   "default": "Rising_edge"
+   "default": "Rising_edge",
+   "values": "SPI clock polarity Rising_edge (default) | Falling_edge"
   },
   {
    "name": "Clock phase",
-   "default": "No_delay"
+   "default": "No_delay",
+   "values": "SPI clock phase No_delay (default) | Delay_half_cycle"
   },
   {
    "name": "Enable register address",
-   "default": "on"
+   "default": "on",
+   "values": "Enables SPI register address on (default) | off"
   },
   {
    "name": "Register address",
-   "default": "0"
+   "default": "0",
+   "values": "SPI register address 0 (default) | positive integer scalar | positive integer vector"
   },
   {
    "name": "Data bits",
-   "default": "8"
+   "default": "8",
+   "values": "Number of bits in SPI transfer 8 (default) | integer in the range [1 16]"
   },
   {
    "name": "Chip select calling method",
-   "default": "peripheral"
+   "default": "peripheral",
+   "values": "Method to select SPI peripheral device Provided by the SPI peripheral (default) | Explicit GPIO calls"
   },
   {
    "name": "Chip select pin polarity",
-   "default": "low"
+   "default": "low",
+   "values": "SPI peripheral select pin polarity Active low (default) | Active high"
   },
   {
    "name": "Chip select pin",
-   "default": "1"
+   "default": "1",
+   "values": "SPI peripheral select pin 1 (default) | positive integer scalar"
   }
  ]
 }

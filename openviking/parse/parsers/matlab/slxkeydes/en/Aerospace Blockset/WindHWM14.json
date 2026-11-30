@@ -38,15 +38,18 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Model",
-   "default": "Quiet"
+   "default": "Quiet",
+   "values": "horizontal wind model Quiet (default) | Total | Disturbance"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Error"
+   "default": "Error",
+   "values": "block behavior Error (default) | Warning | None"
   }
  ]
 }

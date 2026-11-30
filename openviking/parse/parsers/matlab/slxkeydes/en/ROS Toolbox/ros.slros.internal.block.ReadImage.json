@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Maximum Image Size",
-   "default": "2000]"
+   "default": "2000]",
+   "values": "Maximum image size [2000 2000] (default) | two-element vector"
   },
   {
    "name": "Image Encoding",
-   "default": "rgb8"
+   "default": "rgb8",
+   "values": "Image encoding rgb8 (default) | rgba8 |..."
   },
   {
    "name": "Show Alpha output port",
-   "default": "off"
+   "default": "off",
+   "values": "Toggle AlphaChannel port off (default) | on"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on"
+   "default": "on",
+   "values": "Toggle ErrorCode port on (default) | off"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "Toggle variable-size signal output off (default) | on"
   }
  ]
 }

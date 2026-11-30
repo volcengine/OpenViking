@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Number of output ports",
-   "default": "2"
+   "default": "2",
+   "values": "Specify number of output ports 2 (default) | integer"
   },
   {
    "name": "Output port layout",
-   "default": "default"
+   "default": "default",
+   "values": "Select order of output ports default (default) | reverse"
   }
  ]
 }

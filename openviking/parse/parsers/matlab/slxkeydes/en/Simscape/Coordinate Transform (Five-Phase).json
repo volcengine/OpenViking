@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Phase-a axis alignment",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "dqxy0 reference frame alignment Q-axis (default) | D-axis"
   }
  ]
 }

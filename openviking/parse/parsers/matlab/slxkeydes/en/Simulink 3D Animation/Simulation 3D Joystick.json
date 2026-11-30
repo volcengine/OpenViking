@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Joystick ID",
-   "default": "1"
+   "default": "1",
+   "values": "ID assigned to given joystick device 1 (default)"
   },
   {
    "name": "Adjust I/O ports according to joystick capabilities",
-   "default": "on"
+   "default": "on",
+   "values": "Option to dynamically adjust ports to correspond to joystick capabilities on (default) | off"
   },
   {
    "name": "Enable force-feedback input",
-   "default": "on"
+   "default": "on",
+   "values": "Option to support joysticks with force-feedback on (default) | off"
   }
  ]
 }

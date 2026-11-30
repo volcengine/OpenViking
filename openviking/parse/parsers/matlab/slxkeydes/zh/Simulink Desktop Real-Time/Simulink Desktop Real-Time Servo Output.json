@@ -23,55 +23,68 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "注册板卡 < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "删除当前板卡 (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "设置板卡 (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "模块的采样时间 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’"
   },
   {
    "name": "Output channels",
-   "default": "1"
+   "default": "1",
+   "values": "选择其他输出通道的通道向量 1 (default) | vector"
   },
   {
    "name": "Block input signal",
-   "default": "Degrees"
+   "default": "Degrees",
+   "values": "模块输入信号的单位 Degrees (default) | Radians | Normalized bipolar | Normalized unipolar"
   },
   {
    "name": "Minimum pulse duration",
-   "default": "500e-6"
+   "default": "500e-6",
+   "values": "控制脉冲的持续时间 500e-6 (default)"
   },
   {
    "name": "Maximum pulse duration",
-   "default": "2500e-6"
+   "default": "2500e-6",
+   "values": "控制脉冲的持续时间 2500e-6 (default)"
   },
   {
    "name": "Initial value",
-   "default": ""
+   "default": "",
+   "values": "指定通道在执行开始前生成的值 vector"
   },
   {
    "name": "Final value",
-   "default": ""
+   "default": "",
+   "values": "指定通道在执行结束后生成的值 vector"
   }
  ]
 }

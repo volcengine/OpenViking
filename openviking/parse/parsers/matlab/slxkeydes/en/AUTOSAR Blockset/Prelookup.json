@@ -23,35 +23,43 @@
  "params": [
   {
    "name": "Targeted Routine Library",
-   "default": ""
+   "default": "",
+   "values": "Indicates the AUTOSAR routine library used for block code replacement IFX (fixed-point) | IFL (floating-point)"
   },
   {
    "name": "Targeted Routine",
-   "default": ""
+   "default": "",
+   "values": "AUTOSAR library routine used for code replacement Ifx_DPSearch | Ifl_DPSearch"
   },
   {
    "name": "Breakpoints Specification",
-   "default": "values"
+   "default": "values",
+   "values": "Choose how to enter breakpoint data Explicit values (default) | Breakpoint object"
   },
   {
    "name": "Breakpoints",
-   "default": "3]"
+   "default": "3]",
+   "values": "Breakpoint data values [1 2 3] (default)"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "Name of a Simulink.Breakpoint object Simulink.Breakpoint object"
   },
   {
    "name": "Index search method",
-   "default": "search"
+   "default": "search",
+   "values": "Method for searching breakpoint data Linear search (default) | Binary search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "off"
+   "default": "off",
+   "values": "Start search using the index found at the previous time step off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero"
+   "default": "Zero",
+   "values": "Rounding mode for fixed-point or floating-point operations Zero (default) | Round"
   }
  ]
 }

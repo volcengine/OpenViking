@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "LDF File Name",
-   "default": "empty"
+   "default": "empty",
+   "values": "File path of LDF empty (default) | character vector | string scalar"
   },
   {
    "name": "Select Frame",
-   "default": "None"
+   "default": "None",
+   "values": "LIN frame None (default) | character vector | string scalar"
   },
   {
    "name": "Frame ID",
-   "default": "1"
+   "default": "1",
+   "values": "LIN frame ID 1 (default) | uint8"
   }
  ]
 }

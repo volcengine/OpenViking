@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Peak",
-   "default": "1"
+   "default": "1",
+   "values": "编码输入中的最大幅值 1 (default) | nonnegative scalar"
   },
   {
    "name": "Bits",
-   "default": "3"
+   "default": "3",
+   "values": "位数 3 (default) | integer in the range [ 2, 32 ]"
   },
   {
    "name": "Overflow mode",
-   "default": "Saturate"
+   "default": "Saturate",
+   "values": "溢出模式 Saturate (default) | Wrap"
   },
   {
    "name": "Output type",
-   "default": "Double"
+   "default": "Double",
+   "values": "输出数据类型 Double (default) | Single"
   }
  ]
 }

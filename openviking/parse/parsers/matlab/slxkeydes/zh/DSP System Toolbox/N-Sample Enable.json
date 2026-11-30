@@ -24,27 +24,33 @@
  "params": [
   {
    "name": "Trigger count, N",
-   "default": "8"
+   "default": "8",
+   "values": "输出活动值的采样数 8 (default) | scalar integer"
   },
   {
    "name": "Active level",
-   "default": "(0)"
+   "default": "(0)",
+   "values": "Active level Low (0) (default) | High (1)"
   },
   {
    "name": "Reset input",
-   "default": "off"
+   "default": "off",
+   "values": "启用复位输入端口 off (default) | on"
   },
   {
    "name": "Trigger type",
-   "default": "edge"
+   "default": "edge",
+   "values": "触发事件的类型 Rising edge (default) | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "输出采样周期 1 (default) | positive scalar"
   },
   {
    "name": "Output data type",
-   "default": "Logical"
+   "default": "Logical",
+   "values": "输出数据类型 Logical (default) | Boolean"
   }
  ]
 }

@@ -12,67 +12,83 @@
  "params": [
   {
    "name": "Source of conversion gain",
-   "default": "gain"
+   "default": "gain",
+   "values": "Source parameter of conversion gain Available power gain (default) | Open circuit voltage gain | Polynomial coefficients"
   },
   {
    "name": "Available power gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "Linear gain of mixer 0 dB (default) | scalar"
   },
   {
    "name": "Open circuit voltage gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "Open circuit voltage gain 0 dB (default) | scalar"
   },
   {
    "name": "Polynomial coefficients",
-   "default": "1]"
+   "default": "1]",
+   "values": "Order of polynomial [0 1] (default) | vector"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Input impedance of mixer 50 (default) | scalar"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Output impedance of mixer 50 (default) | scalar"
   },
   {
    "name": "LO impedance (Ohm)",
-   "default": "inf"
+   "default": "inf",
+   "values": "Impedance at LO port of mixer inf (default) | scalar"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "dB"
+   "default": "dB",
+   "values": "Single-sideband IEEE noise figure of mixer 0 dB (default) | scalar"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   },
   {
    "name": "Nonlinear polynomial type",
-   "default": "order"
+   "default": "order",
+   "values": "Polynomial nonlinearity Even and odd order (default) | Odd order"
   },
   {
    "name": "Intercept points convention",
-   "default": "Output"
+   "default": "Output",
+   "values": "Intercept points convention Output (default) | Input"
   },
   {
    "name": "IP2",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Second-order intercept point inf dBm (default) | scalar"
   },
   {
    "name": "IP3",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Third-order intercept point inf dBm (default) | scalar"
   },
   {
    "name": "1-dB gain compression power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "1-dB gain compression power inf dBm (default) | scalar"
   },
   {
    "name": "Output saturation power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Output saturation power inf dBm (default) | scalar"
   },
   {
    "name": "Gain compression at saturation",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Gain compression at saturation inf dBm (default) | scalar"
   }
  ]
 }

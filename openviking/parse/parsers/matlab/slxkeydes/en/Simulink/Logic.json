@@ -43,43 +43,53 @@
  "params": [
   {
    "name": "Operator",
-   "default": "AND"
+   "default": "AND",
+   "values": "Logical operator AND (default) | OR | NAND | NOR | XOR | NXOR | NOT"
   },
   {
    "name": "Number of input ports",
-   "default": "2"
+   "default": "2",
+   "values": "Number of inputs 2 (default) | positive integer"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Require all inputs and output to have the same data type",
-   "default": "off"
+   "default": "off",
+   "values": "Require all ports to have same data type off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "boolean"
+   "default": "boolean",
+   "values": "Output data type boolean (default) | Inherit: Logical (see Configuration Parameters: Optimization) | Inherit: Inherit via back propagation | fixdt(1,16) |"
   },
   {
    "name": "Mode",
-   "default": "in"
+   "default": "in",
+   "values": "Category of data to specify Built in (default) | Inherit | Fixed point | Expression"
   },
   {
    "name": "Data type override",
-   "default": ""
+   "default": "",
+   "values": "Specify data type override mode for this signal Inherit | Off"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "Signedness of fixed-point data Signed (default) | Unsigned"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
   },
   {
    "name": "Scaling",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Method of scaling Integer (default)"
   }
  ]
 }

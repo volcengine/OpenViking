@@ -43,31 +43,38 @@
  "params": [
   {
    "name": "Configuration",
-   "default": "Turbocharger"
+   "default": "Turbocharger",
+   "values": "指定配置 Turbocharger (default) | Turbine only | Compressor only"
   },
   {
    "name": "Additional torque input",
-   "default": "input"
+   "default": "input",
+   "values": "指定外部转矩输入 External torque input (default) | No external torque"
   },
   {
    "name": "Shaft inertia, J_shaft",
-   "default": "1.55e-5"
+   "default": "1.55e-5",
+   "values": "惯性 1.55e-5 (default) | scalar"
   },
   {
    "name": "Initial shaft speed, w_0",
-   "default": "1000"
+   "default": "1000",
+   "values": "速度 1000 (default) | scalar"
   },
   {
    "name": "Min shaft speed, w_min",
-   "default": "100"
+   "default": "100",
+   "values": "速度 100 (default) | scalar"
   },
   {
    "name": "Max shaft speed, w_max",
-   "default": "20000"
+   "default": "20000",
+   "values": "速度 20000 (default) | scalar"
   },
   {
    "name": "Turbine mechanical efficiency, eta_mech",
-   "default": "0.95"
+   "default": "0.95",
+   "values": "效率 0.95 (default) | scalar"
   }
  ]
 }

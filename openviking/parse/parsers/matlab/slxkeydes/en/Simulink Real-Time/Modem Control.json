@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "RTS",
-   "default": "on"
+   "default": "on",
+   "values": "Enable control of RTS line for serial device on (default) | off"
   },
   {
    "name": "DTR",
-   "default": "on"
+   "default": "on",
+   "values": "Enable control of DTR line for serial device on (default) | off"
   },
   {
    "name": "Serial port",
-   "default": "1"
+   "default": "1",
+   "values": "Port that is being accessed Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8"
   }
  ]
 }

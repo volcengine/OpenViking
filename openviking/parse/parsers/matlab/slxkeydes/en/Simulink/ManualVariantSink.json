@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Number of choices",
-   "default": "2"
+   "default": "2",
+   "values": "Number of output choices 2 (default) | scalar"
   }
  ]
 }

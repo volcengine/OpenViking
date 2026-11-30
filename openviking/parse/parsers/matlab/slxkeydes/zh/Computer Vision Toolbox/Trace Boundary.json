@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Connectivity",
-   "default": "8"
+   "default": "8",
+   "values": "像素连通性类型 8 (default) | 4"
   },
   {
    "name": "Initial search direction",
-   "default": "North"
+   "default": "North",
+   "values": "初始搜索方向类型 North (default) | East | South | West | Northeast |..."
   },
   {
    "name": "Trace direction",
-   "default": "Clockwise"
+   "default": "Clockwise",
+   "values": "边界跟踪方向 Clockwise (default) | Counterclockwise"
   },
   {
    "name": "Maximum number of boundary pixels",
-   "default": "500"
+   "default": "500",
+   "values": "最大边界像素数 500 (default) | scalar"
   }
  ]
 }

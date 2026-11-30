@@ -24,75 +24,93 @@
  "params": [
   {
    "name": "Sample rate of input signal (Hz)",
-   "default": "48e3"
+   "default": "48e3",
+   "values": "输入信号的采样率（Hz） 48e3 (default) | positive scalar"
   },
   {
    "name": "Sample rate of output signal (Hz)",
-   "default": "96e3"
+   "default": "96e3",
+   "values": "输出信号的采样率，单位为 Hz 96e3 (default) | positive scalar in Hz"
   },
   {
    "name": "Tolerance for output sample rate",
-   "default": "0"
+   "default": "0",
+   "values": "输出采样率的最大容差 0 (default) | positive scalar"
   },
   {
    "name": "Filter Specification method",
-   "default": "order"
+   "default": "order",
+   "values": "指定滤波器系数的方法 Polynomial order (default) | Coefficients"
   },
   {
    "name": "Coefficients",
-   "default": "0]"
+   "default": "0]",
+   "values": "滤波器多项式系数 [-1 1; 1 0] (default) | real-valued square matrix"
   },
   {
    "name": "Polynomial order",
-   "default": "3"
+   "default": "3",
+   "values": "Lagrange 插值滤波器多项式的阶数 3 (default) | positive integer less than or equal to 4"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "on"
+   "default": "on",
+   "values": "允许固定大小输入信号的任意帧长度 on (default) | off"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "查看滤波器响应 button"
   },
   {
    "name": "View Info",
-   "default": ""
+   "default": "",
+   "values": "查看信息 button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Fractional Delay",
-   "default": "fixdt(0,8)"
+   "default": "fixdt(0,8)",
+   "values": "分数延迟的数据类型 fixdt(0,8) (default) | fixdt(0,16)"
   },
   {
    "name": "Multiplicand",
-   "default": "fixdt(1,16,13)"
+   "default": "fixdt(1,16,13)",
+   "values": "被乘数的数据类型 fixdt(1,16,13) (default) | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "输出数据类型 Inherit: Same word length as input (default) | Inherit: Same as accumulator | fixdt(1,16) | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块可以输出的最小值 [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块可以输出的最大值 [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

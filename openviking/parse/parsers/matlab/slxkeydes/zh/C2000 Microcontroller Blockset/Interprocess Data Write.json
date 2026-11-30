@@ -24,23 +24,28 @@
  "params": [
   {
    "name": "Enable simulation port",
-   "default": "on"
+   "default": "on",
+   "values": "为模块启用外设仿真端口 on (default) | off"
   },
   {
    "name": "Channels number",
-   "default": "0"
+   "default": "0",
+   "values": "选择通道号 0 (default) | 1 | 2 |..."
   },
   {
    "name": "Circular FIFO depth",
-   "default": "1"
+   "default": "1",
+   "values": "存储缓冲区数量 1 (default) | positive integer"
   },
   {
    "name": "Trigger interrupt on receiving core",
-   "default": "off"
+   "default": "off",
+   "values": "选择以触发中断 off (default) | on"
   },
   {
    "name": "Participating cores",
-   "default": ""
+   "default": "",
+   "values": "选择处理器的参与内核 The options vary based on the hardware board you select"
   }
  ]
 }

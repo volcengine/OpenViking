@@ -38,59 +38,73 @@
  "params": [
   {
    "name": "Measurement mode",
-   "default": "Monostatic"
+   "default": "Monostatic",
+   "values": "测量模式 Monostatic (default) | Bistatic"
   },
   {
    "name": "Range processing method",
-   "default": "filter"
+   "default": "filter",
+   "values": "距离处理方法 Matched filter (default) | FFT"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "从上游模块继承采样率 on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "信号采样率 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "FM sweep slope (Hz/s)",
-   "default": "1e9"
+   "default": "1e9",
+   "values": "FM 扫频斜率 1e9 (default) | scalar"
   },
   {
    "name": "Dechirp input signal",
-   "default": "on"
+   "default": "on",
+   "values": "启用输入信号去斜处理 on (default) | off"
   },
   {
    "name": "Source of FFT length in range processing",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "距离处理 FFT 长度的来源 Auto (default) | Property"
   },
   {
    "name": "FFT length in range processing",
-   "default": "1024"
+   "default": "1024",
+   "values": "距离处理 FFT 长度 1024 (default) | positive integer"
   },
   {
    "name": "Range processing window",
-   "default": "None"
+   "default": "None",
+   "values": "距离 FFT 加权窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor"
   },
   {
    "name": "Range sidelobe attenuation level",
-   "default": "30"
+   "default": "30",
+   "values": "距离处理的旁瓣衰减 30 (default) | positive scalar"
   },
   {
    "name": "Set reference range at center",
-   "default": "on"
+   "default": "on",
+   "values": "在距离网格中心设置参考距离 on (default) | off"
   },
   {
    "name": "Reference range (m)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "距离网格的参考距离 0.0 (default) | nonnegative scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

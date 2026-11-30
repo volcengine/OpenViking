@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Stator resistance (Ohm)",
-   "default": "0.25"
+   "default": "0.25",
+   "values": "Resistance 0.25 (default) | positive scalar"
   },
   {
    "name": "Number of pole pairs",
-   "default": "1"
+   "default": "1",
+   "values": "Pole number 1 (default) | positive integer"
   },
   {
    "name": "Flux hysteresis bandwidth (Wb)",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Flux 0.02 (default) | positive scalar"
   },
   {
    "name": "Torque hysteresis bandwidth (N*m)",
-   "default": "10"
+   "default": "10",
+   "values": "Torque 10 (default) | positive scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive scalar"
   }
  ]
 }

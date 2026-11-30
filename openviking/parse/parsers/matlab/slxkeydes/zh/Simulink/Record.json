@@ -20,71 +20,88 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "1"
+   "default": "1",
+   "values": "输入端口数 1 (default) | integer in the range [ 1,100 ]"
   },
   {
    "name": "Decimation",
-   "default": "1"
+   "default": "1",
+   "values": "抽取因子 1 (default) | positive integer"
   },
   {
    "name": "Limit data points to last",
-   "default": "inf"
+   "default": "inf",
+   "values": "要记录的采样数 inf (default) | scalar | vector"
   },
   {
    "name": "Select port",
-   "default": "1"
+   "default": "1",
+   "values": "要为其指定输入处理模式的端口 1 (default) | integer"
   },
   {
    "name": "Input processing",
-   "default": "(sample-based)"
+   "default": "(sample-based)",
+   "values": "所选端口的输入处理模式 Elements as channels (sample-based) (default) | Columns as channels (frame-based)"
   },
   {
    "name": "Record to workspace",
-   "default": "off"
+   "default": "off",
+   "values": "工作区记录选项 off (default) | on"
   },
   {
    "name": "Workspace variable name",
-   "default": "recordout"
+   "default": "recordout",
+   "values": "包含所记录模块数据的工作区变量名称 recordout (default) | character vector | string"
   },
   {
    "name": "Record to file",
-   "default": "off"
+   "default": "off",
+   "values": "Log to file 选项 off (default) | on"
   },
   {
    "name": "File name",
-   "default": "recording.mldatx"
+   "default": "recording.mldatx",
+   "values": "包含所记录数据的文件名称 recording.mldatx (default) | character vector | string"
   },
   {
    "name": "File type",
-   "default": "*.mldatx"
+   "default": "*.mldatx",
+   "values": "所记录数据的文件类型 *.mldatx (default) | *.mat | *.xslx | *.parquet"
   },
   {
    "name": "File location",
-   "default": "directory"
+   "default": "directory",
+   "values": "包含所记录数据的文件路径 working directory (default) | character vector | string"
   },
   {
    "name": "Time",
-   "default": "Columns"
+   "default": "Columns",
+   "values": "用于将时间数据导出到 Excel 或 Parquet 文件的选项 Shared Time Columns (default) | Individual Time Columns"
   },
   {
    "name": "Signal Attributes",
-   "default": ""
+   "default": "",
+   "values": "要导出到 Excel 文件的信号属性 Data Type | Units | Port Index | Block Path | Interpolation"
   },
   {
    "name": "Compression Type",
-   "default": "(snappy)"
+   "default": "(snappy)",
+   "values": "压缩选项 Fastest (snappy) (default) | Balanced for Size and Speed (gzip) | Compact (brotli) | None (uncompressed)"
   },
   {
    "name": "Generate Sidecar",
-   "default": "on"
+   "default": "on",
+   "values": "生成 JSON sidecar 的选项 on (default) | off"
   },
   {
    "name": "Row Group Policy",
-   "default": "Height"
+   "default": "Height",
+   "values": "在 Parquet 文件中分组行的选项 Row Group Height (default) | Row Group Size (MB)"
   },
   {
    "name": "Row Group Policy Value",
-   "default": ""
+   "default": "",
+   "values": "行组的高度或大小 auto (default when Row Group Policy is Row Group Height ) | 512 (default when Row Group Policy is Row Group Size (MB) | number of rows | size of row group"
   }
  ]
 }

@@ -23,87 +23,108 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file"
+   "default": "file",
+   "values": "Data source to model RF complex baseband S-parameters file (default) | sparameters | rational"
   },
   {
    "name": "File",
-   "default": "unitygain.s2p"
+   "default": "unitygain.s2p",
+   "values": "Two-port Touchstone data file unitygain.s2p (default) | character vector"
   },
   {
    "name": "Sparameter object",
-   "default": "sparameters(’unitygain.s2p’)"
+   "default": "sparameters(’unitygain.s2p’)",
+   "values": "Use sparameters object as data source sparameters(’unitygain.s2p’) (default)"
   },
   {
    "name": "Rational object",
-   "default": "rational(’unitygain.s2p’,’TendsToZero’,false)"
+   "default": "rational(’unitygain.s2p’,’TendsToZero’,false)",
+   "values": "Use rational object as data source rational(’unitygain.s2p’,’TendsToZero’,false) (default)"
   },
   {
    "name": "Carrier frequency (Hz)",
-   "default": "1000000000"
+   "default": "1000000000",
+   "values": "Carrier frequency at which S-parameters are modeled 1000000000 (default) | positive real scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   },
   {
    "name": "Modeling domain",
-   "default": "step)"
+   "default": "step)",
+   "values": "Modeling domain Time (Fixed step) (default) | Time (Continuous) | Frequency (Digital filter)"
   },
   {
    "name": "Solver",
-   "default": "NDF2"
+   "default": "NDF2",
+   "values": "Time-domain solvers NDF2 (default) | Trapezoidal | Backward Euler | ode15s | ode23s | ode23t (trap) | ode23tb (trap+BE)"
   },
   {
    "name": "Pole fitting options",
-   "default": "poles"
+   "default": "poles",
+   "values": "Rational fit fitting options Share all poles (default) | Fit individually | Share poles by columns"
   },
   {
    "name": "Rational arguments",
-   "default": "}"
+   "default": "}",
+   "values": "Rational fit arguments to control the fit { ’Tolerance’,-40,’TendsToZero’,false,’MaxPoles’,48,’Qlimit’,inf } (default) | cell array"
   },
   {
    "name": "FIR filter length",
-   "default": "128"
+   "default": "128",
+   "values": "Filter length of 1-D digital filter 128 (default) | real positive integer"
   },
   {
    "name": "First plot type",
-   "default": "S21"
+   "default": "S21",
+   "values": "Plot type S21 (default) | Phase delay | Group delay | Impulse response | Step response"
   },
   {
    "name": "Impulse response arguments",
-   "default": "1e4]"
+   "default": "1e4]",
+   "values": "Input arguments to plot impulse response [ 1e-11, 1e4] (default) | two-element vector"
   },
   {
    "name": "Step response arguments",
-   "default": "]"
+   "default": "]",
+   "values": "Input arguments to plot step response [ 1e-11, 1e4, 1e-10 ] (default) | three-element vector"
   },
   {
    "name": "First plot y-axis units",
-   "default": "(dB)"
+   "default": "(dB)",
+   "values": "Y-axis units of first plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
   },
   {
    "name": "Second Plot type",
-   "default": "None"
+   "default": "None",
+   "values": "Plot type of second plot None (default) | S21 | Phase delay | Group delay | Impulse response | Step response"
   },
   {
    "name": "Second plot y-axis units",
-   "default": "(dB)"
+   "default": "(dB)",
+   "values": "Y-axis units of second plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
   },
   {
    "name": "X-axis frequency points (Hz)",
-   "default": "logspace(8,10,2001)"
+   "default": "logspace(8,10,2001)",
+   "values": "Frequency points to plot S-parameter data logspace(8,10,2001) (default) | positive real vector"
   },
   {
    "name": "X-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Linear or logarithmic X-axis scale Linear (default) | Logarithmic"
   },
   {
    "name": "Y-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Linear or logarithmic Y-axis scale Linear (default) | Logarithmic"
   },
   {
    "name": "Plot Sparameter characteristics",
-   "default": ""
+   "default": "",
+   "values": "Plot S-parameters data button"
   }
  ]
 }

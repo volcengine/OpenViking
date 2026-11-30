@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Event action",
-   "default": ""
+   "default": "",
+   "values": "指定实体在某些事件中的行为 Entry"
   },
   {
    "name": "Number of entities arrived, a",
-   "default": "off"
+   "default": "off",
+   "values": "输出已到达该模块的实体数 off (default) | on"
   }
  ]
 }

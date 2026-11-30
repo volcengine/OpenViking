@@ -12,11 +12,13 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Connect to signal signal name | 2-element signal"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "Block label location Top (default) | Bottom | Hide"
   }
  ]
 }

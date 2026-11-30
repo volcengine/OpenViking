@@ -28,51 +28,63 @@
  "params": [
   {
    "name": "Extended codes",
-   "default": "on"
+   "default": "on",
+   "values": "TPC 行参数的扩展码指示符 on (default) | off"
   },
   {
    "name": "Number of rows in code, Nr",
-   "default": "16"
+   "default": "16",
+   "values": "乘积码矩阵中的行数 16 (default) | integer"
   },
   {
    "name": "Number of rows in message, Kr",
-   "default": "11"
+   "default": "11",
+   "values": "消息矩阵中的行数 11 (default) | integer"
   },
   {
    "name": "Specify shortened message length",
-   "default": "off"
+   "default": "off",
+   "values": "为行指定缩短消息长度 off (default) | on"
   },
   {
    "name": "Number of rows in shortened message, Sr",
-   "default": "9"
+   "default": "9",
+   "values": "缩短消息矩阵中的行数 9 (default) | integer"
   },
   {
    "name": "Number of columns in code, Nc",
-   "default": "32"
+   "default": "32",
+   "values": "乘积码矩阵中的列数 32 (default) | integer"
   },
   {
    "name": "Number of columns in message, Kc",
-   "default": "26"
+   "default": "26",
+   "values": "消息矩阵中的列数 26 (default) | integer"
   },
   {
    "name": "Number of columns in shortened message, Sc",
-   "default": "22"
+   "default": "22",
+   "values": "缩短消息矩阵中的列数 22 (default) | integer"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "4"
+   "default": "4",
+   "values": "最大解码迭代次数 4 (default) | positive integer"
   },
   {
    "name": "Stop iterating when code converges",
-   "default": "on"
+   "default": "on",
+   "values": "基于分量码计算得到的校验子或奇偶校验停止解码 on (default) | off"
   },
   {
    "name": "Output number of iterations executed",
-   "default": "off"
+   "default": "off",
+   "values": "输出已执行的迭代次数 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Option to specify sample time -1 (default) | scalar"
   }
  ]
 }

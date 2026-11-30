@@ -48,31 +48,38 @@
  "params": [
   {
    "name": "Maximum number of estimates",
-   "default": "1"
+   "default": "1",
+   "values": "要报告的最大估计数 1 (default) | positive integer"
   },
   {
    "name": "Enable cluster ID input",
-   "default": "off"
+   "default": "off",
+   "values": "启用聚类 ID 输入 off (default) | on"
   },
   {
    "name": "Output variance for parameter estimates",
-   "default": "off"
+   "default": "off",
+   "values": "启用输出方差端口 off (default) | on"
   },
   {
    "name": "Number of pulses in Doppler processed waveform",
-   "default": "2"
+   "default": "2",
+   "values": "脉冲数 2 (default) | positive integer"
   },
   {
    "name": "Source of noise power",
-   "default": "Property"
+   "default": "Property",
+   "values": "噪声功率值来源 Property (default) | Input port"
   },
   {
    "name": "Noise power",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "噪声功率值 1.0 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

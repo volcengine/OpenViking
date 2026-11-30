@@ -43,115 +43,143 @@
  "params": [
   {
    "name": "Method",
-   "default": "bank"
+   "default": "bank",
+   "values": "Welch or filter bank Filter bank (default) | Welch"
   },
   {
    "name": "Number of taps per band",
-   "default": "12"
+   "default": "12",
+   "values": "Number of filter taps per frequency band 12 (default) | positive integer"
   },
   {
    "name": "Spectrum type",
-   "default": "Power"
+   "default": "Power",
+   "values": "Type of spectrum Power (default) | Power density"
   },
   {
    "name": "Frequency resolution method",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Frequency resolution method Auto (default) | RBW | Number of frequency bands"
   },
   {
    "name": "RBW (Hz)",
-   "default": "5"
+   "default": "5",
+   "values": "Resolution bandwidth 5 (default) | positive scalar"
   },
   {
    "name": "Window length source",
-   "default": "length"
+   "default": "length",
+   "values": "Source of window length Same as input frame length (default) | Specify on dialog"
   },
   {
    "name": "Window length",
-   "default": "1024"
+   "default": "1024",
+   "values": "Window length 1024 (default) | positive integer"
   },
   {
    "name": "Number of bands source",
-   "default": "size"
+   "default": "size",
+   "values": "Source of number of frequency bands Same as input frame size (default) | Specify on dialog"
   },
   {
    "name": "Number of bands",
-   "default": "1024"
+   "default": "1024",
+   "values": "Number of frequency bands 1024 (default) | positive scalar"
   },
   {
    "name": "FFT length source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of FFT length value Auto (default) | Property"
   },
   {
    "name": "FFT length",
-   "default": "1024"
+   "default": "1024",
+   "values": "FFT length 1024 (default) | positive integer"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample rate from input on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | scalar"
   },
   {
    "name": "Window function",
-   "default": "Hann"
+   "default": "Hann",
+   "values": "Window function Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular"
   },
   {
    "name": "Sidelobe attenuation of window (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "Sidelobe attenuation of window 60 (default) | positive scalar"
   },
   {
    "name": "Averaging method",
-   "default": "Exponential"
+   "default": "Exponential",
+   "values": "Averaging method Exponential (default) | Running"
   },
   {
    "name": "Number of spectral averages",
-   "default": "1"
+   "default": "1",
+   "values": "Number of spectral averages 1 (default) | positive integer"
   },
   {
    "name": "Specify forgetting factor from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify forgetting factor from input port off (default) | on"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Forgetting factor 0.9 (default) | scalar in the range ( 0,1 ]"
   },
   {
    "name": "Window overlap (%)",
-   "default": "0"
+   "default": "0",
+   "values": "Percentage of overlap between windows 0 (default)"
   },
   {
    "name": "Reference load (ohms)",
-   "default": "1"
+   "default": "1",
+   "values": "Reference load 1 (default) | positive scalar"
   },
   {
    "name": "Frequency range",
-   "default": "Centered"
+   "default": "Centered",
+   "values": "Frequency range of spectrum estimator Centered (default) | One-sided | Two-sided"
   },
   {
    "name": "Power units",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Power units dBm (default) | Watts | dBW"
   },
   {
    "name": "Output max-hold spectrum",
-   "default": "off"
+   "default": "off",
+   "values": "Output max-hold spectrum off (default) | on"
   },
   {
    "name": "Output min-hold spectrum",
-   "default": "off"
+   "default": "off",
+   "values": "Output min-hold spectrum off (default) | on"
   },
   {
    "name": "Output frequency vector",
-   "default": "off"
+   "default": "off",
+   "values": "Output frequency vector off (default) | on"
   },
   {
    "name": "Output effective RBW",
-   "default": "off"
+   "default": "off",
+   "values": "Output effective RBW off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

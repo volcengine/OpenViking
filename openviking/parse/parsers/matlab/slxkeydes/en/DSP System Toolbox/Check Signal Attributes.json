@@ -23,43 +23,53 @@
  "params": [
   {
    "name": "Error when input",
-   "default": "exactly"
+   "default": "exactly",
+   "values": "Generate error when input Does not match attributes exactly (default) | Matches attributes exactly"
   },
   {
    "name": "Complexity",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "Specify complexity Ignore (default) | Real | Complex"
   },
   {
    "name": "Dimensionality",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "Dimensionality check Ignore (default) | Is... | Is not..."
   },
   {
    "name": "Dimensions",
-   "default": "1-D"
+   "default": "1-D",
+   "values": "Specify dimensions 1-D (default) | 2-D | Scalar (1-D or 2-D) | Vector (1-D or 2-D) | Vector (1-D or 2-D) or scalar | Row vector (2-D) | Row vector (2-D) or scalar | Column vector (2-D) | Column vector (2-D) or scalar | Full matrix (2-D) | Square matrix (2-D)"
   },
   {
    "name": "Data type",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "Data type check Ignore (default) | Is... | Is not..."
   },
   {
    "name": "General data type",
-   "default": "Boolean"
+   "default": "Boolean",
+   "values": "General data type check Boolean (default) | Enumerated | Floating-point | Floating-point or boolean | Fixed-point | Integer"
   },
   {
    "name": "Specific floating-point",
-   "default": "floating-point"
+   "default": "floating-point",
+   "values": "Specific floating-point check Any floating-point (default) | Double precision | Single precision"
   },
   {
    "name": "Specific fixed-point",
-   "default": "fixed-point"
+   "default": "fixed-point",
+   "values": "Specific fixed-point check Any fixed-point (default) | Signed fixed-point | Unsigned fixed-point"
   },
   {
    "name": "Specific integer",
-   "default": "integer"
+   "default": "integer",
+   "values": "Specific integer check Any integer (default) | Signed integer | Unsigned integer | int8 | int16 | int32 | uint8 | uint16 | uint32"
   },
   {
    "name": "Sample time",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "Sample time check Ignore (default) | Discrete | Continuous"
   }
  ]
 }

@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "2"
+   "default": "2",
+   "values": "指定输入端口数 2 (default) | scalar"
   },
   {
    "name": "Active port selection",
-   "default": "All"
+   "default": "All",
+   "values": "指定活动输入端口 All (default) | Switch"
   },
   {
    "name": "Switching criterion",
-   "default": "robin"
+   "default": "robin",
+   "values": "指定输入端口切换准则 Round robin (default) | From control port | Equiprobable"
   },
   {
    "name": "Initial port selection",
-   "default": "1"
+   "default": "1",
+   "values": "指定实体进入时的初始输入端口 1 (default) | scalar"
   },
   {
    "name": "Seed",
-   "default": "23453"
+   "default": "23453",
+   "values": "指定用于确定输入端口的随机数生成器种子 23453 (default) | scalar"
   }
  ]
 }

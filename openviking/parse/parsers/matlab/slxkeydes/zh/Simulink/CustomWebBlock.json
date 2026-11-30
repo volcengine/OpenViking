@@ -18,111 +18,138 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "要连接并显示的信号 signal connection options"
   },
   {
    "name": "Minimum",
-   "default": "0"
+   "default": "0",
+   "values": "最小刻度线值 0 (default) | scalar"
   },
   {
    "name": "Maximum",
-   "default": "100"
+   "default": "100",
+   "values": "最大刻度标记值 100 (default) | scalar"
   },
   {
    "name": "Tick Interval",
-   "default": "auto"
+   "default": "auto",
+   "values": "主刻度标记之间的间隔 auto (default) | scalar"
   },
   {
    "name": "Direction",
-   "default": "Clockwise"
+   "default": "Clockwise",
+   "values": "刻度值递增方向 Clockwise (default) | Counterclockwise"
   },
   {
    "name": "Label",
-   "default": "Hide"
+   "default": "Hide",
+   "values": "显示所连接元素名称的标签位置 Hide (default) | Bottom | Top"
   },
   {
    "name": "Lock Aspect Ratio",
-   "default": "on"
+   "default": "on",
+   "values": "用于保持模块宽高比的选项 on (default) | off"
   },
   {
    "name": "Scale Colors",
-   "default": ""
+   "default": "",
+   "values": "仪表刻度上的颜色指示 colors for scale ranges"
   },
   {
    "name": "Origin",
-   "default": "auto"
+   "default": "auto",
+   "values": "刻度上指针移动及值条增长的起始值 auto (default) | scalar"
   },
   {
    "name": "Arc",
-   "default": "270"
+   "default": "270",
+   "values": "刻度弧长 270 (default) | scalar"
   },
   {
    "name": "Start Angle",
-   "default": "135"
+   "default": "135",
+   "values": "刻度最小值的角度位置 135 (default) | scalar"
   },
   {
    "name": "Inner Radius",
-   "default": ""
+   "default": "",
+   "values": "刻度线自由端的半径 scalar"
   },
   {
    "name": "Outer Radius",
-   "default": ""
+   "default": "",
+   "values": "跨度线半径 scalar"
   },
   {
    "name": "X Offset",
-   "default": ""
+   "default": "",
+   "values": "刻度边界框左边缘相对于模块左边缘的水平偏移 scalar"
   },
   {
    "name": "Y Offset",
-   "default": ""
+   "default": "",
+   "values": "刻度边界框上边缘相对于模块上边缘的垂直偏移 scalar"
   },
   {
    "name": "Width",
-   "default": ""
+   "default": "",
+   "values": "刻度宽度 scalar"
   },
   {
    "name": "Height",
-   "default": ""
+   "default": "",
+   "values": "刻度高度 scalar"
   },
   {
    "name": "Tick Color",
-   "default": ""
+   "default": "",
+   "values": "刻度线、跨度线和模块名称的颜色 [r g b] vector"
   },
   {
    "name": "Minor Tick Height",
-   "default": "1"
+   "default": "1",
+   "values": "刻度上次刻度线的高度 1 (default) | scalar"
   },
   {
    "name": "Label Color",
-   "default": ""
+   "default": "",
+   "values": "刻度标签字体颜色 [r g b] vector"
   },
   {
    "name": "Label Radius",
-   "default": ""
+   "default": "",
+   "values": "刻度标签与刻度中心的距离 scalar"
   },
   {
    "name": "Rotate Image",
-   "default": "180"
+   "default": "180",
+   "values": "指针图像的旋转 180 (default) | scalar"
   },
   {
    "name": "Offset from Center",
-   "default": "0"
+   "default": "0",
+   "values": "指针图像中心相对于刻度中心的偏移 0 (default) | scalar"
   },
   {
    "name": "Use Background Color",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定纯色模块背景色的选项 off (default) | on"
   },
   {
    "name": "Color",
-   "default": ""
+   "default": "",
+   "values": "模块背景色 [r g b] vector"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "模块背景不透明度 1 (default) | scalar"
   },
   {
    "name": "Corner radius",
-   "default": ""
+   "default": "",
+   "values": "模块背景色区域外边缘相对于刻度线的偏移 scalar"
   }
  ]
 }

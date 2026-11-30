@@ -24,27 +24,33 @@
  "params": [
   {
    "name": "输入数目",
-   "default": "1"
+   "default": "1",
+   "values": "指定输入端口个数 1 (默认) | 整数"
   },
   {
    "name": "显示 else 条件",
-   "default": "on"
+   "default": "on",
+   "values": "控制 else 端口的显示 on (默认) | off"
   },
   {
    "name": "启用过零检测",
-   "default": "on"
+   "default": "on",
+   "values": "控制过零检测 on (默认) | off"
   },
   {
    "name": "在生成的代码中提供 if-else 语句",
-   "default": "off"
+   "default": "off",
+   "values": "在从 If 模块生成的代码中仅包含 if-else 语句的选项 off (默认) | on"
   },
   {
    "name": "if",
-   "default": "0"
+   "default": "0",
+   "values": "逻辑表达式 u1 > 0 (默认) | 逻辑表达式"
   },
   {
    "name": "elseif",
-   "default": "空"
+   "default": "空",
+   "values": "逻辑表达式 空 (默认) | 逻辑表达式列表"
   }
  ]
 }

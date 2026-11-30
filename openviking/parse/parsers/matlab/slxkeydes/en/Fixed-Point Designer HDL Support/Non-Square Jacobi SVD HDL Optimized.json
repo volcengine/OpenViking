@@ -58,23 +58,28 @@
  "params": [
   {
    "name": "Number of rows in matrix A",
-   "default": "8"
+   "default": "8",
+   "values": "Number of rows in m -by- n matrix A 8 (default) | integer-valued scalar where m > 2 and m > n"
   },
   {
    "name": "Number of columns in matrix A",
-   "default": "4"
+   "default": "4",
+   "values": "Number of columns in m -by- n matrix A 4 (default) | integer-valued scalar where n ≥ 2 and m > n"
   },
   {
    "name": "Number of Jacobi iterations",
-   "default": "10"
+   "default": "10",
+   "values": "Number of iterations of Jacobi algorithm 10 (default) | positive integer"
   },
   {
    "name": "Select outputs",
-   "default": "UsV"
+   "default": "UsV",
+   "values": "Block outputs UsV (default) | Us | sV | s"
   },
   {
    "name": "Signal type",
-   "default": "real"
+   "default": "real",
+   "values": "Complexity of input matrix A real (default) | complex"
   }
  ]
 }

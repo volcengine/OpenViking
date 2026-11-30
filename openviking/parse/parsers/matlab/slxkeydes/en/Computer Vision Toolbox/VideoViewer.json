@@ -33,43 +33,53 @@
  "params": [
   {
    "name": "Open at Start of Simulation",
-   "default": "on"
+   "default": "on",
+   "values": "Open video viewer window at start of simulation on (default) | off"
   },
   {
    "name": "Separate Color Signals",
-   "default": "off"
+   "default": "off",
+   "values": "Enable separate R, G, and B color channels as input off (default) | on"
   },
   {
    "name": "One Multi-Dimensional Signal",
-   "default": "on"
+   "default": "on",
+   "values": "Enable one multi-dimensional signal as input on (default) | off"
   },
   {
    "name": "Display the full path",
-   "default": "off"
+   "default": "off",
+   "values": "Display full path of source data in the title bar off (default) | on"
   },
   {
    "name": "Open new Image Viewer window for each export",
-   "default": "on"
+   "default": "on",
+   "values": "Open new Image Viewer window for each exported video frame on (default) | off"
   },
   {
    "name": "Colormap",
-   "default": "gray(256)"
+   "default": "gray(256)",
+   "values": "Set colormap gray(256) (default) | parula(256) | jet(256) | hot(256) | bone(256) | cool(256) | copper(256)"
   },
   {
    "name": "Specify range of displayed pixel values [-Inf to Inf]",
-   "default": "off"
+   "default": "off",
+   "values": "Specify range of intensity value to display off (default) | on"
   },
   {
    "name": "Min",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum intensity value 0 (default) | numeric scalar"
   },
   {
    "name": "Max",
-   "default": "255"
+   "default": "255",
+   "values": "Maximum intensity value 255 (default) | numeric scalar"
   },
   {
    "name": "Drop Frames to Improve Performance",
-   "default": "on"
+   "default": "on",
+   "values": "Drop frame rate of input video signal on (default) | off"
   }
  ]
 }

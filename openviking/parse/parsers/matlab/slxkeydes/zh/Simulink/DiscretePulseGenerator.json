@@ -20,63 +20,78 @@
  "params": [
   {
    "name": "Constant value",
-   "default": ""
+   "default": "",
+   "values": "常量输出值 scalar | vector | matrix | N-D array"
   },
   {
    "name": "Interpret vector parameters as 1-D",
-   "default": "on"
+   "default": "on",
+   "values": "将向量视为一维 on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "inf"
+   "default": "inf",
+   "values": "采样间隔 inf (default) | scalar | vector"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的最小输出值 [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的最大输出值 [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "value’"
+   "default": "value’",
+   "values": "输出数据类型 Inherit: Inherit from ’Constant value’ (default) | Inherit: Inherit via back propagation | double | single | half | int8 | int16 |..."
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖 Output data type off (default) | on"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "要指定的数据类别 Inherit (default) | Built in | Fixed point | Enumerated | Bus object | Value type | Expression"
   },
   {
    "name": "Data type override",
-   "default": ""
+   "default": "",
+   "values": "指定此信号的数据类型覆盖模式 Inherit | Off"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "指定有符号或无符号 Signed (default) | Unsigned"
   },
   {
    "name": "Scaling",
-   "default": "precision"
+   "default": "precision",
+   "values": "定点数据的定标方法 Best precision (default) | Binary point | Slope and bias"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "存放量化整数的字的位数 16 (default) | integer from 0 to 32"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "指定定点数据类型的小数长度 0 (default) | scalar integer"
   },
   {
    "name": "Slope",
-   "default": "2^0"
+   "default": "2^0",
+   "values": "指定定点数据类型的斜率 2^0 (default) | positive, real-valued scalar"
   },
   {
    "name": "Bias",
-   "default": "0"
+   "default": "0",
+   "values": "指定定点数据类型的偏置 0 (default) | real-valued scalar"
   }
  ]
 }

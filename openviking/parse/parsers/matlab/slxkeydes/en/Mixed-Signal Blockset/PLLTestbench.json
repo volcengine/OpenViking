@@ -23,95 +23,118 @@
  "params": [
   {
    "name": "Set stop time",
-   "default": ""
+   "default": "",
+   "values": "Set recommended minimum simulation stop time as model stop time button"
   },
   {
    "name": "Plot phase noise profile",
-   "default": ""
+   "default": "",
+   "values": "Plot phase noise profile of the PLL DUT button"
   },
   {
    "name": "Export measurement results",
-   "default": ""
+   "default": "",
+   "values": "Export measurement results after simulation button"
   },
   {
    "name": "Amplitude (V)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum value of stimulus signal at PLL input 1 (default) | real positive scalar"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "30e6"
+   "default": "30e6",
+   "values": "Frequency of stimulus signal at PLL input 30e6 (default) | real positive scalar"
   },
   {
    "name": "Add phase noise",
-   "default": "off"
+   "default": "off",
+   "values": "Add phase noise as function of frequency off (default) | on"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "100e3]"
+   "default": "100e3]",
+   "values": "Frequency offsets of phase noise from carrier frequency [500 1e3 10e3 100e3] (default) | real valued vector"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-161]"
+   "default": "-161]",
+   "values": "Phase noise power at specified frequency offsets relative to the carrier [-115 -122 -142 -161] (default) | real valued vector"
   },
   {
    "name": "Estimate phase noise parameters",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically estimate phase noise parameters on (default) | off"
   },
   {
    "name": "Period jitter (S)",
-   "default": "4.8666e-15"
+   "default": "4.8666e-15",
+   "values": "Standard deviation of period jitter 4.8666e-15 (default) | positive real scalar"
   },
   {
    "name": "Flicker corner frequency (Hz)",
-   "default": "517103.8168"
+   "default": "517103.8168",
+   "values": "Corner frequency of flicker noise 517103.8168 (default) | scalar"
   },
   {
    "name": "Plot fit",
-   "default": ""
+   "default": "",
+   "values": "Plot specified and expected output phase noise density button"
   },
   {
    "name": "Frequency of operation",
-   "default": "on"
+   "default": "on",
+   "values": "Measure operating frequency of PLL DUT on (default) | off"
   },
   {
    "name": "Lock time",
-   "default": "off"
+   "default": "off",
+   "values": "Measure locking time of PLL DUT off (default) | on"
   },
   {
    "name": "Target frequency of operation (Hz)",
-   "default": "2.1e9"
+   "default": "2.1e9",
+   "values": "Target operating frequency of PLL DUT to calculate lock time 2.1e9 (default) | real positive scalar"
   },
   {
    "name": "Error tolerance (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Error tolerance for lock time measurement 1e6 (default) | real positive scalar"
   },
   {
    "name": "Phase noise",
-   "default": "off"
+   "default": "off",
+   "values": "Measure phase noise level of PLL DUT off (default) | on"
   },
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": "200e3"
+   "default": "200e3",
+   "values": "Smallest positive frequency that can be resolved 200e3 (default) | real positive scalar"
   },
   {
    "name": "No. of spectral averages",
-   "default": "4"
+   "default": "4",
+   "values": "Number of spectral averages 4 (default) | positive integer scalar"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delays measurement analysis to avoid transients 0 (default) | real nonnegative scalar"
   },
   {
    "name": "Frequency offset vector (Hz)",
-   "default": "10e6]"
+   "default": "10e6]",
+   "values": "Frequency points relative to fundamental frequency where phase noise is calculated [300e3 1e6 3e6 10e6] (default) | real valued vector"
   },
   {
    "name": "Lock time (s)",
-   "default": "3e-6"
+   "default": "3e-6",
+   "values": "Maximum time in which PLL DUT needs to get locked 3e-6 (default) | real nonnegative scalar"
   },
   {
    "name": "Phase noise (dBc/Hz)",
-   "default": "[-85,-125,-150,-180]"
+   "default": "[-85,-125,-150,-180]",
+   "values": "Target noise power corresponding to frequency offset vector [-85,-125,-150,-180] (default) | real valued vector"
   }
  ]
 }

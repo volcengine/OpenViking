@@ -58,63 +58,78 @@
  "params": [
   {
    "name": "Comparator module",
-   "default": "CMPSS1_COMPH"
+   "default": "CMPSS1_COMPH",
+   "values": "指示要使用的模块 CMPSS1_COMPH (default) | CMPSSx_COMPL | CMPSSx_COMPH | where x ranges from 1 to 8"
   },
   {
    "name": "Second input",
-   "default": "pin"
+   "default": "pin",
+   "values": "第二个输入引脚的来源 External pin (default) | Internal DAC"
   },
   {
    "name": "DAC source select",
-   "default": "module"
+   "default": "module",
+   "values": "内部 DAC 的来源 DAC module (default) | RAMP module"
   },
   {
    "name": "Specify DAC/RAMP parameter(s) via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "配置 DAC/RAMP 值的来源 Dialog (default) | Input port"
   },
   {
    "name": "DAC value (DACH)",
-   "default": "0"
+   "default": "0",
+   "values": "指定 DAC 值 0 (default)"
   },
   {
    "name": "DAC initial value",
-   "default": "0"
+   "default": "0",
+   "values": "指定 DAC 初始值 0 (default)"
   },
   {
    "name": "RAMP reference value",
-   "default": "0"
+   "default": "0",
+   "values": "指定 RAMP 参考值 0 (default)"
   },
   {
    "name": "RAMP decrement value",
-   "default": "0"
+   "default": "0",
+   "values": "指定 RAMP 递减值 0 (default)"
   },
   {
    "name": "RAMP delay value",
-   "default": "0"
+   "default": "0",
+   "values": "指定 RAMP 延迟值 0 (default)"
   },
   {
    "name": "RAMP initial reference value",
-   "default": "0"
+   "default": "0",
+   "values": "指定 RAMP 初始参考值 0 (default)"
   },
   {
    "name": "RAMP initial decrement value",
-   "default": "0"
+   "default": "0",
+   "values": "指定 RAMP 递减值 0 (default)"
   },
   {
    "name": "RAMP initial delay value",
-   "default": "0"
+   "default": "0",
+   "values": "指定 RAMP 延迟值 0 (default)"
   },
   {
    "name": "Enable latch output",
-   "default": "off"
+   "default": "off",
+   "values": "比较器锁存输出 off (default) | on"
   },
   {
    "name": "Enable latch clear",
-   "default": "off"
+   "default": "off",
+   "values": "清除比较器锁存值 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "从比较器读取数据的频率 0.1 (default)"
   }
  ]
 }

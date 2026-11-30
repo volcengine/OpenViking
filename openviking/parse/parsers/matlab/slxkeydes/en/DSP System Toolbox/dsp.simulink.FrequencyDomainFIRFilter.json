@@ -38,71 +38,88 @@
  "params": [
   {
    "name": "Frequency-domain filter method",
-   "default": "Overlap-save"
+   "default": "Overlap-save",
+   "values": "Filtering method in frequency domain Overlap-save (default) | Overlap-add"
   },
   {
    "name": "Numerator domain",
-   "default": "Time"
+   "default": "Time",
+   "values": "Numerator domain Time (default) | Frequency"
   },
   {
    "name": "Specify coefficients from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Flag to specify time-domain FIR filter coefficients off (default) | on"
   },
   {
    "name": "Filter coefficients",
-   "default": "fir1(100,0.3)"
+   "default": "fir1(100,0.3)",
+   "values": "Time-domain FIR filter coefficients fir1(100,0.3) (default) | row vector | matrix (since R2024a)"
   },
   {
    "name": "Specify frequency response from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Flag to specify frequency-domain filter coefficients off (default) | on"
   },
   {
    "name": "Frequency response",
-   "default": "fft(fir1(100,0.3),202)"
+   "default": "fft(fir1(100,0.3),202)",
+   "values": "Frequency response of filter fft(fir1(100,0.3),202) (default) | row vector | matrix | 3-D array (since R2024a)"
   },
   {
    "name": "Number of propagation paths",
-   "default": "1"
+   "default": "1",
+   "values": "Number of propagation paths between each input channel and output channel pair 1 (default) | positive integer"
   },
   {
    "name": "Sum filtered output contributions from all input channels",
-   "default": "true"
+   "default": "true",
+   "values": "Option to sum filtered output contributions from all input channels true (default) | false"
   },
   {
    "name": "Partition numerator to reduce latency",
-   "default": "off"
+   "default": "off",
+   "values": "Option to partition the numerator to reduce latency off (default) | on"
   },
   {
    "name": "Numerator partition length",
-   "default": "32"
+   "default": "32",
+   "values": "Partition length of numerator 32 (default) | positive integer"
   },
   {
    "name": "Time-domain numerator length",
-   "default": "101"
+   "default": "101",
+   "values": "Time-domain numerator length 101 (default) | positive integer"
   },
   {
    "name": "Inherit FFT length from numerator length",
-   "default": "on"
+   "default": "on",
+   "values": "Flag to inherit FFT length from the numerator length on (default) | off"
   },
   {
    "name": "FFT length",
-   "default": "1024"
+   "default": "1024",
+   "values": "FFT length 1024 (default) | positive integer"
   },
   {
    "name": "Filter is real",
-   "default": "true"
+   "default": "true",
+   "values": "Flag to specify if filter is real true (default) | false"
   },
   {
    "name": "Output filter latency",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Flag to output filter latency ’off’ (default) | ’on’"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "Visualize frequency response button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

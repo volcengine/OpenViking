@@ -38,59 +38,73 @@
  "params": [
   {
    "name": "Filter type",
-   "default": "Lowpass"
+   "default": "Lowpass",
+   "values": "Filter type Lowpass (default) | Highpass | Bandpass | Bandstop"
   },
   {
    "name": "IIR filter order",
-   "default": "8"
+   "default": "8",
+   "values": "IIR filter order 8 (default) | positive integer"
   },
   {
    "name": "Specify passband frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify passband frequency from input port off (default) | on"
   },
   {
    "name": "Filter passband frequency",
-   "default": "512"
+   "default": "512",
+   "values": "Filter passband frequency 512 (default) | positive scalar"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify center frequency from input port off (default) | on"
   },
   {
    "name": "Filter center frequency",
-   "default": "44100/4"
+   "default": "44100/4",
+   "values": "Filter center frequency 44100/4 (default) | positive scalar"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify bandwidth from input port off (default) | on"
   },
   {
    "name": "Filter bandwidth",
-   "default": "7680"
+   "default": "7680",
+   "values": "Filter bandwidth 7680 (default) | positive scalar"
   },
   {
    "name": "Filter passband ripple (dB)",
-   "default": "1"
+   "default": "1",
+   "values": "Filter passband ripple 1 (default) | positive scalar"
   },
   {
    "name": "Filter Stopband attenuation (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "Filter Stopband attenuation 60 (default) | positive scalar"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)"
+   "default": "1)",
+   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Input sample rate 44100 (default) | positive scalar"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View Filter Response button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

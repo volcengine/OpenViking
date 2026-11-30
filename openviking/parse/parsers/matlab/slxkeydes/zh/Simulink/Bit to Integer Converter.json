@@ -25,19 +25,23 @@
  "params": [
   {
    "name": "Number of bits per integer(M)",
-   "default": "3"
+   "default": "3",
+   "values": "每个整数的位数 3 (default) | integer in the range [1, 32]"
   },
   {
    "name": "Input bit order",
-   "default": "first"
+   "default": "first",
+   "values": "输入位顺序 MSB first (default) | LSB first"
   },
   {
    "name": "After bit packing, treat resulting integer values as",
-   "default": "Unsigned"
+   "default": "Unsigned",
+   "values": "位打包后有符号整数值的标志 Unsigned (default) | Signed"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "输出数据类型 Inherit via internal rule (default) | Smallest integer | Same as input | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
   }
  ]
 }

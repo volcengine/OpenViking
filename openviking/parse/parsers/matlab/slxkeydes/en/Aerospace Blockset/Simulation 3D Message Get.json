@@ -20,19 +20,23 @@
  "params": [
   {
    "name": "Signal name, SigName",
-   "default": "mySignal"
+   "default": "mySignal",
+   "values": "Message signal name mySignal (default)"
   },
   {
    "name": "Data type, DataType",
-   "default": ""
+   "default": "",
+   "values": "Message data type double * | single | int8 * | uint8 * | int16 * | uint16 * | int32 | uint32 * | boolean"
   },
   {
    "name": "Message size, MsgSize",
-   "default": "1]"
+   "default": "1]",
+   "values": "Message dimension [1 1] (default) | scalar | array"
   },
   {
    "name": "Sample time",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Sample time 0.02 (default) | -1 | scalar"
   }
  ]
 }

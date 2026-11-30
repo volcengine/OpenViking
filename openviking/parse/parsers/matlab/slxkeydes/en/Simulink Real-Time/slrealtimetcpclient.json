@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Use host-target connection",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Use Ethernet connection between development and target computers ’off’ (default) | ’on’"
   },
   {
    "name": "Remote server IP address",
-   "default": ""
+   "default": "",
+   "values": "IP address of the server device x.x.x.x"
   },
   {
    "name": "Remote server port",
-   "default": ""
+   "default": "",
+   "values": "Port number of the server device 1–65535"
   },
   {
    "name": "Use Nagle’s algorithm",
-   "default": "on"
+   "default": "on",
+   "values": "Enable Nagle’s algorithm to combine packets on (default) | off"
   },
   {
    "name": "Client IP address",
-   "default": "value"
+   "default": "value",
+   "values": "IP address of the client device that is being configured no value (default) | x.x.x.x"
   },
   {
    "name": "Client local port",
-   "default": "value"
+   "default": "value",
+   "values": "IP port of the client device that is being configured no value (default) | 0–65535"
   }
  ]
 }

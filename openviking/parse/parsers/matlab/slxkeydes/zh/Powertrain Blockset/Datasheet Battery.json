@@ -38,55 +38,68 @@
  "params": [
   {
    "name": "Initial battery capacity",
-   "default": "Parameter"
+   "default": "Parameter",
+   "values": "输入或参数 Parameter (default) | External Input"
   },
   {
    "name": "Output battery voltage",
-   "default": "Unfiltered"
+   "default": "Unfiltered",
+   "values": "Unfiltered 或 Filter Unfiltered (default) | Filtered"
   },
   {
    "name": "Rated capacity at nominal temperature, BattChargeMax",
-   "default": "100"
+   "default": "100",
+   "values": "常量 100 (default) | scalar"
   },
   {
    "name": "Open circuit voltage table data, Em",
-   "default": ""
+   "default": "",
+   "values": "一维查找表 1 -by- P matrix"
   },
   {
    "name": "State of charge breakpoints for open circuit voltage, SOCEmBp",
-   "default": ""
+   "default": "",
+   "values": "断点 1 -by- P matrix"
   },
   {
    "name": "Internal resistance table data, RInt",
-   "default": ""
+   "default": "",
+   "values": "二维查找表 N -by- M matrix"
   },
   {
    "name": "Battery temperature breakpoints, BattTempBp",
-   "default": "313.1]"
+   "default": "313.1]",
+   "values": "断点 [243.1 253.1 263.1 273.1 283.1 298.1 313.1] (default) | 1 -by- N matrix"
   },
   {
    "name": "State of charge breakpoints for internal resistance, SOCRintBp",
-   "default": "1]"
+   "default": "1]",
+   "values": "断点 [0 0.2 0.4 0.6 0.8 1] (default) | 1 -by- M matrix"
   },
   {
    "name": "Number of cells in series, Ns",
-   "default": "1"
+   "default": "1",
+   "values": "整数 1 (default) | scalar"
   },
   {
    "name": "Number of cells in parallel, Np",
-   "default": "1"
+   "default": "1",
+   "values": "整数 1 (default) | scalar"
   },
   {
    "name": "Initial battery capacity, BattCapInit",
-   "default": "100"
+   "default": "100",
+   "values": "容量 100 (default) | scalar"
   },
   {
    "name": "Output battery voltage time constant, Tc",
-   "default": "1/1000"
+   "default": "1/1000",
+   "values": "滤波器时间常数 1/1000 (default) | scalar"
   },
   {
    "name": "Output battery voltage initial value, Vinit",
-   "default": "4.221"
+   "default": "4.221",
+   "values": "滤波器初始电压 4.221 (default) | scalar"
   }
  ]
 }

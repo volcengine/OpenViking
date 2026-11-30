@@ -38,27 +38,33 @@
  "params": [
   {
    "name": "IO direction",
-   "default": "Input"
+   "default": "Input",
+   "values": "将模块配置为数字输入或数字输出 Input (default) | Output"
   },
   {
    "name": "Low input voltage",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "低输入电压阈值 0.2 (default) | nonnegative scalar"
   },
   {
    "name": "High input voltage",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "高输入电压阈值 2.5 (default) | nonnegative scalar"
   },
   {
    "name": "Enable event",
-   "default": "on"
+   "default": "on",
+   "values": "启用事件生成的选项 on (default) | off"
   },
   {
    "name": "Condition",
-   "default": "edge"
+   "default": "edge",
+   "values": "触发事件的条件 Rising edge (default) | Falling edge | Both"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | positive scalar"
   }
  ]
 }

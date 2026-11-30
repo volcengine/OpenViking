@@ -48,63 +48,78 @@
  "params": [
   {
    "name": "Counter type",
-   "default": "running"
+   "default": "running",
+   "values": "计数器行为 Free running (default) | Count limited | Modulo"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "复位后的计数值 0 (default)"
   },
   {
    "name": "Step value",
-   "default": "1"
+   "default": "1",
+   "values": "计数的步长值 1 (default)"
   },
   {
    "name": "Count to value",
-   "default": "25"
+   "default": "25",
+   "values": "阈值计数值 25 (default)"
   },
   {
    "name": "Count from",
-   "default": "value"
+   "default": "value",
+   "values": "Count from value 的条件 Initial value (default) | Specify"
   },
   {
    "name": "Count from value",
-   "default": "0"
+   "default": "0",
+   "values": "计数的初始值 0 (default)"
   },
   {
    "name": "Local reset port",
-   "default": "off"
+   "default": "off",
+   "values": "用于复位计数器的局部端口 off (default) | on"
   },
   {
    "name": "Load ports",
-   "default": "off"
+   "default": "off",
+   "values": "用于加载值的端口 off (default) | on"
   },
   {
    "name": "Count enable port",
-   "default": "off"
+   "default": "off",
+   "values": "用于使能计数的端口 off (default) | on"
   },
   {
    "name": "Count direction port",
-   "default": "off"
+   "default": "off",
+   "values": "用于计数方向的端口 off (default) | on"
   },
   {
    "name": "Count hit output port",
-   "default": "off"
+   "default": "off",
+   "values": "用于计数限值的端口 off (default) | on"
   },
   {
    "name": "Counter output data is",
-   "default": "Unsigned"
+   "default": "Unsigned",
+   "values": "输出数据类型的符号性 Unsigned (default) | Signed"
   },
   {
    "name": "Word length",
-   "default": "8"
+   "default": "8",
+   "values": "计数器字长 8 (default)"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "计数器小数长度 0 (default)"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "计数器采样时间 1 (default)"
   }
  ]
 }

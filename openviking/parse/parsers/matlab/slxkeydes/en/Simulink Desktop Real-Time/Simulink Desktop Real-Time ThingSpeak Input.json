@@ -18,67 +18,83 @@
  "params": [
   {
    "name": "Channel number",
-   "default": "0"
+   "default": "0",
+   "values": "ThingSpeak channel being accessed Read-only: 0 (default) | numeric"
   },
   {
    "name": "Configure channel parameters",
-   "default": ""
+   "default": "",
+   "values": "Select and configure channel to access (button)"
   },
   {
    "name": "ThingSpeak server",
-   "default": "api.thingspeak.com"
+   "default": "api.thingspeak.com",
+   "values": "Server for data transfer api.thingspeak.com (default) | character vector"
   },
   {
    "name": "Channel ID",
-   "default": "12397"
+   "default": "12397",
+   "values": "Unique channel 12397 (default) | numeric"
   },
   {
    "name": "Read API key",
-   "default": ""
+   "default": "",
+   "values": "Access key for reading from channel character vector"
   },
   {
    "name": "Update period (secs)",
-   "default": "20"
+   "default": "20",
+   "values": "Read update period, in seconds 20 (default) | numeric"
   },
   {
    "name": "View channel web page",
-   "default": ""
+   "default": "",
+   "values": "Access web page for channel (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of block 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
   },
   {
    "name": "Channel fields to read",
-   "default": "1"
+   "default": "1",
+   "values": "Define which parts of channel to read 1 (default) | [1–8]"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Define data type of output port double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 |"
   },
   {
    "name": "Mode",
-   "default": "in"
+   "default": "in",
+   "values": "Method of defining type Built in (default) | Expression"
   },
   {
    "name": "Type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type selector double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
   },
   {
    "name": "Data type override",
-   "default": "inherit"
+   "default": "inherit",
+   "values": "Policy on a signal type mismatch inherit (default) | off"
   }
  ]
 }

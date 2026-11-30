@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Replicas depart from",
-   "default": "ports"
+   "default": "ports",
+   "values": "Choose how replicas depart Separate output ports (default) | Single output port"
   },
   {
    "name": "Replication amount source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Specify source of replica number Dialog (default) | Attribute"
   },
   {
    "name": "Number of replicas",
-   "default": "1"
+   "default": "1",
+   "values": "Specify the number of replicas 1 (default) | scalar"
   },
   {
    "name": "Replicate attribute name",
-   "default": "ReplicateAttribute"
+   "default": "ReplicateAttribute",
+   "values": "Specify the attribute that determines the number of replicas ReplicateAttribute (default) | character vector"
   },
   {
    "name": "Hold original entity until all replicas depart",
-   "default": "off"
+   "default": "off",
+   "values": "Choose how replicas depart off (default) | on"
   }
  ]
 }

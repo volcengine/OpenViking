@@ -24,7 +24,8 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "2"
+   "default": "2",
+   "values": "Number of block inputs 2 (default) | real-valued positive integer"
   }
  ]
 }

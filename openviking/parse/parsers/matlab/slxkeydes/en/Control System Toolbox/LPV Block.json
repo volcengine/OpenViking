@@ -53,75 +53,93 @@
  "params": [
   {
    "name": "State-space array",
-   "default": ""
+   "default": "",
+   "values": "Array of state-space models ss or idss model array"
   },
   {
    "name": "Initial condition source",
-   "default": "internal"
+   "default": "internal",
+   "values": "Option to set initial condition using external signal internal (default) | external"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions 0 (default) | vector"
   },
   {
    "name": "Operating Point Offsets",
-   "default": "arrays"
+   "default": "arrays",
+   "values": "Offset specification format Specify Offsets as double arrays (default) | Specify offsets as struct array | Use offsets in state-space array"
   },
   {
    "name": "Input offset",
-   "default": "0"
+   "default": "0",
+   "values": "Input offset 0 (default) | array"
   },
   {
    "name": "Output offset",
-   "default": "0"
+   "default": "0",
+   "values": "Output offset 0 (default) | array"
   },
   {
    "name": "State offset",
-   "default": "0"
+   "default": "0",
+   "values": "State offset 0 (default) | array"
   },
   {
    "name": "State derivative/update offset",
-   "default": ""
+   "default": "",
+   "values": "State derivative or update offset array"
   },
   {
    "name": "Struct array",
-   "default": "struct"
+   "default": "struct",
+   "values": "Offsets structure array struct (default) | structure array name"
   },
   {
    "name": "Coefficients To Fix",
-   "default": "0"
+   "default": "0",
+   "values": "Fixed coefficients of state-space matrices false or 0 (default) | true or 1 | logical matrix"
   },
   {
    "name": "Read values from",
-   "default": "array"
+   "default": "array",
+   "values": "Source for values of fixed coefficients First model in state-space array (default) | Custom state-space model"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Interpolation method Linear (default) | Nearest | Flat"
   },
   {
    "name": "Extrapolation method",
-   "default": "Clip"
+   "default": "Clip",
+   "values": "Extrapolation method Clip (default) | Linear"
   },
   {
    "name": "Index search method",
-   "default": "search"
+   "default": "search",
+   "values": "Prelookup algorithm Binary search (default) | Linear search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "on"
+   "default": "on",
+   "values": "Begin search at previous time step on (default) | off"
   },
   {
    "name": "Block data type (discrete-time case only)",
-   "default": "double"
+   "default": "double",
+   "values": "Block data type double (default) | single"
   },
   {
    "name": "Initial buffer size for delays",
-   "default": "1024"
+   "default": "1024",
+   "values": "Initial buffer size 1024 (default) | positive integer greater than 5"
   },
   {
    "name": "Use fixed buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "Use fixed buffer size off (default) | on"
   }
  ]
 }

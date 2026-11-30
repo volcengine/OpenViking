@@ -43,23 +43,28 @@
  "params": [
   {
    "name": "Mode",
-   "default": "samples"
+   "default": "samples",
+   "values": "指定要丢弃哪些值以及要保留哪些值 Remove beginning samples (default) | Remove ending samples | Keep beginning samples | Keep ending samples"
   },
   {
    "name": "Number of input data-offset pairs",
-   "default": "2"
+   "default": "2",
+   "values": "输入数据-偏移对数量 2 (default) | positive integer"
   },
   {
    "name": "Output port length",
-   "default": "input"
+   "default": "input",
+   "values": "指定输出端口长度的模式 Same as input (default) | User-defined"
   },
   {
    "name": "Output length",
-   "default": "9"
+   "default": "9",
+   "values": "输出向量的所需长度 9 (default) | positive integer"
   },
   {
    "name": "Action for out of range offset value",
-   "default": "Clip"
+   "default": "Clip",
+   "values": "超出范围偏移值的操作 Clip (default) | Clip and warn | Error"
   }
  ]
 }

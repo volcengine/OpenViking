@@ -12,79 +12,98 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Signals to connect and display signal connection options"
   },
   {
    "name": "Line Style",
-   "default": ""
+   "default": "",
+   "values": "Line style and color for connected signals line style and color options"
   },
   {
    "name": "Time Span",
-   "default": "auto"
+   "default": "auto",
+   "values": "Time axis span auto (default) | scalar"
   },
   {
    "name": "Update Mode",
-   "default": "Wrap"
+   "default": "Wrap",
+   "values": "Display update behavior Wrap (default) | Scroll"
   },
   {
    "name": "Min",
-   "default": "-3"
+   "default": "-3",
+   "values": "Vertical axis minimum -3 (default) | scalar"
   },
   {
    "name": "Max",
-   "default": "3"
+   "default": "3",
+   "values": "Vertical axis maximum 3 (default) | scalar"
   },
   {
    "name": "Normalize y-axis limits",
-   "default": "off"
+   "default": "off",
+   "values": "Option to normalize y -axis off (default) | on"
   },
   {
    "name": "Scale axes limits at stop",
-   "default": "on"
+   "default": "on",
+   "values": "Option to perform fit-to-view upon simulation stop on (default) | off"
   },
   {
    "name": "Show \"Double-click to connect\" message",
-   "default": "on"
+   "default": "on",
+   "values": "Connection instructions visibility on (default) | off"
   },
   {
    "name": "Ticks",
-   "default": "Outside"
+   "default": "Outside",
+   "values": "Axes tick positions Outside (default) | Inside | None"
   },
   {
    "name": "Tick Labels",
-   "default": "All"
+   "default": "All",
+   "values": "Tick label visibility All (default) | T-Axis | Y-Axis | None"
   },
   {
    "name": "Legend",
-   "default": "Top"
+   "default": "Top",
+   "values": "Legend position Top (default) | Right | Inside top | Inside right | Hide"
   },
   {
    "name": "Horizontal",
-   "default": "on"
+   "default": "on",
+   "values": "Horizontal grid line visibility on (default) | off"
   },
   {
    "name": "Vertical",
-   "default": "on"
+   "default": "on",
+   "values": "Vertical grid line visibility on (default) | off"
   },
   {
    "name": "Border",
-   "default": "on"
+   "default": "on",
+   "values": "Plot border visibility on (default) | off"
   },
   {
    "name": "Markers",
-   "default": "off"
+   "default": "off",
+   "values": "Option to show signal data markers off (default) | on"
   },
   {
    "name": "Foreground Color",
-   "default": ""
+   "default": "",
+   "values": "Grid lines color [r g b] vector"
   },
   {
    "name": "Background Color",
-   "default": ""
+   "default": "",
+   "values": "Plot area color [r g b] vector"
   },
   {
    "name": "Font Color",
-   "default": ""
+   "default": "",
+   "values": "Ticks and tick labels color [r g b] vector"
   }
  ]
 }

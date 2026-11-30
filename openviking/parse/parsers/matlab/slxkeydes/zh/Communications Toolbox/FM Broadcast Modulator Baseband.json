@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Sample rate (Hz)",
-   "default": ""
+   "default": "",
+   "values": "输出信号采样率 240e3 | positive scalar"
   },
   {
    "name": "Frequency deviation (Hz)",
-   "default": ""
+   "default": "",
+   "values": "调制器输出信号频率的峰值偏差 75e3 | positive scalar"
   },
   {
    "name": "Pre-emphasis filter time constant (s)",
-   "default": "7.5e-05"
+   "default": "7.5e-05",
+   "values": "预加重高通滤波器时间常数 7.5e-05 (default) | positive scalar"
   },
   {
    "name": "Sample rate of audio input signal (Hz)",
-   "default": "48000"
+   "default": "48000",
+   "values": "输入音频信号的采样率 48000 (default) | positive scalar"
   },
   {
    "name": "Stereo audio",
-   "default": "off"
+   "default": "off",
+   "values": "启用立体声调制的选项 off (default) | on"
   },
   {
    "name": "RDS/RBDS modulation",
-   "default": "off"
+   "default": "off",
+   "values": "启用 RDS（或 RBDS）波形调制的选项 off (default) | on"
   },
   {
    "name": "Oversampling factor of RDS/RBDS input",
-   "default": "10"
+   "default": "10",
+   "values": "RDS（或 RBDS）输入信号的过采样因子 10 (default) | positive integer"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

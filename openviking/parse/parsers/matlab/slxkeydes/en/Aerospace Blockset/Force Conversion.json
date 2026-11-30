@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "lbf"
+   "default": "lbf",
+   "values": "Input units lbf (default) | N"
   },
   {
    "name": "Final unit",
-   "default": "N"
+   "default": "N",
+   "values": "Output units N (default) | lbf"
   }
  ]
 }

@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Ambient temperature threshold for heater",
-   "default": "278.15"
+   "default": "278.15",
+   "values": "Ambient temperature threshold for heater 278.15 (default) | positive scalar"
   },
   {
    "name": "Switch-on coolant temperature",
-   "default": "278.15"
+   "default": "278.15",
+   "values": "Switch-on coolant temperature 278.15 (default) | positive scalar"
   },
   {
    "name": "Switch-off coolant temperature",
-   "default": "290.15"
+   "default": "290.15",
+   "values": "Switch-off coolant temperature 290.15 (default) | positive scalar"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

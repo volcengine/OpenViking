@@ -23,83 +23,103 @@
  "params": [
   {
    "name": "Channel model",
-   "default": "model"
+   "default": "model",
+   "values": "Source of channel model Loss model (default) | Impulse response"
   },
   {
    "name": "Target frequency (Hz)",
-   "default": "20e9"
+   "default": "20e9",
+   "values": "Frequency for desired channel loss 20e9 (default) | positive real scalar"
   },
   {
    "name": "Loss (dB)",
-   "default": "8"
+   "default": "8",
+   "values": "Channel loss at target frequency 8 (default) | scalar"
   },
   {
    "name": "Impedance (Ohms)",
-   "default": ""
+   "default": "",
+   "values": "Channel characteristic impedance positive real scalar"
   },
   {
    "name": "Impulse response",
-   "default": "[zeros(1,63),1/SampleInterval,zeros(1,192)]"
+   "default": "[zeros(1,63),1/SampleInterval,zeros(1,192)]",
+   "values": "User provided impulse response [zeros(1,63),1/SampleInterval,zeros(1,192)] (default) | matrix"
   },
   {
    "name": "Impulse sample interval",
-   "default": "6.25e-12"
+   "default": "6.25e-12",
+   "values": "Sample interval of user provided impulse response 6.25e-12 (default) | positive real scalar"
   },
   {
    "name": "Tx R (Ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "Single-ended impedance of transmitter analog model 50 (default) | nonnegative real scalar"
   },
   {
    "name": "Tx C (F)",
-   "default": "100e-15"
+   "default": "100e-15",
+   "values": "Capacitance of transmitter analog model 100e-15 (default) | nonnegative real scalar"
   },
   {
    "name": "Rx R (Ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "Single-ended impedance of receiver analog model 50 (default) | nonnegative real scalar"
   },
   {
    "name": "Rx C (F)",
-   "default": "200e-15"
+   "default": "200e-15",
+   "values": "Capacitance of receiver analog model 200e-15 (default) | nonnegative real scalar"
   },
   {
    "name": "Rise time (s)",
-   "default": "10e-12"
+   "default": "10e-12",
+   "values": "20%−80% rise time of stimulus input 10e-12 (default) | positive real scalar"
   },
   {
    "name": "Voltage (V)",
-   "default": "1"
+   "default": "1",
+   "values": "Peak-to-peak voltage at input of transmitter analog model 1 (default) | positive real scalar"
   },
   {
    "name": "Include crosstalk",
-   "default": "off"
+   "default": "off",
+   "values": "Include crosstalk in simulation off (default) | on"
   },
   {
    "name": "Specification",
-   "default": "100GBASE-CR4"
+   "default": "100GBASE-CR4",
+   "values": "Specify magnitude of near and far end aggressors 100GBASE-CR4 (default) | CEI-25G-LR | CEI-28G-SR | CEI-28G-VSR | Custom"
   },
   {
    "name": "Far end crosstalk ICN (V)",
-   "default": "15e-3"
+   "default": "15e-3",
+   "values": "Desired integrated noise level of far end aggressor 15e-3 (default) | nonnegative real scalar"
   },
   {
    "name": "Near end crosstalk ICN (V)",
-   "default": "10e-3"
+   "default": "10e-3",
+   "values": "Desired integrated noise level of near end aggressor 10e-3 (default) | nonnegative real scalar"
   },
   {
    "name": "Symbol Time (s)",
-   "default": "100e-12"
+   "default": "100e-12",
+   "values": "Symbol time of far end crosstalk stimulus 100e-12 (default) | positive real scalar"
   },
   {
    "name": "Delay (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delay offset of far end crosstalk stimulus 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Modulation",
-   "default": "NRZ"
+   "default": "NRZ",
+   "values": "Modulation levels of far end crosstalk stimulus NRZ (default) | PAM3 | PAM4 | PAM5 | PAM6 | PAM7 | PAM8 | PAM9 | PAM10 | PAM11 | PAM12 | PAM13 | PAM14 | PAM15 | PAM16"
   },
   {
    "name": "PRBS Order",
-   "default": "7"
+   "default": "7",
+   "values": "PRBS order of far end crosstalk stimulus 7 (default) | 9 | 11 | 13 | 15 | 20 | 23 | 31 | 47"
   }
  ]
 }

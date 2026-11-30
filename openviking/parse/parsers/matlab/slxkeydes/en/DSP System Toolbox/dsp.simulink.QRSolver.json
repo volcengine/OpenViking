@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

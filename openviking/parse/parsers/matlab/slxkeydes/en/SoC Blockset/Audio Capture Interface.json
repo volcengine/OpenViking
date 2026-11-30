@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Input",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of simulated audio data From dialog (default) | From input port | From timeseries object"
   },
   {
    "name": "Value",
-   "default": "8])"
+   "default": "8])",
+   "values": "Audio data to be output int16([1 2 3 4 5 6 7 8]) (default) | C N -length vector"
   },
   {
    "name": "Object name",
-   "default": "]"
+   "default": "]",
+   "values": "Timeseries object [ ] (default) | MATLAB workspace variable"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time in seconds -1 (default) | positive scalar"
   },
   {
    "name": "Show event port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable task event ports off (default) | on"
   }
  ]
 }

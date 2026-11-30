@@ -24,111 +24,138 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": ""
+   "default": "",
+   "values": "打开图 button"
   },
   {
    "name": "Show plot on block open",
-   "default": "off"
+   "default": "off",
+   "values": "打开模块时打开图 off (default) | on"
   },
   {
    "name": "Response Optimization",
-   "default": ""
+   "default": "",
+   "values": "打开 Response Optimizer button"
   },
   {
    "name": "Linearization inputs/outputs",
-   "default": ""
+   "default": "",
+   "values": "指定要线性化的模型部分 linear analysis points"
   },
   {
    "name": "Enable regular expression",
-   "default": "on"
+   "default": "on",
+   "values": "启用使用正则表达式进行信号搜索 on (default) | off"
   },
   {
    "name": "Show filtered results as a flat list",
-   "default": "off"
+   "default": "off",
+   "values": "使用平铺列表显示筛选后的总线信号层次结构 off (default) | on"
   },
   {
    "name": "Linearize on",
-   "default": "snapshots"
+   "default": "snapshots",
+   "values": "何时计算线性模型 Simulation snapshots (default) | External trigger"
   },
   {
    "name": "Snapshot times",
-   "default": "0"
+   "default": "0",
+   "values": "计算线性模型的仿真时间 0 (default) | positive real value | vector of positive real values"
   },
   {
    "name": "Trigger type",
-   "default": "edge"
+   "default": "edge",
+   "values": "要检测的外部触发类型 Rising edge (default) | Falling edge"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "启用过零检测 on (default) | off"
   },
   {
    "name": "Use exact delays",
-   "default": "off"
+   "default": "off",
+   "values": "在线性模型中使用精确延迟 off (default) | on"
   },
   {
    "name": "Linear system sample time",
-   "default": "’auto’"
+   "default": "’auto’",
+   "values": "线性系统的采样时间 ’auto’ (default) | positive finite value | 0"
   },
   {
    "name": "Sample time rate conversion method",
-   "default": "Hold"
+   "default": "Hold",
+   "values": "速率转换方法 Zero-Order Hold (default) | Tustin (bilinear) | Tustin with Prewarping |..."
   },
   {
    "name": "Prewarp frequency",
-   "default": "’10’"
+   "default": "’10’",
+   "values": "Tustin 速率转换的预扭曲频率 ’10’ (default) | positive scalar"
   },
   {
    "name": "Use full block names",
-   "default": "off"
+   "default": "off",
+   "values": "在状态、输入和输出名称中使用完整模块路径 off (default) | on"
   },
   {
    "name": "Use bus signal names",
-   "default": "off"
+   "default": "off",
+   "values": "在线性系统中使用总线信号名称 off (default) | on"
   },
   {
    "name": "Include upper magnitude bound in assertion",
-   "default": ""
+   "default": "",
+   "values": "检查 Bode 幅值是否违反上限 on | off"
   },
   {
    "name": "Frequencies",
-   "default": ""
+   "default": "",
+   "values": "幅值上限边界段的频率 vector | matrix | cell array"
   },
   {
    "name": "Magnitudes",
-   "default": ""
+   "default": "",
+   "values": "上限边界段的幅值 vector | matrix | cell array"
   },
   {
    "name": "Include lower magnitude bound in assertion",
-   "default": ""
+   "default": "",
+   "values": "检查 Bode 幅值是否违反下限 on | off"
   },
   {
    "name": "Save data to workspace",
-   "default": "off"
+   "default": "off",
+   "values": "保存线性系统以供进一步分析 off (default) | on"
   },
   {
    "name": "Variable name",
-   "default": "sys"
+   "default": "sys",
+   "values": "用于保存线性系统的数据结构名称 sys (default) | character vector"
   },
   {
    "name": "Save operating points for each linearization",
-   "default": "off"
+   "default": "off",
+   "values": "保存线性化工作点 off (default) | on"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "启用边界检查 on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails",
-   "default": "’’"
+   "default": "’’",
+   "values": "违反边界时要计算的表达式 ’’ (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "违反边界时停止仿真 off (default) | on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "添加断言输出端口 off (default) | on"
   }
  ]
 }

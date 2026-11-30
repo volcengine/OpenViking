@@ -63,139 +63,173 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real number"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal voltage 1 (default) | real number"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal current 1 (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive number"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive number"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator time constant 0 (default) | positive number"
   },
   {
    "name": "Regulator proportional gain, K_PR (pu)",
-   "default": "80"
+   "default": "80",
+   "values": "Proportional gain of the regulator 80 (default) | scalar"
   },
   {
    "name": "Regulator integral gain, K_IR (pu/s)",
-   "default": "20"
+   "default": "20",
+   "values": "Integral gain of the regulator 20 (default) | scalar"
   },
   {
    "name": "Regulator derivative gain, K_DR (pu.s)",
-   "default": "20"
+   "default": "20",
+   "values": "Derivative gain of the regulator 20 (default) | scalar"
   },
   {
    "name": "Regulator derivative filter time constant, T_DR (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Filter time constant for PID derivative channel 0.01 (default) | positive number"
   },
   {
    "name": "Regulator output gain, K_A (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Regulator gain 1 (default) | positive number"
   },
   {
    "name": "Regulator time constant, T_A (s)",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Regulator time constant 0.02 (default) | positive number"
   },
   {
    "name": "Rate feedback gain, K_F (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rate feedback gain 0 (default) | positive number"
   },
   {
    "name": "Rate feedback time constant, T_F (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Rate feedback time constant 1 (default) | positive number"
   },
   {
    "name": "Maximum controller output, V_Rmax (pu)",
-   "default": "2.7"
+   "default": "2.7",
+   "values": "Controller output upper limit 2.7 (default) | real number"
   },
   {
    "name": "Minimum controller output, V_Rmin (pu)",
-   "default": "-2.7"
+   "default": "-2.7",
+   "values": "Controller output lower limit -2.7 (default) | real number"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "Overexcitation limiter input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "Underexcitation limiter input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "Stator current limiter input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Exciter field gain 1 (default) | positive number"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
-   "default": "0.8"
+   "default": "0.8",
+   "values": "Exciter field time constant 0.8 (default) | positive number"
   },
   {
    "name": "Lower limit, E_FDmin (pu)",
-   "default": "-99"
+   "default": "-99",
+   "values": "Field voltage lower limit -99 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
-   "default": "4.8"
+   "default": "4.8",
+   "values": "First saturation output voltage 4.8 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
-   "default": "1.54"
+   "default": "1.54",
+   "values": "First saturation lookup voltage 1.54 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
-   "default": "3.6"
+   "default": "3.6",
+   "values": "Second saturation output voltage 3.6 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
-   "default": "1.26"
+   "default": "1.26",
+   "values": "Second saturation lookup voltage 1.26 (default) | positive number"
   },
   {
    "name": "Potential circuit gain coefficient, K_P (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Potential circuit gain coefficient 1 (default) | real number"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit phase angle 0 (default) | real number"
   },
   {
    "name": "Potential circuit (current) gain coefficient, K_I (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit current gain coefficient 0 (default) | real number"
   },
   {
    "name": "Reactance associated with potential source, X_L (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Reactance associated with potential source 0 (default) | real number"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C1 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor proportional to commutating reactance 0 (default) | real number"
   },
   {
    "name": "Logical switch 1",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Logical switch position Position A: power source derived from terminal voltage (default) | Position B: power source independent of the terminal conditions"
   },
   {
    "name": "Maximum available exciter field voltage, V_Bmax (pu)",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Maximum available exciter field voltage 1.5 (default) | real number"
   }
  ]
 }

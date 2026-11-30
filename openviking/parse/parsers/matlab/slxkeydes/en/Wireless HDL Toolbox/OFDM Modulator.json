@@ -69,55 +69,68 @@
  "params": [
   {
    "name": "OFDM parameters source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of OFDM parameters Property (default) | Input port"
   },
   {
    "name": "Maximum FFT length",
-   "default": "64"
+   "default": "64",
+   "values": "Maximum length of FFT length 64 (default) | power of 2 in range from 8 to 65,536"
   },
   {
    "name": "FFT length",
-   "default": "64"
+   "default": "64",
+   "values": "Length of FFT 64 (default) | power of 2 in range from 8 to 65, 536"
   },
   {
    "name": "Cyclic prefix length",
-   "default": "16"
+   "default": "16",
+   "values": "Length of cyclic prefix 16 (default) | integer in range from 0 to FFTLength"
   },
   {
    "name": "Number of left guard subcarriers",
-   "default": "6"
+   "default": "6",
+   "values": "Number of guard band subcarriers in left extreme of OFDM symbol 6 (default) | integer in range from 0 to ( FFTLength /2) – 1"
   },
   {
    "name": "Number of right guard subcarriers",
-   "default": "5"
+   "default": "5",
+   "values": "Number of guard band subcarriers in right extreme of OFDM symbol 5 (default) | integer in range from 0 to ( FFTLength /2) – 1"
   },
   {
    "name": "Insert DC Null",
-   "default": "on"
+   "default": "on",
+   "values": "Option to insert DC null on (default) | off"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Reset signal off (default) | on"
   },
   {
    "name": "Windowing",
-   "default": "off"
+   "default": "off",
+   "values": "Spectral growth reduction off (default) | on"
   },
   {
    "name": "Window length",
-   "default": "4"
+   "default": "4",
+   "values": "Length of window 4 (default) | even integer in range from 1 to Cyclic prefix length"
   },
   {
    "name": "Maximum window length",
-   "default": "8"
+   "default": "8",
+   "values": "Maximum length of window 8 (default) | integer in the range from 1 to CPLen"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "on"
+   "default": "on",
+   "values": "Divide FFT butterfly outputs by two on (default) | off"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   }
  ]
 }

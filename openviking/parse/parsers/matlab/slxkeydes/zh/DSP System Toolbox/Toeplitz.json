@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Symmetric",
-   "default": "on"
+   "default": "on",
+   "values": "对称 Toeplitz 矩阵输出 on (default) | off"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "on"
+   "default": "on",
+   "values": "对整数溢出进行饱和 on (default) | off"
   }
  ]
 }

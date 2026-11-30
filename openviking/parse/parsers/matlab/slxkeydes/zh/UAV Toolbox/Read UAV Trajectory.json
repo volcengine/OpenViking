@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Trajectory source",
-   "default": "workspace"
+   "default": "workspace",
+   "values": "轨迹源 From trajectory object in workspace (default) | From UAV Scenario in workspace"
   },
   {
    "name": "UAV scenario object",
-   "default": "singleUAVScenario"
+   "default": "singleUAVScenario",
+   "values": "UAV 场景对象 singleUAVScenario (default) | uavScenario object"
   },
   {
    "name": "UAV platform name",
-   "default": "UAV"
+   "default": "UAV",
+   "values": "UAV 平台名称 UAV (default) | name of UAV platform"
   },
   {
    "name": "Trajectory object",
-   "default": "waypointTrajectory()"
+   "default": "waypointTrajectory()",
+   "values": "轨迹对象 waypointTrajectory() (default) | multirotorFlightTrajectory object | fixedwingFlightTrajectory object | polynomialTrajectory object | waypointTrajectory object"
   },
   {
    "name": "Convert to ENU reference frame and Front-Left-Up body frame",
-   "default": "on"
+   "default": "on",
+   "values": "平移和旋转坐标系 on (default) | off"
   }
  ]
 }

@@ -49,79 +49,98 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Units Metric (MKS) (default) | English"
   },
   {
    "name": "IMU location",
-   "default": "0]"
+   "default": "0]",
+   "values": "IMU location [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Update rate",
-   "default": "0"
+   "default": "0",
+   "values": "Update rate 0 (default) | real, double scalar"
   },
   {
    "name": "Second order dynamics for accelerometer",
-   "default": "on"
+   "default": "on",
+   "values": "Second-order dynamics on (default) | off"
   },
   {
    "name": "Accelerometer natural frequency (rad/sec)",
-   "default": "190"
+   "default": "190",
+   "values": "Accelerometer natural frequency 190 (default) | real, double scalar"
   },
   {
    "name": "Accelerometer damping ratio",
-   "default": "0.707"
+   "default": "0.707",
+   "values": "Accelerometer damping ratio 0.707 (default) | real, double scalar"
   },
   {
    "name": "Accelerometer scale factor and cross-coupling",
-   "default": "1]"
+   "default": "1]",
+   "values": "Scale factor and cross coupling [1 0 0; 0 1 0; 0 0 1] (default) | 3-by-3 matrix"
   },
   {
    "name": "Accelerometer measurement bias",
-   "default": "0]"
+   "default": "0]",
+   "values": "Accelerometer measurement bias [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Accelerometer upper and lower limits",
-   "default": "inf]"
+   "default": "inf]",
+   "values": "Minimum and maximum values of acceleration [-inf -inf -inf inf inf inf] (default) | six-element vector"
   },
   {
    "name": "Second-order dynamics for gyro",
-   "default": "on"
+   "default": "on",
+   "values": "Gyroscope second-order dynamics on (default) | off"
   },
   {
    "name": "Gyro natural frequency (rad/sec)",
-   "default": "190"
+   "default": "190",
+   "values": "Gyroscope natural frequency 190 (default) | real, double scalar"
   },
   {
    "name": "Gyro damping ratio",
-   "default": "0.707"
+   "default": "0.707",
+   "values": "Gyroscope damping ratio 0.707 (default) | real, double scalar"
   },
   {
    "name": "Gyro scale factors and cross-coupling",
-   "default": "1]"
+   "default": "1]",
+   "values": "Gyroscope scale factors and cross-coupling [1 0 0; 0 1 0; 0 0 1] (default) | 3-by-3 matrix"
   },
   {
    "name": "Gyro measurement bias",
-   "default": "0]"
+   "default": "0]",
+   "values": "Gyroscope measurement bias [0 0 0] (default) | three-element vector"
   },
   {
    "name": "G-sensitive bias",
-   "default": "0]"
+   "default": "0]",
+   "values": "Maximum change in rates [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Gyro upper and lower limits",
-   "default": "inf]"
+   "default": "inf]",
+   "values": "Minimum and maximum values of angular rates [-inf -inf -inf inf inf inf] (default) | six-element vector"
   },
   {
    "name": "Noise on",
-   "default": "on"
+   "default": "on",
+   "values": "White noise on (default) | off"
   },
   {
    "name": "Noise seeds",
-   "default": "23098]"
+   "default": "23098]",
+   "values": "Noise seeds [23093 23094 23095 23096 23097 23098] (default) | six-element vector"
   },
   {
    "name": "Noise power",
-   "default": "0.0001]"
+   "default": "0.0001]",
+   "values": "Noise power [0.001 0.001 0.001 0.0001 0.0001 0.0001] (default) | six-element vector"
   }
  ]
 }

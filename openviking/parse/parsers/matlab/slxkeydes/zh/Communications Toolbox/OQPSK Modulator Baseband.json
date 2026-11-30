@@ -23,51 +23,63 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "输入类型 Integer (default) | Bit"
   },
   {
    "name": "Symbol mapping",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "信号星座位映射 Gray (default) | Binary | custom 4-element numeric vector of integers with values from 0 to 3"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "信号星座第零点的相位 0 (default) | scalar"
   },
   {
    "name": "View Constellation",
-   "default": ""
+   "default": "",
+   "values": "绘制参考星座的选项 button"
   },
   {
    "name": "Pulse shape",
-   "default": "sine"
+   "default": "sine",
+   "values": "滤波脉冲形状 Half sine (default) | Normal raised cosine | Root raised cosine | Custom"
   },
   {
    "name": "Rolloff factor",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "升余弦滤波器滚降因子 0.2 (default) | scalar"
   },
   {
    "name": "Filter span (in symbols)",
-   "default": "10"
+   "default": "10",
+   "values": "滤波器长度 10 (default) | scalar"
   },
   {
    "name": "Filter numerator",
-   "default": "0.7071]"
+   "default": "0.7071]",
+   "values": "滤波器分子 [0.7071 0.7071] (default) | row vector"
   },
   {
    "name": "Filter Denominator",
-   "default": "1"
+   "default": "1",
+   "values": "滤波器分母 1 (default) | row vector"
   },
   {
    "name": "Samples per symbol",
-   "default": "4"
+   "default": "4",
+   "values": "每个符号的采样数 4 (default) | positive even integer"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "处理速率选项 Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | single"
   }
  ]
 }

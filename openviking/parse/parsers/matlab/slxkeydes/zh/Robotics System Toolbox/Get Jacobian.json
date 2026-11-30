@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree"
+   "default": "twoJointRigidBodyTree",
+   "values": "机器人模型 twoJointRigidBodyTree (default) | RigidBodyTree object"
   },
   {
    "name": "End effector",
-   "default": ""
+   "default": "",
+   "values": "用于雅可比的末端执行器 body name"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

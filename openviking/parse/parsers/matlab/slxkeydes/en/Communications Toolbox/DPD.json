@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Polynomial type",
-   "default": "polynomial"
+   "default": "polynomial",
+   "values": "Polynomial type Memory polynomial (default) | Cross-term memory polynomial"
   },
   {
    "name": "Coefficient source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of memory-polynomial coefficients Property (default) | Input port"
   },
   {
    "name": "Coefficients",
-   "default": "0])"
+   "default": "0])",
+   "values": "Memory-polynomial coefficients complex([1 0 0 0 0; 0 0 0 0 0; 0 0 0 0 0]) (default) | matrix"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

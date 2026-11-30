@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Digital signal frequency (Hz)",
-   "default": "1e3"
+   "default": "1e3",
+   "values": "Frequency of digital input signal to DAC 1e3 (default) | positive real scalar"
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar"
   },
   {
    "name": "Settling time tolerance (LSB)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delay before measurement analysis to avoid corruption by transients 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Recommended simulation stop time (s)",
-   "default": "0.09"
+   "default": "0.09",
+   "values": "Minimum time simulation must run for meaningful result 0.09 (default) | positive real scalar"
   },
   {
    "name": "Output result to base workspace",
-   "default": "off"
+   "default": "off",
+   "values": "Store detailed test results to base workspace off (default) | on"
   },
   {
    "name": "Workspace variable name",
-   "default": "dac_ac_out"
+   "default": "dac_ac_out",
+   "values": "Name of the variable that stores detailed test results dac_ac_out (default) | character string"
   },
   {
    "name": "Show spectrum analyzer during simulation",
-   "default": "on"
+   "default": "on",
+   "values": "Displays Spectrum Analyzer during simulation on (default) | off"
   }
  ]
 }

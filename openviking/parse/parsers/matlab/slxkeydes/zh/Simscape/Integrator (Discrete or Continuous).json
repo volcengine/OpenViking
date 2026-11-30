@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "用于指定积分或累加方法的选项 Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal"
   },
   {
    "name": "External reset",
-   "default": "level"
+   "default": "level",
+   "values": "重置策略 level (default) | rising | falling | either"
   },
   {
    "name": "Limit type",
-   "default": "Anti-windup"
+   "default": "Anti-windup",
+   "values": "饱和策略 Anti-windup (default) | Windup"
   },
   {
    "name": "Upper saturation limit",
-   "default": "inf"
+   "default": "inf",
+   "values": "状态上限 inf (default) | real number"
   },
   {
    "name": "Lower saturation limit",
-   "default": "-inf"
+   "default": "-inf",
+   "values": "状态下限 -inf (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   }
  ]
 }

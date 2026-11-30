@@ -43,47 +43,58 @@
  "params": [
   {
    "name": "Separable filter coefficients",
-   "default": "off"
+   "default": "off",
+   "values": "Filter coefficients are separable off (default) | on"
   },
   {
    "name": "Coefficient source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of filter coefficients Specify via dialog (default) | Input port"
   },
   {
    "name": "Coefficients",
-   "default": "-1]"
+   "default": "-1]",
+   "values": "Filter coefficients [1 0; 0 -1] (default) | numeric matrix"
   },
   {
    "name": "Vertical coefficients (across height)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Vertical filter coefficients [4 0] (default) | numeric vector"
   },
   {
    "name": "Horizontal coefficients (across height)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Horizontal filter coefficients [4 0] (default) | numeric vector"
   },
   {
    "name": "Output size",
-   "default": "Full"
+   "default": "Full",
+   "values": "Size of filtered image Full (default) | Same as input port I | Valid"
   },
   {
    "name": "Padding options",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Padding method Constant (default) | Replicate | Symmetric | Circular"
   },
   {
    "name": "Pad value source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of padding value Specify via dialog (default) | Input port"
   },
   {
    "name": "Pad value",
-   "default": "0"
+   "default": "0",
+   "values": "Padding value 0 (default) | numeric scalar"
   },
   {
    "name": "Filtering based on",
-   "default": "Convolution"
+   "default": "Convolution",
+   "values": "Method of filtering Convolution (default) | Correlation"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

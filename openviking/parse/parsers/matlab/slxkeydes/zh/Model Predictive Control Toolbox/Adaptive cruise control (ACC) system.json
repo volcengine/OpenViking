@@ -63,59 +63,73 @@
  "params": [
   {
    "name": "Linear model from longitudinal acceleration to longitudinal velocity",
-   "default": "tf(1,[0.5,1,0])"
+   "default": "tf(1,[0.5,1,0])",
+   "values": "自车模型 tf(1,[0.5,1,0]) (default) | LTI model | linear System Identification Toolbox™ model"
   },
   {
    "name": "Initial condition for longitudinal velocity",
-   "default": "20"
+   "default": "20",
+   "values": "自车模型的初始速度 20 (default) | nonnegative scalar"
   },
   {
    "name": "Default spacing",
-   "default": "10"
+   "default": "10",
+   "values": "与前车的最小间距 10 (default) | nonnegative scalar"
   },
   {
    "name": "Maximum velocity",
-   "default": "50"
+   "default": "50",
+   "values": "最大纵向速度 50 (default) | positive scalar"
   },
   {
    "name": "Minimum longitudinal acceleration",
-   "default": "-3"
+   "default": "-3",
+   "values": "自车最小加速度 -3 (default) | negative scalar"
   },
   {
    "name": "Maximum longitudinal acceleration",
-   "default": "2"
+   "default": "2",
+   "values": "自车最大加速度 2 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "控制器采样时间 0.1 (default) | positive scalar"
   },
   {
    "name": "Prediction horizon",
-   "default": "10"
+   "default": "10",
+   "values": "控制器预测时域 10 (default) | positive integer"
   },
   {
    "name": "Controller behavior",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "闭环控制器性能 0.5 (default) | scalar between 0 and 1"
   },
   {
    "name": "Use suboptimal solution",
-   "default": "off"
+   "default": "off",
+   "values": "在指定迭代次数后应用次优解 off (default) | on"
   },
   {
    "name": "Maximum iteration number",
-   "default": "10"
+   "default": "10",
+   "values": "最大优化迭代次数 10 (default) | positive integer"
   },
   {
    "name": "Use external signal to enable or disable optimization",
-   "default": "off"
+   "default": "off",
+   "values": "添加用于启用优化的端口 off (default) | on"
   },
   {
    "name": "Use external signal for bumpless transfer between ACC and other controllers",
-   "default": "off"
+   "default": "off",
+   "values": "添加外部控制信号输入端口 off (default) | on"
   },
   {
    "name": "Create ACC subsystem",
-   "default": ""
+   "default": "",
+   "values": "创建自定义控制器 button"
   }
  ]
 }

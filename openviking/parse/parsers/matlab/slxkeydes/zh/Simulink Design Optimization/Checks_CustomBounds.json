@@ -24,51 +24,63 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": ""
+   "default": "",
+   "values": "打开绘图窗口 button"
   },
   {
    "name": "Show plot on block open",
-   "default": "off"
+   "default": "off",
+   "values": "双击模块以打开绘图 off (default) | on"
   },
   {
    "name": "Response Optimization",
-   "default": ""
+   "default": "",
+   "values": "打开 Response Optimizer button"
   },
   {
    "name": "Include upper bound in assertion",
-   "default": "on"
+   "default": "on",
+   "values": "检查信号是否满足上限 on (default) | off"
   },
   {
    "name": "Times",
-   "default": "10]"
+   "default": "10]",
+   "values": "上限时间向量 [0 5; 5 10] (default) | two-element vector | two-column matrix | cell array"
   },
   {
    "name": "Amplitudes",
-   "default": "1.01]"
+   "default": "1.01]",
+   "values": "上限幅值 [1.1 1.1; 1.01 1.01] (default) | two-element vector | two-column matrix | cell array"
   },
   {
    "name": "Include lower bound in assertion",
-   "default": "off"
+   "default": "off",
+   "values": "检查信号是否满足下界 off (default) | on"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "在界限边界处计算模型 on (default) | off"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "启用或禁用检查 on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "’’"
+   "default": "’’",
+   "values": "断言失败时要计算的表达式 ’’ (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "断言失败时停止仿真 off (default) | on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "创建输出信号 off (default) | on"
   }
  ]
 }

@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "CTS",
-   "default": "on"
+   "default": "on",
+   "values": "Enables clear to send status output on (default) | off"
   },
   {
    "name": "DSR",
-   "default": "on"
+   "default": "on",
+   "values": "Enables data set ready status output on (default) | off"
   },
   {
    "name": "DCD",
-   "default": "on"
+   "default": "on",
+   "values": "Enables data carrier detect status output on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | numeric"
   },
   {
    "name": "Serial port",
-   "default": "1"
+   "default": "1",
+   "values": "Port that is being accessed Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8"
   }
  ]
 }

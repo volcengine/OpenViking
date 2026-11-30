@@ -65,51 +65,63 @@
  "params": [
   {
    "name": "File name",
-   "default": "speech_dft.mp3"
+   "default": "speech_dft.mp3",
+   "values": "多媒体文件名称 speech_dft.mp3 (default) | character vector"
   },
   {
    "name": "Inherit sample time from file",
-   "default": "on"
+   "default": "on",
+   "values": "从文件继承采样时间 on (default) | off"
   },
   {
    "name": "Desired sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "模块采样时间 1/30 (default) | real positive scalar"
   },
   {
    "name": "Number of times to play file",
-   "default": "inf"
+   "default": "inf",
+   "values": "播放多媒体文件的次数 inf (default) | positive integer"
   },
   {
    "name": "Read range",
-   "default": "Inf]"
+   "default": "Inf]",
+   "values": "音频样本范围 [1 Inf] (default) | two-element vector"
   },
   {
    "name": "Output end-of-file indicator",
-   "default": "off"
+   "default": "off",
+   "values": "文件末尾指示符 off (default) | on"
   },
   {
    "name": "Multimedia outputs",
-   "default": "only"
+   "default": "only",
+   "values": "媒体类型 Audio only (default) | Video and audio | Video only"
   },
   {
    "name": "Samples per audio channel",
-   "default": "1024"
+   "default": "1024",
+   "values": "每个音频通道的样本数 1024 (default) | positive integer"
   },
   {
    "name": "Output color format",
-   "default": "RGB"
+   "default": "RGB",
+   "values": "视频颜色格式 RGB (default) | Intensity | YCbCr 4:2:2"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "RGB 视频的输出端口配置 One multidimensional signal (default) | Separate color signals | Simulink image signal"
   },
   {
    "name": "Audio output data type",
-   "default": "double"
+   "default": "double",
+   "values": "音频输出数据类型 double (default) | single | int16 | uint8"
   },
   {
    "name": "Video output data type",
-   "default": "single"
+   "default": "single",
+   "values": "视频输出数据类型 single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32 | Inherit from file"
   }
  ]
 }

@@ -68,211 +68,263 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal current 1 (default) | real scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive scalar"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive scalar"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Regulator time constant 0.01 (default) | positive scalar"
   },
   {
    "name": "Voltage regulator proportional gain, K_PR (pu)",
-   "default": "10"
+   "default": "10",
+   "values": "Proportional gain of the voltage regulator 10 (default)"
   },
   {
    "name": "Voltage regulator integral gain, K_IR (pu/s)",
-   "default": "10"
+   "default": "10",
+   "values": "Integral gain of the voltage regulator 10 (default)"
   },
   {
    "name": "Voltage regulator derivative gain, K_DR (pu.s)",
-   "default": "0"
+   "default": "0",
+   "values": "Derivative gain of the voltage regulator 0 (default)"
   },
   {
    "name": "Lag time constant for derivative channel of PID controller, T_DR (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Lag time constant for PID derivative channel 0.01 (default) | positive scalar"
   },
   {
    "name": "Maximum voltage regulator output, V_PIDmax (pu)",
-   "default": "1.6"
+   "default": "1.6",
+   "values": "Maximum output of PID regulator 1.6 (default) | positive scalar"
   },
   {
    "name": "Minimum voltage regulator output, V_PIDmin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum output of PID regulator 0 (default) | positive scalar"
   },
   {
    "name": "Field current regulator proportional gain, K_PA (pu)",
-   "default": "4"
+   "default": "4",
+   "values": "Proportional gain of the field current regulator 4 (default) | real scalar"
   },
   {
    "name": "Field current regulator integral gain, K_IA (pu/s)",
-   "default": "0"
+   "default": "0",
+   "values": "Integral gain of the field current regulator 0 (default) | real scalar"
   },
   {
    "name": "Maximum current regulator output, V_Amax (pu)",
-   "default": "0.996"
+   "default": "0.996",
+   "values": "Maximum current regulator output 0.996 (default) | real scalar"
   },
   {
    "name": "Minimum current regulator output, V_Amin (pu)",
-   "default": "-0.866"
+   "default": "-0.866",
+   "values": "Minimum current regulator output -0.866 (default) | real scalar"
   },
   {
    "name": "Controlled rectifier bridge equivalent gain, K_A (pu)",
-   "default": "20"
+   "default": "20",
+   "values": "Rectifier bridge gain 20 (default) | positive scalar"
   },
   {
    "name": "Controlled rectifier bridge equivalent time constant, T_A (s)",
-   "default": "0.0018"
+   "default": "0.0018",
+   "values": "Rectifier bridge time constant 0.0018 (default) | positive scalar"
   },
   {
    "name": "Maximum rectifier bridge output, V_Rmax (pu)",
-   "default": "19.92"
+   "default": "19.92",
+   "values": "Upper limit of the rectifier bridge output 19.92 (default) | real scalar"
   },
   {
    "name": "Minimum rectifier bridge output, V_Rmin (pu)",
-   "default": "-17.32"
+   "default": "-17.32",
+   "values": "Lower limit of the rectifier bridge output -17.32 (default) | real scalar"
   },
   {
    "name": "Exciter field current feedback gain, K_F (pu)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Exciter field current feedback gain 0.2 (default) | real scalar"
   },
   {
    "name": "Field current feedback time constant, T_F (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Feedback time constant 0.01 (default) | positive scalar"
   },
   {
    "name": "Free wheel equivalent feedback gain, K_FW (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Free wheel feedback gain 0 (default) | real scalar"
   },
   {
    "name": "Maximum free wheel feedback, V_FWmax (pu)",
-   "default": "10"
+   "default": "10",
+   "values": "Upper limit of the free wheel feedback 10 (default) | real scalar"
   },
   {
    "name": "Minimum free wheel feedback, V_FWmin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Lower limit of the free wheel feedback 0 (default) | real scalar"
   },
   {
    "name": "Power stage type selector, S_CT",
-   "default": "bridge"
+   "default": "bridge",
+   "values": "Option to select power stage type Thyristor bridge (default) | Chopper converter"
   },
   {
    "name": "Voltage limit, V_lim1 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "First automatic voltage regulator limit 0 (default)"
   },
   {
    "name": "Voltage limit, V_lim2 (pu)",
-   "default": "-0.1"
+   "default": "-0.1",
+   "values": "Second automatic voltage regulator limit -0.1 (default)"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "OEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "UEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "SCL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Exciter field gain 1 (default) | positive scalar"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Exciter field time constant 1 (default) | positive scalar"
   },
   {
    "name": "Diode bridge loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Diode bridge loading factor 0 (default) | positive scalar"
   },
   {
    "name": "Demagnetizing factor, function of exciter alternator reactances, K_D (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Demagnetization factor 1 (default) | positive scalar"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
-   "default": "4.167"
+   "default": "4.167",
+   "values": "First saturation output voltage 4.167 (default) | positive scalar"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "First saturation lookup voltage 0.001 (default) | positive scalar"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
-   "default": "3.125"
+   "default": "3.125",
+   "values": "Second saturation output voltage 3.125 (default) | positive scalar"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Second saturation lookup voltage 0.01 (default) | positive scalar"
   },
   {
    "name": "Exciter field current limit, V_FEmax (pu)",
-   "default": "16"
+   "default": "16",
+   "values": "Exciter upper limit 16 (default) | real scalar"
   },
   {
    "name": "Minimum exciter output limit, V_Emin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Exciter lower limit 0 (default) | real scalar"
   },
   {
    "name": "Potential circuit gain coefficient, K_P (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Potential circuit gain coefficient 1 (default) | real scalar"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit phase angle 0 (default) | real scalar"
   },
   {
    "name": "Compound circuit (current) gain coefficient, K_I (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compound circuit current gain coefficient 0 (default) | real scalar"
   },
   {
    "name": "Reactance associated with potential source, X_L (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Reactance associated with potential source 0 (default) | real scalar"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C1 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor proportional to commutating reactance 0 (default) | real scalar"
   },
   {
    "name": "Power source selector SW1",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Power source selector Position A: power source derived from terminal voltage (default) | Position B: power source independent of the terminal conditions"
   },
   {
    "name": "Maximum available exciter field voltage, V_B1max (pu)",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum available exciter field voltage 100 (default) | real scalar"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C2 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor proportional to commutating reactance 0 (default) | real scalar"
   },
   {
    "name": "Compound circuit (current) gain coefficient, K_I2 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compound circuit current gain coefficient 0 (default) | real scalar"
   },
   {
    "name": "Maximum available exciter field voltage, V_B2max (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Maximum available exciter field voltage 0 (default) | real scalar"
   }
  ]
 }

@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Analysis window length",
-   "default": "512"
+   "default": "512",
+   "values": "Length of analysis window 512 (default) | positive integer greater than 1"
   },
   {
    "name": "Overlap between consecutive windows (in samples)",
-   "default": "384"
+   "default": "384",
+   "values": "Overlap length 384 (default) | nonnegative integer"
   },
   {
    "name": "FFT length",
-   "default": "1024"
+   "default": "1024",
+   "values": "FFT length 1024 (default) | positive integer greater than or equal to 2"
   }
  ]
 }

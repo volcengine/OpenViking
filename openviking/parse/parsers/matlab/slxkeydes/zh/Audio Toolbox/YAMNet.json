@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Mini-batch size",
-   "default": "128"
+   "default": "128",
+   "values": "小批量的大小 128 (default) | positive integer"
   },
   {
    "name": "Classification",
-   "default": "on"
+   "default": "on",
+   "values": "选择以输出声音分类 on (default) | off"
   },
   {
    "name": "Predictions",
-   "default": "off"
+   "default": "off",
+   "values": "输出所有分数及关联标签 off (default) | on"
   }
  ]
 }

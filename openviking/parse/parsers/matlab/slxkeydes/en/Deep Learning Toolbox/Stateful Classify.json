@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Network",
-   "default": "file"
+   "default": "file",
+   "values": "Source for trained recurrent neural network Network from MAT file (default) | Network from MATLAB function"
   },
   {
    "name": "File path",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "MAT file containing trained recurrent neural network untitled.mat (default) | MAT file name"
   },
   {
    "name": "MATLAB function",
-   "default": "untitled"
+   "default": "untitled",
+   "values": "MATLAB function name untitled (default) | MATLAB function name"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Output sample period and optional time offset -1 (default) | scalar | vector"
   },
   {
    "name": "Classification",
-   "default": "on"
+   "default": "on",
+   "values": "Output predicted label with highest score on (default) | off"
   },
   {
    "name": "Predictions",
-   "default": "off"
+   "default": "off",
+   "values": "Output all scores and associated labels off (default) | on"
   },
   {
    "name": "Input data formats",
-   "default": ""
+   "default": "",
+   "values": "Input data format of dlnetwork character vector | string"
   },
   {
    "name": "Class names workspace variable",
-   "default": "classNames"
+   "default": "classNames",
+   "values": "Workspace variable containing class names of the network output classNames (default) | categorical vector variable | string array variable | cell array of character vectors variable name"
   }
  ]
 }

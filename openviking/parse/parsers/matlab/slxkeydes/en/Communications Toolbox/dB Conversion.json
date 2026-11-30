@@ -24,19 +24,23 @@
  "params": [
   {
    "name": "Convert to",
-   "default": "dB"
+   "default": "dB",
+   "values": "Signal to convert dB (default) | dBm"
   },
   {
    "name": "Input signal",
-   "default": "Amplitude"
+   "default": "Amplitude",
+   "values": "Type of signal Amplitude (default) | Power"
   },
   {
    "name": "Load resistance (ohms)",
-   "default": "1"
+   "default": "1",
+   "values": "Scale factor 1 (default) | positive scalar | positive integer"
   },
   {
    "name": "Add eps to input to protect against \"log(0) = -inf\"",
-   "default": "off"
+   "default": "off",
+   "values": "Add eps off (default) | on"
   }
  ]
 }

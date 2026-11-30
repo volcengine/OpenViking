@@ -43,59 +43,73 @@
  "params": [
   {
    "name": "Memory simulation",
-   "default": "accurate"
+   "default": "accurate",
+   "values": "设置仿真时序精度 Burst accurate (default) | Protocol accurate | Behavioral"
   },
   {
    "name": "Memory selection",
-   "default": "memory"
+   "default": "memory",
+   "values": "在内存区域之间选择 PS memory (default) | PL memory"
   },
   {
    "name": "Region size (bytes)",
-   "default": ""
+   "default": "",
+   "values": "所分配存储器区域的大小，以字节为单位 Read-only: calculated"
   },
   {
    "name": "Number of buffers",
-   "default": "8"
+   "default": "8",
+   "values": "区域中的缓冲区数量 8 (default) | integer"
   },
   {
    "name": "Burst length",
-   "default": "256"
+   "default": "256",
+   "values": "存储器事务的突发长度 256 (default) | scalar"
   },
   {
    "name": "FIFO depth (number of bursts)",
-   "default": "8"
+   "default": "8",
+   "values": "数据 FIFO 的深度 8 (default) | scalar"
   },
   {
    "name": "FIFO almost-full depth (number of bursts)",
-   "default": "6"
+   "default": "6",
+   "values": "断言背压时的 FIFO 深度 6 (default) | scalar"
   },
   {
    "name": "Clock frequency (MHz)",
-   "default": "100"
+   "default": "100",
+   "values": "管理器数据通路的互连频率 100 (default)"
   },
   {
    "name": "Data width (bits)",
-   "default": "64"
+   "default": "64",
+   "values": "管理器数据通路的数据宽度 64 (default) | scalar"
   },
   {
    "name": "Dimensions",
-   "default": "1"
+   "default": "1",
+   "values": "输入数据信号的维度 1 (default) | scalar | array"
   },
   {
    "name": "Data type",
-   "default": "uint32"
+   "default": "uint32",
+   "values": "写入器数据的数据类型 uint32 (default) | double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint64 | Boolean | fixed point"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "采样时间间隔 1 (default) | positive scalar | vector"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off"
+   "default": "off",
+   "values": "在信号的最后一维打包数据 off (default) | on"
   },
   {
    "name": "View performance plots",
-   "default": ""
+   "default": "",
+   "values": "显示性能指标 button"
   }
  ]
 }

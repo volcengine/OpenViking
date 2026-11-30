@@ -23,79 +23,98 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Mode of operation Auto (default) | Dialog parameters | Filter object"
   },
   {
    "name": "Interpolation factor",
-   "default": "3"
+   "default": "3",
+   "values": "Interpolation factor 3 (default) | positive integer"
   },
   {
    "name": "FIR filter coefficients",
-   "default": "designMultirateFIR(3,2)"
+   "default": "designMultirateFIR(3,2)",
+   "values": "FIR filter coefficients designMultirateFIR(3,2) (default) | vector"
   },
   {
    "name": "Decimation factor",
-   "default": "2"
+   "default": "2",
+   "values": "Decimation factor 2 (default) | positive integer"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Enforce single-rate or allow multirate processing Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Filter object",
-   "default": "FRC"
+   "default": "FRC",
+   "values": "Filter object FRC (default) | dsp.FIRRateConverter System object"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off"
+   "default": "off",
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "Visualize filter response button"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding method Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow handling method off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "Coefficients data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
   },
   {
    "name": "Coefficients Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of filter coefficients [] (default) | scalar"
   },
   {
    "name": "Coefficients Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of filter coefficients [] (default) | scalar"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value the block can output [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value block can output [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "a",
-   "default": "1"
+   "default": "1",
+   "values": "Transition area shape parameter 1 (default) | scalar"
   },
   {
    "name": "c",
-   "default": "0"
+   "default": "0",
+   "values": "Transition area center 0 (default) | scalar"
   }
  ]
 }

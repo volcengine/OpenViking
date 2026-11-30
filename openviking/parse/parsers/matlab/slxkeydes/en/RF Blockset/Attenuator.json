@@ -12,23 +12,28 @@
  "params": [
   {
    "name": "Attenuation (dB)",
-   "default": "3"
+   "default": "3",
+   "values": "Level of insertion loss or attenuation 3 (default) | scalar"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Input impedance 50 (default) | scalar"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Output impedance 50 (default) | scalar"
   },
   {
    "name": "Simulate noise",
-   "default": "on"
+   "default": "on",
+   "values": "Simulate thermal noise on (default) | off"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   }
  ]
 }

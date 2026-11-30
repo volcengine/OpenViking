@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Order",
-   "default": "[2,1]"
+   "default": "[2,1]",
+   "values": "置换向量 [2,1] (default) | N -element vector, where N is the number of dimensions of the input signal"
   }
  ]
 }

@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Output data type",
-   "default": "SlDemoSign"
+   "default": "SlDemoSign",
+   "values": "Output data type SlDemoSign (default) |"
   },
   {
    "name": "Mode",
-   "default": "Enumerated"
+   "default": "Enumerated",
+   "values": "Category of data Enumerated (default) |"
   }
  ]
 }

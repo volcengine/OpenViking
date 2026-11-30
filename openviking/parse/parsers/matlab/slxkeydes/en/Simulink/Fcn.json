@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Expression",
-   "default": ""
+   "default": "",
+   "values": "Specify the mathematical expression mathematical expression"
   },
   {
    "name": "Sample time",
-   "default": ""
+   "default": "",
+   "values": "Specify sample time in the block scalar"
   }
  ]
 }

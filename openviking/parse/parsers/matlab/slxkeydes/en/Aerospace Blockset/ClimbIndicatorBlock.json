@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Connect to signal signal name"
   },
   {
    "name": "Maximum",
-   "default": "4000"
+   "default": "4000",
+   "values": "Maximum tick mark value 4000 (default) | finite | double | scalar"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "Block label location Top (default) | Bottom | Hide"
   }
  ]
 }

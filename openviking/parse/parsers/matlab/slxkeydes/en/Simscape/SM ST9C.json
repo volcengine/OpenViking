@@ -68,115 +68,143 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal current 1 (default) | real scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive scalar"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive scalar"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator time constant 0 (default) | positive scalar"
   },
   {
    "name": "Time constant of differential part of AVR, T_CD (s)",
-   "default": "0.06"
+   "default": "0.06",
+   "values": "Time constant of differential part of AVR 0.06 (default) | positive scalar"
   },
   {
    "name": "RegFilter time constant of differential part of AVR, T_BD (s)",
-   "default": "0.03"
+   "default": "0.03",
+   "values": "Filter time constant of differential part of AVR 0.03 (default) | positive scalar"
   },
   {
    "name": "Dead-band for differential part influence on AVR, Z_A (1)",
-   "default": "0.036"
+   "default": "0.036",
+   "values": "Dead-band for differential part influence on AVR 0.036 (default) | positive scalar"
   },
   {
    "name": "AVR gain, K_A (1)",
-   "default": "12"
+   "default": "12",
+   "values": "AVR gain 12 (default) | real scalar"
   },
   {
    "name": "Gain associated with activation of takeover UEL, K_U (1)",
-   "default": "10000"
+   "default": "10000",
+   "values": "Gain associated with activation of takeover UEL 10000 (default) | real scalar"
   },
   {
    "name": "Time constant of AVR, T_A (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Time constant of AVR 2 (default) | positive scalar"
   },
   {
    "name": "Time constant of underexcitation limiter, T_AUEL (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Time constant of underexcitation limiter 2 (default) | positive scalar"
   },
   {
    "name": "Maximum regulator output, V_Rmax (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum regulator output 1 (default) | real scalar"
   },
   {
    "name": "Minimum regulator output, V_Rmin (pu)",
-   "default": "-0.866"
+   "default": "-0.866",
+   "values": "Minimum regulator output -0.866 (default) | real scalar"
   },
   {
    "name": "Power converter gain (proportional to supply voltage), K_AS (pu)",
-   "default": "6.1"
+   "default": "6.1",
+   "values": "Power converter gain 6.1 (default) | real scalar"
   },
   {
    "name": "Equivalent time constant of power converter firing control, T_AS (s)",
-   "default": "0.0018"
+   "default": "0.0018",
+   "values": "Time constant of power converter firing control 0.0018 (default) | positive scalar"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "OEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "UEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "SCL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor 0 (default) | positive scalar"
   },
   {
    "name": "Potential circuit (voltage) gain coefficient, K_P (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Potential circuit voltage gain coefficient 1 (default) | positive scalar"
   },
   {
    "name": "Potential circuit (current) gain coefficient, K_I (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit current gain coefficient 0 (default) | positive scalar"
   },
   {
    "name": "Reactance associated with the compound source, X_L (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compound source reactance 0 (default) | positive scalar"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit phase angle 0 (default) | positive scalar"
   },
   {
    "name": "Maximum limit on exciter voltage based on supply condition, V_Bmax (pu)",
-   "default": "11.63"
+   "default": "11.63",
+   "values": "Exciter voltage upper limit 11.63 (default) | positive scalar"
   },
   {
    "name": "Switch to select exciter supply configuration",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Power source selector Position A: power source derived from generator terminal voltage (default) | Position B: power source independent of generator terminal conditions"
   }
  ]
 }

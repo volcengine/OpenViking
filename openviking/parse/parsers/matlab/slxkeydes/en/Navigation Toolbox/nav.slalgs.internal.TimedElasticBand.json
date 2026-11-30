@@ -113,115 +113,143 @@
  "params": [
   {
    "name": "Sample time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time of controller 1 (default) | positive scalar"
   },
   {
    "name": "Specify lookahead time using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for lookahead time off (default) | on"
   },
   {
    "name": "Lookahead time (s)",
-   "default": "5"
+   "default": "5",
+   "values": "Lookahead time 5 (default) | positive scalar"
   },
   {
    "name": "Specify goal tolerance using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for goal tolerance off (default) | on"
   },
   {
    "name": "Goal tolerance ([m m rad])",
-   "default": "0.1]"
+   "default": "0.1]",
+   "values": "Tolerance around goal pose [0.1, 0.1, 0.1] (default) | three-element column vector"
   },
   {
    "name": "Shape",
-   "default": "Rectangle"
+   "default": "Rectangle",
+   "values": "Shape of robot Rectangle (default) | Point"
   },
   {
    "name": "Dimension ([m m])",
-   "default": "0.67]"
+   "default": "0.67]",
+   "values": "Size of robot [1, 0.67] (default) | two-element positive vector"
   },
   {
    "name": "Fixed transform ([m m rad])",
-   "default": "se2"
+   "default": "se2",
+   "values": "Transformation matrix se2 (default) | three-element row vector of form [ x, y, theta ]"
   },
   {
    "name": "Specify obstacle safety margin using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for obstacle safety margin off (default) | on"
   },
   {
    "name": "Obstacle safety margin (m)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Safe distance between robot and obstacles 0.5 (default) | positive scalar"
   },
   {
    "name": "Specify max velocity using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for maximum velocity off (default) | on"
   },
   {
    "name": "Maximum velocity ([m/s rad/s])",
-   "default": "1.6]"
+   "default": "1.6]",
+   "values": "Maximum limits of linear and angular velocity [0.8, 1.6] (default) | two-element positive vector"
   },
   {
    "name": "Specify max reverse velocity using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for maximum reverse velocity off (default) | on"
   },
   {
    "name": "Maximum reverse velocity (m/s)",
-   "default": "NaN"
+   "default": "NaN",
+   "values": "Maximum velocity for reverse motion NaN (default) | positive scalar"
   },
   {
    "name": "Specify max acceleration using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for maximum acceleration off (default) | on"
   },
   {
    "name": "Maximum acceleration ([m/s^2 rad/s^2])",
-   "default": "[2.4,4.8]"
+   "default": "[2.4,4.8]",
+   "values": "Maximum limits of linear and angular acceleration [2.4,4.8] (default) | two-element positive vector"
   },
   {
    "name": "Specify min turning radius using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for minimum turning radius off (default) | on"
   },
   {
    "name": "Minimum turning radius (m)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum turning radius for vehicle on optimized path 0 (default) | nonnegative scalar"
   },
   {
    "name": "Specify reference delta time using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for reference delta time off (default) | on"
   },
   {
    "name": "Reference delta time (s)",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Reference delta time 0.3 (default) | positive scalar"
   },
   {
    "name": "Specify number of iterations using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for number of iterations off (default) | on"
   },
   {
    "name": "Number of iterations",
-   "default": "2"
+   "default": "2",
+   "values": "Number of iterations to optimize trajectory 2 (default) | positive integer"
   },
   {
    "name": "Specify time weight using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for time weight off (default) | on"
   },
   {
    "name": "Time weight",
-   "default": "10"
+   "default": "10",
+   "values": "Cost function weight for time 10 (default) | positive integer"
   },
   {
    "name": "Specify smoothness weight using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for smoothness weight off (default) | on"
   },
   {
    "name": "Smoothness weight",
-   "default": "1000"
+   "default": "1000",
+   "values": "Weight for smooth motion 1000 (default) | positive scalar"
   },
   {
    "name": "Specify obstacle weight using input port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for obstacle weight off (default) | on"
   },
   {
    "name": "Obstacle weight",
-   "default": "50"
+   "default": "50",
+   "values": "Weight for safe distance from obstacles 50 (default) | positive scalar"
   }
  ]
 }

@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "连接",
-   "default": ""
+   "default": "",
+   "values": "要连接的模块参数值 参数值连接选项"
   },
   {
    "name": "状态",
-   "default": ""
+   "default": "",
+   "values": "将值和标签配对 标量和字符向量"
   },
   {
    "name": "标签",
-   "default": "Top"
+   "default": "Top",
+   "values": "模块标签位置 Top (默认) | Bottom | Hide"
   }
  ]
 }

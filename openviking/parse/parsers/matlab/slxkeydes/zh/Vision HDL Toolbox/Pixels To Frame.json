@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Number of components",
-   "default": "1"
+   "default": "1",
+   "values": "用于表示每个像素的值的数量 1 (default) | 2 | 3 | 4"
   },
   {
    "name": "Number of pixels",
-   "default": "1"
+   "default": "1",
+   "values": "每个时间步流式传输的像素数 1 (default) | 2 | 4 | 8"
   },
   {
    "name": "Video format",
-   "default": "1080p"
+   "default": "1080p",
+   "values": "视频帧中有效区域的尺寸 1080p (default) | 240p | 480p | 480pH | 576p | 720p | 768p | 1024p | 1200p | 2KCinema | 4KUHDTV | 8KUHDTV | Custom"
   }
  ]
 }

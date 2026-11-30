@@ -43,75 +43,93 @@
  "params": [
   {
    "name": "Model of object motion",
-   "default": "Velocity"
+   "default": "Velocity",
+   "values": "Object motion model Velocity (default) | Acceleration | Custom"
   },
   {
    "name": "Initial position (m)",
-   "default": "[0;0;0]"
+   "default": "[0;0;0]",
+   "values": "Initial position of platform [0;0;0] (default)"
   },
   {
    "name": "Initial velocity (m/s)",
-   "default": "[0;0;0]"
+   "default": "[0;0;0]",
+   "values": "Initial velocity of platform [0;0;0] (default)"
   },
   {
    "name": "Source of velocity",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of velocity data Property (default) | Input port"
   },
   {
    "name": "Velocity (m/s)",
-   "default": "[0;0;0]"
+   "default": "[0;0;0]",
+   "values": "Current velocity of platform [0;0;0] (default)"
   },
   {
    "name": "Source of acceleration",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of acceleration data Property (default) | Input port"
   },
   {
    "name": "Acceleration (m/s^2)",
-   "default": "[0;0;0]"
+   "default": "[0;0;0]",
+   "values": "Acceleration of platform [0;0;0] (default)"
   },
   {
    "name": "Custom trajectory waypoints",
-   "default": "]"
+   "default": "]",
+   "values": "Custom trajectory waypoints [ 0, 0, 0, 0, 0, 0, 0; 1, 0, 0, 0, 0, 0, 0 ] (default)"
   },
   {
    "name": "Mechanical scanning mode",
-   "default": "None"
+   "default": "None",
+   "values": "Mechanical scanning mode None (default) | Circular | Sector"
   },
   {
    "name": "Initial scan angle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial scan angle of platform 0 (default)"
   },
   {
    "name": "Azimuth scan angle span (deg)",
-   "default": "[-60,60]"
+   "default": "[-60,60]",
+   "values": "Azimuth span [-60,60] (default)"
   },
   {
    "name": "Azimuth scan rate (deg/s)",
-   "default": "10"
+   "default": "10",
+   "values": "Azimuth scan rate 10 (default)"
   },
   {
    "name": "Initial orientation axes",
-   "default": "eye(3)"
+   "default": "eye(3)",
+   "values": "Initial orientation axes of platform eye(3) (default)"
   },
   {
    "name": "Enable orientation axes output",
-   "default": "off"
+   "default": "off",
+   "values": "Output orientation axes off (default) | on"
   },
   {
    "name": "Source of elapsed simulation time",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of elapsed simulation time Auto (default) | Derive from reference input port"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample rate from upstream blocks on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

@@ -48,47 +48,58 @@
  "params": [
   {
    "name": "Running mean",
-   "default": "off"
+   "default": "off",
+   "values": "运行均值 off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Find the mean value over",
-   "default": "input"
+   "default": "input",
+   "values": "计算均值所沿的维度 Entire input (default) | Each row | Each column | Specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "自定义维度 1 (default) | positive scalar"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off"
+   "default": "off",
+   "values": "计算 ROI 内的均值 off (default) | on"
   },
   {
    "name": "ROI type",
-   "default": "Rectangles"
+   "default": "Rectangles",
+   "values": "ROI 类型 Rectangles (default) | Lines | Label matrix | Binary mask"
   },
   {
    "name": "ROI portion to process",
-   "default": "ROI"
+   "default": "ROI",
+   "values": "Portion of ROI for which to compute mean Entire ROI (default) | ROI perimeter"
   },
   {
    "name": "Output",
-   "default": "ROI"
+   "default": "ROI",
+   "values": "Compute individual or universal mean for ROIs Individual statistics for each ROI (default) | Single statistic for all ROIs"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off"
+   "default": "off",
+   "values": "Enable flag output port off (default) | on"
   },
   {
    "name": "Output flag indicating if input label numbers are valid",
-   "default": "off"
+   "default": "off",
+   "values": "Enable flag output port off (default) | on"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

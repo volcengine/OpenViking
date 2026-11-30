@@ -83,79 +83,98 @@
  "params": [
   {
    "name": "Type",
-   "default": "PI"
+   "default": "PI",
+   "values": "PID controller actions PI (default) | PID | PIDF |..."
   },
   {
    "name": "Form",
-   "default": "Parallel"
+   "default": "Parallel",
+   "values": "PID controller form Parallel (default) | Ideal"
   },
   {
    "name": "Time Domain",
-   "default": "discrete-time"
+   "default": "discrete-time",
+   "values": "PID controller time domain discrete-time (default) | continuous-time"
   },
   {
    "name": "Controller sample time (sec)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of PID controller 0.1 (default) | positive scalar | –1"
   },
   {
    "name": "Experiment sample time (sec)",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Sample time for experiment 0.02 (default) | positive scalar"
   },
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "Discrete integration formula for integrator term Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Filter method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "Discrete integration formula for derivative filter term Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Target bandwidth (rad/sec)",
-   "default": "1"
+   "default": "1",
+   "values": "Target crossover frequency of tuned response 1 (default) | positive scalar"
   },
   {
    "name": "Target phase margin (degrees)",
-   "default": "60"
+   "default": "60",
+   "values": "Target minimum phase margin of open-loop response 60 (default) | scalar in range 0–90"
   },
   {
    "name": "Sine Amplitudes",
-   "default": "1"
+   "default": "1",
+   "values": "Amplitude of sinusoidal perturbations 1 (default) | scalar | vector of length 4"
   },
   {
    "name": "Estimate DC gain with step signal",
-   "default": "on"
+   "default": "on",
+   "values": "Inject step signal into plant on (default) | off"
   },
   {
    "name": "Step Amplitude",
-   "default": "1"
+   "default": "1",
+   "values": "Amplitude of step perturbation 1 (default) | scalar"
   },
   {
    "name": "Reduce memory and avoid task overrun (external mode only)",
-   "default": "off"
+   "default": "off",
+   "values": "Deploy tuning algorithm only off (default) | on"
   },
   {
    "name": "Configure block for PLC Coder",
-   "default": "off"
+   "default": "off",
+   "values": "Configure block for code generation with Simulink PLC Coder off (default) | on"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "Floating point precision double (default) | single"
   },
   {
    "name": "Clicking \"Update PID Block\" writes tuned gains to the PID block connected to \"u\" port",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically detect target for writing tuned PID coefficients on (default) | off"
   },
   {
    "name": "Specify PID block path",
-   "default": "[]"
+   "default": "[]",
+   "values": "Target PID controller block for writing tuned coefficients [] (default) | block path"
   },
   {
    "name": "Update PID Block",
-   "default": ""
+   "default": "",
+   "values": "Write tuned PID gains to target controller block button"
   },
   {
    "name": "Export to MATLAB",
-   "default": ""
+   "default": "",
+   "values": "Send experiment and tuning results to MATLAB workspace button"
   }
  ]
 }

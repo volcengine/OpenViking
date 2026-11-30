@@ -53,95 +53,118 @@
  "params": [
   {
    "name": "Computation method",
-   "default": "Arithmetic"
+   "default": "Arithmetic",
+   "values": "Computation method used by block Arithmetic (default) | PLL"
   },
   {
    "name": "Block Output",
-   "default": "position"
+   "default": "position",
+   "values": "Output of block Mechanical position (default) | Sine and Cosine electrical position | Mechanical speed"
   },
   {
    "name": "Number of pole-pairs for resolver",
-   "default": "1"
+   "default": "1",
+   "values": "Resolver pole pair count 1 (default) | scalar"
   },
   {
    "name": "Type of excitation method",
-   "default": "Excitation"
+   "default": "Excitation",
+   "values": "Resolver excitation method Sinusoidal Excitation (default) | Square Pulse Excitation"
   },
   {
    "name": "Enable input normalization",
-   "default": "off"
+   "default": "off",
+   "values": "Enable block to normalize inputs off (default) | on"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "Sample time after which block executes again 50e-6 (default) | scalar"
   },
   {
    "name": "Number of pole-pairs for motor",
-   "default": "3"
+   "default": "3",
+   "values": "Motor pole pair count 3 (default) | scalar"
   },
   {
    "name": "Position offset (mechanical radians)",
-   "default": "0"
+   "default": "0",
+   "values": "Resolver mechanical position offset (in radians) 0 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero"
+   "default": "Zero",
+   "values": "Rounding mode for fixed-point operations Zero (default) | Simplest"
   },
   {
    "name": "Phase delay (electrical radians)",
-   "default": "0.1746"
+   "default": "0.1746",
+   "values": "Phase delay for input signals 0.1746 (default) | scalar"
   },
   {
    "name": "Number of samples per excitation cycle",
-   "default": "16"
+   "default": "16",
+   "values": "Samples per cycle of input signal 16 (default) | even scalar greater than zero"
   },
   {
    "name": "Maximum application frequency (Hz)",
-   "default": "7500"
+   "default": "7500",
+   "values": "Maximum applicable input frequency 7500 (default) | scalar"
   },
   {
    "name": "Speed filter cutoff frequency (Hz)",
-   "default": "10"
+   "default": "10",
+   "values": "Cutoff frequency of lowpass filter 10 (default) | scalar"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024"
+   "default": "1024",
+   "values": "Size of lookup table array 1024 (default) | scalar"
   },
   {
    "name": "Proportional (P)",
-   "default": "942.4778"
+   "default": "942.4778",
+   "values": "Proportional controller gain 942.4778 (default) | scalar"
   },
   {
    "name": "Integral (I)",
-   "default": "222066.099"
+   "default": "222066.099",
+   "values": "Integral controller gain 222066.099 (default) | scalar"
   },
   {
    "name": "Error threshold (Hz)",
-   "default": "2e-2"
+   "default": "2e-2",
+   "values": "PLL error threshold 2e-2 (default) | scalar"
   },
   {
    "name": "Position unit",
-   "default": "Radians"
+   "default": "Radians",
+   "values": "Unit of position output Radians (default) | Degrees | Per-unit"
   },
   {
    "name": "Position data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of angular position output single (default) | double | fixed point"
   },
   {
    "name": "Table data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of sine-cosine lookup table single (default) | double | fixed point"
   },
   {
    "name": "Speed unit",
-   "default": "Degrees/Sec"
+   "default": "Degrees/Sec",
+   "values": "Unit of speed output Degrees/Sec (default) | Radians/Sec | RPM | Per-unit"
   },
   {
    "name": "Speed data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of angular speed output single (default) | double | fixed point"
   },
   {
    "name": "Base speed (RPM)",
-   "default": "2000"
+   "default": "2000",
+   "values": "Base speed of the motor (RPM) 2000 (default) | scalar"
   }
  ]
 }

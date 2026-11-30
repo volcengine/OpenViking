@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Select component",
-   "default": "divider"
+   "default": "divider",
+   "values": "分路器类型 T power divider (default) | Resistive power divider | Wilkinson power divider | Tee H-plane (S33=0) | Tee E-plane"
   },
   {
    "name": "Number of divider outports",
-   "default": "2"
+   "default": "2",
+   "values": "Wilkinson 功率分路器的输出端口数 2 (default) | nonnegative integer in the range ( 1, 65 ]"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "分路器的参考阻抗 50 (default) | positive scalar | three-tuple vector"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   }
  ]
 }

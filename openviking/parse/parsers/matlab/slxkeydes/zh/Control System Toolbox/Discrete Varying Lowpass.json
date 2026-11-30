@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "滤波器阶数",
-   "default": "1"
+   "default": "1",
+   "values": "低通滤波器阶数 1 (默认) | 正整数"
   },
   {
    "name": "预修正频率 w0 (弧度/秒)",
-   "default": "0"
+   "default": "0",
+   "values": "预修正频率 0 (默认) | 正标量"
   },
   {
    "name": "采样时间 Ts",
-   "default": "1"
+   "default": "1",
+   "values": "采样时间 1 (默认) | 正标量"
   }
  ]
 }

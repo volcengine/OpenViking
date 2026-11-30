@@ -24,63 +24,78 @@
  "params": [
   {
    "name": "FFT 实现",
-   "default": "自动"
+   "default": "自动",
+   "values": "FFT 实现 自动 (默认) | 基数-2 | FFTW"
   },
   {
    "name": "输出采用位反转顺序",
-   "default": "off"
+   "default": "off",
+   "values": "输出采用位反转顺序 off (默认) | on"
   },
   {
    "name": "将输出除以 FFT 长度",
-   "default": "off"
+   "default": "off",
+   "values": "将输出除以 FFT 长度 off (默认) | on"
   },
   {
    "name": "从输入维度继承 FFT 长度",
-   "default": "on"
+   "default": "on",
+   "values": "从输入维度继承 FFT 长度 on (默认) | off"
   },
   {
    "name": "FFT 长度",
-   "default": "64"
+   "default": "64",
+   "values": "FFT 长度 64 (默认) | 整数"
   },
   {
    "name": "当 FFT 长度小于输入长度时对输入数据进行绕回处理",
-   "default": "on"
+   "default": "on",
+   "values": "对输入进行绕回或截断处理 on (默认) | off"
   },
   {
    "name": "舍入模式",
-   "default": "向下"
+   "default": "向下",
+   "values": "舍入方法 向下 (默认) | 向上 | 收敛 | 最邻近值 | 舍入 | 最简 | 零"
   },
   {
    "name": "对整数溢出进行饱和处理",
-   "default": "off"
+   "default": "off",
+   "values": "对整数溢出进行饱和处理 off (默认) | on"
   },
   {
    "name": "正弦表",
-   "default": "继承:与输入的字长相同"
+   "default": "继承:与输入的字长相同",
+   "values": "正弦表值的数据类型 继承:与输入的字长相同 (默认) | fixdt(1,16)"
   },
   {
    "name": "乘积输出",
-   "default": "继承:通过内部规则继承"
+   "default": "继承:通过内部规则继承",
+   "values": "乘积输出数据类型 继承:通过内部规则继承 (默认) | 继承:与输入相同 | fixdt(1,16,0)"
   },
   {
    "name": "累加器",
-   "default": "继承:通过内部规则继承"
+   "default": "继承:通过内部规则继承",
+   "values": "累加器数据类型 继承:通过内部规则继承 (默认) | 继承:与输入相同 | 继承:与乘积输出相同 | fixdt(1,16,0)"
   },
   {
    "name": "输出",
-   "default": "继承:通过内部规则继承"
+   "default": "继承:通过内部规则继承",
+   "values": "输出数据类型 继承:通过内部规则继承 (默认) | 继承:与输入相同 | fixdt(1,16,0)"
   },
   {
    "name": "输出最小值",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块应输出的最小值 [] (默认) | 标量"
   },
   {
    "name": "输出最大值",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块应输出的最大值 [] (默认) | 标量"
   },
   {
    "name": "锁定数据类型设置以防止被定点工具更改",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (默认) | on"
   }
  ]
 }

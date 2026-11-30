@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Constraint matrix",
-   "default": "complex([1;1])"
+   "default": "complex([1;1])",
+   "values": "LCMV 波束形成器约束矩阵 complex([1;1]) (default) | N -by- K complex-valued matrix"
   },
   {
    "name": "Desired response vector",
-   "default": "1"
+   "default": "1",
+   "values": "LCMV 波束形成的期望响应 1 (default) | real-valued K -by-1 column vector"
   },
   {
    "name": "Diagonal loading factor",
-   "default": ""
+   "default": "",
+   "values": "对角加载因子 positive scalar"
   },
   {
    "name": "Enable training data input",
-   "default": "off"
+   "default": "off",
+   "values": "启用训练数据输入端口 off (default) | on"
   },
   {
    "name": "Enable weights output",
-   "default": "off"
+   "default": "off",
+   "values": "启用波束形成器权重输出 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

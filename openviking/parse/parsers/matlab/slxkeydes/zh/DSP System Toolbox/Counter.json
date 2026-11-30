@@ -39,51 +39,63 @@
  "params": [
   {
    "name": "Count direction",
-   "default": "Up"
+   "default": "Up",
+   "values": "递增计数或递减计数 Up (default) | Down"
   },
   {
    "name": "Count event",
-   "default": "edge"
+   "default": "edge",
+   "values": "触发事件的类型 Rising edge (default) | Falling edge | Either edge | Non-zero sample | Free running"
   },
   {
    "name": "Counter size",
-   "default": "bits"
+   "default": "bits",
+   "values": "要计数的整数值范围 8 bits (default) | 16 bits | 32 bits | User defined | Specify via input port"
   },
   {
    "name": "Maximum count",
-   "default": "255"
+   "default": "255",
+   "values": "计数器的最大值 255 (default) | positive integer"
   },
   {
    "name": "Initial count",
-   "default": "0"
+   "default": "0",
+   "values": "计数器的初始值 0 (default) | integer ≥ 0"
   },
   {
    "name": "Output",
-   "default": "Count"
+   "default": "Count",
+   "values": "输出计数值、命中值或二者 Count (default) | Hit | Count and Hit"
   },
   {
    "name": "Hit values",
-   "default": "32"
+   "default": "32",
+   "values": "要标记的计数值 32 (default) | scalar | vector"
   },
   {
    "name": "Reset input",
-   "default": "on"
+   "default": "on",
+   "values": "启用 Rst 输入端口 on (default) | off"
   },
   {
    "name": "Samples per output frame",
-   "default": "1"
+   "default": "1",
+   "values": "每个输出向量中的样本数 1 (default) | positive integer"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Free Running 模式下的采样时间 1 (default) | -1 | scalar ≥ 0"
   },
   {
    "name": "Count data type",
-   "default": "double"
+   "default": "double",
+   "values": "Cnt 端口的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
   },
   {
    "name": "Hit data type",
-   "default": "Logical"
+   "default": "Logical",
+   "values": "Hit 端口的数据类型 Logical (default) | Boolean"
   }
  ]
 }

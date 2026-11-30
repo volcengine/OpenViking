@@ -38,39 +38,48 @@
  "params": [
   {
    "name": "Filter coefficients",
-   "default": "-0.0329]"
+   "default": "-0.0329]",
+   "values": "多相滤波器系数 [-0.0329 0.1218 0.3183 0.4829 0.5469 0.4829 0.5469 0.4829 0.3183 0.1218 -0.0329] (default) | complex-valued vector"
   },
   {
    "name": "Filter structure",
-   "default": "transposed"
+   "default": "transposed",
+   "values": "HDL 滤波器架构 Direct form transposed (default) | Direct form systolic"
   },
   {
    "name": "Complex multiplication",
-   "default": "adders"
+   "default": "adders",
+   "values": "复数乘法器的 HDL 实现 Use 4 multipliers and 2 adders (default) | Use 3 multipliers and 5 adders"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "on"
+   "default": "on",
+   "values": "IFFT 缩放 on (default) | off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "用于输出类型转换的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "用于输出类型转换的溢出处理 off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "系数的数据类型 Inherit: Same word length as input (default) |"
   },
   {
    "name": "Output",
-   "default": "rule"
+   "default": "rule",
+   "values": "模块输出的数据类型 Inherit: via internal rule (default) | Inherit: Same as input |"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "启用复位输入端口的选项 off (default) | on"
   }
  ]
 }

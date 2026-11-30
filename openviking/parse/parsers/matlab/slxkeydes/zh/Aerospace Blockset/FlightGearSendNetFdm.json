@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Destination IP address",
-   "default": "127.0.0.1"
+   "default": "127.0.0.1",
+   "values": "远程计算机的目标 IP 地址 127.0.0.1 (default) | scalar"
   },
   {
    "name": "Destination port",
-   "default": "5502"
+   "default": "5502",
+   "values": "远程计算机的目标端口 5502 (default) | scalar"
   },
   {
    "name": "Sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "采样时间 1/30 (default) | scalar"
   }
  ]
 }

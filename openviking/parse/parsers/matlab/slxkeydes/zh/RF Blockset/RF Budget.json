@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "RF budget source",
-   "default": "object"
+   "default": "object",
+   "values": "RF 预算源 rfbudget object (default) | RF Budget Analyzer App"
   },
   {
    "name": "rfbudget object",
-   "default": "rfbudget([],2.1e9,-30,100e6)"
+   "default": "rfbudget([],2.1e9,-30,100e6)",
+   "values": "rfbudget 对象作为源 rfbudget([],2.1e9,-30,100e6) (default) | rfbudget object"
   },
   {
    "name": "Open RF Budget Analyzer App",
-   "default": ""
+   "default": "",
+   "values": "RF Budget Analyzer App 作为源 button"
   },
   {
    "name": "Simulate supported blocks using code generation",
-   "default": "off"
+   "default": "off",
+   "values": "使用生成的 C 代码仿真模型 off (default) | on"
   },
   {
    "name": "Edit System",
-   "default": ""
+   "default": "",
+   "values": "编辑或展开 RF Budget 模块 button"
   },
   {
    "name": "Frequency resolution",
-   "default": "51"
+   "default": "51",
+   "values": "用于计算失配损耗的频率分辨率 51 (default) | positive scalar"
   },
   {
    "name": "Modeling bandwidth (Hz)",
-   "default": "100e6"
+   "default": "100e6",
+   "values": "用于计算失配损耗的建模带宽 100e6 (default) | positive scalar"
   }
  ]
 }

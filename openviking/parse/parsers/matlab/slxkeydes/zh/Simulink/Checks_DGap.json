@@ -34,23 +34,28 @@
  "params": [
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "启用或禁用检查 on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "\"\""
+   "default": "\"\"",
+   "values": "断言失败时要计算的表达式 \"\" (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "on"
+   "default": "on",
+   "values": "检查失败时是否停止仿真 on (default) | off"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "创建输出信号 off (default) | on"
   },
   {
    "name": "Select icon type",
-   "default": "graphic"
+   "default": "graphic",
+   "values": "选择图标类型 graphic (default) | text"
   }
  ]
 }

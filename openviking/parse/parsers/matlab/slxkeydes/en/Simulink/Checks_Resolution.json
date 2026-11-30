@@ -24,23 +24,28 @@
  "params": [
   {
    "name": "Resolution",
-   "default": ""
+   "default": "",
+   "values": "Resolution value to compare to input signal scalar | vector"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Enable or disable check on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "\"\""
+   "default": "\"\"",
+   "values": "Expression to evaluate when assertion fails \"\" (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "on"
+   "default": "on",
+   "values": "Whether to stop simulation when check fails on (default) | off"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "Create output signal off (default) | on"
   }
  ]
 }

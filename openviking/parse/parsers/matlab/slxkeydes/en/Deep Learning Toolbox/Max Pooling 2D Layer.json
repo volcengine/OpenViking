@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject"
+   "default": "layerObject",
+   "values": "Corresponding layer object layerObject (default) | maxPooling2dLayer object"
   },
   {
    "name": "Data format",
-   "default": "SSC"
+   "default": "SSC",
+   "values": "Format of input data SSC (default)"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first input |"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Option to specify sample time -1 (default) | scalar"
   }
  ]
 }

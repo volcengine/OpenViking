@@ -24,47 +24,58 @@
  "params": [
   {
    "name": "State Matrix A",
-   "default": "0]"
+   "default": "0]",
+   "values": "Matrix of states [2.6020 -2.2793 0.6708; 1 0 0; 0 1 0] (default) | scalar | vector | matrix"
   },
   {
    "name": "Input Matrix B",
-   "default": "0]"
+   "default": "0]",
+   "values": "Column vector of inputs [ 1; 0; 0] (default) | scalar | vector | matrix"
   },
   {
    "name": "Output Matrix C",
-   "default": "0.0055]"
+   "default": "0.0055]",
+   "values": "Column vector of outputs [0.0184 0.0024 0.0055] (default) | scalar | vector | matrix"
   },
   {
    "name": "Direct Feedthrough Matrix D",
-   "default": "[0.0033]"
+   "default": "[0.0033]",
+   "values": "Matrix for direct feedthrough [0.0033] (default) | scalar | vector | matrix"
   },
   {
    "name": "Initial condition for state",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Initial state vector 0.0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Data type for internal calculations",
-   "default": "fixdt(’double’)"
+   "default": "fixdt(’double’)",
+   "values": "Data type for internal calculations fixdt(’double’) (default) | data type string"
   },
   {
    "name": "Scaling for State Equation AX+BU",
-   "default": "2^0"
+   "default": "2^0",
+   "values": "Scaling for state equations 2^0 (default) | scalar"
   },
   {
    "name": "Scaling for Output Equation CX+DU",
-   "default": "2^0"
+   "default": "2^0",
+   "values": "Scaling for output equations 2^0 (default) | scalar"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   }
  ]
 }

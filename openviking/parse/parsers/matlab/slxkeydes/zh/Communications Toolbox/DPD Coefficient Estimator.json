@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Desired amplitude gain (dB)",
-   "default": "10"
+   "default": "10",
+   "values": "期望幅度增益 (dB) 10 (default) | scalar"
   },
   {
    "name": "Polynomial type",
-   "default": "polynomial"
+   "default": "polynomial",
+   "values": "多项式类型 Memory polynomial (default) | Cross-term memory polynomial"
   },
   {
    "name": "Degree",
-   "default": "5"
+   "default": "5",
+   "values": "记忆多项式阶数 5 (default) | positive integer"
   },
   {
    "name": "Memory depth",
-   "default": "3"
+   "default": "3",
+   "values": "记忆多项式深度 3 (default) | positive integer"
   },
   {
    "name": "Algorithm",
-   "default": "squares"
+   "default": "squares",
+   "values": "估计算法 Least squares (default) | Recursive least squares"
   },
   {
    "name": "Forgetting factor source",
-   "default": "Property"
+   "default": "Property",
+   "values": "遗忘因子来源 Property (default) | Input port"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.99"
+   "default": "0.99",
+   "values": "遗忘因子 0.99 (default) | scalar in the range (0, 1]"
   },
   {
    "name": "Initial coefficient estimate",
-   "default": "[]"
+   "default": "[]",
+   "values": "初始系数估计 [] (default) | matrix"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

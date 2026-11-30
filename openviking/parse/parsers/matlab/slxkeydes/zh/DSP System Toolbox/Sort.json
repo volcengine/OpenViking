@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Index"
+   "default": "Index",
+   "values": "指定模块返回值、索引还是两者都返回 Value and Index (default) | Value | Index"
   },
   {
    "name": "Sort order",
-   "default": "Ascending"
+   "default": "Ascending",
+   "values": "排序顺序 Ascending (default) | Descending"
   },
   {
    "name": "Sort algorithm",
-   "default": "sort"
+   "default": "sort",
+   "values": "排序方法 Quick sort (default) | Insertion sort"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "累加器数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

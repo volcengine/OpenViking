@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Source of actors bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for actor poses bus Auto (default) | Property"
   },
   {
    "name": "Actors bus name",
-   "default": ""
+   "default": "",
+   "values": "Name of actor poses bus valid bus name"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

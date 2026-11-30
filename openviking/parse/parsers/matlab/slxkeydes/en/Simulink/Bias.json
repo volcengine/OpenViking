@@ -26,11 +26,13 @@
  "params": [
   {
    "name": "Bias",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Offset to add to the input signal 0.0 (default) | scalar | vector"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   }
  ]
 }

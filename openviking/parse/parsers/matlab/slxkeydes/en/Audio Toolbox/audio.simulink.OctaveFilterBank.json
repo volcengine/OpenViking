@@ -23,55 +23,68 @@
  "params": [
   {
    "name": "Bandwidth (octaves)",
-   "default": "octave"
+   "default": "octave",
+   "values": "Bandwidth of filters specified in octaves 1 octave (default) | 2/3 octave | 1/2 octave | 1/3 octave | 1/6 octave | 1/12 octave | 1/24 octave | 1/48 octave"
   },
   {
    "name": "Frequency range (Hz)",
-   "default": "22050]"
+   "default": "22050]",
+   "values": "Frequency range of filter bank (Hz) [22 22050] (default) | two-element row vector of positive monotonically increasing values"
   },
   {
    "name": "Reference frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "Reference frequency of filter bank (Hz) 1000 (default) | positive integer scalar"
   },
   {
    "name": "Filter order",
-   "default": "12"
+   "default": "12",
+   "values": "Order of octave filters 12 (default) | positive even integer"
   },
   {
    "name": "Octave ratio",
-   "default": "preferred)"
+   "default": "preferred)",
+   "values": "Distance between filters Base ten (ANSI S1.11 preferred) (default) | Base two (musical scale)"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "Allow sample rate to be set by input signal off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | positive scalar"
   },
   {
    "name": "Bands as separate output ports",
-   "default": "off"
+   "default": "off",
+   "values": "One output port per filter band off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   },
   {
    "name": "View filter response",
-   "default": ""
+   "default": "",
+   "values": "Open plot to visualize magnitude response button"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "Variable name of exported filter bank myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "Overwrite variable if it already exists on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "Export filter bank to workspace button"
   }
  ]
 }

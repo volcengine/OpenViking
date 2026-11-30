@@ -24,15 +24,18 @@
  "params": [
   {
    "name": "Select",
-   "default": "Rows"
+   "default": "Rows",
+   "values": "将输入维度选择为： Rows –– 该模块使用您指定的一维索引选择矩阵行，所选行上的所有元素都包括在内。 Columns –– 该模块使用您指定的一维索引选择矩阵列，所选列上的所有元素都包括在内。 给定的输入行或列可以在任何输出中出现任意次数，也可以完全不出现。 当索引引用输入中不存在的行或列时，该模块将使用 Invalid index 参数指定的操作进行响应。 Rows (default) | Columns"
   },
   {
    "name": "Indices to output",
-   "default": "}"
+   "default": "}",
+   "values": "Indices to output { 4, [1:2 5], [7; 8], 10:-1:6 } (default) | cell array"
   },
   {
    "name": "Invalid index",
-   "default": "Index"
+   "default": "Index",
+   "values": "对无效索引采取的操作 Clip Index (default) | Clip and Warn | Generate Error"
   }
  ]
 }

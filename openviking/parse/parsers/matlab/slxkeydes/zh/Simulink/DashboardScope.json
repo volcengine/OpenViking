@@ -12,79 +12,98 @@
  "params": [
   {
    "name": "连接",
-   "default": ""
+   "default": "",
+   "values": "要连接和显示的信号 信号连接选项"
   },
   {
    "name": "线型",
-   "default": ""
+   "default": "",
+   "values": "连接的信号的线型和颜色 线型和颜色选项"
   },
   {
    "name": "时间跨度",
-   "default": "auto"
+   "default": "auto",
+   "values": "时间轴跨度 auto (默认) | 标量"
   },
   {
    "name": "更新模式",
-   "default": "Wrap"
+   "default": "Wrap",
+   "values": "显示更新行为 Wrap (默认) | Scroll"
   },
   {
    "name": "最小值",
-   "default": "-3"
+   "default": "-3",
+   "values": "垂直轴最小值 -3 (默认) | 标量"
   },
   {
    "name": "最大值",
-   "default": "3"
+   "default": "3",
+   "values": "垂直轴最大值 3 (默认) | 标量"
   },
   {
    "name": "归一化 y 轴范围",
-   "default": "off"
+   "default": "off",
+   "values": "归一化 y 轴的选项 off (默认) | on"
   },
   {
    "name": "停止时缩放坐标区范围",
-   "default": "on"
+   "default": "on",
+   "values": "仿真停止时执行适应视图的选项 on (默认) | off"
   },
   {
    "name": "显示 \"双击以连接\" 消息",
-   "default": "on"
+   "default": "on",
+   "values": "连接说明可见性 on (默认) | off"
   },
   {
    "name": "刻度",
-   "default": "外部"
+   "default": "外部",
+   "values": "坐标轴刻度位置 外部 (默认) | 内部 | 无"
   },
   {
    "name": "刻度标签",
-   "default": "全部"
+   "default": "全部",
+   "values": "刻度标签可见性 全部 (默认) | T 轴 | Y 轴 | 无"
   },
   {
    "name": "图例",
-   "default": "顶端"
+   "default": "顶端",
+   "values": "图例位置 顶端 (默认) | 右侧 | 内部顶端 | 内部右侧 | 隐藏"
   },
   {
    "name": "水平",
-   "default": "on"
+   "default": "on",
+   "values": "水平网格线可见性 on (默认) | off"
   },
   {
    "name": "垂直",
-   "default": "on"
+   "default": "on",
+   "values": "垂直网格线可见性 on (默认) | off"
   },
   {
    "name": "边框",
-   "default": "on"
+   "default": "on",
+   "values": "绘图边框可见性 on (默认) | off"
   },
   {
    "name": "标记",
-   "default": "off"
+   "default": "off",
+   "values": "显示信号数据标记的选项 off (默认) | on"
   },
   {
    "name": "前景颜色",
-   "default": ""
+   "default": "",
+   "values": "网格线颜色 [r g b] 向量"
   },
   {
    "name": "背景颜色",
-   "default": ""
+   "default": "",
+   "values": "绘图区域颜色 [r g b] 向量"
   },
   {
    "name": "字体颜色",
-   "default": ""
+   "default": "",
+   "values": "刻度和刻度标签颜色 [r g b] 向量"
   }
  ]
 }

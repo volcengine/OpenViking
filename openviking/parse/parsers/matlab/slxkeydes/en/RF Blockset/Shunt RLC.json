@@ -12,67 +12,83 @@
  "params": [
   {
    "name": "Resistance (Ohms)",
-   "default": "1"
+   "default": "1",
+   "values": "Resistance of shunt RLC network 1 (default) | scalar"
   },
   {
    "name": "Inductance (H)",
-   "default": "1e-9"
+   "default": "1e-9",
+   "values": "Inductance of shunt RLC network 1e-9 (default) | scalar"
   },
   {
    "name": "Capacitance (F)",
-   "default": "1e-12"
+   "default": "1e-12",
+   "values": "Capacitance of shunt RLC network 1e-12 (default) | scalar"
   },
   {
    "name": "Source of frequency data",
-   "default": "User-specified"
+   "default": "User-specified",
+   "values": "Frequency data source User-specified (default)"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "[1:1.0e5:4e6]"
+   "default": "[1:1.0e5:4e6]",
+   "values": "Frequency data range [1:1.0e5:4e6] (default) | vector"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "Reference impedance 50 (default) | nonnegative scalar"
   },
   {
    "name": "Plot type",
-   "default": "plane"
+   "default": "plane",
+   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
   },
   {
    "name": "Y parameter1",
-   "default": "S11"
+   "default": "S11",
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
   },
   {
    "name": "Y parameter2",
-   "default": "S11"
+   "default": "S11",
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
   },
   {
    "name": "Y format1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "Y format2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "X parameter",
-   "default": "Freq"
+   "default": "Freq",
+   "values": "Frequency plot Freq (default)"
   },
   {
    "name": "X format",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Frequency plot format Auto (default) | Hz | kHz | MHz | GHz | THz"
   },
   {
    "name": "Y scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y-axis scale Linear (default) | Log"
   },
   {
    "name": "X scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X-axis scale Linear (default) | Log"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "Plot specified data button"
   }
  ]
 }

@@ -18,39 +18,48 @@
  "params": [
   {
    "name": "Step time",
-   "default": "1"
+   "default": "1",
+   "values": "Time when step occurs 1 (default) | scalar"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "Output value before step 0 (default) | scalar"
   },
   {
    "name": "Final value",
-   "default": "1"
+   "default": "1",
+   "values": "Output value after step 1 (default) | scalar"
   },
   {
    "name": "Sample time",
-   "default": "0"
+   "default": "0",
+   "values": "Sample rate 0 (default) | scalar"
   },
   {
    "name": "Interpret vector parameters as 1-D",
-   "default": "on"
+   "default": "on",
+   "values": "Treat vectors as 1-D on (default) | off"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Enable zero-crossing detection on (default) | off"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | Inherit: Inherit via back propagation | single |"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Category of data type Inherit (default) | Built in | Expression"
   },
   {
    "name": "Data type override",
-   "default": ""
+   "default": "",
+   "values": "Specify data type override mode for this signal Inherit | Off"
   }
  ]
 }

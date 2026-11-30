@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Format string",
-   "default": "%d\\r"
+   "default": "%d\\r",
+   "values": "Format specifier for parsing input vector %d\\r (default) | %c | %i | %o | %u | %x | %e | %f | %g"
   },
   {
    "name": "Number of variables",
-   "default": "1"
+   "default": "1",
+   "values": "Number of output ports for this block 1 (default) | integer"
   },
   {
    "name": "Variable types",
-   "default": "{’double’}"
+   "default": "{’double’}",
+   "values": "Simulink data types allowed for output ports {’double’} (default) | {’int8’} | {’uint8’} | {’int16} | {’uint16’} | {’int32’} | {’uint32’}"
   }
  ]
 }

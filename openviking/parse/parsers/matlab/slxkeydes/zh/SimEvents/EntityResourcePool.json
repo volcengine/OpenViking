@@ -33,43 +33,53 @@
  "params": [
   {
    "name": "Resource name",
-   "default": "Resource1"
+   "default": "Resource1",
+   "values": "资源池中资源的名称 Resource1 (default) | character vector"
   },
   {
    "name": "Resource granularity",
-   "default": "unit"
+   "default": "unit",
+   "values": "选择资源使用粒度 Discrete unit (default) | Fractional amount"
   },
   {
    "name": "Reusable upon release",
-   "default": "off"
+   "default": "off",
+   "values": "指定资源在释放后是否可重用 off (default) | on"
   },
   {
    "name": "Resource amount source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "选择资源数量来源 Dialog (default) | Change amount through control port"
   },
   {
    "name": "Resource amount",
-   "default": "10"
+   "default": "10",
+   "values": "设置资源数量 10 (default) | scalar"
   },
   {
    "name": "Initial resource amount",
-   "default": "10"
+   "default": "10",
+   "values": "输入初始资源数量 10 (default) | scalar"
   },
   {
    "name": "Resource visibility",
-   "default": "Global"
+   "default": "Global",
+   "values": "选择资源的可用性 Global (default) | Scoped"
   },
   {
    "name": "Amount in use, u",
-   "default": "off"
+   "default": "off",
+   "values": "正在使用的资源数量 off (default) | on"
   },
   {
    "name": "Average utilization, util",
-   "default": "off"
+   "default": "off",
+   "values": "输出平均资源利用率 off (default) | on"
   },
   {
    "name": "Amount available, avail",
-   "default": "off"
+   "default": "off",
+   "values": "输出可用资源数量 off (default) | on"
   }
  ]
 }

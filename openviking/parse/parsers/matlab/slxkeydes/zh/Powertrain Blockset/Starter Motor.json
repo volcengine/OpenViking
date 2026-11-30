@@ -38,63 +38,78 @@
  "params": [
   {
    "name": "Motor Type",
-   "default": "Motor"
+   "default": "Motor",
+   "values": "选择电机类型 Separately Excited DC Motor (default) | Permanent Magnet Excited DC Motor | Series Connection DC Motor"
   },
   {
    "name": "Armature winding resistance, Ra",
-   "default": "1"
+   "default": "1",
+   "values": "电阻 1 (default) | scalar"
   },
   {
    "name": "Armature winding inductance, La",
-   "default": ".1"
+   "default": ".1",
+   "values": "电感 .1 (default) | scalar"
   },
   {
    "name": "Field winding resistance, Rf",
-   "default": ".3"
+   "default": ".3",
+   "values": "电阻 .3 (default) | scalar"
   },
   {
    "name": "Field winding inductance, Lf",
-   "default": ".2"
+   "default": ".2",
+   "values": "电感 .2 (default) | scalar"
   },
   {
    "name": "Mutual inductance, Laf",
-   "default": ".3"
+   "default": ".3",
+   "values": "电感 .3 (default) | scalar"
   },
   {
    "name": "Initial armature current and field current, Iaf",
-   "default": "0]"
+   "default": "0]",
+   "values": "电流 [0 0] (default) | vector"
   },
   {
    "name": "Armature winding resistance, Rapm",
-   "default": ".5"
+   "default": ".5",
+   "values": "电阻 .5 (default) | scalar"
   },
   {
    "name": "Armature winding inductance, Lapm",
-   "default": ".1"
+   "default": ".1",
+   "values": "电感 .1 (default) | scalar"
   },
   {
    "name": "Torque constant, Kt",
-   "default": ".1"
+   "default": ".1",
+   "values": "电机转矩常数 .1 (default) | scalar"
   },
   {
    "name": "Initial armature current, Ia",
-   "default": ".1"
+   "default": ".1",
+   "values": "电流 .1 (default) | scalar"
   },
   {
    "name": "Total resistance, Rser",
-   "default": ".1"
+   "default": ".1",
+   "values": "电阻 .1 (default) | scalar"
   },
   {
    "name": "Total inductance, Lser",
-   "default": ".1"
+   "default": ".1",
+   "values": "电感 .1 (default) | scalar"
   },
   {
    "name": "Initial current, Iafser",
-   "default": "0"
+   "default": "0",
+   "values": "电流 0 (default) | scalar"
   },
   {
    "name": "Mutual inductance, Lafser",
-   "default": ".3"
+   "default": ".3",
+   "values": "电感 .3 (default) | scalar"
   }
  ]
 }

@@ -38,27 +38,33 @@
  "params": [
   {
    "name": "Maximum point cloud size",
-   "default": "640]"
+   "default": "640]",
+   "values": "Maximum point cloud image size [480 640] (default) | two-element vector"
   },
   {
    "name": "Preserve point cloud structure",
-   "default": "off"
+   "default": "off",
+   "values": "Point cloud data output shape preservation off (default) | on"
   },
   {
    "name": "Show RGB output port",
-   "default": "off"
+   "default": "off",
+   "values": "RGB port toggle off (default) | on"
   },
   {
    "name": "Show Intensity output port",
-   "default": "off"
+   "default": "off",
+   "values": "Intensity port toggle off (default) | on"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on"
+   "default": "on",
+   "values": "ErrorCode port toggle on (default) | off"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "Variable-size signal output toggle off (default) | on"
   }
  ]
 }

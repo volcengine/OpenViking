@@ -68,31 +68,38 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Input and output units Metric (MKS) (default) | English"
   },
   {
    "name": "Input local apparent solar time",
-   "default": "off"
+   "default": "off",
+   "values": "Apparent solar time off (default) | on"
   },
   {
    "name": "Input flux and magnetic index information",
-   "default": "off"
+   "default": "off",
+   "values": "Daily F10.7 flux for previous day and magnetic index information off (default) | on"
   },
   {
    "name": "Source for flags",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "Variation flag source Internal (default) | External"
   },
   {
    "name": "Flags",
-   "default": "ones(1,23)"
+   "default": "ones(1,23)",
+   "values": "Variation flags ones(1,23) (default)"
   },
   {
    "name": "Include anomalous oxygen number density in total mass density",
-   "default": "off"
+   "default": "off",
+   "values": "Anomalous oxygen off (default) | on"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "Out-of-range block behavior None (default) | Warning | Error"
   }
  ]
 }

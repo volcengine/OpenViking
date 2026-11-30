@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Input polarity",
-   "default": "Bipolar"
+   "default": "Bipolar",
+   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar"
   },
   {
    "name": "Reference (V)",
-   "default": "2"
+   "default": "2",
+   "values": "Reference voltage 2 (default) | real scalar"
   },
   {
    "name": "Bias (V)",
-   "default": "0"
+   "default": "0",
+   "values": "Bias voltage added to output 0 (default) | real scalar"
   },
   {
    "name": "Settling time (s)",
-   "default": "3e-7"
+   "default": "3e-7",
+   "values": "Time required for output to settle 3e-7 (default) | nonnegative real scalar"
   },
   {
    "name": "Hold off time (s)",
-   "default": "1e-3"
+   "default": "1e-3",
+   "values": "Delay before measurement analysis 1e-3 (default) | nonnegative real scalar"
   },
   {
    "name": "Number of bits",
-   "default": "10"
+   "default": "10",
+   "values": "Number of bits in input word 10 (default) | positive real integer"
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar"
   },
   {
    "name": "Recommended simulation stop time (s)",
-   "default": "0.02148"
+   "default": "0.02148",
+   "values": "Minimum time simulation must run for meaningful result 0.02148 (default) | positive real scalar"
   },
   {
    "name": "Endpoint",
-   "default": "on"
+   "default": "on",
+   "values": "Measure DNL, INL using endpoint method on (default) | off"
   },
   {
    "name": "Best fit",
-   "default": "on"
+   "default": "on",
+   "values": "Measure DNL, INL using best fit method on (default) | off"
   },
   {
    "name": "Output result to base workspace",
-   "default": "off"
+   "default": "off",
+   "values": "Store detailed test results to base workspace off (default) | on"
   },
   {
    "name": "Workspace variable name",
-   "default": "dac_dc_out"
+   "default": "dac_dc_out",
+   "values": "Name of the variable that stores detailed test results dac_dc_out (default) | character string"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "Plot measurement results button"
   }
  ]
 }

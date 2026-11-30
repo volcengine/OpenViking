@@ -43,115 +43,143 @@
  "params": [
   {
    "name": "Method",
-   "default": "bank"
+   "default": "bank",
+   "values": "Welch 或滤波器组 Filter bank (default) | Welch"
   },
   {
    "name": "Number of taps per band",
-   "default": "12"
+   "default": "12",
+   "values": "每个频带的滤波器抽头数 12 (default) | positive integer"
   },
   {
    "name": "Spectrum type",
-   "default": "Power"
+   "default": "Power",
+   "values": "频谱类型 Power (default) | Power density"
   },
   {
    "name": "Frequency resolution method",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "频率分辨率方法 Auto (default) | RBW | Number of frequency bands"
   },
   {
    "name": "RBW (Hz)",
-   "default": "5"
+   "default": "5",
+   "values": "分辨率带宽 5 (default) | positive scalar"
   },
   {
    "name": "Window length source",
-   "default": "length"
+   "default": "length",
+   "values": "窗口长度来源 Same as input frame length (default) | Specify on dialog"
   },
   {
    "name": "Window length",
-   "default": "1024"
+   "default": "1024",
+   "values": "窗口长度 1024 (default) | positive integer"
   },
   {
    "name": "Number of bands source",
-   "default": "size"
+   "default": "size",
+   "values": "频带数来源 Same as input frame size (default) | Specify on dialog"
   },
   {
    "name": "Number of bands",
-   "default": "1024"
+   "default": "1024",
+   "values": "频带数 1024 (default) | positive scalar"
   },
   {
    "name": "FFT length source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "FFT 长度值的来源 Auto (default) | Property"
   },
   {
    "name": "FFT length",
-   "default": "1024"
+   "default": "1024",
+   "values": "FFT 长度 1024 (default) | positive integer"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "从输入继承采样率 on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "输入的采样率 44100 (default) | scalar"
   },
   {
    "name": "Window function",
-   "default": "Hann"
+   "default": "Hann",
+   "values": "窗函数 Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular"
   },
   {
    "name": "Sidelobe attenuation of window (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "窗的旁瓣衰减 60 (default) | positive scalar"
   },
   {
    "name": "Averaging method",
-   "default": "Exponential"
+   "default": "Exponential",
+   "values": "平均方法 Exponential (default) | Running"
   },
   {
    "name": "Number of spectral averages",
-   "default": "1"
+   "default": "1",
+   "values": "频谱平均次数 1 (default) | positive integer"
   },
   {
    "name": "Specify forgetting factor from input port",
-   "default": "off"
+   "default": "off",
+   "values": "从输入端口指定遗忘因子 off (default) | on"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "遗忘因子 0.9 (default) | scalar in the range ( 0,1 ]"
   },
   {
    "name": "Window overlap (%)",
-   "default": "0"
+   "default": "0",
+   "values": "窗口之间的重叠百分比 0 (default)"
   },
   {
    "name": "Reference load (ohms)",
-   "default": "1"
+   "default": "1",
+   "values": "参考负载 1 (default) | positive scalar"
   },
   {
    "name": "Frequency range",
-   "default": "Centered"
+   "default": "Centered",
+   "values": "频谱估计器的频率范围 Centered (default) | One-sided | Two-sided"
   },
   {
    "name": "Power units",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "功率单位 dBm (default) | Watts | dBW"
   },
   {
    "name": "Output max-hold spectrum",
-   "default": "off"
+   "default": "off",
+   "values": "输出最大保持频谱 off (default) | on"
   },
   {
    "name": "Output min-hold spectrum",
-   "default": "off"
+   "default": "off",
+   "values": "输出最小保持频谱 off (default) | on"
   },
   {
    "name": "Output frequency vector",
-   "default": "off"
+   "default": "off",
+   "values": "输出频率向量 off (default) | on"
   },
   {
    "name": "Output effective RBW",
-   "default": "off"
+   "default": "off",
+   "values": "输出有效 RBW off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

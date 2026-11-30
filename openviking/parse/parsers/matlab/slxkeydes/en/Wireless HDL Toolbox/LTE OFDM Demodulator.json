@@ -53,43 +53,53 @@
  "params": [
   {
    "name": "NDLRB source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of NDLRB Property (default) | Input port"
   },
   {
    "name": "NDLRB",
-   "default": "6"
+   "default": "6",
+   "values": "Number of downlink resource blocks 6 (default) | 15 | 25 | 50 | 75 | 100"
   },
   {
    "name": "Cyclic prefix source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of cyclic prefix type Property (default) | Input port"
   },
   {
    "name": "Cyclic prefix type",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "Type of cyclic prefix Normal (default) | Extended"
   },
   {
    "name": "CP fraction",
-   "default": "0.55"
+   "default": "0.55",
+   "values": "Percent of cyclic prefix to remove 0.55 (default) | value from 0 to 1"
   },
   {
    "name": "Remove DC subcarrier",
-   "default": "off"
+   "default": "off",
+   "values": "Exclude or include DC subcarrier off (default) | on"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Reset signal off (default) | on"
   },
   {
    "name": "Input data sample rate",
-   "default": "rate"
+   "default": "rate",
+   "values": "Input sample rate Use maximum input data sample rate (default) | Match input data sample rate to NDLRB"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "off"
+   "default": "off",
+   "values": "Divide FFT butterfly outputs by two off (default) | on"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   }
  ]
 }

@@ -58,51 +58,63 @@
  "params": [
   {
    "name": "Ratio",
-   "default": "5"
+   "default": "5",
+   "values": "Expansion ratio 5 (default) | scalar in the range 1 to 50 inclusive"
   },
   {
    "name": "Threshold (dB)",
-   "default": "–10"
+   "default": "–10",
+   "values": "Operation threshold –10 (default) | scalar in the range –140 to 0 inclusive"
   },
   {
    "name": "Knee width (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Transition area in the compression characteristic 0 (default) | scalar in the range 0 to 20"
   },
   {
    "name": "View static characteristic",
-   "default": ""
+   "default": "",
+   "values": "Open static characteristic plot of dynamic range expander button"
   },
   {
    "name": "Attack time (s)",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "Time for applied gain to ramp up 0.05 (default) | scalar in the range 0 to 4 inclusive"
   },
   {
    "name": "Release time (s)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Time for applied gain to ramp down 0.2 (default) | scalar in the range 0 to 4 inclusive"
   },
   {
    "name": "Hold time (s)",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "Time during which applied gain holds steady 0.05 (default) | scalar in the range 0 to 4 inclusive"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "Specify source of input sample rate on (default) | off"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | positive scalar"
   },
   {
    "name": "Output gain (dB)",
-   "default": "off"
+   "default": "off",
+   "values": "Gain applied on each input sample off (default) | on"
   },
   {
    "name": "Sidechain",
-   "default": "off"
+   "default": "off",
+   "values": "Enable sidechain input off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

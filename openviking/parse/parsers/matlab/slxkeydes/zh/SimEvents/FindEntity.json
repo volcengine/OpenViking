@@ -53,47 +53,58 @@
  "params": [
   {
    "name": "Resource",
-   "default": "Resource1"
+   "default": "Resource1",
+   "values": "指定实体使用的引用资源的名称 Resource1 (default) | character vector"
   },
   {
    "name": "Extract found entities",
-   "default": "off"
+   "default": "off",
+   "values": "提取并重新路由找到的实体 off (default) | on"
   },
   {
    "name": "Additional filtering condition",
-   "default": "off"
+   "default": "off",
+   "values": "添加可选筛选条件 off (default) | on"
   },
   {
    "name": "Matching condition",
-   "default": "true;"
+   "default": "true;",
+   "values": "定义匹配条件 match = true; (default)"
   },
   {
    "name": "Event actions",
-   "default": "OnFound"
+   "default": "OnFound",
+   "values": "指定事件动作 OnFound (default) | Entry | Exit | Blocked"
   },
   {
    "name": "Number of entities found, f",
-   "default": "off"
+   "default": "off",
+   "values": "输出找到的实体数 off (default) | on"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "输出已离开该模块的实体数 off (default) | on"
   },
   {
    "name": "Number of found entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "输出尚未离开的找到实体数 off (default) | on"
   },
   {
    "name": "Average wait, w",
-   "default": "off"
+   "default": "off",
+   "values": "输出平均等待时间 off (default) | on"
   },
   {
    "name": "Average queue length, l",
-   "default": "off"
+   "default": "off",
+   "values": "输出实体队列的平均长度 off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "从该模块中提取的实体数 off (default) | on"
   }
  ]
 }

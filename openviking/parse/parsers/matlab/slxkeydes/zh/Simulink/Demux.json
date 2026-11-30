@@ -26,11 +26,13 @@
  "params": [
   {
    "name": "输出数目",
-   "default": "2"
+   "default": "2",
+   "values": "输出数目 2 (默认) | 标量 | 向量"
   },
   {
    "name": "显示选项",
-   "default": "bar"
+   "default": "bar",
+   "values": "显示的模块图标 bar (默认) | 无"
   }
  ]
 }

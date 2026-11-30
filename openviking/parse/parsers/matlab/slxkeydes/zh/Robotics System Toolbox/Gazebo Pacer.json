@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Reset behavior",
-   "default": "time"
+   "default": "time",
+   "values": "重置仿真时间或场景 Reset Gazebo simulation time (default) | Reset Gazebo simulation time and scene"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "输入的采样时间 0.001 (default) | positive"
   }
  ]
 }

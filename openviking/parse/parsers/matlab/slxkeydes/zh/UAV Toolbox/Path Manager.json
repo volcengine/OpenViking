@@ -43,19 +43,23 @@
  "params": [
   {
    "name": "UAV type",
-   "default": "multirotor"
+   "default": "multirotor",
+   "values": "UAV 类型 multirotor (default) | fixed-wing"
   },
   {
    "name": "Loiter radius",
-   "default": "25"
+   "default": "25",
+   "values": "固定翼无人机的 Loiter radius 25 (default) | positive numeric scalar"
   },
   {
    "name": "Data type",
-   "default": "double"
+   "default": "double",
+   "values": "输入任务总线的数据类型 double (default) | single"
   },
   {
    "name": "Mission bus name",
-   "default": "’UAVPathManagerBus’"
+   "default": "’UAVPathManagerBus’",
+   "values": "输入任务总线名称 ’UAVPathManagerBus’ (default)"
   }
  ]
 }

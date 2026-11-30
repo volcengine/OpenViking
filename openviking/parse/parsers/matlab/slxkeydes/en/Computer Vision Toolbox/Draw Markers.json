@@ -68,51 +68,63 @@
  "params": [
   {
    "name": "Marker shape",
-   "default": "Circle"
+   "default": "Circle",
+   "values": "Shape of marker Circle (default) | X-mark | Plus | Star | Square"
   },
   {
    "name": "Marker size",
-   "default": "3"
+   "default": "3",
+   "values": "Size of marker 3 (default) | positive integer"
   },
   {
    "name": "Filled",
-   "default": "off"
+   "default": "off",
+   "values": "Filled marker off (default) | on"
   },
   {
    "name": "Border color source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Color source of marker border Specify via dialog (default) | Input port"
   },
   {
    "name": "Border color",
-   "default": "Black"
+   "default": "Black",
+   "values": "Color value of marker Black (default) | White | User-specified value"
   },
   {
    "name": "Fill color source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Color source of filled marker Specify via dialog (default) | Input port"
   },
   {
    "name": "Fill color",
-   "default": "Black"
+   "default": "Black",
+   "values": "Color value of filled marker Black (default) | White | User-specified value"
   },
   {
    "name": "Opacity factor (between 0 and 1)",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "Opacity factor 0.6 (default) | scalar in range [ 0, 1 ] | K -element vector"
   },
   {
    "name": "Color value(s)",
-   "default": "100]"
+   "default": "100]",
+   "values": "User-specified color values [200 255 100] (default) | scalar | P -element vector | K -by- P matrix"
   },
   {
    "name": "Draw Markers in",
-   "default": "image"
+   "default": "image",
+   "values": "Area for markers Entire image (default) | Specify region of interest via port"
   },
   {
    "name": "Use antialiasing",
-   "default": "off"
+   "default": "off",
+   "values": "Smoothing algorithm off (default) | on"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "Port configuration for RGB image One multidimensional signal (default) | Separate color signals"
   }
  ]
 }

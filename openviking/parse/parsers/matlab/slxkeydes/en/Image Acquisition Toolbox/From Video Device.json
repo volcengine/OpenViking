@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "Image acquisition device available devices"
   },
   {
    "name": "Video format",
-   "default": ""
+   "default": "",
+   "values": "Video formats supported by device available video formats"
   },
   {
    "name": "Video source",
-   "default": ""
+   "default": "",
+   "values": "Video input sources supported by device available video input sources"
   },
   {
    "name": "Edit properties...",
-   "default": ""
+   "default": "",
+   "values": "Video source properties button"
   },
   {
    "name": "Enable hardware triggering",
-   "default": "off"
+   "default": "off",
+   "values": "Hardware-triggered acquisition off (default) | on"
   },
   {
    "name": "ROI position",
-   "default": "width]"
+   "default": "width]",
+   "values": "Region of interest in video image [0, 0, maximum height, maximum width] (default) | [row, column, height, width]"
   },
   {
    "name": "Output color space",
-   "default": "rgb"
+   "default": "rgb",
+   "values": "Video output color space rgb (default) | grayscale | YCbCr | bayer"
   },
   {
    "name": "Preview...",
-   "default": ""
+   "default": "",
+   "values": "Preview of live video data button"
   },
   {
    "name": "Block sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "Block sampling rate 1/30 (default) | numeric"
   },
   {
    "name": "Ports mode",
-   "default": ""
+   "default": "",
+   "values": "Type of video output signal One multidimensional signal | Separate color signals"
   },
   {
    "name": "Data type",
-   "default": "single"
+   "default": "single",
+   "values": "Video output data type single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32"
   },
   {
    "name": "Read All Frames",
-   "default": "off"
+   "default": "off",
+   "values": "All available image frames captured off (default) | on"
   },
   {
    "name": "Metadata Output Ports",
-   "default": ""
+   "default": "",
+   "values": "Kinect ® for Windows ® output ports"
   }
  ]
 }

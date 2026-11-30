@@ -12,43 +12,53 @@
  "params": [
   {
    "name": "Treat input Simulink signal as",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Options for interpreting the input Source voltage (default) | Incident power wave | scalar"
   },
   {
    "name": "Source impedance (ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "Source impedance of the RF network 50 (default) | scalar"
   },
   {
    "name": "Finite impulse response filter length",
-   "default": "128"
+   "default": "128",
+   "values": "Desired length of the baseband-equivalent impulse response 128 (default) | scalar"
   },
   {
    "name": "Fractional bandwidth of guard bands",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction of modeling bandwidth 0 (default) | scalar"
   },
   {
    "name": "Modeling delay (samples)",
-   "default": "0"
+   "default": "0",
+   "values": "Number of time samples by which to delay the impulse response of baseband-equivalent model 0 (default) | scalar"
   },
   {
    "name": "Center frequency (Hz)",
-   "default": "2e9"
+   "default": "2e9",
+   "values": "Center of modeling frequencies 2e9 (default) | scalar"
   },
   {
    "name": "Sample time (s)",
-   "default": "1e-7"
+   "default": "1e-7",
+   "values": "Time interval between consecutive samples 1e-7 (default) | scalar"
   },
   {
    "name": "Input Processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Specify type of processing mode Elements as channels (sample based) (default) | Columns as channels (frame based)"
   },
   {
    "name": "Add noise",
-   "default": "on"
+   "default": "on",
+   "values": "Add noise data to block on (default) | off"
   },
   {
    "name": "Initial seed",
-   "default": "67987"
+   "default": "67987",
+   "values": "Initial seed for random number generator block 67987 (default) | nonnegative integer"
   }
  ]
 }

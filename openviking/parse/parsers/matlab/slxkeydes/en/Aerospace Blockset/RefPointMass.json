@@ -108,43 +108,53 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Units Metric (MKS) (default) | English (velocity in ft/s) | English (velocity in kts)"
   },
   {
    "name": "Reference frame orientation",
-   "default": "Down]"
+   "default": "Down]",
+   "values": "Reference frames [North East Down] (default) | [East North Up]"
   },
   {
    "name": "Degrees of freedom",
-   "default": "Flight)"
+   "default": "Flight)",
+   "values": "Degrees of freedom 6th Order (Coordinated Flight) (default) | 4th Order (Longitudinal)"
   },
   {
    "name": "Initial crossrange",
-   "default": "0"
+   "default": "0",
+   "values": "Initial East (Earth) crossrange location 0 (default) | scalar"
   },
   {
    "name": "Initial downrange",
-   "default": "0"
+   "default": "0",
+   "values": "Initial North (Earth) downrange 0 (default) | scalar"
   },
   {
    "name": "Initial altitude",
-   "default": "0"
+   "default": "0",
+   "values": "Initial altitude 0 (default) | scalar"
   },
   {
    "name": "Initial airspeed",
-   "default": "50"
+   "default": "50",
+   "values": "Initial airspeed 50 (default) | scalar"
   },
   {
    "name": "Initial flight path angle",
-   "default": "0"
+   "default": "0",
+   "values": "Initial flight path angle 0 (default) | scalar"
   },
   {
    "name": "Initial heading angle",
-   "default": "0"
+   "default": "0",
+   "values": "Initial heading angle 0 (default) | scalar"
   },
   {
    "name": "Mass",
-   "default": "10"
+   "default": "10",
+   "values": "Point mass 10 (default) | scalar"
   }
  ]
 }

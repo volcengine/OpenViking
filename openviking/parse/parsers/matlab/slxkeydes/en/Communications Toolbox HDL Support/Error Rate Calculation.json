@@ -39,43 +39,53 @@
  "params": [
   {
    "name": "Receive delay",
-   "default": "0"
+   "default": "0",
+   "values": "Received signal delay 0 (default) | nonnegative integer"
   },
   {
    "name": "Computation delay",
-   "default": "0"
+   "default": "0",
+   "values": "Computation delay 0 (default) | nonnegative scalar"
   },
   {
    "name": "Computation mode",
-   "default": "frame"
+   "default": "frame",
+   "values": "Samples to consider Entire frame (default) | Select samples from mask | Select samples from port"
   },
   {
    "name": "Selected samples from frame",
-   "default": "[]"
+   "default": "[]",
+   "values": "Sample indices [] (default) | positive integer | column vector of positive integers"
   },
   {
    "name": "Output data",
-   "default": "Workspace"
+   "default": "Workspace",
+   "values": "Output data location Workspace (default) | Port"
   },
   {
    "name": "Variable name",
-   "default": "ErrorVec"
+   "default": "ErrorVec",
+   "values": "Output data variable name ErrorVec (default) | character vector | string scalar"
   },
   {
    "name": "Reset port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to add Rst input port off (default) | on"
   },
   {
    "name": "Stop simulation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to stop simulation after specified number of errors or comparisons off (default) | on"
   },
   {
    "name": "Target number of errors",
-   "default": "100"
+   "default": "100",
+   "values": "Option to stop simulation after specified number of errors 100 (default) | positive integer"
   },
   {
    "name": "Maximum number of symbols",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Option to stop simulation after comparing specified number of symbols 1e6 (default) | positive integer"
   }
  ]
 }

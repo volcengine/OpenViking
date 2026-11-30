@@ -39,31 +39,38 @@
  "params": [
   {
    "name": "Type",
-   "default": "1"
+   "default": "1",
+   "values": "Type of pedestrian Male 1 (default) | Male 2 | Male 3 | Female 1 | Female 2 | Female 3 | Child"
   },
   {
    "name": "Scale",
-   "default": "1]"
+   "default": "1]",
+   "values": "Scale factor for pedestrian [1, 1, 1] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Initial position [X, Y, Z] (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial pedestrian position [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Initial yaw (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial angle of pedestrian rotation 0 (default) | real-valued scalar"
   },
   {
    "name": "Name",
-   "default": "SimulinkPedestrian1"
+   "default": "SimulinkPedestrian1",
+   "values": "Name of pedestrian SimulinkPedestrian1 (default) | pedestrian name"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | positive scalar"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off"
+   "default": "off",
+   "values": "Output location and orientation of pedestrian off (default) | on"
   }
  ]
 }

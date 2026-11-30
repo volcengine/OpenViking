@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "Register a board < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "Delete the current board (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "Set up the board (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of block 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
   },
   {
    "name": "Output channels",
-   "default": "1"
+   "default": "1",
+   "values": "Channel vector that selects other output channels 1 (default) | vector"
   },
   {
    "name": "Optional parameters",
-   "default": "0"
+   "default": "0",
+   "values": "Specify optional parameters that the driver requires 0 (default) | vector"
   },
   {
    "name": "Initial value",
-   "default": ""
+   "default": "",
+   "values": "Specify the value that the channel generates before execution starts vector"
   },
   {
    "name": "Final value",
-   "default": ""
+   "default": "",
+   "values": "Specify the value that the channel generates after execution ends vector"
   }
  ]
 }

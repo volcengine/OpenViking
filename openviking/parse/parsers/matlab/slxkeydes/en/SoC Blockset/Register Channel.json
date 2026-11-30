@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Registers",
-   "default": ""
+   "default": "",
+   "values": "Edit register name, direction, data type, dimension, and initial value table"
   },
   {
    "name": "Register write sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time for register access -1 (default) | two element vector"
   }
  ]
 }

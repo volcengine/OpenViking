@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Rotation Order",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "Block output rotation order ZYX (default) | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
   },
   {
    "name": "Action for invalid DCM",
-   "default": "None"
+   "default": "None",
+   "values": "Block behavior None (default) | Warning | Error"
   },
   {
    "name": "Tolerance for DCM validation",
-   "default": "eps(2)"
+   "default": "eps(2)",
+   "values": "Tolerance eps(2) (default) | scalar"
   }
  ]
 }

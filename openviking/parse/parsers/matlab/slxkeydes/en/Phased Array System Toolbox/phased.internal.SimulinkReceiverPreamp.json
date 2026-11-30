@@ -33,47 +33,58 @@
  "params": [
   {
    "name": "Gain (dB)",
-   "default": "20"
+   "default": "20",
+   "values": "Gain of receiver 20 (default)"
   },
   {
    "name": "Loss factor (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Loss factor of receiver 0 (default)"
   },
   {
    "name": "Noise specification method",
-   "default": "temperature"
+   "default": "temperature",
+   "values": "Noise specification method Noise temperature (default) | Noise power"
   },
   {
    "name": "Noise power (W)",
-   "default": "0"
+   "default": "0",
+   "values": "Noise power 0 (default)"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Noise figure of receiver 0 (default)"
   },
   {
    "name": "Reference temperature (K)",
-   "default": "290"
+   "default": "290",
+   "values": "Reference temperature of receiver 290 (default)"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample rate on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Enable enabling signal input",
-   "default": "off"
+   "default": "off",
+   "values": "Add input to specify enabling signal off (default) | on"
   },
   {
    "name": "Enable phase noise input",
-   "default": "off"
+   "default": "off",
+   "values": "Add input to specify phase noise off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

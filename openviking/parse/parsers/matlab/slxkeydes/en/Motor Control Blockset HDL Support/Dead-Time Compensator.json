@@ -44,23 +44,28 @@
  "params": [
   {
    "name": "Dead time (s)",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Inverter switching dead-time 1e-6 (default) | scalar"
   },
   {
    "name": "Enable hysteresis for currents near zero-crossing",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable hysteresis algorithm for currents near zero-crossing off (default) | on"
   },
   {
    "name": "Current hysteresis band (A)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Current hysteresis band around zero-crossing 0.1 (default) | scalar"
   },
   {
    "name": "Motor current input",
-   "default": "(Ia,Ib)"
+   "default": "(Ia,Ib)",
+   "values": "Type of motor current input Two currents (Ia,Ib) (default) | Three currents (Ia,Ib,Ic)"
   },
   {
    "name": "Show enable port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable input port off (default) | on"
   }
  ]
 }

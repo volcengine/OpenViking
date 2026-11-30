@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Phase shift unit",
-   "default": "rad"
+   "default": "rad",
+   "values": "Angle units for controlling phase of circuit rad (default) | deg"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Reference impedance for phase shifter 50 (default) | vector of real positive scalars | real scalar"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   }
  ]
 }

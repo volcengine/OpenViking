@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Non-positive definite input",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "对非正定矩阵输入的响应 Ignore (default) | Warning | Error"
   }
  ]
 }

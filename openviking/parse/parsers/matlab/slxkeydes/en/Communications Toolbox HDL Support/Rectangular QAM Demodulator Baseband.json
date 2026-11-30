@@ -29,79 +29,98 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "16"
+   "default": "16",
+   "values": "Modulation order 16 (default) | positive integer"
   },
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Output type Integer (default) | Bit"
   },
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "Demodulation decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Noise variance source Dialog (default) | Port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "Noise Variance 1 (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Constellation ordering",
-   "default": "Binary"
+   "default": "Binary",
+   "values": "Mapping order of symbols Binary (default) | Gray | User-defined"
   },
   {
    "name": "Constellation mapping",
-   "default": "[0:15]"
+   "default": "[0:15]",
+   "values": "User-defined constellation mapping [0:15] (default) | vector"
   },
   {
    "name": "Normalization method",
-   "default": "symbols"
+   "default": "symbols",
+   "values": "Scaling method for constellation Min. distance between symbols (default) | Average Power | Peak Power"
   },
   {
    "name": "Minimum distance",
-   "default": "2"
+   "default": "2",
+   "values": "Distance between two nearest constellation points 2 (default) | positive scalar"
   },
   {
    "name": "Average power, referenced to 1 ohm (watts)",
-   "default": "1"
+   "default": "1",
+   "values": "Average power 1 (default) | positive scalar"
   },
   {
    "name": "Peak power, referenced to 1 ohm (watts)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum power 1 (default) | positive scalar"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Rotation of signal constellation 0 (default) | numeric scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Derotate factor",
-   "default": "input"
+   "default": "input",
+   "values": "Derotate factor data type Inherit: Same word length as input (default) | fixdt(1,16) |"
   },
   {
    "name": "Denormalization factor",
-   "default": "input"
+   "default": "input",
+   "values": "Denormalization factor data type Inherit: Same word length as input (default) | fixdt(1,16) |"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | fixdt(1,16) |"
   },
   {
    "name": "Rounding mode",
-   "default": "Wrap"
+   "default": "Wrap",
+   "values": "Rounding mode for fixed-point operations Wrap (default) | Saturate"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Option to saturate on integer overflow off (default) | on"
   },
   {
    "name": "Sum",
-   "default": "rule"
+   "default": "rule",
+   "values": "Sum data type Inherit: Inherit via internal rule (default) | Inherit: Same as product output | fixdt(1,16) |"
   }
  ]
 }

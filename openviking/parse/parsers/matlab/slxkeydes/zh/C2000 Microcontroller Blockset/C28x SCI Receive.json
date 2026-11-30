@@ -48,63 +48,78 @@
  "params": [
   {
    "name": "SCI 模块",
-   "default": "A"
+   "default": "A",
+   "values": "SCI 通信模块 A (默认) | B | C | D"
   },
   {
    "name": "附加包头",
-   "default": "’S’"
+   "default": "’S’",
+   "values": "表示数据开始 ’S’ (默认) | 字符串 | char | 0 到 255 之间的数字"
   },
   {
    "name": "附加包终止符",
-   "default": "’E’"
+   "default": "’E’",
+   "values": "表示数据结尾 ’E’ (默认) | 字符串 | char | 0 到 255 之间的数字"
   },
   {
    "name": "标头接收检查的重试次数",
-   "default": "16"
+   "default": "16",
+   "values": "自定义标头接收检查的重试次数 16 (默认) | positive integer, finite | scalar"
   },
   {
    "name": "数据类型",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "输出数据类型 uint8 (默认) | 单精度 | int8 | int16 | uint16 | int32 | uint32"
   },
   {
    "name": "数据长度选项",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "模块接收的数据长度 Length via dialog (默认) | Length via input port | Variable length"
   },
   {
    "name": "数据长度",
-   "default": "1"
+   "default": "1",
+   "values": "模块接收的数据类型数量 1 (默认) | positive integer, finite | scalar"
   },
   {
    "name": "最大数据长度",
-   "default": "1"
+   "default": "1",
+   "values": "模块接收的数据类型最大数量 1 (默认) | 正整数，有限 | positive integer, finite"
   },
   {
    "name": "初始输出",
-   "default": "0"
+   "default": "0",
+   "values": "模块的默认值输出 0 (默认) | 标量 | 向量"
   },
   {
    "name": "Action taken when connection times out",
-   "default": "输出上次收到的值"
+   "default": "输出上次收到的值",
+   "values": "连接超时时选择输出类型 输出上次收到的值 (默认) | 输出自定义值"
   },
   {
    "name": "Output value when connection times out",
-   "default": "0"
+   "default": "0",
+   "values": "连接超时时，模块的自定义输出值 0 (默认) | 标量 | 向量"
   },
   {
    "name": "采样时间",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "从 SCI 设备读取数据的频率 0.1 (默认) | -1 | 标量"
   },
   {
    "name": "等待接收到数据",
-   "default": "off"
+   "default": "off",
+   "values": "请等待请求的数据可用。 off (默认) | on"
   },
   {
    "name": "超时",
-   "default": "inf"
+   "default": "inf",
+   "values": "模块等待接收数据的时间（以秒为单位） inf (默认) | positive value greater than 0"
   },
   {
    "name": "输出接收状态",
-   "default": "off"
+   "default": "off",
+   "values": "串口通信状态 off (默认) | on"
   }
  ]
 }

@@ -53,43 +53,53 @@
  "params": [
   {
    "name": "NDLRB source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of NDLRB Property (default) | Input port"
   },
   {
    "name": "NDLRB",
-   "default": "6"
+   "default": "6",
+   "values": "Number of downlink resource blocks 6 (default) | 15 | 25 | 50 | 75 | 100"
   },
   {
    "name": "Cyclic prefix source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of cyclic prefix Property (default) | Input port"
   },
   {
    "name": "Cyclic prefix type",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "Type of cyclic prefix Normal (default) | Extended"
   },
   {
    "name": "Windowing",
-   "default": "off"
+   "default": "off",
+   "values": "Spectral growth reduction off (default) | on"
   },
   {
    "name": "Window length per NDLRB",
-   "default": "]"
+   "default": "]",
+   "values": "NDRLB window length [ 4, 6, 4, 6, 8, 8 ] (default) | row vector of NDLRB window lengths"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Reset signal off (default) | on"
   },
   {
    "name": "Output data sample rate",
-   "default": "rate"
+   "default": "rate",
+   "values": "Output sample rate Use maximum output data sample rate (default) | Match output data sample rate to NDLRB"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "on"
+   "default": "on",
+   "values": "Bit-width control on (default) | off"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   }
  ]
 }

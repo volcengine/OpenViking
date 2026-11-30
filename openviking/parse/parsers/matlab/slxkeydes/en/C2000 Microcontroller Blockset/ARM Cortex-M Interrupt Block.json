@@ -25,19 +25,23 @@
  "params": [
   {
    "name": "Number of events to serve",
-   "default": "1"
+   "default": "1",
+   "values": "Specify number of events to serve 1 (default) | 2 | 3 | <32"
   },
   {
    "name": "Simulink task priority",
-   "default": "50"
+   "default": "50",
+   "values": "Set priority of selected ISR 50 (default) | positive integer or nonnegative integer"
   },
   {
    "name": "Disable interrupt pre-emption",
-   "default": "off"
+   "default": "off",
+   "values": "Select to disable interrupt preemption off (default) | on"
   },
   {
    "name": "Enable simulation port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable simulation ports to block off (default) | on"
   }
  ]
 }

@@ -21,19 +21,23 @@
  "params": [
   {
    "name": "UART module",
-   "default": "A"
+   "default": "A",
+   "values": "UART module A (default) | B"
   },
   {
    "name": "Additional package header",
-   "default": "S"
+   "default": "S",
+   "values": "Prefix header S (default)"
   },
   {
    "name": "Additional package terminator",
-   "default": "E"
+   "default": "E",
+   "values": "Suffix terminator E (default)"
   },
   {
    "name": "Enable blocking mode",
-   "default": "off"
+   "default": "off",
+   "values": "Enable blocking mode for data transmission off (default) | on"
   }
  ]
 }

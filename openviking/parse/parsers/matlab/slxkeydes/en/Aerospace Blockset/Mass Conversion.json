@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "lbm"
+   "default": "lbm",
+   "values": "Input units lbm (default) | kg | slug"
   },
   {
    "name": "Final unit",
-   "default": "kg"
+   "default": "kg",
+   "values": "Output units kg (default) | lbm | slug"
   }
  ]
 }

@@ -44,23 +44,28 @@
  "params": [
   {
    "name": "Dead time (s)",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "逆变器开关死区时间 1e-6 (default) | scalar"
   },
   {
    "name": "Enable hysteresis for currents near zero-crossing",
-   "default": "off"
+   "default": "off",
+   "values": "为过零附近电流启用滞环算法的选项 off (default) | on"
   },
   {
    "name": "Current hysteresis band (A)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "过零附近的电流滞环带 0.1 (default) | scalar"
   },
   {
    "name": "Motor current input",
-   "default": "(Ia,Ib)"
+   "default": "(Ia,Ib)",
+   "values": "电机电流输入的类型 Two currents (Ia,Ib) (default) | Three currents (Ia,Ib,Ic)"
   },
   {
    "name": "Show enable port",
-   "default": "off"
+   "default": "off",
+   "values": "启用输入端口的选项 off (default) | on"
   }
  ]
 }

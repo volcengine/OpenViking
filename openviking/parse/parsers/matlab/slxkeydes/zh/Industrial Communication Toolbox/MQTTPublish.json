@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Client",
-   "default": ""
+   "default": "",
+   "values": "选择 MQTT 客户端 drop-down list"
   },
   {
    "name": "Topics to publish",
-   "default": ""
+   "default": "",
+   "values": "MQTT 主题列表 table"
   },
   {
    "name": "Publish only on input data change",
-   "default": "on"
+   "default": "on",
+   "values": "确定何时发布消息 on (default) | off"
   },
   {
    "name": "Block sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "读取操作的采样时间 -1 (default) | nonnegative scalar"
   }
  ]
 }

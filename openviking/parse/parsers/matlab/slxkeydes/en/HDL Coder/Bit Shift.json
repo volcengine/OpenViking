@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Shift Mode",
-   "default": "Logical"
+   "default": "Logical",
+   "values": "Type and direction of shift Shift Left Logical (default) | Shift Right Logical | Shift Right Arithmetic"
   },
   {
    "name": "Shift Length",
-   "default": "0"
+   "default": "0",
+   "values": "Number of bits to be shifted 0 (default)"
   }
  ]
 }

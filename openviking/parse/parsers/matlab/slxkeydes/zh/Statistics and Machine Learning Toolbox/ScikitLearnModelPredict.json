@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Path to scikit-learn model file",
-   "default": "untitled"
+   "default": "untitled",
+   "values": "Python scikit-learn 模型文件的名称或路径 untitled (default) | character vector"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "用于指定采样时间的选项 –1 (default) | scalar"
   },
   {
    "name": "Input",
-   "default": ""
+   "default": "",
+   "values": "输入端口属性 table"
   },
   {
    "name": "Output",
-   "default": ""
+   "default": "",
+   "values": "输出端口属性 table"
   },
   {
    "name": "Path to Python file defining preprocess()",
-   "default": ""
+   "default": "",
+   "values": "Python 预处理函数文件的名称或路径 character vector"
   },
   {
    "name": "Path to Python file defining postprocess()",
-   "default": ""
+   "default": "",
+   "values": "Python 后处理函数文件的名称或路径 character vector"
   }
  ]
 }

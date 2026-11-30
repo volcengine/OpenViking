@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Frame source",
-   "default": ""
+   "default": "",
+   "values": "Source for specifying frames Select from ROS network | Specify your own"
   },
   {
    "name": "Target",
-   "default": ""
+   "default": "",
+   "values": "Target coordinate frame string"
   },
   {
    "name": "Source",
-   "default": ""
+   "default": "",
+   "values": "Source coordinate frame string"
   },
   {
    "name": "Output format",
-   "default": "bus"
+   "default": "bus",
+   "values": "Format of the output transformation value bus (default) | double"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "Interval between outputs –1 (default) | scalar"
   }
  ]
 }

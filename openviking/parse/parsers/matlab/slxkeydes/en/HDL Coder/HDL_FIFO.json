@@ -53,39 +53,48 @@
  "params": [
   {
    "name": "Register size",
-   "default": "10"
+   "default": "10",
+   "values": "Number of entries 10 (default)"
   },
   {
    "name": "Mode",
-   "default": "’Classic’"
+   "default": "’Classic’",
+   "values": "Operation mode ’Classic’ (default) | ’FWFT’"
   },
   {
    "name": "The ratio of output sample time to input sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Sample rate ratio 1 (default)"
   },
   {
    "name": "Push onto full register",
-   "default": "’Warning’"
+   "default": "’Warning’",
+   "values": "Overflow condition ’Warning’ (default) | ’Ignore’ | ’Error’"
   },
   {
    "name": "Pop empty register",
-   "default": "’Warning’"
+   "default": "’Warning’",
+   "values": "Underflow condition ’Warning’ (default) | ’Ignore’ | ’Error’"
   },
   {
    "name": "Show empty register indicator port (Empty)",
-   "default": "on"
+   "default": "on",
+   "values": "Optional empty port on (default) | off"
   },
   {
    "name": "Show full register indicator port (Full)",
-   "default": "on"
+   "default": "on",
+   "values": "Optional full port on (default) | off"
   },
   {
    "name": "Show number of register entries port (Num)",
-   "default": "on"
+   "default": "on",
+   "values": "Optional num port on (default) | off"
   },
   {
    "name": "Local reset port",
-   "default": "off"
+   "default": "off",
+   "values": "Optional reset port off (default) | on"
   }
  ]
 }

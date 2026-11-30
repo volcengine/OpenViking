@@ -68,51 +68,63 @@
  "params": [
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | real-valued positive scalar"
   },
   {
    "name": "TOA/TDOA measurement",
-   "default": "TOA"
+   "default": "TOA",
+   "values": "测量类型 TOA (default) | TDOA"
   },
   {
    "name": "TOA spectrum analysis method",
-   "default": "FFT"
+   "default": "FFT",
+   "values": "频谱分析方法 FFT (default) | MUSIC"
   },
   {
    "name": "Enable known delay offset input",
-   "default": "0"
+   "default": "0",
+   "values": "启用延迟偏移输入 0 (default) | 1"
   },
   {
    "name": "Output variance of TOA/TDOA estimates",
-   "default": "0"
+   "default": "0",
+   "values": "启用 TOA/TDOA 估计的方差输出 0 (default) | 1"
   },
   {
    "name": "Output FFT-based TOA response",
-   "default": "0"
+   "default": "0",
+   "values": "启用基于 FFT 的 TOA 响应输出 0 (default) | 1"
   },
   {
    "name": "Enable forward-backward averaging",
-   "default": "0"
+   "default": "0",
+   "values": "启用前向-后向平均 0 (default) | 1"
   },
   {
    "name": "Spatial smoothing",
-   "default": "0"
+   "default": "0",
+   "values": "空间平滑参数 0 (default) | nonnegative integer"
   },
   {
    "name": "Output estimated target position",
-   "default": "0"
+   "default": "0",
+   "values": "启用估计的目标位置输出 0 (default) | 1"
   },
   {
    "name": "Source of noise power",
-   "default": "Property"
+   "default": "Property",
+   "values": "噪声功率源 Property (default) | Input port"
   },
   {
    "name": "Noise power (W)",
-   "default": "scalar"
+   "default": "scalar",
+   "values": "高斯白噪声功率 positive scalar (default) | 1-by- L real-valued vector of positive values"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

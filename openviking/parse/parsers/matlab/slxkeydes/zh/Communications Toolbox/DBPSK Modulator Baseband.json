@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Phase rotation (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "附加相移 0 (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | single"
   }
  ]
 }

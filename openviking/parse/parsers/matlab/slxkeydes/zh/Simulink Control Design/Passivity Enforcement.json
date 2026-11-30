@@ -53,35 +53,43 @@
  "params": [
   {
    "name": "Number of actions",
-   "default": "1"
+   "default": "1",
+   "values": "控制动作数量 1 (default) | positive integer"
   },
   {
    "name": "Passivity index",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "无源性指数 0.1 (default) | nonnegative scalar | nonnegative vector"
   },
   {
    "name": "Use external source for upper bound",
-   "default": "off"
+   "default": "off",
+   "values": "添加动作上界输入端口 off (default) | on"
   },
   {
    "name": "Use external source for lower bound",
-   "default": "off"
+   "default": "off",
+   "values": "添加动作下界输入端口 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "优化采样时间 0.1 (default) | positive scalar"
   },
   {
    "name": "Maximum iterations",
-   "default": "200"
+   "default": "200",
+   "values": "最大优化迭代次数 200 (default) | positive integer"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "约束违反容差 1e-6 (default) | nonnegative scalar"
   },
   {
    "name": "Optimization status",
-   "default": "off"
+   "default": "off",
+   "values": "添加退出标志输出端口 off (default) | on"
   }
  ]
 }

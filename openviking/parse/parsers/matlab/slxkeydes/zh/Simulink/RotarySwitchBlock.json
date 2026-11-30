@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "要连接的模块参数值 parameter value connection options"
   },
   {
    "name": "States",
-   "default": ""
+   "default": "",
+   "values": "定位标签和值 scalar and character vector"
   },
   {
    "name": "Enumerated Data Type",
-   "default": "off"
+   "default": "off",
+   "values": "使用枚举数据类型指定状态值和标签 off (default) | on"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "模块标签位置 Top (default) | Bottom | Hide"
   }
  ]
 }

@@ -28,51 +28,63 @@
  "params": [
   {
    "name": "Variant control mode",
-   "default": "expression"
+   "default": "expression",
+   "values": "变体控制模式 expression (default) | label | sim codegen switching"
   },
   {
    "name": "Variant activation time",
-   "default": "diagram"
+   "default": "diagram",
+   "values": "软件选择活动变体选择的时间 update diagram (default) | update diagram analyze all choices | code compile | startup | inherit from Simulink.VariantControl"
   },
   {
    "name": "Port and associated conditions",
-   "default": "table"
+   "default": "table",
+   "values": "变体选择、变体控制和条件的表格 empty table (default)"
   },
   {
    "name": "Port",
-   "default": ""
+   "default": "",
+   "values": "已连接输入端口数 no default"
   },
   {
    "name": "Variant control label",
-   "default": "false"
+   "default": "false",
+   "values": "label 模式下的选择名称 true or false (default) | string"
   },
   {
    "name": "Variant control switch",
-   "default": ""
+   "default": "",
+   "values": "用于仿真和代码生成工作流的变体选择 (sim) | (codegen)"
   },
   {
    "name": "Variant control expression",
-   "default": "false"
+   "default": "false",
+   "values": "确定活动选择的条件表达式 true or false (default) | boolean condition expression | a Simulink.VariantExpression object representing a boolean condition expression | (default)"
   },
   {
    "name": "Condition (read-only)",
-   "default": "N/A"
+   "default": "N/A",
+   "values": "Simulink.VariantExpression 对象中的条件表达式 Read-only: N/A (default)"
   },
   {
    "name": "Label mode active choice",
-   "default": "(Subsystem)"
+   "default": "(Subsystem)",
+   "values": "标签模式下活动选择的名称 true (Subsystem) (default) | false (Subsystem1)"
   },
   {
    "name": "Allow zero active variant controls",
-   "default": "off"
+   "default": "off",
+   "values": "在没有活动变体选择的情况下仿真模型 off (default) | on"
   },
   {
    "name": "Output function call",
-   "default": "off"
+   "default": "off",
+   "values": "接收并输出函数调用信号 off (default) | on"
   },
   {
    "name": "Show variant condition on block",
-   "default": "off"
+   "default": "off",
+   "values": "标注模块端口 off (default) | on"
   }
  ]
 }

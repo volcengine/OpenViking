@@ -43,63 +43,78 @@
  "params": [
   {
    "name": "Generation method",
-   "default": "Time-based"
+   "default": "Time-based",
+   "values": "选择实体生成方法 Time-based (default) | Event-based"
   },
   {
    "name": "Time source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "选择生成间隔时间的来源 Dialog (default) | Signal port | MATLAB action"
   },
   {
    "name": "Period",
-   "default": "1"
+   "default": "1",
+   "values": "定义实体生成之间的周期 1 (default) | scalar"
   },
   {
    "name": "Intergeneration time action",
-   "default": "rand(1,1)"
+   "default": "rand(1,1)",
+   "values": "指定实体生成之间的时间 dt = rand(1,1) (default) | MATLAB code"
   },
   {
    "name": "Generate entity at simulation start",
-   "default": "on"
+   "default": "on",
+   "values": "在仿真开始时生成实体 on (default) | off"
   },
   {
    "name": "Entity type",
-   "default": "Structured"
+   "default": "Structured",
+   "values": "选择要生成的实体类型 Structured (default) | Anonymous | Bus object"
   },
   {
    "name": "Entity priority",
-   "default": "300"
+   "default": "300",
+   "values": "指定生成的实体的优先级 300 (default) | scalar"
   },
   {
    "name": "Entity type name",
-   "default": "Entity"
+   "default": "Entity",
+   "values": "指定生成的实体的名称 Entity (default) | character vector"
   },
   {
    "name": "Data initial value",
-   "default": "0"
+   "default": "0",
+   "values": "指定匿名实体数据的初始值 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Attribute Name",
-   "default": "Attribute1"
+   "default": "Attribute1",
+   "values": "定义生成的实体属性的名称 Attribute1 (default) | character vector"
   },
   {
    "name": "Attribute Initial Value",
-   "default": "1"
+   "default": "1",
+   "values": "定义生成的实体属性的初始值 1 (default) | scalar"
   },
   {
    "name": "Event actions",
-   "default": "Generate"
+   "default": "Generate",
+   "values": "指定实体在特定事件发生时的行为 Generate (default) | Exit"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "输出已离开该模块的实体数 off (default) | on"
   },
   {
    "name": "Pending entity present in block, pe",
-   "default": "off"
+   "default": "off",
+   "values": "待处理实体 off (default) | on"
   },
   {
    "name": "Average intergeneration time, w",
-   "default": "off"
+   "default": "off",
+   "values": "实体生成之间的平均时间 off (default) | on"
   }
  ]
 }

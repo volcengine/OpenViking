@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Output",
-   "default": "terminator"
+   "default": "terminator",
+   "values": "Output type To terminator (default) | To output port"
   },
   {
    "name": "Image size",
-   "default": "160x120"
+   "default": "160x120",
+   "values": "Image size 160x120 (default) | 320x240 | 640x480 | 800x600 | custom"
   },
   {
    "name": "Image size ([width, height])",
-   "default": "240]"
+   "default": "240]",
+   "values": "Image size [320, 240] (default) | two-element vector of positive integers"
   },
   {
    "name": "Pixel format",
-   "default": "RGB"
+   "default": "RGB",
+   "values": "Format of the pixel data RGB (default) | YCbCr 4:2:2"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time in seconds -1 (default) | positive scalar"
   }
  ]
 }

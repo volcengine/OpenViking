@@ -28,39 +28,48 @@
  "params": [
   {
    "name": "Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Output data type uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixdt(1,16,0)"
   },
   {
    "name": "Dimensions",
-   "default": "10"
+   "default": "10",
+   "values": "Output data dimensions 10 (default) | positive integer | array"
   },
   {
    "name": "Burst length",
-   "default": "20"
+   "default": "20",
+   "values": "Length of single burst 20 (default) | positive integer"
   },
   {
    "name": "Total bursts",
-   "default": "4"
+   "default": "4",
+   "values": "Total number of bursts 4 (default) | positive integer"
   },
   {
    "name": "Data generation",
-   "default": "counter"
+   "default": "counter",
+   "values": "Output generation type counter (default) | random | ones | workspace"
   },
   {
    "name": "Counter init value",
-   "default": "0"
+   "default": "0",
+   "values": "Initial counter value 0 (default) | scalar"
   },
   {
    "name": "Variable name",
-   "default": "simOut"
+   "default": "simOut",
+   "values": "Workspace variable name simOut (default) | any MATLAB supported variable name"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Time interval of sampling 1 (default) | positive scalar | vector"
   },
   {
    "name": "Transfer delay (in samples)",
-   "default": "0"
+   "default": "0",
+   "values": "Delay between bursts 0 (default) | nonnegative integer"
   }
  ]
 }

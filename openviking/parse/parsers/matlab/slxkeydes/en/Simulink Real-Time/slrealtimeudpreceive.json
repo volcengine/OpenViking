@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "Use host-target connection",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Use Ethernet connection between development and target computers ’off’ (default) | ’on’"
   },
   {
    "name": "Local IP address",
-   "default": "connection"
+   "default": "connection",
+   "values": "Destination IP address for receiving data Use host-target connection (default)"
   },
   {
    "name": "Local port",
-   "default": ""
+   "default": "",
+   "values": "Destination UDP port to receive data 1–65535"
   },
   {
    "name": "Receive width",
-   "default": ""
+   "default": "",
+   "values": "Width of Data output vector 1–65504"
   },
   {
    "name": "Receive from any source",
-   "default": "on"
+   "default": "on",
+   "values": "Causes receiver to accept data from any IP address on (default) | off"
   },
   {
    "name": "From IP address",
-   "default": ""
+   "default": "",
+   "values": "Source from which to receive data x.x.x.x"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | numeric"
   },
   {
    "name": "Enable Simulink messages",
-   "default": "off"
+   "default": "off",
+   "values": "Data as messages off (default) | on"
   },
   {
    "name": "Maximum messages per timestep",
-   "default": "1"
+   "default": "1",
+   "values": "Limits messages 1 (default) | int"
   }
  ]
 }

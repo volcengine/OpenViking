@@ -48,75 +48,93 @@
  "params": [
   {
    "name": "State-space array",
-   "default": ""
+   "default": "",
+   "values": "状态空间模型数组 ss or idss model array"
   },
   {
    "name": "Initial condition source",
-   "default": "internal"
+   "default": "internal",
+   "values": "使用外部信号设置初始条件的选项 internal (default) | external"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "初始条件 0 (default) | vector"
   },
   {
    "name": "Operating Point Offsets",
-   "default": "arrays"
+   "default": "arrays",
+   "values": "偏移量指定格式 Specify Offsets as double arrays (default) | Specify offsets as struct array | Use offsets in state-space array"
   },
   {
    "name": "Input offset",
-   "default": "0"
+   "default": "0",
+   "values": "输入偏移量 0 (default) | array"
   },
   {
    "name": "Output offset",
-   "default": "0"
+   "default": "0",
+   "values": "输出偏移量 0 (default) | array"
   },
   {
    "name": "State offset",
-   "default": "0"
+   "default": "0",
+   "values": "状态偏移量 0 (default) | array"
   },
   {
    "name": "State derivative/update offset",
-   "default": ""
+   "default": "",
+   "values": "状态导数或更新偏移量 array"
   },
   {
    "name": "Struct array",
-   "default": "struct"
+   "default": "struct",
+   "values": "偏移量结构体数组 struct (default) | structure array name"
   },
   {
    "name": "Coefficients To Fix",
-   "default": "0"
+   "default": "0",
+   "values": "状态空间矩阵的固定系数 false or 0 (default) | true or 1 | logical matrix"
   },
   {
    "name": "Read values from",
-   "default": "array"
+   "default": "array",
+   "values": "固定系数值的来源 First model in state-space array (default) | Custom state-space model"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "插值方法 Linear (default) | Nearest | Flat"
   },
   {
    "name": "Extrapolation method",
-   "default": "Clip"
+   "default": "Clip",
+   "values": "外插方法 Clip (default) | Linear"
   },
   {
    "name": "Index search method",
-   "default": "search"
+   "default": "search",
+   "values": "Prelookup 算法 Binary search (default) | Linear search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "on"
+   "default": "on",
+   "values": "选中此复选框后，模块将使用上一时间步找到的索引开始搜索。有关此参数的详细信息，请参阅 Prelookup (Simulink) 模块参考页。 要以编程方式设置模块参数值，请使用 set_param (Simulink) 函数。 示例：set_param(gcb,\"IndexBegin\",\"off\") on (default) | off"
   },
   {
    "name": "Block data type (discrete-time case only)",
-   "default": "double"
+   "default": "double",
+   "values": "模块数据类型 double (default) | single"
   },
   {
    "name": "Initial buffer size for delays",
-   "default": "1024"
+   "default": "1024",
+   "values": "初始缓冲区大小 1024 (default) | positive integer greater than 5"
   },
   {
    "name": "Use fixed buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "使用固定缓冲区大小 off (default) | on"
   }
  ]
 }

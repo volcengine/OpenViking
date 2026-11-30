@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject"
+   "default": "layerObject",
+   "values": "对应的层对象 layerObject (default) | depthConcatenationLayer object"
   },
   {
    "name": "Data format",
-   "default": "SSC"
+   "default": "SSC",
+   "values": "输入数据的格式 SSC (default) | C | CT | SC | SSSC"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "用于指定采样时间的选项 -1 (default) | scalar"
   }
  ]
 }

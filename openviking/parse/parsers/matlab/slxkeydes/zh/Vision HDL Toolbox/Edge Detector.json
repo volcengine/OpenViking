@@ -49,43 +49,53 @@
  "params": [
   {
    "name": "Method",
-   "default": "Sobel"
+   "default": "Sobel",
+   "values": "边缘检测算法 Sobel (default) | Prewitt | Roberts"
   },
   {
    "name": "Output the binary image",
-   "default": "on"
+   "default": "on",
+   "values": "启用边缘输出端口 on (default) | off"
   },
   {
    "name": "Output the gradient components",
-   "default": "off"
+   "default": "off",
+   "values": "启用梯度输出端口 off (default) | on"
   },
   {
    "name": "Source of threshold value",
-   "default": "Property"
+   "default": "Property",
+   "values": "指示边缘的梯度阈值来源 Property (default) | Input port"
   },
   {
    "name": "Threshold value",
-   "default": "20"
+   "default": "20",
+   "values": "指示边缘的梯度阈值 20 (default) | scalar"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "行内存缓冲区的大小 2048 (default) | integer"
   },
   {
    "name": "Padding method",
-   "default": "Symmetric"
+   "default": "Symmetric",
+   "values": "填充方法 Symmetric (default) | None"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点计算的舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "内部定点计算的溢出操作 off (default) | on"
   },
   {
    "name": "Gradient Data Type",
-   "default": "rule"
+   "default": "rule",
+   "values": "梯度输出端口的数据类型 Inherit via internal rule (default) | data type expression"
   }
  ]
 }

@@ -23,43 +23,53 @@
  "params": [
   {
    "name": "File name",
-   "default": "’Untitled.bin’"
+   "default": "’Untitled.bin’",
+   "values": "Name of the file ’Untitled.bin’ (default) | character vector"
   },
   {
    "name": "File header",
-   "default": "struct([])"
+   "default": "struct([])",
+   "values": "Size of the header struct([]) (default) | structure"
   },
   {
    "name": "Export header to base workspace",
-   "default": ""
+   "default": "",
+   "values": "Retrieve the header button"
   },
   {
    "name": "Storage data type",
-   "default": "’double’"
+   "default": "’double’",
+   "values": "Storage class of data in file ’double’ (default) | ’single’ | ’int8’ | ’int16’ | ’int32’ | ’int64’ | ’uint8’ | ’uint16’ | ’uint32’ | ’uint64’"
   },
   {
    "name": "Samples per frame",
-   "default": "1024"
+   "default": "1024",
+   "values": "Number of samples per output frame 1024 (default) | positive integer"
   },
   {
    "name": "Data is complex",
-   "default": "off"
+   "default": "off",
+   "values": "Specify data complexity off (default) | on"
   },
   {
    "name": "Number of channels",
-   "default": "1"
+   "default": "1",
+   "values": "Number of channels 1 (default) | positive integer"
   },
   {
    "name": "Output end-of-file indicator",
-   "default": "off"
+   "default": "off",
+   "values": "End-of-file indicator off (default) | on"
   },
   {
    "name": "Sample time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time 1 (default) | nonnegative scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

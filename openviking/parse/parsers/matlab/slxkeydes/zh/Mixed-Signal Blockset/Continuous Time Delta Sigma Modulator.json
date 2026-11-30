@@ -43,91 +43,113 @@
  "params": [
   {
    "name": "Delta Sigma Modulator architecture",
-   "default": "CIFB"
+   "default": "CIFB",
+   "values": "delta-sigma 调制器的架构 CIFB (default) | CIFF"
   },
   {
    "name": "Delta Sigma Modulator order",
-   "default": "order"
+   "default": "order",
+   "values": "delta-sigma 调制器的阶数 2nd order (default) | 1st order | 3rd order | 4th order"
   },
   {
    "name": "System bandwidth (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "delta-sigma 调制器系统的带宽 1000 (default) | nonnegative real scalar"
   },
   {
    "name": "OSR",
-   "default": "64"
+   "default": "64",
+   "values": "delta-sigma 调制器采样率与奈奎斯特速率之比 64 (default) | nonnegative real scalar"
   },
   {
    "name": "Sampling frequency (Hz)",
-   "default": "128e3"
+   "default": "128e3",
+   "values": "delta-sigma 调制器的采样频率 128e3 (default) | positive real scalar"
   },
   {
    "name": "Quantizer levels",
-   "default": "2"
+   "default": "2",
+   "values": "delta-sigma 调制器中量化器的级数 2 (default) | positive real integer"
   },
   {
    "name": "Quantizer output",
-   "default": "[-1,1]"
+   "default": "[-1,1]",
+   "values": "量化器输出的范围 [-1,1] (default) | real-valued vector"
   },
   {
    "name": "Use custom coefficient values",
-   "default": "off"
+   "default": "off",
+   "values": "使用系数 ’a’、’g’、’b’ 和 ’c’ 的自定义值的选项 off (default) | on"
   },
   {
    "name": "Coefficient ’a’",
-   "default": "0.1601]"
+   "default": "0.1601]",
+   "values": "来自/发往量化器的反馈/前馈系数 [0.5714 0.1601] (default) | real-valued vector"
   },
   {
    "name": "Coefficient ’g’",
-   "default": "[0.0000]"
+   "default": "[0.0000]",
+   "values": "谐振器系数 [0.0000] (default) | real-valued vector"
   },
   {
    "name": "Coefficient ’b’",
-   "default": "0.1601]"
+   "default": "0.1601]",
+   "values": "从调制器输入端到每个积分器的馈入系数 [1.000 0.5714 0.1601] (default) | real-valued vector"
   },
   {
    "name": "Coefficient ’c’",
-   "default": "1.0000]"
+   "default": "1.0000]",
+   "values": "积分器级间系数 [1.0000 1.0000] (default) | real-valued vector"
   },
   {
    "name": "Integrator opamp gain",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "运算放大器的开环增益 Inf (default) | positive real scalar"
   },
   {
    "name": "Enable Noise Impairment",
-   "default": "off"
+   "default": "off",
+   "values": "在 delta-sigma 调制器 ADC 中启用噪声计算 off (default) | on"
   },
   {
    "name": "Thermal noise value",
-   "default": "200e-6"
+   "default": "200e-6",
+   "values": "热噪声密度 200e-6 (default) | real scalar"
   },
   {
    "name": "Reference resistance (ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "用于功率计算的参考电阻 50 (default) | positive real scalar"
   },
   {
    "name": "1/f corner frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "闪烁噪声的拐角频率 1000 (default) | positive real scalar"
   },
   {
    "name": "NTF zeros opitimization flag",
-   "default": "2"
+   "default": "2",
+   "values": "优化 NTF 中零点的方法 2 (default) | 0 | 1"
   },
   {
    "name": "Modulator passband",
-   "default": "Lowpass"
+   "default": "Lowpass",
+   "values": "调制器通带类型 Lowpass (default) | Bandpass"
   },
   {
    "name": "Center frequency",
-   "default": "0"
+   "default": "0",
+   "values": "调制器中心频率 0 (default) | scalar in the range [0 0.5]"
   },
   {
    "name": "Use custom value of H_inf",
-   "default": "off"
+   "default": "off",
+   "values": "使用 H_inf 自定义值的选项 off (default) | on"
   },
   {
    "name": "Maximum out-of-band H_inf",
-   "default": "1.4"
+   "default": "1.4",
+   "values": "NTF 的最大带外增益 1.4 (default) | positive real scalar"
   }
  ]
 }

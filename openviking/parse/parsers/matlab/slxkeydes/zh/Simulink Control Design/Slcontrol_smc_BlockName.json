@@ -48,47 +48,58 @@
  "params": [
   {
    "name": "Task Mode",
-   "default": "Mode"
+   "default": "Mode",
+   "values": "模块运行模式 Regulation Mode (default) | Tracking Mode"
   },
   {
    "name": "Sliding Coefficient Matrix (C)",
-   "default": "1"
+   "default": "1",
+   "values": "滑动系数矩阵 1 (default) | scalar | column vector | matrix"
   },
   {
    "name": "Use externally sourced derivative",
-   "default": "off"
+   "default": "off",
+   "values": "从外部指定状态参考的导数 off (default) | on"
   },
   {
    "name": "Output Switching Function",
-   "default": "off"
+   "default": "off",
+   "values": "输出切换函数 off (default) | on"
   },
   {
    "name": "Reaching Law",
-   "default": "Rate"
+   "default": "Rate",
+   "values": "趋近律 Constant Rate (default) | Exponential | Power Rate"
   },
   {
    "name": "Reaching Rate (Eta)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "趋近速率 0.01 (default) | positive scalar | column vector"
   },
   {
    "name": "Control Gain (K)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "控制增益 0.01 (default) | positive scalar | column vector"
   },
   {
    "name": "Power Rate Exponent (Alpha)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "幂次趋近律指数 0.01 (default) | positive scalar between 0 and 1 | column vector of positive values between 0 and 1"
   },
   {
    "name": "Select Boundary Layer",
-   "default": "Sign"
+   "default": "Sign",
+   "values": "边界层函数 Sign (default) | Relay | Hyperbolic Tangent | Saturation"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "off"
+   "default": "off",
+   "values": "启用过零检测 off (default) | on"
   },
   {
    "name": "Phi",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "边界层厚度 0.01 (default) | positive scalar | column vector"
   }
  ]
 }

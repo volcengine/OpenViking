@@ -29,27 +29,33 @@
  "params": [
   {
    "name": "Local port",
-   "default": "25000"
+   "default": "25000",
+   "values": "本地主机的 IP 端口号 25000 (default) | integer from 1 to 65,535"
   },
   {
    "name": "Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "接收数据的数据类型 uint8 (default) | single | double | int8 | int16 | int32 | uint16 | uint32"
   },
   {
    "name": "Maximum data length (elements)",
-   "default": "1"
+   "default": "1",
+   "values": "输出 UDP 数据包的最大长度 1 (default) | positive integer"
   },
   {
    "name": "Receive buffer size (bytes)",
-   "default": "65535"
+   "default": "65535",
+   "values": "接收数据中的数据字节数 65535 (default) | integer from 1 to 65,535"
   },
   {
    "name": "Enable event-based execution",
-   "default": "off"
+   "default": "off",
+   "values": "启用或禁用基于事件的任务执行 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | nonnegative scalar"
   }
  ]
 }

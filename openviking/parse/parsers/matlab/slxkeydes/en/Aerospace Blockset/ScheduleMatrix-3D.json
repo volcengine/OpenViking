@@ -48,7 +48,8 @@
  "params": [
   {
    "name": "Matrix to interpolate",
-   "default": "matrix"
+   "default": "matrix",
+   "values": "Matrix to interpolate matrix (default)"
   }
  ]
 }

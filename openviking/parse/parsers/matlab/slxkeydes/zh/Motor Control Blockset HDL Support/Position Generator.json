@@ -34,19 +34,23 @@
  "params": [
   {
    "name": "Theta 单位",
-   "default": "标幺"
+   "default": "标幺",
+   "values": "θ 的单位 标幺 (默认) | 弧度 | 度"
   },
   {
    "name": "初始状态",
-   "default": "通过对话框指定"
+   "default": "通过对话框指定",
+   "values": "指定如何提供 θ 的初始值 通过对话框指定 (默认) | 输入端口"
   },
   {
    "name": "初始 theta 值",
-   "default": "0"
+   "default": "0",
+   "values": "θ e 的初始值 0 (默认) | 标量"
   },
   {
    "name": "外部重置",
-   "default": "无"
+   "default": "无",
+   "values": "重置时的输出值 无 (默认) | 高电平重置为零 | 高电平重置为初始条件"
   }
  ]
 }

@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "显示时间",
-   "default": "off"
+   "default": "off",
+   "values": "在模块图标上显示仿真时间 off (默认) | on"
   },
   {
    "name": "抽取",
-   "default": "10"
+   "default": "10",
+   "values": "更新模块图标的时间间隔 10 (默认) | 正整数"
   }
  ]
 }

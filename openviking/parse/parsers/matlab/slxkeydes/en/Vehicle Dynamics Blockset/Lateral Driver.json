@@ -93,91 +93,113 @@
  "params": [
   {
    "name": "Steering override",
-   "default": "off"
+   "default": "off",
+   "values": "Override steering command off (default) | on"
   },
   {
    "name": "Steering hold",
-   "default": "off"
+   "default": "off",
+   "values": "Hold steering command off (default) | on"
   },
   {
    "name": "Steering disable",
-   "default": "off"
+   "default": "off",
+   "values": "Disable steering command off (default) | on"
   },
   {
    "name": "Output handwheel angle",
-   "default": "off"
+   "default": "off",
+   "values": "Steering port units in rad off (default) | on"
   },
   {
    "name": "Lateral control type, controlTypeLat",
-   "default": "Predictive"
+   "default": "Predictive",
+   "values": "Controller Predictive (default) | Stanley"
   },
   {
    "name": "Angular units, angUnits",
-   "default": "rad"
+   "default": "rad",
+   "values": "Input and output port angular units rad (default) | deg"
   },
   {
    "name": "Driver response time, tau",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Response time 0.1 (default) | scalar"
   },
   {
    "name": "Preview distance, L",
-   "default": "3"
+   "default": "3",
+   "values": "Distance 3 (default) | scalar"
   },
   {
    "name": "Vector input for poses",
-   "default": "off"
+   "default": "off",
+   "values": "Select to create RefPose and CurrPose input ports off (default) | on"
   },
   {
    "name": "Include dynamics",
-   "default": "off"
+   "default": "off",
+   "values": "Select to include dynamics off (default) | on"
   },
   {
    "name": "Position gain of forward motion, PositionGainF",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "Position gain of vehicle in forward motion 2.5 (default) | positive real scalar"
   },
   {
    "name": "Position gain of reverse motion, PositionGainR",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "Position gain of vehicle in reverse motion 2.5 (default) | positive real scalar"
   },
   {
    "name": "Yaw rate feedback gain, YawRateGain",
-   "default": ".2"
+   "default": ".2",
+   "values": "Yaw rate feedback gain .2 (default) | nonnegative real scalar"
   },
   {
    "name": "Steering angle feedback gain, DelayGain",
-   "default": ".2"
+   "default": ".2",
+   "values": "Steering angle feedback gain .2 (default) | nonnegative real scalar"
   },
   {
    "name": "Forward location of tire, a",
-   "default": "1.41"
+   "default": "1.41",
+   "values": "Along vehicle longitudinal axis 1.41 (default) | scalar"
   },
   {
    "name": "Rearward location of tire, b",
-   "default": "1.41"
+   "default": "1.41",
+   "values": "Along vehicle longitudinal axis 1.41 (default) | scalar"
   },
   {
    "name": "Vehicle mass, m",
-   "default": "2016"
+   "default": "2016",
+   "values": "Mass 2016 (default) | scalar"
   },
   {
    "name": "Front tire cornering coefficient, Cy_f",
-   "default": "25266"
+   "default": "25266",
+   "values": "Coefficient 25266 (default) | scalar"
   },
   {
    "name": "Rear tire cornering coefficient, Cy_r",
-   "default": "70933"
+   "default": "70933",
+   "values": "Coefficient 70933 (default) | scalar"
   },
   {
    "name": "Vehicle rotational inertia, I",
-   "default": "4013"
+   "default": "4013",
+   "values": "Inertia about yaw axis 4013 (default) | scalar"
   },
   {
    "name": "Nominal steering ratio, Ksteer",
-   "default": "18"
+   "default": "18",
+   "values": "Steering ratio 18 (default) | scalar"
   },
   {
    "name": "Tire wheel angle limit, theta",
-   "default": "45*pi/180"
+   "default": "45*pi/180",
+   "values": "Angle limit 45*pi/180 (default) | scalar"
   }
  ]
 }

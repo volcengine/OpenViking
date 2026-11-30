@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Rotation Order",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "旋转顺序 ZYX (default) | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
   }
  ]
 }

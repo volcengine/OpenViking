@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Task number",
-   "default": "1"
+   "default": "1",
+   "values": "任务标识号 1 (default) | integer from 1 to 8"
   },
   {
    "name": "Trigger condition",
-   "default": "edge"
+   "default": "edge",
+   "values": "触发事件的条件 Rising edge (default) | Input high"
   },
   {
    "name": "Trigger type",
-   "default": "Trig"
+   "default": "Trig",
+   "values": "触发类型 Trig (default) | TrigAndWait(codegen)"
   }
  ]
 }

@@ -79,43 +79,53 @@
  "params": [
   {
    "name": "Show boundary conditions input ports",
-   "default": "off"
+   "default": "off",
+   "values": "接受边界条件输入 off (default) | on"
   },
   {
    "name": "Show polynomial coefficients output port",
-   "default": "off"
+   "default": "off",
+   "values": "输出多项式系数 off (default) | on"
   },
   {
    "name": "Show status output port",
-   "default": "off"
+   "default": "off",
+   "values": "输出状态 off (default) | on"
   },
   {
    "name": "Time allocation",
-   "default": "off"
+   "default": "off",
+   "values": "启用时间分配 off (default) | on"
   },
   {
    "name": "Time weight",
-   "default": "100"
+   "default": "100",
+   "values": "时间分配权重 100 (default) | positive scalar"
   },
   {
    "name": "Minimum segment time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "最小时间段长度 0.1 (default) | positive scalar | ( p – 1 )-element positive row vector"
   },
   {
    "name": "Maximum segment time",
-   "default": "1"
+   "default": "1",
+   "values": "最大时间段长度 1 (default) | positive scalar | ( p – 1 )-element positive row vector"
   },
   {
    "name": "Maximum iterations",
-   "default": "1500"
+   "default": "1500",
+   "values": "求解器的最大迭代次数 1500 (default) | positive integer scalar"
   },
   {
    "name": "Maximum time",
-   "default": "10"
+   "default": "10",
+   "values": "求解器的最大时间 10 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

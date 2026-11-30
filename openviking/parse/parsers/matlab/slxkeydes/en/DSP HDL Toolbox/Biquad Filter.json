@@ -40,99 +40,123 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Mode of operation Dialog parameters (default) | Input port(s) | Filter object"
   },
   {
    "name": "Filter",
-   "default": "BQF"
+   "default": "BQF",
+   "values": "Name of filter object BQF (default) | dsp.BiquadFilter System object name"
   },
   {
    "name": "Filter structure",
-   "default": "transposed"
+   "default": "transposed",
+   "values": "Filter structure Direct form II transposed (default) | Direct form I | Direct form I transposed | Direct form II"
   },
   {
    "name": "SOS Matrix (Mx6)",
-   "default": "0.2]"
+   "default": "0.2]",
+   "values": "SOS matrix [1 0.3 0.4 1 0.1 0.2] (default) | M -by-6 matrix"
   },
   {
    "name": "Scale values",
-   "default": "1"
+   "default": "1",
+   "values": "Scale values 1 (default) | scalar | vector"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions 0 (default) | scalar | vector"
   },
   {
    "name": "Initial conditions on zeros side",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions on zeros side 0 (default) | scalar | vector"
   },
   {
    "name": "Initial conditions on poles side",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions on poles side 0 (default) | scalar | vector"
   },
   {
    "name": "Scale values mode",
-   "default": "(g)"
+   "default": "(g)",
+   "values": "Mode to specify scale values Specify via input port (g) (default) | Assume all are unity and optimize"
   },
   {
    "name": "Action when the a0 values of the SOS matrix are not one",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Action when a0 values of SOS matrix are not one Warning (default) | None | Error"
   },
   {
    "name": "Optimize unity scale values",
-   "default": "on"
+   "default": "on",
+   "values": "Optimize unity scale values on (default) | off"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Input processing Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View filter response button"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Section input",
-   "default": "input"
+   "default": "input",
+   "values": "Section input data type Same as input (default) | Binary point scaling"
   },
   {
    "name": "Section output",
-   "default": "input"
+   "default": "input",
+   "values": "Section output data type Same as section input (default) | Binary point scaling"
   },
   {
    "name": "Multiplicand",
-   "default": "output"
+   "default": "output",
+   "values": "Multiplicand data type Same as output (default) | Binary point scaling"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "Coefficients data type Same word length as input (default) | Specify word length | Binary point scaling"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "Product output data type Same as input (default) | Inherit via internal rule | Binary point scaling"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "Accumulator data type Same as product output (default) | Same as input | Binary point scaling"
   },
   {
    "name": "States",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "States data type Same as accumulator (default) | Same as input | Binary point scaling"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Output data type Same as accumulator (default) | Same as input | Binary point scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Lock data type settings off (default) | on"
   }
  ]
 }

@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "均值",
-   "default": "0"
+   "default": "0",
+   "values": "随机数的均值 0 (默认) | 标量 | 数组"
   },
   {
    "name": "方差",
-   "default": "1"
+   "default": "1",
+   "values": "随机数的方差 1 (默认) | 标量 | 数组"
   },
   {
    "name": "种子",
-   "default": "0"
+   "default": "0",
+   "values": "起始种子 0 (默认) | 正整数 | 标量 | 数组"
   },
   {
    "name": "采样时间",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "间隔时间 0.1 (默认) | integer"
   },
   {
    "name": "将向量参数解释为一维向量",
-   "default": "on"
+   "default": "on",
+   "values": "将向量视为一维 on (默认) | off"
   }
  ]
 }

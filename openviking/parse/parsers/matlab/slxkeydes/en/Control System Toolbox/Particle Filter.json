@@ -54,107 +54,133 @@
  "params": [
   {
    "name": "Function",
-   "default": "’vdpParticleFilterStateFcn’"
+   "default": "’vdpParticleFilterStateFcn’",
+   "values": "State transition function name ’vdpParticleFilterStateFcn’ (default) | function name"
   },
   {
    "name": "Number of Particles",
-   "default": "1000"
+   "default": "1000",
+   "values": "Number of particles used in the filter 1000 (default) | positive scalar integer"
   },
   {
    "name": "Distribution",
-   "default": "’Gaussian’"
+   "default": "’Gaussian’",
+   "values": "Initial distribution of particles ’Gaussian’ (default) | ’Uniform’ | ’Custom’"
   },
   {
    "name": "Mean",
-   "default": "[0;0]"
+   "default": "[0;0]",
+   "values": "Initial mean value of particles [0;0] (default) | vector"
   },
   {
    "name": "Covariance",
-   "default": "1"
+   "default": "1",
+   "values": "Initial covariance of particles 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Circular Variables",
-   "default": "0"
+   "default": "0",
+   "values": "Circular variables used for state estimation 0 (default) | scalar | vector"
   },
   {
    "name": "State Orientation",
-   "default": "’column’"
+   "default": "’column’",
+   "values": "Orientation of input system states ’column’ (default) | ’row’"
   },
   {
    "name": "State bounds",
-   "default": "3]"
+   "default": "3]",
+   "values": "Initial bounds on system states [-3 3;-3 3] (default) | array"
   },
   {
    "name": "Particles",
-   "default": "[]"
+   "default": "[]",
+   "values": "Custom particle distribution for state estimation [] (default) | array"
   },
   {
    "name": "Weights",
-   "default": "[]"
+   "default": "[]",
+   "values": "Custom particle weight values for state estimation [] (default) | vector of positive values"
   },
   {
    "name": "Add Enable Port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable correction of estimated states only when measured data is available off (default) | on"
   },
   {
    "name": "Resampling method",
-   "default": "’Multinomial’"
+   "default": "’Multinomial’",
+   "values": "Method used for particle resampling ’Multinomial’ (default) | ’Systemic’ | ’Stratified’"
   },
   {
    "name": "Trigger method",
-   "default": "’Ratio’"
+   "default": "’Ratio’",
+   "values": "Method to determine when resampling occurs ’Ratio’ (default) | ’Interval’"
   },
   {
    "name": "Minimum effective particle ratio",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Minimum desired ratio of the effective number of particles to the total number of particles 0.5 (default) | positive scalar"
   },
   {
    "name": "Sampling Interval",
-   "default": "1"
+   "default": "1",
+   "values": "Fixed interval between resampling 1 (default) | positive scalar integer"
   },
   {
    "name": "Randomness",
-   "default": "’Repeatable’"
+   "default": "’Repeatable’",
+   "values": "Whether the random numbers are repeatable ’Repeatable’ (default) | ’Not repeatable’"
   },
   {
    "name": "Seed",
-   "default": "0"
+   "default": "0",
+   "values": "Seed value for repeatable random numbers 0 (default) | scalar"
   },
   {
    "name": "Data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type for block parameters double (default) | single"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Block sample time 1 (default) | positive scalar"
   },
   {
    "name": "State Estimation Method",
-   "default": "’Mean’"
+   "default": "’Mean’",
+   "values": "Method used for extracting a state estimate from particles ’Mean’ (default) | ’MaxWeight’ | ’None’"
   },
   {
    "name": "Output all particles",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Output all particles ’off’ (default) | ’on’"
   },
   {
    "name": "Output weights",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Output particle weights ’off’ (default) | ’on’"
   },
   {
    "name": "Output state estimation error covariance",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Output state estimation error covariance ’off’ (default) | ’on’"
   },
   {
    "name": "Use the current measurements to improve state estimates",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "Option to use current measurements for state estimation ’on’ (default) | ’off’"
   },
   {
    "name": "Enable multirate operation",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Enable specification of different sample times for state transition and measurement likelihood functions ’off’ (default) | ’on’"
   },
   {
    "name": "Sample times",
-   "default": ""
+   "default": "",
+   "values": "State transition and measurement likelihood function sample times positive scalar"
   }
  ]
 }

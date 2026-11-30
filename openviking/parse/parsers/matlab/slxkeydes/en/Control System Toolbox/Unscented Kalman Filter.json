@@ -54,75 +54,93 @@
  "params": [
   {
    "name": "Function",
-   "default": "myStateTransitionFcn"
+   "default": "myStateTransitionFcn",
+   "values": "State transition function name myStateTransitionFcn (default) | function name"
   },
   {
    "name": "Process noise",
-   "default": "Additive"
+   "default": "Additive",
+   "values": "Process noise characteristics Additive (default) | Nonadditive"
   },
   {
    "name": "Covariance",
-   "default": "1"
+   "default": "1",
+   "values": "Time-invariant process noise covariance 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Time-varying",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Time-varying process noise covariance ’off’ (default) | ’on’"
   },
   {
    "name": "Initial state",
-   "default": "0"
+   "default": "0",
+   "values": "Initial state estimate 0 (default) | vector"
   },
   {
    "name": "Initial covariance",
-   "default": "1"
+   "default": "1",
+   "values": "State estimation error covariance 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Alpha",
-   "default": "1e-3"
+   "default": "1e-3",
+   "values": "Spread of sigma points 1e-3 (default) | scalar value between 0 and 1"
   },
   {
    "name": "Beta",
-   "default": "2"
+   "default": "2",
+   "values": "Characterization of state distribution 2 (default) | scalar value greater than or equal to 0"
   },
   {
    "name": "Kappa",
-   "default": "0"
+   "default": "0",
+   "values": "Spread of sigma points 0 (default) | scalar value between 0 and 3"
   },
   {
    "name": "Measurement noise",
-   "default": "Additive"
+   "default": "Additive",
+   "values": "Measurement noise characteristics Additive (default) | Nonadditive"
   },
   {
    "name": "Enable measurement wrapping",
-   "default": "off"
+   "default": "off",
+   "values": "Enable measurement wrapping off (default) | on"
   },
   {
    "name": "Add Enable Port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable correction of estimated states only when measured data is available off (default) | on"
   },
   {
    "name": "Use the current measurements to improve state estimates",
-   "default": "on"
+   "default": "on",
+   "values": "Choose between corrected or predicted state estimate on (default) | off"
   },
   {
    "name": "Output state estimation error covariance",
-   "default": "off"
+   "default": "off",
+   "values": "Output state estimation error covariance off (default) | on"
   },
   {
    "name": "Data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type for block parameters double (default) | single"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Block sample time 1 (default) | positive scalar"
   },
   {
    "name": "Enable multirate operation",
-   "default": "off"
+   "default": "off",
+   "values": "Enable specification of different sample times for state transition and measurement functions off (default) | on"
   },
   {
    "name": "Sample times",
-   "default": ""
+   "default": "",
+   "values": "State transition and measurement function sample times positive scalar"
   }
  ]
 }

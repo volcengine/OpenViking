@@ -53,39 +53,48 @@
  "params": [
   {
    "name": "Filter length",
-   "default": "32"
+   "default": "32",
+   "values": "FIR 滤波器系数向量的长度 32 (default) | positive integer"
   },
   {
    "name": "Block size",
-   "default": "32"
+   "default": "32",
+   "values": "权重自适应前采集的样本数 32 (default) | positive integer"
   },
   {
    "name": "Specify step size via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "自适应步长的来源 Dialog (default) | Input port"
   },
   {
    "name": "Step-size (mu)",
-   "default": "0.008"
+   "default": "0.008",
+   "values": "步长 0.008 (default) | nonnegative integer"
   },
   {
    "name": "Leakage factor (0 to 1)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "泄漏 LMS 算法中使用的泄漏因子 1.0 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Initial value of filter weights",
-   "default": "0"
+   "default": "0",
+   "values": "滤波器权重的初始值 0 (default) | scalar | vector"
   },
   {
    "name": "Adapt port",
-   "default": "off"
+   "default": "off",
+   "values": "启用 Adapt 端口 off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "启用 Reset 端口 None (default) | Rising Edge | Falling Edge | Either Edge | Non-zero sample"
   },
   {
    "name": "Output filter weights",
-   "default": "on"
+   "default": "on",
+   "values": "输出滤波器权重 on (default) | off"
   }
  ]
 }

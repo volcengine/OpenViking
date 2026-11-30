@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "Load command",
-   "default": "torch.load()"
+   "default": "torch.load()",
+   "values": "Load command for Python model torch.load() (default) | torch.jit.load() | load_state_dict()"
   },
   {
    "name": "Path to model file or state_dict file",
-   "default": "untitled"
+   "default": "untitled",
+   "values": "Name or path of Python PyTorch model file or state_dict file untitled (default) | character vector"
   },
   {
    "name": "Model class name and optional arguments (if using load_state_dict)",
-   "default": ""
+   "default": "",
+   "values": "Model class name and optional arguments character vector"
   },
   {
    "name": "Execution device",
-   "default": "cpu"
+   "default": "cpu",
+   "values": "Execution device for Python model cpu (default) | cuda | device name"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Option to specify sample time –1 (default) | scalar"
   },
   {
    "name": "Inputs",
-   "default": ""
+   "default": "",
+   "values": "Input port properties table"
   },
   {
    "name": "Outputs",
-   "default": ""
+   "default": "",
+   "values": "Output port properties table"
   },
   {
    "name": "Path to Python file defining preprocess()",
-   "default": ""
+   "default": "",
+   "values": "Name or path of Python preprocessing function file character vector"
   },
   {
    "name": "Path to Python file defining postprocess()",
-   "default": ""
+   "default": "",
+   "values": "Name or path of Python postprocessing function file character vector"
   }
  ]
 }

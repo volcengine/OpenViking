@@ -48,19 +48,23 @@
  "params": [
   {
    "name": "Link direction",
-   "default": "Downlink"
+   "default": "Downlink",
+   "values": "Direction of 5G NR link Downlink (default) | Uplink"
   },
   {
    "name": "Configuration source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for K and E Property (default) | Input port"
   },
   {
    "name": "Message length (K)",
-   "default": "56"
+   "default": "56",
+   "values": "Length of information block in bits 56 (default) | positive integer"
   },
   {
    "name": "Rate-matched length (E)",
-   "default": "864"
+   "default": "864",
+   "values": "Rate-matched output length in bits 864 (default) | positive integer"
   }
  ]
 }

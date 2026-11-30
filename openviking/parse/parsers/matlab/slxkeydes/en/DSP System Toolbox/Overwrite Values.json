@@ -29,99 +29,123 @@
  "params": [
   {
    "name": "Overwrite",
-   "default": "Submatrix"
+   "default": "Submatrix",
+   "values": "Overwrite submatrix or diagonal Submatrix (default) | Diagonal"
   },
   {
    "name": "Source of overwriting value(s)",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of overwriting values Specify via dialog (default) | Second input port"
   },
   {
    "name": "Overwrite with",
-   "default": "0"
+   "default": "0",
+   "values": "Overwrite with value(s) 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Row span",
-   "default": "rows"
+   "default": "rows",
+   "values": "Span of input rows Range of rows (default) | All rows | One row"
   },
   {
    "name": "Row/Starting row",
-   "default": "First"
+   "default": "First",
+   "values": "Row or starting Row First (default) | Index | Offset from last | Last | Offset from middle | Middle"
   },
   {
    "name": "Row index/Starting row index",
-   "default": "1"
+   "default": "1",
+   "values": "Row index or starting row index 1 (default) | positive integer"
   },
   {
    "name": "Row offset/Starting row offset",
-   "default": ""
+   "default": "",
+   "values": "Row offset or starting row offset 1 | nonnegative integer"
   },
   {
    "name": "Ending row",
-   "default": "Last"
+   "default": "Last",
+   "values": "Ending row Last (default) | Index | Offset from last | Offset from middle | Middle"
   },
   {
    "name": "Ending row index",
-   "default": "1"
+   "default": "1",
+   "values": "Index of last row of submatrix 1 (default) | positive integer"
   },
   {
    "name": "Ending row offset",
-   "default": ""
+   "default": "",
+   "values": "Ending row offset 1 | nonnegative integer"
   },
   {
    "name": "Column span",
-   "default": "columns"
+   "default": "columns",
+   "values": "Span of input columns Range of columns (default) | All columns | One column"
   },
   {
    "name": "Column/Starting column",
-   "default": "First"
+   "default": "First",
+   "values": "Column or starting column First (default) | Index | Offset from last | Last | Offset from middle | Middle"
   },
   {
    "name": "Column index/Starting column index",
-   "default": ""
+   "default": "",
+   "values": "Column index or starting column index 1 | positive integer"
   },
   {
    "name": "Column offset/Starting column offset",
-   "default": ""
+   "default": "",
+   "values": "Column offset or starting column offset 1 | nonnegative integer"
   },
   {
    "name": "Ending column",
-   "default": "Last"
+   "default": "Last",
+   "values": "Ending column Last (default) | Index | Offset from last | Offset from middle | Middle"
   },
   {
    "name": "Ending column index",
-   "default": "1"
+   "default": "1",
+   "values": "Ending column index 1 (default) | positive integer"
   },
   {
    "name": "Ending column offset",
-   "default": ""
+   "default": "",
+   "values": "Ending column offset 1 | nonnegative integer"
   },
   {
    "name": "Diagonal span",
-   "default": "elements"
+   "default": "elements",
+   "values": "Span of diagonal elements Range of elements (default) | All elements | One element"
   },
   {
    "name": "Element/Starting element",
-   "default": "Index"
+   "default": "Index",
+   "values": "Element or starting element Index (default) | First | Offset from last | Last | Offset from middle | Middle"
   },
   {
    "name": "Element index/Starting element index",
-   "default": "2"
+   "default": "2",
+   "values": "Element or starting element index 2 (default) | positive integer"
   },
   {
    "name": "Ending element",
-   "default": "Index"
+   "default": "Index",
+   "values": "Ending element Index (default) | Offset from last | Last | Offset from middle | Middle"
   },
   {
    "name": "Ending element index",
-   "default": "4"
+   "default": "4",
+   "values": "Ending element index 4 (default) | positive integer"
   },
   {
    "name": "Element offset/Starting element offset",
-   "default": ""
+   "default": "",
+   "values": "Element offset or starting element offset 2 | integer (for offset from middle) | nonnegative integer (for offset from last)"
   },
   {
    "name": "Ending element offset",
-   "default": ""
+   "default": "",
+   "values": "Ending element offset 4 | nonnegative integer"
   }
  ]
 }

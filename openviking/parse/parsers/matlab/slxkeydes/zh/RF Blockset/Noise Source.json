@@ -12,31 +12,38 @@
  "params": [
   {
    "name": "Source type",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "噪声类型 Ideal voltage (default) | Ideal current"
   },
   {
    "name": "Noise distribution",
-   "default": "White"
+   "default": "White",
+   "values": "噪声分布类型 White (default) | Piece-wise linear | Colored"
   },
   {
    "name": "Noise power spectral density",
-   "default": "0"
+   "default": "0",
+   "values": "单边噪声功率谱分布 0 (default) | scalar | vector"
   },
   {
    "name": "Frequencies",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "分段线性噪声分布的频率 0 Hz (default) | vector of non-negative frequencies | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on"
+   "default": "on",
+   "values": "估计冲激响应持续时间 on (default) | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "用于模拟有色噪声的冲激响应持续时间 1e-10 s (default) | scalar | s | ms | us | ns"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   }
  ]
 }

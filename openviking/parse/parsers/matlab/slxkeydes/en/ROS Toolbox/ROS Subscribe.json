@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Topic source",
-   "default": ""
+   "default": "",
+   "values": "Source for specifying topic name Select from ROS network | Specify your own"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "Topic name to subscribe to string"
   },
   {
    "name": "Message type",
-   "default": ""
+   "default": "",
+   "values": "ROS message type string"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "Interval between outputs –1 (default) | scalar"
   },
   {
    "name": "Length of subscribe callback queue",
-   "default": "1"
+   "default": "1",
+   "values": "Message queue length 1 (default) | integer"
   }
  ]
 }

@@ -38,19 +38,23 @@
  "params": [
   {
    "name": "Epoch",
-   "default": "date"
+   "default": "date",
+   "values": "历元 Julian date (default) | T0 and elapsed Julian time"
   },
   {
    "name": "Ephemeris model",
-   "default": "DE405"
+   "default": "DE405",
+   "values": "星历模型 DE405 (default) | DE421 | DE423 | DE430 | DE432t"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "超出范围时的模块行为 None (default) | Warning | Error"
   },
   {
    "name": "Calculate rates",
-   "default": "on"
+   "default": "on",
+   "values": "计算月球天平动速率 on (default) | off"
   }
  ]
 }

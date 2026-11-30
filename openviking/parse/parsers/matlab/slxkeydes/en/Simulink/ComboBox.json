@@ -12,31 +12,38 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Block parameter value to connect parameter value connection options"
   },
   {
    "name": "Enumerated Data Type",
-   "default": "off"
+   "default": "off",
+   "values": "Specify state values and labels using an enumerated data type off (default) | on"
   },
   {
    "name": "Label",
-   "default": "Hide"
+   "default": "Hide",
+   "values": "Block label position Hide (default) | Bottom | Top"
   },
   {
    "name": "States",
-   "default": ""
+   "default": "",
+   "values": "Set of states to select for connected parameter scalar and character vector"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "Block background opacity 1 (default) | scalar"
   },
   {
    "name": "Foreground Color",
-   "default": ""
+   "default": "",
+   "values": "Block foreground color [r g b] vector"
   },
   {
    "name": "Background Color",
-   "default": ""
+   "default": "",
+   "values": "Block background color [r g b] vector"
   }
  ]
 }

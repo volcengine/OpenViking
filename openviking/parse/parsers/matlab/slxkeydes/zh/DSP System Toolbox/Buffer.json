@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "输出缓冲区大小(每通道)",
-   "default": "64"
+   "default": "64",
+   "values": "缓冲区大小 64 (默认) | 正整数"
   },
   {
    "name": "缓冲区重叠",
-   "default": "0"
+   "default": "0",
+   "values": "缓冲区重叠 0 (默认) | 整数"
   },
   {
    "name": "初始条件",
-   "default": "0"
+   "default": "0",
+   "values": "初始输出 0 (默认) | 标量 | 向量 | 矩阵"
   }
  ]
 }

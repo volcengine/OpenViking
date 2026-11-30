@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Non-positive definite input",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "Response to nonpositive definite matrix input Ignore (default) | Warning | Error"
   }
  ]
 }

@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "MATLAB 函数",
-   "default": "函数"
+   "default": "函数",
+   "values": "指定函数或表达式。 函数 (默认)"
   },
   {
    "name": "输出维度",
-   "default": ""
+   "default": "",
+   "values": "指定模块输出信号的维度 标量 | 矩阵 | 向量 | 继承"
   },
   {
    "name": "输出信号类型",
-   "default": "auto"
+   "default": "auto",
+   "values": "指定模块输出信号类型 auto (默认) | 实数 | 复数"
   },
   {
    "name": "将二维结果降为一维",
-   "default": "off"
+   "default": "off",
+   "values": "将二维数组输出为一维数组 off (默认) | on"
   },
   {
    "name": "采样时间",
-   "default": ""
+   "default": "",
+   "values": "指定模块中的采样时间 标量"
   }
  ]
 }

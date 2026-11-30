@@ -33,55 +33,68 @@
  "params": [
   {
    "name": "Source",
-   "default": ""
+   "default": "",
+   "values": "Source for specifying action name Select from ROS network | Specify your own"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "ROS 2 action name character vector"
   },
   {
    "name": "Type",
-   "default": ""
+   "default": "",
+   "values": "ROS 2 action type character vector"
   },
   {
    "name": "Paired Monitor Action Goal Block",
-   "default": ""
+   "default": "",
+   "values": "Path to paired Monitor Action Goal block block path"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable error code output port off (default) | on"
   },
   {
    "name": "History",
-   "default": "last"
+   "default": "last",
+   "values": "Mode of storing goal requests in the queue Keep last (default) | Keep all"
   },
   {
    "name": "Depth",
-   "default": "1"
+   "default": "1",
+   "values": "Size of the goal request queue 1 (default) | non-negative scalar integer"
   },
   {
    "name": "Reliability",
-   "default": "Reliable"
+   "default": "Reliable",
+   "values": "Delivery guarantee of goal requests Reliable (default) | Best effort"
   },
   {
    "name": "Durability",
-   "default": "Volatile"
+   "default": "Volatile",
+   "values": "Persistence of action goal requests Volatile (default) | Transient local"
   },
   {
    "name": "Deadline",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Maximum amount of time allowed between receiving a goal request and sending goal result Inf (default) | positive scalar"
   },
   {
    "name": "Lifespan",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Length of time a goal request is considered valid Inf (default) | positive scalar"
   },
   {
    "name": "Liveliness",
-   "default": "automatic"
+   "default": "automatic",
+   "values": "Liveliness check of action server by action client automatic (default)"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Maximum amount of time before an action client has to assert liveliness Inf (default) | positive scalar"
   }
  ]
 }

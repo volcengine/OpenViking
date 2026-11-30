@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "初始条件 0.0 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   }
  ]
 }

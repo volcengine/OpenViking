@@ -48,55 +48,68 @@
  "params": [
   {
    "name": "Rate change source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of rate change Property (default) | Input port"
   },
   {
    "name": "Rate change (fsin/fsout)",
-   "default": "147/160"
+   "default": "147/160",
+   "values": "Rate change factor 147/160 (default) | positive real scalar"
   },
   {
    "name": "Coefficients matrix",
-   "default": "0]"
+   "default": "0]",
+   "values": "FIR filter coefficients [-1/6 1/2 -1/3 0;1/2 -1 -1/2 1;-1/2 1/2 1 0;1/6 0 -1/6 0] (default) | matrix of real values"
   },
   {
    "name": "Filter structure",
-   "default": "systolic"
+   "default": "systolic",
+   "values": "HDL filter architecture Direct form systolic (default) | Direct form transposed"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
-   "default": "1"
+   "default": "1",
+   "values": "Serialization requirement for input timing 1 (default) | positive integer"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for type-casting the output Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow handling for type-casting the output off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of filter coefficients Inherit: Same word length as input (default) |"
   },
   {
    "name": "RateChange",
-   "default": "fixdt(0,16)"
+   "default": "fixdt(0,16)",
+   "values": "Data type of rate change factor fixdt(0,16) (default) |"
   },
   {
    "name": "Multiplicand",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of multiplicand Inherit: Inherit via internal rule (default) |"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of filter output Inherit: Same as first input (default) |"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable reset input port off (default) | on"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off"
+   "default": "off",
+   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on"
   }
  ]
 }

@@ -38,39 +38,48 @@
  "params": [
   {
    "name": "Detector MAT-file path",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "Path to detector MAT-file untitled.mat (default) | MAT-file name"
   },
   {
    "name": "Parameters for post-processing",
-   "default": "MAT-file"
+   "default": "MAT-file",
+   "values": "Source for post-processing parameters Read from MAT-file (default) | Specify on dialog"
   },
   {
    "name": "Window length",
-   "default": "1"
+   "default": "1",
+   "values": "Window length 1 (default) | positive integer"
   },
   {
    "name": "Overlap length",
-   "default": "0"
+   "default": "0",
+   "values": "Overlap length between adjoining windows 0 (default) | nonnegative integer"
   },
   {
    "name": "Threshold source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of detection threshold value Dialog (default) | Input port"
   },
   {
    "name": "Threshold",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Detection threshold value 0.01 (default) | nonnegative scalar"
   },
   {
    "name": "Window loss aggregation",
-   "default": "Mean"
+   "default": "Mean",
+   "values": "Statistic method to aggregate window loss Mean (default) | Max | Min | Median"
   },
   {
    "name": "Parameter values from MAT-file",
-   "default": ""
+   "default": "",
+   "values": "Display post-processing parameter values from MAT-file Read-only: text box"
   },
   {
    "name": "Enable delay port",
-   "default": "off"
+   "default": "off",
+   "values": "Output estimated delay off (default) | on"
   }
  ]
 }

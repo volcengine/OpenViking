@@ -24,27 +24,33 @@
  "params": [
   {
    "name": "Number of inputs",
-   "default": "1"
+   "default": "1",
+   "values": "Specify number of input ports 1 (default) | integer"
   },
   {
    "name": "Show else condition",
-   "default": "on"
+   "default": "on",
+   "values": "Control display of else port on (default) | off"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Control zero-crossing detection on (default) | off"
   },
   {
    "name": "Provide if-else statements in generated code",
-   "default": "off"
+   "default": "off",
+   "values": "Option to include only if-else statements in code generated from If block off (default) | on"
   },
   {
    "name": "if",
-   "default": "0"
+   "default": "0",
+   "values": "Logical expression u1 > 0 (default) | logical expression"
   },
   {
    "name": "elseif",
-   "default": "empty"
+   "default": "empty",
+   "values": "Logical expression empty (default) | list of logical expressions"
   }
  ]
 }

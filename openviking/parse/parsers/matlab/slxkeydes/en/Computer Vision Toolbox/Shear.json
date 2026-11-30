@@ -28,31 +28,38 @@
  "params": [
   {
    "name": "Shear direction",
-   "default": "Horizontal"
+   "default": "Horizontal",
+   "values": "Direction of transformation Horizontal (default) | Vertical"
   },
   {
    "name": "Output size after shear",
-   "default": "Full"
+   "default": "Full",
+   "values": "Transformed image size Full (default) | Same as input image"
   },
   {
    "name": "Shear values source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of shear value offset limits Specify via dialog (default) | Input port"
   },
   {
    "name": "Row/column shear values [first last]",
-   "default": "3]"
+   "default": "3]",
+   "values": "Shear value offset limits [0 3] (default) | two-element vector"
   },
   {
    "name": "Maximum shear value",
-   "default": "20"
+   "default": "20",
+   "values": "Maximum row or column shear 20 (default) | scalar"
   },
   {
    "name": "Background fill value",
-   "default": "0"
+   "default": "0",
+   "values": "Intensity value of the background in transformed image 0 (default) | scalar | three-element vector"
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear"
+   "default": "Bilinear",
+   "values": "Method for interpolating transformed pixel values Bilinear (default) | Nearest neighbor | Bicubic"
   }
  ]
 }

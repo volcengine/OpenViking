@@ -38,63 +38,78 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree"
+   "default": "twoJointRigidBodyTree",
+   "values": "Rigid body tree model twoJointRigidBodyTree (default) | rigidBodyTree object"
   },
   {
    "name": "End effector",
-   "default": ""
+   "default": "",
+   "values": "End-effector name ’tool’ | Select body"
   },
   {
    "name": "Show solution diagnostic outputs",
-   "default": "on"
+   "default": "on",
+   "values": "Enable info port on (default) | off"
   },
   {
    "name": "Solver",
-   "default": "Projection"
+   "default": "Projection",
+   "values": "Algorithm for solving inverse kinematics BFGS Gradient Projection (default) | Levenberg-Marquardt | fminconsqp"
   },
   {
    "name": "Enforce joint limits",
-   "default": "on"
+   "default": "on",
+   "values": "Enforce rigid body tree joint limits on (default) | off"
   },
   {
    "name": "Maximum iterations",
-   "default": "1500"
+   "default": "1500",
+   "values": "Maximum number of iterations 1500 (default) | positive integer"
   },
   {
    "name": "Maximum time",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum number of seconds 10 (default) | positive scalar"
   },
   {
    "name": "Gradient tolerance",
-   "default": "1e-7"
+   "default": "1e-7",
+   "values": "Threshold on gradient of cost function 1e-7 (default) | positive scalar"
   },
   {
    "name": "Solution tolerance",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Threshold on pose error 1e-6 (default) | positive scalar"
   },
   {
    "name": "Step tolerance",
-   "default": "1e-14"
+   "default": "1e-14",
+   "values": "Minimum step size 1e-14 (default) | positive scalar"
   },
   {
    "name": "Error change tolerance",
-   "default": "1e-12"
+   "default": "1e-12",
+   "values": "Threshold on change in pose error 1e-12 (default) | positive scalar"
   },
   {
    "name": "Use error damping",
-   "default": "on"
+   "default": "on",
+   "values": "Enable error damping on (default) | off"
   },
   {
    "name": "Damping bias",
-   "default": "0.0025"
+   "default": "0.0025",
+   "values": "Damping on cost function 0.0025 (default) | positive scalar"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Threshold of the constraint violations 1e-6 (default) | nonnegative numeric scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

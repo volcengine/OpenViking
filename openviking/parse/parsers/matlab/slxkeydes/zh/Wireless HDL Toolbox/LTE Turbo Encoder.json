@@ -43,15 +43,18 @@
  "params": [
   {
    "name": "Block size source",
-   "default": "port"
+   "default": "port",
+   "values": "如何指定块大小 Input port (default) | Property"
   },
   {
    "name": "Block size",
-   "default": "6144"
+   "default": "6144",
+   "values": "Turbo 码块大小 6144 (default)"
   },
   {
    "name": "Enable trellis termination valid ports",
-   "default": "off"
+   "default": "off",
+   "values": "启用指示尾比特输出样本的端口 off (default) | on"
   }
  ]
 }

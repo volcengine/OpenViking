@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Codeword length N (symbols)",
-   "default": "7"
+   "default": "7",
+   "values": "码字长度 7 (default) | integer"
   },
   {
    "name": "Message length K (symbols)",
-   "default": "3"
+   "default": "3",
+   "values": "消息字长度 3 (default) | integer"
   },
   {
    "name": "Shortened message length S (symbols)",
-   "default": "3"
+   "default": "3",
+   "values": "缩短的消息字长度 3 (default) | integer"
   },
   {
    "name": "Generator polynomial",
-   "default": "’double’)"
+   "default": "’double’)",
+   "values": "生成多项式 rsgenpoly(7, 3, [], [], ’double’) (default) | polynomial character vector | binary row vector | binary Galois row vector"
   },
   {
    "name": "Primitive polynomial",
-   "default": "1’"
+   "default": "1’",
+   "values": "本原多项式 ’X^3 + X + 1’ (default) | polynomial character vector | binary row vector"
   },
   {
    "name": "Puncture vector",
-   "default": "zeros(2,1)]"
+   "default": "zeros(2,1)]",
+   "values": "删余向量 [ones(2,1); zeros(2,1)] (default) | binary column vector"
   },
   {
    "name": "Output data type",
-   "default": "input"
+   "default": "input",
+   "values": "模块的输出类型 Same as input (default) | boolean | double"
   }
  ]
 }

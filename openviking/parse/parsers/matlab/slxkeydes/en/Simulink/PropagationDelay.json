@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Initial output",
-   "default": "0"
+   "default": "0",
+   "values": "Initial value for output signal 0 (default) | scalar"
   },
   {
    "name": "Run at fixed time intervals",
-   "default": "off"
+   "default": "off",
+   "values": "Option to execute block at fixed rate off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Output sample time 0.1 (default) | scalar"
   }
  ]
 }

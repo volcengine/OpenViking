@@ -12,7 +12,8 @@
  "params": [
   {
    "name": "Goto tag",
-   "default": "A"
+   "default": "A",
+   "values": "Goto block tag whose visibility is defined by the location of this block A (default) |..."
   }
  ]
 }

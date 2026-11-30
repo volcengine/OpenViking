@@ -33,71 +33,88 @@
  "params": [
   {
    "name": "Time Domain",
-   "default": "Discrete-time"
+   "default": "Discrete-time",
+   "values": "控制器时域 Discrete-time (default) | Continuous-time"
   },
   {
    "name": "Ce",
-   "default": "1"
+   "default": "1",
+   "values": "误差增益 1 (default) | scalar"
   },
   {
    "name": "Cd",
-   "default": "1"
+   "default": "1",
+   "values": "导数信号增益 1 (default) | scalar"
   },
   {
    "name": "C0",
-   "default": "1"
+   "default": "1",
+   "values": "FIS 输出变化增益 1 (default) | scalar"
   },
   {
    "name": "C1",
-   "default": "1"
+   "default": "1",
+   "values": "FIS 输出增益 1 (default) | scalar"
   },
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "离散时间控制器中计算积分的方法 Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Use accumulator",
-   "default": "off"
+   "default": "off",
+   "values": "在积分器中累积信号 off (default) | on"
   },
   {
    "name": "Derivative signal",
-   "default": "(e)"
+   "default": "(e)",
+   "values": "用于计算导数的信号 Error (e) (default) | Process output (y)"
   },
   {
    "name": "Use filtered derivative",
-   "default": "on"
+   "default": "on",
+   "values": "对导数项应用滤波器 on (default) | off"
   },
   {
    "name": "Filter coefficient",
-   "default": "100"
+   "default": "100",
+   "values": "导数滤波器系数 100 (default) | positive scalar"
   },
   {
    "name": "Filter method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "离散时间控制器中计算导数的方法 Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Add error (e) output",
-   "default": "off"
+   "default": "off",
+   "values": "启用 e 输出端口 off (default) | on"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | positive scalar"
   },
   {
    "name": "FIS name",
-   "default": ""
+   "default": "",
+   "values": "模糊推理系统 mamfis object | sugfis object | mamfistype2 object | sugfistype2 object | FIS file name in quotes | MAT file name in quotes"
   },
   {
    "name": "Number of samples for output discretization",
-   "default": "101"
+   "default": "101",
+   "values": "输出模糊集中的点数 101 (default) | integer greater than 1"
   },
   {
    "name": "Implement FIS as lookup table",
-   "default": "off"
+   "default": "off",
+   "values": "将 FIS 转换为查找表 off (default) | on"
   },
   {
    "name": "Number of input breakpoints (samples)",
-   "default": "10"
+   "default": "10",
+   "values": "查找表断点数量 10 (default) | positive integer"
   }
  ]
 }

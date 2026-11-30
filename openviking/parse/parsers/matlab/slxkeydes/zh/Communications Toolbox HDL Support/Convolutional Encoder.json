@@ -40,51 +40,63 @@
  "params": [
   {
    "name": "Trellis structure",
-   "default": "133])"
+   "default": "133])",
+   "values": "卷积码的网格描述 poly2trellis(7, [171 133]) (default)"
   },
   {
    "name": "numInputSymbols",
-   "default": ""
+   "default": "",
+   "values": "输入到编码器的符号数 2 K"
   },
   {
    "name": "numOutputSymbols",
-   "default": ""
+   "default": "",
+   "values": "从编码器输出的符号数 2 N"
   },
   {
    "name": "numStates",
-   "default": ""
+   "default": "",
+   "values": "编码器中的状态数 power of 2"
   },
   {
    "name": "nextStates",
-   "default": ""
+   "default": "",
+   "values": "下一状态 matrix of integers"
   },
   {
    "name": "outputs",
-   "default": ""
+   "default": "",
+   "values": "输出 matrix of octal numbers"
   },
   {
    "name": "Operation mode",
-   "default": "Continuous"
+   "default": "Continuous",
+   "values": "编码帧的终止方法 Continuous (default) | Truncated (reset every frame) | Terminate trellis by appending bits | Reset on nonzero input via port"
   },
   {
    "name": "Delay reset action to next time step",
-   "default": "off"
+   "default": "off",
+   "values": "将复位操作延迟到下一时间步的选项 off (default) | on"
   },
   {
    "name": "Specify initial state via input port",
-   "default": "off"
+   "default": "off",
+   "values": "通过输入端口指定初始状态的选项 off (default) | on"
   },
   {
    "name": "Output final state",
-   "default": "off"
+   "default": "off",
+   "values": "输出最终寄存器状态的选项 off (default) | on"
   },
   {
    "name": "Puncture code",
-   "default": "off"
+   "default": "off",
+   "values": "启用码打孔的选项 off (default) | on"
   },
   {
    "name": "Puncture vector",
-   "default": "1]"
+   "default": "1]",
+   "values": "打孔图案 [1; 1; 0; 1; 0; 1] (default) | vector"
   }
  ]
 }

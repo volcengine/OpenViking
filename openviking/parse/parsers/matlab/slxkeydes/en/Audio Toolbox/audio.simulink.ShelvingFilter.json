@@ -38,59 +38,73 @@
  "params": [
   {
    "name": "Specify gain from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify gain off (default) | on"
   },
   {
    "name": "Gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Peak gain (dB) 0 (default) | real scalar"
   },
   {
    "name": "Specify slope from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify slope off (default) | on"
   },
   {
    "name": "Slope",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Filter slope 1.5 (default) | positive scalar"
   },
   {
    "name": "Specify cutoff frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify cutoff frequency off (default) | on"
   },
   {
    "name": "Cutoff frequency (Hz)",
-   "default": "200"
+   "default": "200",
+   "values": "Filter cutoff frequency 200 (default) | nonnegative scalar"
   },
   {
    "name": "Type",
-   "default": "lowpass"
+   "default": "lowpass",
+   "values": "Type of filter lowpass (default) | highpass"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "Specify source of input sample rate off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | positive scalar"
   },
   {
    "name": "Visualize filter response",
-   "default": ""
+   "default": "",
+   "values": "Open plot to visualize filter response button"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "Variable name of exported filter myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "Overwrite variable if it already exists on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "Export filter to workspace button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

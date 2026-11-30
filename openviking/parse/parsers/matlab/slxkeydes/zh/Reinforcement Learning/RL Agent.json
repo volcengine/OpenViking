@@ -53,27 +53,33 @@
  "params": [
   {
    "name": "Agent object",
-   "default": "agentObj"
+   "default": "agentObj",
+   "values": "要训练的智能体 agentObj (default) | agent object"
   },
   {
    "name": "Generate greedy policy block",
-   "default": ""
+   "default": "",
+   "values": "生成贪婪策略模块控制器 button"
   },
   {
    "name": "External action inputs",
-   "default": "off"
+   "default": "off",
+   "values": "添加外部动作的输入端口 off (default) | on"
   },
   {
    "name": "Last action input",
-   "default": "off"
+   "default": "off",
+   "values": "添加应用于环境的最后一个动作的输入端口 off (default) | on"
   },
   {
    "name": "Cumulative reward output",
-   "default": "off"
+   "default": "off",
+   "values": "添加累积奖励输出端口 off (default) | on"
   },
   {
    "name": "Use strict observation data types",
-   "default": "off"
+   "default": "off",
+   "values": "对观测强制实施严格数据类型 off (default) | on"
   }
  ]
 }

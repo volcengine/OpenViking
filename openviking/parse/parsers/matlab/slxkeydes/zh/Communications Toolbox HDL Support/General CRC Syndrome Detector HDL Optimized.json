@@ -58,27 +58,33 @@
  "params": [
   {
    "name": "Polynomial",
-   "default": "1]"
+   "default": "1]",
+   "values": "生成多项式 [1 0 0 0 1 0 0 0 0 0 0 1 0 0 0 0 1] (default) | binary vector"
   },
   {
    "name": "Initial state",
-   "default": "0"
+   "default": "0",
+   "values": "移位寄存器的初始条件 0 (default) | binary scalar | binary vector"
   },
   {
    "name": "Direct method",
-   "default": "off"
+   "default": "off",
+   "values": "校验和计算方法 off (default) | on"
   },
   {
    "name": "Reflect input",
-   "default": "off"
+   "default": "off",
+   "values": "输入字节顺序 off (default) | on"
   },
   {
    "name": "Reflect CRC checksum",
-   "default": "off"
+   "default": "off",
+   "values": "校验和字节顺序 off (default) | on"
   },
   {
    "name": "Final XOR value",
-   "default": "0"
+   "default": "0",
+   "values": "校验和 0 (default) | binary scalar | binary vector"
   }
  ]
 }

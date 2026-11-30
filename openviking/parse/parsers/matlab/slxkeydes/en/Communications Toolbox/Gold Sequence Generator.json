@@ -33,55 +33,68 @@
  "params": [
   {
    "name": "Preferred polynomial (1)",
-   "default": "1’"
+   "default": "1’",
+   "values": "First sequence polynomial ’z^6 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
   },
   {
    "name": "Initial states (1)",
-   "default": "1]"
+   "default": "1]",
+   "values": "Initial states for first sequence polynomial [0 0 0 0 0 1] (default) | binary vector"
   },
   {
    "name": "Preferred polynomial (2)",
-   "default": "1’"
+   "default": "1’",
+   "values": "Second sequence polynomial ’z^6 + z^5 + z^2 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
   },
   {
    "name": "Initial states (2)",
-   "default": "1]"
+   "default": "1]",
+   "values": "Initial states for second sequence polynomial [0 0 0 0 0 1] (default) | binary vector"
   },
   {
    "name": "Sequence index",
-   "default": "0"
+   "default": "0",
+   "values": "Sequence index 0 (default) | integer scalar in the range [–2, 2 n –2]"
   },
   {
    "name": "Shift",
-   "default": "0"
+   "default": "0",
+   "values": "Offset of Gold sequence 0 (default) | integer scalar"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output variable-length signals off (default) | on"
   },
   {
    "name": "Maximum output size source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port"
   },
   {
    "name": "Maximum output size",
-   "default": "1]"
+   "default": "1]",
+   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Output sample time 1 (default)"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame 1 (default) | positive integer"
   },
   {
    "name": "Reset on nonzero input",
-   "default": "off"
+   "default": "off",
+   "values": "Reset output signal off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | boolean | Smallest unsigned integer"
   }
  ]
 }

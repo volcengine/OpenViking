@@ -25,31 +25,38 @@
  "params": [
   {
    "name": "System object 名称",
-   "default": "元胞数组"
+   "default": "元胞数组",
+   "values": "System object 的名称 元胞数组 (默认)"
   },
   {
    "name": "新建",
-   "default": "基本"
+   "default": "基本",
+   "values": "从模板创建 System object 基本 (默认) | 高级 | Simulink 扩展"
   },
   {
    "name": "仿真方式",
-   "default": "代码生成"
+   "default": "代码生成",
+   "values": "选择仿真模式。 代码生成 (默认) | 解释执行"
   },
   {
    "name": "依赖关系",
-   "default": "auto"
+   "default": "auto",
+   "values": "MATLAB System 模块 的依赖关系参数 auto (默认)"
   },
   {
    "name": "对整数溢出进行饱和处理",
-   "default": "Off"
+   "default": "Off",
+   "values": "指定是否做溢出饱和处理。 Off (默认) | On"
   },
   {
    "name": "将这些继承的 Simulink 信号类型视为 fi 对象",
-   "default": "定点"
+   "default": "定点",
+   "values": "指定 fi 数据类型 定点 (默认) | 定点和整数"
   },
   {
    "name": "MATLAB System fimath",
-   "default": "MATLAB"
+   "default": "MATLAB",
+   "values": "指定要使用的定点设置 Same as MATLAB (默认) | Specify Other"
   }
  ]
 }

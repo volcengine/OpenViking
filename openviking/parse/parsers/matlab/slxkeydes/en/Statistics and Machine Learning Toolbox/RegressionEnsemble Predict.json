@@ -23,43 +23,53 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "ensMdl"
+   "default": "ensMdl",
+   "values": "Regression ensemble model ensMdl (default) | RegressionEnsemble object | RegressionBaggedEnsemble object | CompactRegressionEnsemble object"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of yfit output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of yfit output for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of yfit output for range checking [] (default) | scalar"
   },
   {
    "name": "Weak learner data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of weak learner outputs Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Weak learner data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of weak learner outputs for range checking [] (default) | scalar"
   },
   {
    "name": "Weak learner data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of weak learner outputs for range checking [] (default) | scalar"
   }
  ]
 }

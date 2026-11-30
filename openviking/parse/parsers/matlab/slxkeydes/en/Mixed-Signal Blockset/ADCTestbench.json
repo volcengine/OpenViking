@@ -33,111 +33,138 @@
  "params": [
   {
    "name": "Measurement",
-   "default": "DC"
+   "default": "DC",
+   "values": "Select whether to measure DC or AC performance metrics DC (default) | AC"
   },
   {
    "name": "Recommended min. simulation stop time (s)",
-   "default": "2.048e-02"
+   "default": "2.048e-02",
+   "values": "Minimum time simulation must run for meaningful result 2.048e-02 (default) | positive real scalar"
   },
   {
    "name": "Set as model stop time",
-   "default": ""
+   "default": "",
+   "values": "Automatically set recommended min. simulation stop time as model stop time button"
   },
   {
    "name": "Endpoint",
-   "default": "on"
+   "default": "on",
+   "values": "Measure DNL, INL using endpoint method on (default) | off"
   },
   {
    "name": "Best fit",
-   "default": "on"
+   "default": "on",
+   "values": "Measure DNL, INL using best fit method on (default) | off"
   },
   {
    "name": "Plot DC analysis result",
-   "default": ""
+   "default": "",
+   "values": "Plot DC analysis results button"
   },
   {
    "name": "Export measurement result",
-   "default": ""
+   "default": "",
+   "values": "Store detailed test results to base workspace button"
   },
   {
    "name": "Sample interval (s)",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Rate at which ADC Testbench polls input 1e-6 (default) | positive real scalar"
   },
   {
    "name": "Distortion measurement type",
-   "default": "Harmonic"
+   "default": "Harmonic",
+   "values": "Type of distortion to measure Harmonic (default) | Intermodulation"
   },
   {
    "name": "Analog stimulus frequency (Hz)",
-   "default": ""
+   "default": "",
+   "values": "Frequency of the analog input signal to ADC positive real scalar | positive real valued vector"
   },
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": ""
+   "default": "",
+   "values": "Resolution bandwidth positive real scalar"
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Frequency of the start conversion clock of the ADC 1e6 (default) | positive real scalar"
   },
   {
    "name": "RMS aperture jitter (s)",
-   "default": "40e-12"
+   "default": "40e-12",
+   "values": "RMS aperture jitter to be added by the start conversion clock 40e-12 (default) | positive real scalar"
   },
   {
    "name": "Error tolerance (LSB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Maximum difference between successive samples of analog signal 0.1 (default) | positive scalar in the range ( 0, 1 ]"
   },
   {
    "name": "Automatically determine sweep range",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically determine sweep range on (default) | off"
   },
   {
    "name": "Sweep range",
-   "default": "1]"
+   "default": "1]",
+   "values": "Custom sweep range [-1 1] (default) | 2-element vector"
   },
   {
    "name": "Stop simulation on completion",
-   "default": "on"
+   "default": "on",
+   "values": "Stop simulation on completion on (default) | off"
   },
   {
    "name": "Autofill setup parameter",
-   "default": ""
+   "default": "",
+   "values": "Automatically propagate setup parameters from ADC button"
   },
   {
    "name": "Number of bits",
-   "default": "10"
+   "default": "10",
+   "values": "Number of physical output bits 10 (default) | positive real integer in the range [1, 26]"
   },
   {
    "name": "Input range (V)",
-   "default": "1]"
+   "default": "1]",
+   "values": "ADC dynamic range [-1 1] (default) | 2-element row vector"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delay before measurement analysis 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Show spectrum analyzer during simulation",
-   "default": "off"
+   "default": "off",
+   "values": "Displays spectrum analyzer during simulation off (default) | on"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "Enable increased buffer size off (default) | on"
   },
   {
    "name": "Buffer size",
-   "default": "5"
+   "default": "5",
+   "values": "Number of samples of the input buffering available during simulation 5 (default) | positive integer scalar"
   },
   {
    "name": "Autofill target metric",
-   "default": ""
+   "default": "",
+   "values": "Automatically propagate target metrics from ADC button"
   },
   {
    "name": "Offset error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Shifts quantization steps by specific value 1.5 LSB (default) | real scalar"
   },
   {
    "name": "Gain error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Error on the slope of ADC transfer curve 1 LSB (default) | real scalar"
   }
  ]
 }

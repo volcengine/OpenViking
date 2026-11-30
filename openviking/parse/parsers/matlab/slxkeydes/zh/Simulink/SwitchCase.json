@@ -24,15 +24,18 @@
  "params": [
   {
    "name": "Case 条件",
-   "default": "{1}"
+   "default": "{1}",
+   "values": "指定 case 值 {1} (默认) | case 列表"
   },
   {
    "name": "显示默认 case",
-   "default": "on"
+   "default": "on",
+   "values": "控制默认输出端口的显示 on (默认) | off"
   },
   {
    "name": "启用过零检测",
-   "default": "on"
+   "default": "on",
+   "values": "控制过零检测 on (默认) | off"
   }
  ]
 }

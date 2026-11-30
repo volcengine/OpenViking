@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Theta 单位",
-   "default": "标幺"
+   "default": "标幺",
+   "values": "θ e 的单位 标幺 (默认) | 弧度 | 度"
   },
   {
    "name": "查找表的数据点数",
-   "default": "1024"
+   "default": "1024",
+   "values": "查找表的大小 1024 (默认) | 标量"
   }
  ]
 }

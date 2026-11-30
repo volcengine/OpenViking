@@ -43,23 +43,28 @@
  "params": [
   {
    "name": "Event actions",
-   "default": "Entry"
+   "default": "Entry",
+   "values": "Specify the event action Entry (default) | Unbatch | Exit | Blocked"
   },
   {
    "name": "Number of entities arrived, a",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have arrived at the block off (default) | on"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have departed the block off (default) | on"
   },
   {
    "name": "Number of entities remaining to depart, rem",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that remain in the block off (default) | on"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off"
+   "default": "off",
+   "values": "Pending entities off (default) | on"
   }
  ]
 }

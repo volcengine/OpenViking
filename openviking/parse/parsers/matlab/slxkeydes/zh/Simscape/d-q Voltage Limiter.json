@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Axis prioritization",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "优先选择 d 轴或 q 轴 Q-axis (default) | D-axis | D-Q equivalence"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样间隔 -1 (default) | default value or a positive number"
   }
  ]
 }

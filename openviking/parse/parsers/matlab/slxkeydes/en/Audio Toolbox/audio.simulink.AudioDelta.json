@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Delta window length",
-   "default": "9"
+   "default": "9",
+   "values": "Window length over which to calculate delta 9 (default) | odd integer greater than 2"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

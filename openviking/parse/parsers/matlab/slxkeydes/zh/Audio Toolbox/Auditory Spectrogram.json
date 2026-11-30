@@ -28,87 +28,108 @@
  "params": [
   {
    "name": "Frequency scale",
-   "default": "mel"
+   "default": "mel",
+   "values": "滤波器组的频率刻度 mel (default) | bark | erb"
   },
   {
    "name": "Mel style",
-   "default": "oshaughnessy"
+   "default": "oshaughnessy",
+   "values": "Mel 样式 oshaughnessy (default) | slaney"
   },
   {
    "name": "Auto-determine number of bands",
-   "default": "on"
+   "default": "on",
+   "values": "自动确定带通滤波器数量 on (default) | off"
   },
   {
    "name": "Number of bands",
-   "default": "32"
+   "default": "32",
+   "values": "带通滤波器数量 32 (default) | positive integer"
   },
   {
    "name": "Auto-determine frequency range",
-   "default": "on"
+   "default": "on",
+   "values": "自动确定频率范围 on (default) | off"
   },
   {
    "name": "Frequency range (Hz)",
-   "default": "[0,22050]"
+   "default": "[0,22050]",
+   "values": "用于设计听觉滤波器组的频率范围 [0,22050] (default) | two-element row vector"
   },
   {
    "name": "Filter bank design domain",
-   "default": "linear"
+   "default": "linear",
+   "values": "设计滤波器组的域 linear (default) | warped"
   },
   {
    "name": "Filter bank normalization",
-   "default": "bandwidth"
+   "default": "bandwidth",
+   "values": "滤波器组的归一化方法 bandwidth (default) | area | none"
   },
   {
    "name": "Output center frequencies",
-   "default": "off"
+   "default": "off",
+   "values": "指定中心频率的附加输出端口 off (default) | on"
   },
   {
    "name": "Visualize filter bank",
-   "default": ""
+   "default": "",
+   "values": "打开绘图以可视化滤波器组 button"
   },
   {
    "name": "Window",
-   "default": "hamming(1024,’periodic’)"
+   "default": "hamming(1024,’periodic’)",
+   "values": "分析窗 hamming(1024,’periodic’) (default) | real vector"
   },
   {
    "name": "Normalize window",
-   "default": "on"
+   "default": "on",
+   "values": "归一化分析窗 on (default) | off"
   },
   {
    "name": "Overlap length",
-   "default": "512"
+   "default": "512",
+   "values": "相邻分析窗的重叠长度 512 (default) | integer in the range [0, windowLength )"
   },
   {
    "name": "Auto-determine FFT length",
-   "default": "on"
+   "default": "on",
+   "values": "自动确定 FFT 长度 on (default) | off"
   },
   {
    "name": "FFT length",
-   "default": "1024"
+   "default": "1024",
+   "values": "DFT 点数 1024 (default) | positive integer"
   },
   {
    "name": "Spectrum type",
-   "default": "magnitude"
+   "default": "magnitude",
+   "values": "频谱类型 magnitude (default) | power"
   },
   {
    "name": "Number of spectra",
-   "default": "1"
+   "default": "1",
+   "values": "频谱数 1 (default) | positive integer"
   },
   {
    "name": "Number of spectra overlap",
-   "default": "0"
+   "default": "0",
+   "values": "重叠频谱数 0 (default) | integer in the range [0, Number of spectra )"
   },
   {
    "name": "Apply logarithm",
-   "default": "off"
+   "default": "off",
+   "values": "应用对数 off (default) | on"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "指定输入采样率的来源 off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44.1e3"
+   "default": "44.1e3",
+   "values": "输入的采样率 44.1e3 (default) | positive scalar"
   }
  ]
 }

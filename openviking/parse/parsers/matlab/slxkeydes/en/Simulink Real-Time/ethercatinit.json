@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "Config file (ENI)",
-   "default": ""
+   "default": "",
+   "values": "ENI file from the EtherCAT configurator character vector"
   },
   {
    "name": "Network Device Index",
-   "default": ""
+   "default": "",
+   "values": "EtherCAT network identifier 0-15"
   },
   {
    "name": "Ethernet Port Number",
-   "default": ""
+   "default": "",
+   "values": "Port number in target computer int"
   },
   {
    "name": "Initialization End State",
-   "default": "Op"
+   "default": "Op",
+   "values": "End state after creating master Op (default) | PreOp | SafeOp"
   },
   {
    "name": "DC Tuning",
-   "default": "model"
+   "default": "model",
+   "values": "Distributed clock initialization parameter Large model (default) | Medium model | Small model"
   },
   {
    "name": "Enable EtherCAT Log for Debugging",
-   "default": "Off"
+   "default": "Off",
+   "values": "Access to debugging and logging block parameters Off (default) | Warning | Info | Verbose | All"
   }
  ]
 }

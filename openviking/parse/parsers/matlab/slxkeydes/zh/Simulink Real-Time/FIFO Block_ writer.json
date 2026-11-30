@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Size",
-   "default": "1024"
+   "default": "1024",
+   "values": "先进先出队列的大小，单位为字节 1024 (默认) | 整数"
   },
   {
    "name": "Input vector type",
-   "default": "terminated"
+   "default": "terminated",
+   "values": "指定输入数据类型 8 bit uint null terminated (默认) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated"
   },
   {
    "name": "Data present output",
-   "default": "off"
+   "default": "off",
+   "values": "启用输出 DP off (默认) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (默认) | 数值"
   },
   {
    "name": "ID",
-   "default": ""
+   "default": "",
+   "values": "溢出消息标识符 字符向量"
   }
  ]
 }

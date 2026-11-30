@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Pulse ordering",
-   "default": "order"
+   "default": "order",
+   "values": "脉冲排序策略 Sequential device order (default) | Natural order of commutation"
   },
   {
    "name": "Delta connection",
-   "default": "(Delta11)"
+   "default": "(Delta11)",
+   "values": "三角形正弦相位差模型 Leading (Delta11) (default) | Lagging (Delta1)"
   },
   {
    "name": "Pulse width (rad)",
-   "default": "rad"
+   "default": "rad",
+   "values": "脉冲宽度 5*pi/6 rad (default) | positive scalar in range [0, pi]"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1e-5"
+   "default": "1e-5",
+   "values": "模块采样时间 1e-5 (default) | positive scalar"
   }
  ]
 }

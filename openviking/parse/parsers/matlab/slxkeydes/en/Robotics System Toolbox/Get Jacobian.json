@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree"
+   "default": "twoJointRigidBodyTree",
+   "values": "Robot model twoJointRigidBodyTree (default) | RigidBodyTree object"
   },
   {
    "name": "End effector",
-   "default": ""
+   "default": "",
+   "values": "End effector for Jacobian body name"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

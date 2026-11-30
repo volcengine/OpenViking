@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Rated electrical frequency (Hz)",
-   "default": "60"
+   "default": "60",
+   "values": "Frequency 60 (default) | positive scalar"
   },
   {
    "name": "Rated voltage (V)",
-   "default": "550"
+   "default": "550",
+   "values": "Voltage 550 (default) | positive and greater than the value of the Minimum voltage (V) parameter"
   },
   {
    "name": "Minimum voltage (V)",
-   "default": "10"
+   "default": "10",
+   "values": "Voltage 10 (default) | zero or positive"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive scalar"
   }
  ]
 }

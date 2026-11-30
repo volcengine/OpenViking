@@ -23,51 +23,63 @@
  "params": [
   {
    "name": "Data store name",
-   "default": "A"
+   "default": "A",
+   "values": "Name of data store to which block writes A (default) | name of data store"
   },
   {
    "name": "Data store memory block",
-   "default": ""
+   "default": "",
+   "values": "Data Store Memory block name Read-only: block path"
   },
   {
    "name": "Corresponding Data Store Read blocks",
-   "default": ""
+   "default": "",
+   "values": "List of corresponding Data Store Read blocks Read-only: block path"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | scalar | vector"
   },
   {
    "name": "Elements in the array (Signals in the bus)",
-   "default": ""
+   "default": "",
+   "values": "Elements in associated data store string | character vector"
   },
   {
    "name": "Specify element(s) to assign",
-   "default": ""
+   "default": "",
+   "values": "MATLAB expression defining the elements to assign string | character vector"
   },
   {
    "name": "Assigned element(s)",
-   "default": ""
+   "default": "",
+   "values": "List of selected elements string | character vector"
   },
   {
    "name": "Enable indexing",
-   "default": "off"
+   "default": "off",
+   "values": "Enable indexing to specify subelements of data store element to write off (default) | on"
   },
   {
    "name": "Number of dimensions",
-   "default": "1"
+   "default": "1",
+   "values": "Number of dimensions of data store element 1 (default) | positive integer"
   },
   {
    "name": "Index mode",
-   "default": "One-based"
+   "default": "One-based",
+   "values": "Index mode One-based (default) | Zero-based"
   },
   {
    "name": "Index Option",
-   "default": "(dialog)"
+   "default": "(dialog)",
+   "values": "Index method for subelements Index vector (dialog) (default) | Select all | Index vector (port) | Starting index (dialog) | Starting index (port)"
   },
   {
    "name": "Index",
-   "default": "1"
+   "default": "1",
+   "values": "Indices or starting index of subelements 1 (default) | integer | vector of integers"
   }
  ]
 }

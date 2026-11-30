@@ -25,23 +25,28 @@
  "params": [
   {
    "name": "Number of inputs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of block inputs 2 (default) | integer"
   },
   {
    "name": "Inputs",
-   "default": ""
+   "default": "",
+   "values": "Block inputs list of element names"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of output bus Inherit: auto (default) | Bus:"
   },
   {
    "name": "Element names",
-   "default": "inputs"
+   "default": "inputs",
+   "values": "Source of output bus element names From inputs (default) | From output data type"
   },
   {
    "name": "Output as nonvirtual bus",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output nonvirtual bus off (default) | on"
   }
  ]
 }

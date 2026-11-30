@@ -19,19 +19,23 @@
  "params": [
   {
    "name": "Goto 标记",
-   "default": "A"
+   "default": "A",
+   "values": "将信号转发给此模块的 Goto 模块的标记。 A (默认) | <More Tags...> |..."
   },
   {
    "name": "更新标记",
-   "default": ""
+   "default": "",
+   "values": "更新可见标记的列表 按钮"
   },
   {
    "name": "Goto 源",
-   "default": ""
+   "default": "",
+   "values": "所连接的 Goto 模块的路径 模块路径"
   },
   {
    "name": "图标显示",
-   "default": ""
+   "default": "",
+   "values": "要在模块图标上显示的文本 标记 | 标记和信号名称 | 信号名称"
   }
  ]
 }

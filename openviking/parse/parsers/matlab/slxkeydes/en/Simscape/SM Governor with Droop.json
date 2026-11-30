@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Percentage droop, (%)",
-   "default": "%"
+   "default": "%",
+   "values": "Droop 5 % (default)"
   },
   {
    "name": "Time constant of governor, (s)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "First-order lag time constant 0.2 (default)"
   },
   {
    "name": "Initial throttle position, (pu)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Initial throttle output 0.5 (default)"
   }
  ]
 }

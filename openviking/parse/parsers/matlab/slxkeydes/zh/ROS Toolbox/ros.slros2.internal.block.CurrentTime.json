@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Output format",
-   "default": "bus"
+   "default": "bus",
+   "values": "ROS 2 时间的格式 bus (default) | double"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "输出之间的间隔 -1 (default) | numeric scalar"
   }
  ]
 }

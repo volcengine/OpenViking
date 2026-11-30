@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "Numerator source",
-   "default": "Property"
+   "default": "Property",
+   "values": "FIR 滤波器系数的来源 Property (default) | Input port"
   },
   {
    "name": "Numerator",
-   "default": "]"
+   "default": "]",
+   "values": "时域 FIR 滤波器系数 [ 0.5 0.5; 0.75 0.25 ] (default) | row vector | matrix"
   },
   {
    "name": "Number of propagation paths",
-   "default": "1"
+   "default": "1",
+   "values": "每对输入和输出通道之间的传播路径数 1 (default) | positive integer"
   },
   {
    "name": "Sum filtered output contributions from all input channels",
-   "default": "on"
+   "default": "on",
+   "values": "用于对所有输入通道的滤波输出贡献求和的选项 on (default) | off"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "查看滤波器响应 button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

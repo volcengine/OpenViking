@@ -85,79 +85,98 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Mass type",
-   "default": "Variable"
+   "default": "Variable",
+   "values": "质量类型 Simple Variable (default) | Fixed | Custom Variable"
   },
   {
    "name": "Initial position in inertial axes [Xe,Ye,Ze]",
-   "default": "0]"
+   "default": "0]",
+   "values": "惯性坐标轴中的位置 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial velocity in body axes [U,v,w]",
-   "default": "0]"
+   "default": "0]",
+   "values": "体轴中的速度 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial Euler orientation [roll, pitch, yaw]",
-   "default": "0]"
+   "default": "0]",
+   "values": "初始欧拉姿态 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial body rotation rates [p,q,r]",
-   "default": "0]"
+   "default": "0]",
+   "values": "初始机体旋转 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial mass",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "初始质量 1.0 (default) | scalar"
   },
   {
    "name": "Empty mass",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "空载质量 0.5 (default) | scalar"
   },
   {
    "name": "Full mass",
-   "default": "2.0"
+   "default": "2.0",
+   "values": "机体的满载质量 2.0 (default) | scalar"
   },
   {
    "name": "Inertia",
-   "default": "eye(3)"
+   "default": "eye(3)",
+   "values": "惯性 eye(3) (default) | scalar"
   },
   {
    "name": "Empty inertia",
-   "default": "eye(3)"
+   "default": "eye(3)",
+   "values": "空载惯性矩阵 eye(3) (default) | 3-by-3 matrix"
   },
   {
    "name": "Full inertia",
-   "default": "2*eye(3)"
+   "default": "2*eye(3)",
+   "values": "机体的满载惯性 2*eye(3) (default) | 3-by-3 matrix"
   },
   {
    "name": "Include mass flow relative velocity",
-   "default": "off"
+   "default": "off",
+   "values": "质量流相对速度端口 off (default) | on"
   },
   {
    "name": "Output mass properties for acceleration computation",
-   "default": "off"
+   "default": "off",
+   "values": "包含用于加速度端口的质量属性 off (default) | on"
   },
   {
    "name": "Velocity: e.g., {’U’,’v’,’w’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "速度状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Position: e.g., {’Xe’,’Ye’,’Ze’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "位置状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Body rotation rates: e.g., {’p’,’q’,’r’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "机体旋转状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Quaternion: e.g., {’qr’,’qi’,’qj’,’qk’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "四元数向量状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Mass: e.g., ’mass’",
-   "default": "’’"
+   "default": "’’",
+   "values": "质量状态名称 ’’ (default) | character vector"
   }
  ]
 }

@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Port",
-   "default": "COM1"
+   "default": "COM1",
+   "values": "Serial port where mouse is connected COM1 (default) | COM2 | COM3 | COM4 | USB1 | USB2 | USB3 | USB4"
   },
   {
    "name": "Output type",
-   "default": "Speed"
+   "default": "Speed",
+   "values": "Type of output Speed (default) | Position | Viewpoint coordinates"
   },
   {
    "name": "Dominant mode",
-   "default": "off"
+   "default": "off",
+   "values": "Option to accept only prevailing movement and rotation off (default) | on"
   },
   {
    "name": "Disable position movement",
-   "default": "off"
+   "default": "off",
+   "values": "Option to fix rotations at initial values off (default) | on"
   },
   {
    "name": "Disable rotation movement",
-   "default": "off"
+   "default": "off",
+   "values": "Option to fix positions at initial values off (default) | on"
   },
   {
    "name": "Normalize output angle",
-   "default": "off"
+   "default": "off",
+   "values": "Option to determine whether rotation angles should wrap in full circle off (default) | on"
   },
   {
    "name": "Limit position",
-   "default": "off"
+   "default": "off",
+   "values": "Option to limit position of mouse off (default) | on"
   },
   {
    "name": "Position sensitivity",
-   "default": "0.0001"
+   "default": "0.0001",
+   "values": "Mouse sensitivity for translations 0.0001 (default)"
   },
   {
    "name": "Rotation sensitivity",
-   "default": "0.00001"
+   "default": "0.00001",
+   "values": "Mouse sensitivity for rotations 0.00001 (default)"
   },
   {
    "name": "Initial position",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial condition for translations [0 0 0] (default)"
   },
   {
    "name": "Initial rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial condition for rotations [0 0 0] (default)"
   },
   {
    "name": "Lower position limit",
-   "default": "-100]"
+   "default": "-100]",
+   "values": "Lower limit of mouse [-100 -100 -100] (default)"
   },
   {
    "name": "Upper position limit",
-   "default": "100]"
+   "default": "100]",
+   "values": "Upper limit of mouse [100 100 100] (default)"
   }
  ]
 }

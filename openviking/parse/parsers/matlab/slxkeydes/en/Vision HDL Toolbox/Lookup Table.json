@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Table data",
-   "default": "uint8(0:1:255)"
+   "default": "uint8(0:1:255)",
+   "values": "Map between input pixel and output pixel uint8(0:1:255) (default) | vector"
   }
  ]
 }

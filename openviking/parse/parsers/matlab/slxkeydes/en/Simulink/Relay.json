@@ -24,47 +24,58 @@
  "params": [
   {
    "name": "Switch on point",
-   "default": "’eps’"
+   "default": "’eps’",
+   "values": "Input value which switches the relay on ’eps’ (default) | scalar"
   },
   {
    "name": "Switch off point",
-   "default": "’eps’"
+   "default": "’eps’",
+   "values": "Input value which switches the relay off ’eps’ (default) | scalar"
   },
   {
    "name": "Output when on",
-   "default": "1"
+   "default": "1",
+   "values": "Output value when the relay is on 1 (default) | scalar"
   },
   {
    "name": "Output when off",
-   "default": "0"
+   "default": "0",
+   "values": "Output value when the relay is off 0 (default) | scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Enable zero-crossing detection on (default) | off"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "datatype"
+   "default": "datatype",
+   "values": "Data type of output signal Inherit: All ports same datatype (default) | Inherit: Inherit via back propagation | double | single | int8 | int32 | uint32 | int64 | uint64 | fixdt(1,16,2^0,0) | |..."
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

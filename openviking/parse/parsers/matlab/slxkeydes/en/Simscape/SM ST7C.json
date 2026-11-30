@@ -63,91 +63,113 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive scalar"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive scalar"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator time constant 0 (default) | positive scalar"
   },
   {
    "name": "Regulator input filter time constant, T_G (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Time constant for voltage filtering 1 (default) | positive scalar"
   },
   {
    "name": "Voltage regulator denominator (lag) time constant, T_F (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Lag time constant of the voltage regulator 1 (default) | positive scalar"
   },
   {
    "name": "Maximum voltage reference, V_max (pu)",
-   "default": "1.1"
+   "default": "1.1",
+   "values": "Maximum voltage reference 1.1 (default) | real scalar"
   },
   {
    "name": "Minimum voltage reference, V_min (pu)",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Minimum voltage referenc 0.9 (default) | real scalar"
   },
   {
    "name": "Voltage regulator gain, K_PA (pu)",
-   "default": "40"
+   "default": "40",
+   "values": "Voltage regulator gain 40 (default) | positive scalar"
   },
   {
    "name": "Voltage regulator denominator (lag) time constant, T_B (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Voltage regulator lag time constant 1 (default) | positive scalar"
   },
   {
    "name": "Voltage regulator numerator (lead) time constant, T_C (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Voltage regulator lead time constant 1 (default) | positive scalar"
   },
   {
    "name": "Thyristor bridge firing control equivalent time constant, T_A (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator lag time constant for first lead-lag block 0 (default) | positive scalar"
   },
   {
    "name": "Maximum regulator output, V_Rmax (pu)",
-   "default": "5"
+   "default": "5",
+   "values": "Maximum regulator output 5 (default) | real scalar"
   },
   {
    "name": "Minimum regulator output, V_Rmin (pu)",
-   "default": "-4.5"
+   "default": "-4.5",
+   "values": "Minimum regulator output -4.5 (default) | real scalar"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "OEL input location Unused (default) | Summation point at voltage reference | Take-over at voltage reference | Take-over at voltage regulator output"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "UEL input location Unused (default) | Summation point at voltage reference | Take-over at voltage reference | Take-over at voltage regulator output"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "SCL input location Unused (default) | Summation point at voltage reference | Take-over at voltage reference | Take-over at voltage regulator output"
   },
   {
    "name": "Minimum excitation limit gain, K_L (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Minimum excitation limit gain 1 (default) | real scalar"
   },
   {
    "name": "Maximum excitation limit gain, K_H (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum excitation limit gain 1 (default) | real scalar"
   },
   {
    "name": "PI regulator feedback gain, K_IA (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "PI regulator feedback gain 1 (default) | real scalar"
   },
   {
    "name": "PI regulator feedback time constant, T_IA (s)",
-   "default": "3"
+   "default": "3",
+   "values": "PI regulator feedback time constant 3 (default) | positive scalar"
   }
  ]
 }

@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "数据",
-   "default": ""
+   "default": "",
+   "values": "要从工作区加载的数据 timeseries 对象 | timetable 对象 | 结构体 | 二维数组 | MATLAB 表达式"
   },
   {
    "name": "输出数据类型",
-   "default": "auto"
+   "default": "auto",
+   "values": "加载的工作区数据类型 Inherit: auto (默认) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 |..."
   },
   {
    "name": "采样时间",
-   "default": "0"
+   "default": "0",
+   "values": "输出采样周期和可选时间偏移量 0 (默认) | 标量 | 向量"
   },
   {
    "name": "数据插值",
-   "default": "on"
+   "default": "on",
+   "values": "插值方法 on (默认) | off"
   },
   {
    "name": "启用过零检测",
-   "default": "on"
+   "default": "on",
+   "values": "过零检测 on (默认) | off"
   },
   {
    "name": "最终数据值之后的输出",
-   "default": "外插"
+   "default": "外插",
+   "values": "确定最后一个数据点之后的模块输出的方法 外插 (默认) | 设置为零 | 保持最终值 | 循环重复"
   }
  ]
 }

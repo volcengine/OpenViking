@@ -23,79 +23,98 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "操作模式 Auto (default) | Dialog parameters | Filter object"
   },
   {
    "name": "Interpolation factor",
-   "default": "3"
+   "default": "3",
+   "values": "插值因子 3 (default) | positive integer"
   },
   {
    "name": "FIR filter coefficients",
-   "default": "designMultirateFIR(3,2)"
+   "default": "designMultirateFIR(3,2)",
+   "values": "FIR 滤波器系数 designMultirateFIR(3,2) (default) | vector"
   },
   {
    "name": "Decimation factor",
-   "default": "2"
+   "default": "2",
+   "values": "抽取因子 2 (default) | positive integer"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "强制单速率或允许多速率处理 Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Filter object",
-   "default": "FRC"
+   "default": "FRC",
+   "values": "滤波器对象 FRC (default) | dsp.FIRRateConverter System object"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off"
+   "default": "off",
+   "values": "允许固定大小输入信号的任意帧长度 off (default) | on"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "可视化滤波器响应 button"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出处理方法 off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "系数数据类型 Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
   },
   {
    "name": "Coefficients Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "滤波器系数的最小值 [] (default) | scalar"
   },
   {
    "name": "Coefficients Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "滤波器系数的最大值 [] (default) | scalar"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块可以输出的最小值 [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块可以输出的最大值 [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

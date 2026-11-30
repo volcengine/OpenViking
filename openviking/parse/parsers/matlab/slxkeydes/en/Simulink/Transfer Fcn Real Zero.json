@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Zero (in Z plane)",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "Zero 0.75 (default) | scalar"
   },
   {
    "name": "Initial condition for previous input",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Initial condition for previous input 0.0 (default) | scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   }
  ]
 }

@@ -33,99 +33,123 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "nbMdl"
+   "default": "nbMdl",
+   "values": "Naive Bayes classification model nbMdl (default) | ClassificationNaiveBayes object"
   },
   {
    "name": "Add output port for predicted class scores",
-   "default": "off"
+   "default": "off",
+   "values": "Add optional output port for predicted class scores off (default) | on"
   },
   {
    "name": "Add output port for expected classification cost",
-   "default": "off"
+   "default": "off",
+   "values": "Add optional output port for expected classification costs off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Label data type",
-   "default": ""
+   "default": "",
+   "values": "Data type of label output Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |"
   },
   {
    "name": "Label data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of label output for range checking [] (default) | scalar"
   },
   {
    "name": "Label data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of label output for range checking [] (default) | scalar"
   },
   {
    "name": "Score data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of score output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Score data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of score output for range checking [] (default) | scalar"
   },
   {
    "name": "Score data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of score output for range checking [] (default) | scalar"
   },
   {
    "name": "Raw score data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Untransformed score data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Raw score data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum untransformed score for range checking [] (default) | scalar"
   },
   {
    "name": "Raw score data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum untransformed score for range checking [] (default) | scalar"
   },
   {
    "name": "Estimated cost data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of cost output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Estimated cost data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of cost output for range checking [] (default) | scalar"
   },
   {
    "name": "Estimated cost data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of cost output for range checking [] (default) | scalar"
   },
   {
    "name": "Likelihood data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of likelihood output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Likelihood data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of likelihood output for range checking [] (default) | scalar"
   },
   {
    "name": "Likelihood data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of likelihood output for range checking [] (default) | scalar"
   },
   {
    "name": "Posterior data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of posterior probability output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Posterior data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of posterior probability output for range checking [] (default) | scalar"
   },
   {
    "name": "Posterior data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of posterior probability output for range checking [] (default) | scalar"
   }
  ]
 }

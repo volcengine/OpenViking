@@ -18,39 +18,48 @@
  "params": [
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": "30e3"
+   "default": "30e3",
+   "values": "Smallest positive frequency that can be resolved 30e3 (default) | real positive scalar"
   },
   {
    "name": "No. of spectral averages",
-   "default": "4"
+   "default": "4",
+   "values": "Number of spectral averages 4 (default) | positive integer scalar"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delays measurement analysis to avoid transients 0 (default) | real nonnegative scalar"
   },
   {
    "name": "Frequency offset vector (Hz)",
-   "default": "10e6]"
+   "default": "10e6]",
+   "values": "Frequency points relative to fundamental frequency where phase noise is calculated [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector"
   },
   {
    "name": "Specify target",
-   "default": "off"
+   "default": "off",
+   "values": "Specify target phase noise vector off (default) | on"
   },
   {
    "name": "Phase noise vector (dBc/Hz)",
-   "default": "-300]"
+   "default": "-300]",
+   "values": "Target phase noise profile for given frequency offset vector [-300 -300 -300 -300 -300] (default) | real valued vector"
   },
   {
    "name": "Set stop time",
-   "default": ""
+   "default": "",
+   "values": "Set recommended minimum simulation stop time as model stop time button"
   },
   {
    "name": "Plot phase noise",
-   "default": ""
+   "default": "",
+   "values": "Plot phase noise profile of input signal button"
   },
   {
    "name": "Export measurement results",
-   "default": ""
+   "default": "",
+   "values": "Export measurement results after simulation button"
   }
  ]
 }

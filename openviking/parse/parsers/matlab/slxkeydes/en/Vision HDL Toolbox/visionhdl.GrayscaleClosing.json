@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Neighborhood",
-   "default": "ones(3,3)"
+   "default": "ones(3,3)",
+   "values": "Pixel neighborhood ones(3,3) (default) | vector or matrix of 1 s and 0 s"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "Size of line memory buffer 2048 (default) | positive integer"
   }
  ]
 }

@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "要连接并显示的信号 signal connection options"
   },
   {
    "name": "Scale Mode",
-   "default": "ratio"
+   "default": "ratio",
+   "values": "指定图像的缩放方式 Fill with fixed aspect ratio (default) | Fixed | Fill"
   },
   {
    "name": "States",
-   "default": ""
+   "default": "",
+   "values": "将值与要显示的图像匹配 scalar and image"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "模块标签位置 Top (default) | Bottom | Hide"
   }
  ]
 }

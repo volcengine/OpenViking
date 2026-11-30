@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "输入和输出单位 Metric (MKS) (default) | English"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "超出范围输入的行为 Warning (default) | Error | None"
   },
   {
    "name": "Central body model",
-   "default": "EGM2008"
+   "default": "EGM2008",
+   "values": "行星模型 EGM2008 (default) | EGM96 | LP100K | LP165P | GMM2B | Custom | EIGENGL04C"
   },
   {
    "name": "Degree",
-   "default": "120"
+   "default": "120",
+   "values": "Degree of harmonic model 120 (default) | scalar"
   },
   {
    "name": "Central body MAT-file",
-   "default": "’aerogmm2b.mat’"
+   "default": "’aerogmm2b.mat’",
+   "values": "Central body MAT-file ’aerogmm2b.mat’ (default)"
   }
  ]
 }

@@ -38,15 +38,18 @@
  "params": [
   {
    "name": "Sampling mode",
-   "default": "Natural"
+   "default": "Natural",
+   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "开关速率 1e3 Hz (default) | positive number"
   },
   {
    "name": "Sample time (s)",
-   "default": "s"
+   "default": "s",
+   "values": "模块采样时间 5e-5 s (default) | positive number"
   }
  ]
 }

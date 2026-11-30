@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "服务名称 character vector"
   },
   {
    "name": "Type",
-   "default": ""
+   "default": "",
+   "values": "服务类型 character vector"
   },
   {
    "name": "Paired Send Response Block",
-   "default": ""
+   "default": "",
+   "values": "配对 Send Service Response 模块的路径 block path"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "输出之间的间隔 –1 (default) | scalar"
   },
   {
    "name": "Show Default Response output port",
-   "default": "on"
+   "default": "on",
+   "values": "启用默认响应输出端口 on (default) | off"
   },
   {
    "name": "History",
-   "default": "last"
+   "default": "last",
+   "values": "在队列中存储请求的模式 Keep last (default) | Keep all"
   },
   {
    "name": "Depth",
-   "default": "1"
+   "default": "1",
+   "values": "请求队列的大小 1 (default) | non-negative scalar integer"
   },
   {
    "name": "Reliability",
-   "default": "Reliable"
+   "default": "Reliable",
+   "values": "请求的传递保证 Reliable (default) | Best effort"
   },
   {
    "name": "Durability",
-   "default": "Volatile"
+   "default": "Volatile",
+   "values": "请求的持久性 Volatile (default) | Transient local"
   },
   {
    "name": "Deadline",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "接收服务请求与发送响应之间允许的最长时间 Inf (default) | positive scalar"
   },
   {
    "name": "Lifespan",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "服务请求被视为有效的时间长度 Inf (default) | positive scalar"
   },
   {
    "name": "Liveliness",
-   "default": "automatic"
+   "default": "automatic",
+   "values": "该模块提供的、并期望服务客户端提供的活跃性报告级别 automatic (default)"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "已连接服务客户端必须在此之前声明活跃性的最长时间 Inf (default) | positive scalar"
   }
  ]
 }

@@ -18,35 +18,43 @@
  "params": [
   {
    "name": "Vector of output values",
-   "default": "1].’"
+   "default": "1].’",
+   "values": "Vector of output values [3 1 4 2 1].’ (default) | vector"
   },
   {
    "name": "Vector of time values",
-   "default": "1].’"
+   "default": "1].’",
+   "values": "Vector of time values [0 0.1 0.5 0.6 1].’ (default) | vector"
   },
   {
    "name": "Lookup Method",
-   "default": "Values"
+   "default": "Values",
+   "values": "Lookup method for output Interpolation-Use End Values (default) | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "Sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Time interval between samples 0.01 (default) | scalar"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Specify the output data type double (default) | Inherit: Inherit via back propagation | single | int8 | int32 | uint32 | int64 | uint64 | fixdt(1,16,2^0,0) | |..."
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

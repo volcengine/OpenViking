@@ -38,15 +38,18 @@
  "params": [
   {
    "name": "Specify CellVoltage input as [Min,Max]",
-   "default": "off"
+   "default": "off",
+   "values": "用于将 CellVoltage 输入指定为最小值和最大值的选项 off (default) | on"
   },
   {
    "name": "Controller proportional gain",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "控制器的比例增益 0.02 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "模块采样时间 1 (default) | -1 | positive integer"
   }
  ]
 }

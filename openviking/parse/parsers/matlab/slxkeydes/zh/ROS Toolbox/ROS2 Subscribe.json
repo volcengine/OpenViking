@@ -23,51 +23,63 @@
  "params": [
   {
    "name": "Topic source",
-   "default": ""
+   "default": "",
+   "values": "用于指定话题名称的来源 Select from ROS network | Specify your own"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "要订阅的话题名称 string"
   },
   {
    "name": "Message type",
-   "default": ""
+   "default": "",
+   "values": "ROS 2 消息类型 string"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "输出之间的间隔 –1 (default) | scalar"
   },
   {
    "name": "History",
-   "default": "last"
+   "default": "last",
+   "values": "在队列中存储消息的模式 Keep last (default) | Keep all"
   },
   {
    "name": "Depth",
-   "default": "10"
+   "default": "10",
+   "values": "消息队列的大小 10 (default) | positive scalar"
   },
   {
    "name": "Reliability",
-   "default": "Reliable"
+   "default": "Reliable",
+   "values": "消息的投递保证 Reliable (default) | Best effort"
   },
   {
    "name": "Durability",
-   "default": "Volatile"
+   "default": "Volatile",
+   "values": "消息的持久性 Volatile (default) | Transient local"
   },
   {
    "name": "Deadline",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "连续消息接收之间的预期间隔 Inf (default) | positive scalar"
   },
   {
    "name": "Lifespan",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "发布与接收之间的消息有效窗口 Inf (default) | positive scalar"
   },
   {
    "name": "Liveliness",
-   "default": "\"automatic\""
+   "default": "\"automatic\"",
+   "values": "发布器存活性断言协议 \"automatic\" (default)"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "存活性断言之间的最大时间窗口 Inf (default) | positive scalar"
   }
  ]
 }

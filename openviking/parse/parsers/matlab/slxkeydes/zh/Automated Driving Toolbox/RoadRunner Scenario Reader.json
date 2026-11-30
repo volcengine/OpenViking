@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Topic Category",
-   "default": "Actor"
+   "default": "Actor",
+   "values": "主题类别 Actor (default) | Action | Sensor | Event"
   },
   {
    "name": "Actor Type",
-   "default": "Types"
+   "default": "Types",
+   "values": "场景中的 actor 类型 All Types (default) | Vehicle | Traffic Signal | Traffic Signal Controller"
   },
   {
    "name": "Action Type",
-   "default": "Following"
+   "default": "Following",
+   "values": "动作类型 Path Following (default) | Change Parameter | Lane Change | Lateral Offset | Longitudinal Distance | Speed Change | User Defined"
   },
   {
    "name": "Sensor View",
-   "default": "Poses"
+   "default": "Poses",
+   "values": "从场景真值派生的传感器数据 Target Poses (default) | Target Poses For Host | Lane Boundaries | Target Poses And Lane Boundaries"
   },
   {
    "name": "Event Type",
-   "default": ""
+   "default": "",
+   "values": "事件类型 User-Defined"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "actor 数据，或通过传感器视图捕获的车道边界数据 Actor Specifications | Actor Pose | Actor Pose (Driving Scenario compatible) | Actor Lane Location | Vehicle Specifications |..."
   },
   {
    "name": "Filter",
-   "default": "Self"
+   "default": "Self",
+   "values": "筛选条件 Self (default) | None | Actor ID (provided by input)"
   },
   {
    "name": "Additional Relationship",
-   "default": "None"
+   "default": "None",
+   "values": "与筛选后的实体的关系 None (default) | Parent | Children"
   },
   {
    "name": "Sensor ID",
-   "default": "1"
+   "default": "1",
+   "values": "传感器的唯一索引 1 (default) | positive integer"
   },
   {
    "name": "Sample Time",
-   "default": ""
+   "default": "",
+   "values": "仿真的采样时间 positive real scalar"
   },
   {
    "name": "Event Name",
-   "default": ""
+   "default": "",
+   "values": "事件名称 string"
   }
  ]
 }

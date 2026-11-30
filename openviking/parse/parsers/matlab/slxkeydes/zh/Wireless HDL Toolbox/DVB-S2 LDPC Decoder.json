@@ -68,55 +68,68 @@
  "params": [
   {
    "name": "FEC frame source",
-   "default": "port"
+   "default": "port",
+   "values": "FEC 帧来源 Input port (default) | Property"
   },
   {
    "name": "FEC frame type",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "FEC 帧类型 Normal (default) | Short"
   },
   {
    "name": "Parallelism level",
-   "default": "45"
+   "default": "45",
+   "values": "并行度级别 45 (default) | 180"
   },
   {
    "name": "Code rate source",
-   "default": "Property"
+   "default": "Property",
+   "values": "码率来源 Property (default) | Input port"
   },
   {
    "name": "Code rate",
-   "default": "1/4"
+   "default": "1/4",
+   "values": "码率 1/4 (default) | 1/3 | 2/5 | 1/2 | 3/5 | 2/3 | 3/4 | 4/5 | 5/6 | 8/9 | 9/10"
   },
   {
    "name": "Algorithm",
-   "default": "Min-sum"
+   "default": "Min-sum",
+   "values": "LDPC 解码算法 Min-sum (default) | Normalized min-sum"
   },
   {
    "name": "Source for scaling factor",
-   "default": "Property"
+   "default": "Property",
+   "values": "缩放因子来源 Property (default) | Input port"
   },
   {
    "name": "Scaling factor",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "归一化最小和解码的缩放因子 0.75 (default) | scalar in the range 0.5 to 1, incremented by 0.0625"
   },
   {
    "name": "Decoding termination criteria",
-   "default": "Max"
+   "default": "Max",
+   "values": "终止条件 Max (default) | Early"
   },
   {
    "name": "Source for number of iterations",
-   "default": "Property"
+   "default": "Property",
+   "values": "迭代次数的来源选择 Property (default) | Input port"
   },
   {
    "name": "Number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "解码迭代次数 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "最大解码迭代次数 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Enable parity check output port",
-   "default": "off"
+   "default": "off",
+   "values": "奇偶校验状态 off (default) | on"
   }
  ]
 }

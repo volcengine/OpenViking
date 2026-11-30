@@ -58,99 +58,123 @@
  "params": [
   {
    "name": "Control mode",
-   "default": "controller"
+   "default": "controller",
+   "values": "External or internal Ideal integrated controller (default) | External control"
   },
   {
    "name": "Maximum variator primary pulley radius, rp_max",
-   "default": ".08"
+   "default": ".08",
+   "values": "Radius .08 (default) | scalar"
   },
   {
    "name": "Maximum variator secondary pulley radius, rs_max",
-   "default": ".07"
+   "default": ".07",
+   "values": "Radius .07 (default) | scalar"
   },
   {
    "name": "Minimum variator primary pulley radius, rp_min",
-   "default": ".03"
+   "default": ".03",
+   "values": "Radius .03 (default) | scalar"
   },
   {
    "name": "Minimum variator secondary pulley radius, rs_min",
-   "default": ".03"
+   "default": ".03",
+   "values": "Radius .03 (default) | scalar"
   },
   {
    "name": "Gap distance between variator pulleys, rgap",
-   "default": ".025"
+   "default": ".025",
+   "values": "Specify crown wheel connection .025 (default) | scalar"
   },
   {
    "name": "Variator wedge angle, thetawedge",
-   "default": "11"
+   "default": "11",
+   "values": "Specify crown wheel connection 11 (default) | scalar"
   },
   {
    "name": "Primary pulley inertia, J_pri",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Inertia 0.1 (default) | scalar"
   },
   {
    "name": "Secondary pulley inertia, J_sec",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Inertia 0.1 (default) | scalar"
   },
   {
    "name": "Primary pulley damping coefficient, b_pri",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Damping 0.001 (default) | scalar"
   },
   {
    "name": "Secondary pulley damping coefficient, b_sec",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Damping 0.001 (default) | scalar"
   },
   {
    "name": "Belt damping coefficient, b_b",
-   "default": "0.0025"
+   "default": "0.0025",
+   "values": "Damping 0.0025 (default) | scalar"
   },
   {
    "name": "Static friction coefficient, mu_static",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Friction 0.3 (default) | scalar"
   },
   {
    "name": "Kinetic friction coefficient, mu_kin",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Friction 0.2 (default) | scalar"
   },
   {
    "name": "Belt mass, m_b",
-   "default": "3"
+   "default": "3",
+   "values": "Mass 3 (default) | scalar"
   },
   {
    "name": "Pulley clamp force, F_ax",
-   "default": "5000"
+   "default": "5000",
+   "values": "Pulley clamp force 5000 (default) | scalar"
   },
   {
    "name": "Forward inertia, J_fwd",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Inertia 0.1 (default) | scalar"
   },
   {
    "name": "Reverse inertia, J_rev",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Inertia 0.1 (default) | scalar"
   },
   {
    "name": "Forward efficiency, eta_fwd",
-   "default": "0.95"
+   "default": "0.95",
+   "values": "Efficiency 0.95 (default) | scalar"
   },
   {
    "name": "Reverse efficiency, eta_rev",
-   "default": "0.95"
+   "default": "0.95",
+   "values": "Efficiency 0.95 (default) | scalar"
   },
   {
    "name": "Reverse gear ratio, N_rev",
-   "default": "2"
+   "default": "2",
+   "values": "Ratio 2 (default) | scalar"
   },
   {
    "name": "Shift time constant, tau_s",
-   "default": ".01"
+   "default": ".01",
+   "values": "Constant .01 (default) | scalar"
   },
   {
    "name": "Output gear ratio, N_o",
-   "default": "2"
+   "default": "2",
+   "values": "Ratio 2 (default) | scalar"
   },
   {
    "name": "Output gear efficiency, eta_o",
-   "default": "0.98"
+   "default": "0.98",
+   "values": "Efficiency 0.98 (default) | scalar"
   }
  ]
 }

@@ -23,183 +23,228 @@
  "params": [
   {
    "name": "Unique identifier of sensor",
-   "default": "1"
+   "default": "1",
+   "values": "唯一传感器标识符 1 (default) | positive integer"
   },
   {
    "name": "Required interval between sensor updates (s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "所需时间间隔 0.1 (default) | positive real scalar"
   },
   {
    "name": "Sensor’s (x,y) position (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "雷达传感器中心的位置 [3.4 0] (default) | real-valued 1-by-2 vector"
   },
   {
    "name": "Sensor’s height (m)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "雷达传感器离地平面的高度 0.2 (default) | positive real scalar"
   },
   {
    "name": "Yaw angle of sensor mounted on ego vehicle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "传感器的偏航角 0 (default) | real scalar"
   },
   {
    "name": "Pitch angle of sensor mounted on ego vehicle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "传感器的俯仰角 0 (default) | real scalar"
   },
   {
    "name": "Roll angle of sensor mounted on ego vehicle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "传感器的横滚角 0 (default) | real scalar"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "输出总线名称的来源 Auto (default) | Property"
   },
   {
    "name": "Specify an output bus name",
-   "default": ""
+   "default": "",
+   "values": "输出总线名称 no default"
   },
   {
    "name": "Maximum number of reported detections",
-   "default": "50"
+   "default": "50",
+   "values": "报告的最大检测数 50 (default) | positive integer"
   },
   {
    "name": "Coordinate system used to report detections",
-   "default": "Cartesian"
+   "default": "Cartesian",
+   "values": "报告的检测的坐标系 Ego Cartesian (default) | Sensor Cartesian | Sensor Spherical"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   },
   {
    "name": "Azimuthal resolution of radar (deg)",
-   "default": "4.0"
+   "default": "4.0",
+   "values": "雷达方位角分辨率 4.0 (default) | positive real scalar"
   },
   {
    "name": "Elevation resolution of radar (deg)",
-   "default": "10.0"
+   "default": "10.0",
+   "values": "雷达仰角分辨率 10.0 (default) | positive real scalar"
   },
   {
    "name": "Range resolution of radar (m)",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "雷达距离分辨率 2.5 (default) | positive real scalar"
   },
   {
    "name": "Range rate resolution of radar (m/s)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "雷达的距离变化率分辨率 0.5 (default) | positive real scalar"
   },
   {
    "name": "Fractional azimuthal bias component of radar",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "方位角偏差比例 0.1 (default) | nonnegative real scalar"
   },
   {
    "name": "Fractional elevation bias component of radar",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "仰角偏差比例 0.1 (default) | nonnegative real scalar"
   },
   {
    "name": "Fractional range bias component of radar",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "距离偏差比例 0.05 (default) | nonnegative real scalar"
   },
   {
    "name": "Fractional range rate bias component of radar",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "雷达的距离变化率偏差比例 0.05 (default) | nonnegative real scalar"
   },
   {
    "name": "Total angular field of view for radar (deg)",
-   "default": "5]"
+   "default": "5]",
+   "values": "雷达传感器的视场 [20 5] (default) | real-valued 1-by-2 vector of positive values"
   },
   {
    "name": "Maximum detection range (m)",
-   "default": "150"
+   "default": "150",
+   "values": "最大检测范围 150 (default) | positive real scalar"
   },
   {
    "name": "Minimum and maximum range rates that can be reported",
-   "default": "100]"
+   "default": "100]",
+   "values": "最小和最大检测距离变化率 [-100 100] (default) | real-valued 1-by-2 vector"
   },
   {
    "name": "Detection probability",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "检测目标的概率 0.9 (default) | positive real scalar less than or equal to 1"
   },
   {
    "name": "Rate at which false alarms are reported",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "虚警率 1e-6 (default) | positive real scalar"
   },
   {
    "name": "Range where detection probability is achieved (m):",
-   "default": "100"
+   "default": "100",
+   "values": "给定检测概率下的参考距离 100 (default) | positive real scalar"
   },
   {
    "name": "Radar cross section at which detection probability is achieved (dBsm)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "给定检测概率下的参考雷达截面积 0.0 (default) | nonnegative real scalar"
   },
   {
    "name": "Enable elevation angle measurements",
-   "default": "off"
+   "default": "off",
+   "values": "启用雷达测量仰角 off (default) | on"
   },
   {
    "name": "Enable range rate measurements",
-   "default": "on"
+   "default": "on",
+   "values": "启用雷达测量距离变化率 on (default) | off | on"
   },
   {
    "name": "Add noise to measurements",
-   "default": "on"
+   "default": "on",
+   "values": "启用向雷达传感器测量添加噪声 on (default) | off"
   },
   {
    "name": "Enable false detections",
-   "default": "on"
+   "default": "on",
+   "values": "启用创建雷达虚警检测 on (default) | off"
   },
   {
    "name": "Enable occlusion",
-   "default": "on"
+   "default": "on",
+   "values": "启用视线遮挡 on (default) | off"
   },
   {
    "name": "Select method to specify initial seed",
-   "default": "Repeatable"
+   "default": "Repeatable",
+   "values": "指定随机数生成器种子的方法 Repeatable (default) | Specify seed | Not repeatable"
   },
   {
    "name": "Initial seed",
-   "default": "0"
+   "default": "0",
+   "values": "随机数生成器种子 0 (default) | nonnegative integer less than 2 32"
   },
   {
    "name": "Select method to specify actor profiles",
-   "default": "block"
+   "default": "block",
+   "values": "指定参与者配置文件的方法 From Scenario Reader block (default) | Parameters | MATLAB expression"
   },
   {
    "name": "MATLAB expression for actor profiles",
-   "default": "struct(’ClassID’,0,’Length’,4.7,’Width’,1.8,’Height’,1.4,’OriginOffset’,[-1.35,0,0])"
+   "default": "struct(’ClassID’,0,’Length’,4.7,’Width’,1.8,’Height’,1.4,’OriginOffset’,[-1.35,0,0])",
+   "values": "MATLAB expression for actor profiles struct(’ClassID’,0,’Length’,4.7,’Width’,1.8,’Height’,1.4,’OriginOffset’,[-1.35,0,0]) (default) | MATLAB structure | MATLAB structure array | valid MATLAB expression"
   },
   {
    "name": "Unique identifier for actors",
-   "default": "[]"
+   "default": "[]",
+   "values": "场景定义的目标物标识符 [] (default) | positive integer | length- L vector of unique positive integers"
   },
   {
    "name": "User-defined integer to classify actors",
-   "default": "0"
+   "default": "0",
+   "values": "用户定义的分类标识符 0 (default) | integer | length- L vector of integers"
   },
   {
    "name": "Length of actors cuboids (m)",
-   "default": "4.7"
+   "default": "4.7",
+   "values": "长方体长度 4.7 (default) | positive real scalar | length- L vector of positive values"
   },
   {
    "name": "Width of actors cuboids (m)",
-   "default": "4.7"
+   "default": "4.7",
+   "values": "长方体宽度 4.7 (default) | positive real scalar | length- L vector of positive values"
   },
   {
    "name": "Height of actors cuboids (m)",
-   "default": "4.7"
+   "default": "4.7",
+   "values": "长方体高度 4.7 (default) | positive real scalar | length- L vector of positive values"
   },
   {
    "name": "Rotational center of actors from bottom center (m)",
-   "default": "}"
+   "default": "}",
+   "values": "actor 的旋转中心 { [ -1.35, 0, 0 ] } (default) | length- L cell array of real-valued 1-by-3 vectors"
   },
   {
    "name": "Radar cross section pattern (dBsm)",
-   "default": "{[10,10;10,10]}"
+   "default": "{[10,10;10,10]}",
+   "values": "雷达截面积 {[10,10;10,10]} (default) | real-valued Q -by- P matrix | length- L cell array of real-valued Q -by- P matrices"
   },
   {
    "name": "Azimuth angles defining RCSPattern (deg)",
-   "default": "180]}"
+   "default": "180]}",
+   "values": "雷达截面积方向图的方位角 {[-180 180]} (default) | length- L cell array of real-valued P -length vectors"
   },
   {
    "name": "Elevation angles defining RCSPattern (deg)",
-   "default": "90]}"
+   "default": "90]}",
+   "values": "雷达截面积方向图的仰角 {[-90 90]} (default) | length- L cell array of real-valued Q -length vectors"
   }
  ]
 }

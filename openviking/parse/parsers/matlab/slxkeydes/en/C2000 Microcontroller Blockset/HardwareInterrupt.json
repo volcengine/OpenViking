@@ -20,31 +20,38 @@
  "params": [
   {
    "name": "Interrupt group",
-   "default": "(EXTI)"
+   "default": "(EXTI)",
+   "values": "Select a peripheral ISR External interrupts (EXTI) (default) | Analog to digital converter (ADC) | Pulse width modulation (PWM) | Direct memory access (DMA)"
   },
   {
    "name": "Interrupt name",
-   "default": "EXTI0_IRQHandler"
+   "default": "EXTI0_IRQHandler",
+   "values": "Select ISR EXTI0_IRQHandler (default) | ADC_IRQHandler | TIM1_BRK_TIM9_IRQHandler | DMA0_Stream0_IRQHandler"
   },
   {
    "name": "Interrupt number",
-   "default": "21"
+   "default": "21",
+   "values": "Position of ISR in interrupt table 21 (default) | 33 | 71 | …"
   },
   {
    "name": "Events to serve",
-   "default": "Event"
+   "default": "Event",
+   "values": "Select events EXTI0 Event (default) | ADC1 OVR | Stream0 TC | …"
   },
   {
    "name": "Simulink task priority",
-   "default": "30"
+   "default": "30",
+   "values": "Set priority of selected ISR 30 (default) | positive integer or nonnegative integer"
   },
   {
    "name": "Run interrupt service routine as atomic unit",
-   "default": "off"
+   "default": "off",
+   "values": "Select to disable interrupt preemption off (default) | on"
   },
   {
    "name": "Clear status after servicing each event",
-   "default": "off"
+   "default": "off",
+   "values": "Select to clear interrupt status flags off (default) | on"
   }
  ]
 }

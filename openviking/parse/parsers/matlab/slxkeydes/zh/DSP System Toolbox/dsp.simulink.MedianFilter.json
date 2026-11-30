@@ -24,11 +24,13 @@
  "params": [
   {
    "name": "Window length",
-   "default": "5"
+   "default": "5",
+   "values": "滑动窗口长度 5 (default) | positive scalar integer"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

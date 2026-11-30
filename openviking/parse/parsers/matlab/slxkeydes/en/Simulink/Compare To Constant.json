@@ -24,19 +24,23 @@
  "params": [
   {
    "name": "Operator",
-   "default": "<="
+   "default": "<=",
+   "values": "Logical operator <= (default) | == | ~= | < | >= | >"
   },
   {
    "name": "Constant value",
-   "default": ""
+   "default": "",
+   "values": "Constant to compare with constant"
   },
   {
    "name": "Output data type",
-   "default": "boolean"
+   "default": "boolean",
+   "values": "Data type of the output boolean (default) | uint8"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "Select to enable zero-crossing detection ’on’ (default) | ’off’"
   }
  ]
 }

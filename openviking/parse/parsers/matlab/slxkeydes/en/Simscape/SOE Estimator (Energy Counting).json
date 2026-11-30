@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Specify Current input as cell current(s)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify current input port as vector off (default) | on"
   },
   {
    "name": "Nominal cell energy capacity, Enom, (W*Hr)",
-   "default": "113.1300"
+   "default": "113.1300",
+   "values": "Nominal energy capacity of cell 113.1300 (default) | positive scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "Block sample time 1 (default) | 0 | -1 | integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

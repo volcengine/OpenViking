@@ -24,27 +24,33 @@
  "params": [
   {
    "name": "初始条件",
-   "default": "0"
+   "default": "0",
+   "values": "初始条件 0 (默认) | 标量 | 向量 | 矩阵 | N 维数组"
   },
   {
    "name": "继承采样时间",
-   "default": "off"
+   "default": "off",
+   "values": "继承采样时间 off (默认) | on"
   },
   {
    "name": "线性化期间直接馈通输入",
-   "default": "off"
+   "default": "off",
+   "values": "在线性化和配平期间直接将输入作为输出 off (默认) | on"
   },
   {
    "name": "针对离散采样时间信号进行线性化时视为单位延迟",
-   "default": "off"
+   "default": "off",
+   "values": "对于离散输入，线性化为单位延迟 off (默认) | on"
   },
   {
    "name": "状态名称",
-   "default": "’’"
+   "default": "’’",
+   "values": "模块状态的唯一名称 ’’ (默认) | 字母数字字符串"
   },
   {
    "name": "状态名称必须解析为 Simulink 信号对象",
-   "default": "off"
+   "default": "off",
+   "values": "要求将状态名称解析为信号对象 off (默认) | on"
   }
  ]
 }

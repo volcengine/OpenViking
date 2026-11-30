@@ -58,7 +58,8 @@
  "params": [
   {
    "name": "Sample time (s)",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Sample time after which block executes again 1e-6 (default) | scalar"
   }
  ]
 }

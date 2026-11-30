@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Carrier counter",
-   "default": "Up"
+   "default": "Up",
+   "values": "Carrier counter strategy Up (default) | Down | Up-Down"
   },
   {
    "name": "Timer period (s)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "PWM period 0.001 (default) | positive number"
   },
   {
    "name": "Phase delay (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Phase delay 0 (default) | nonnegative number"
   },
   {
    "name": "Sample time",
-   "default": "5e-5"
+   "default": "5e-5",
+   "values": "Block sample time 5e-5 (default) | positive number"
   }
  ]
 }

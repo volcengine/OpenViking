@@ -14,167 +14,208 @@
  "params": [
   {
    "name": "Model type",
-   "default": "lossless"
+   "default": "lossless",
+   "values": "Transmission line model Delay-based and lossless (default) | Delay-based and lossy | Lumped parameter L-section | Lumped parameter Pi-section | Coaxial | Coplanar waveguide | Microstrip | Stripline | Two-wire | Parallel-plate | Equation-based | RLCG |..."
   },
   {
    "name": "Transmission delay",
-   "default": "s"
+   "default": "s",
+   "values": "Delay in transmission line 4.7e-9 s (default) | real scalar | s | ms | us | ns"
   },
   {
    "name": "Characteristic impedance",
-   "default": "ohm"
+   "default": "ohm",
+   "values": "Impedance of transmission line 50 ohm (default) | real scalar | Ohm | kOhm | MOhm | GOhm"
   },
   {
    "name": "Resistance per unit length",
-   "default": "Ohm/m"
+   "default": "Ohm/m",
+   "values": "Resistance per unit length of transmission line 0.3 Ohm/m (default) | positive scalar | Ohm/m | kOhm/m | MOhm/m | GOhm/m"
   },
   {
    "name": "Number of segments",
-   "default": "10"
+   "default": "10",
+   "values": "Number of segments in transmission line 10 (default) | positive scalar"
   },
   {
    "name": "Parameterization",
-   "default": "capacitance"
+   "default": "capacitance",
+   "values": "Type of parameters to model segments in transmission line By characterisitc impedance and capacitance (default) | By inductance and capacitance"
   },
   {
    "name": "Capacitance per unit length",
-   "default": "F/m"
+   "default": "F/m",
+   "values": "Capacitance per unit length of transmission line 94e-12 F/m (default) | positive scalar"
   },
   {
    "name": "Conductance per unit length",
-   "default": "S/m"
+   "default": "S/m",
+   "values": "Conductance per unit length of transmission line 5e-6 S/m (default) | positive scalar | S/m | mS/m | uS/m | nS/m"
   },
   {
    "name": "Inductance per unit length",
-   "default": "H/m"
+   "default": "H/m",
+   "values": "Inductance per unit length of transmission line 235e-9 H/m (default) | positive scalar | H/m | mH/m | uH/m | nH/m"
   },
   {
    "name": "Outer radius",
-   "default": "mm"
+   "default": "mm",
+   "values": "Outer radius of coaxial transmission line 2.57 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Inner radius",
-   "default": "mm"
+   "default": "mm",
+   "values": "Inner radius of coaxial transmission line 2.57 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Conductor width",
-   "default": "mm"
+   "default": "mm",
+   "values": "Physical width of conductor 0.6 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Slot width",
-   "default": "mm"
+   "default": "mm",
+   "values": "Physical width of slot 0.2 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Conductor backed",
-   "default": "off"
+   "default": "off",
+   "values": "Infinite bottom conductor off (default) | on"
   },
   {
    "name": "Structure",
-   "default": "Standard"
+   "default": "Standard",
+   "values": "Type of microstrip transmission line Standard (default) | Embedded | Inverted | Suspended"
   },
   {
    "name": "Strip Width",
-   "default": "mm"
+   "default": "mm",
+   "values": "Width of microstrip transmission line 0.6 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Strip thickness",
-   "default": "um"
+   "default": "um",
+   "values": "Physical thickness of conductor 5 um (default) | nonnegative scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Strip Height",
-   "default": "mm"
+   "default": "mm",
+   "values": "Strip height of microstrip transmission line 0.635 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Wire radius",
-   "default": "mm"
+   "default": "mm",
+   "values": "Radius of conducting wires of two-wire transmission line 0.67 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Wire separation",
-   "default": "mm"
+   "default": "mm",
+   "values": "Physical distance between conducting wires of two-wire transmission line 1.62 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Plate width",
-   "default": "mm"
+   "default": "mm",
+   "values": "Width of parallel-plate transmission line 5 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Plate separation",
-   "default": "mm"
+   "default": "mm",
+   "values": "Thickness of dielectric separating plates 1 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Phase velocity (m/s)",
-   "default": "299792458"
+   "default": "299792458",
+   "values": "Propagation velocity of a uniform plane wave on transmission line 299792458 (default) | positive scalar"
   },
   {
    "name": "Loss (dB/m)",
-   "default": "0"
+   "default": "0",
+   "values": "Reduction in strength of signal as it travels over transmission line 0 (default) | positive scalar"
   },
   {
    "name": "Frequency",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Modeling frequencies 1e9 Hz (default) | positive scalar | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Interpolation method used to calculate values at the modeling frequencies Linear (default) | Spline | Cubic"
   },
   {
    "name": "Conductivity of conductor",
-   "default": "inf"
+   "default": "inf",
+   "values": "Conductivity of conductor inf (default) | scalar | S/m | mS/m | uS/m | nS/m"
   },
   {
    "name": "Dielectric Thickness",
-   "default": "mm"
+   "default": "mm",
+   "values": "Thickness of dielectric on which conductor resides 0.635 mm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Relative permeability of dielectric",
-   "default": "1"
+   "default": "1",
+   "values": "Relative permeability of dielectric 1 (default) | scalar"
   },
   {
    "name": "Relative permittivity of dielectric",
-   "default": "2.2"
+   "default": "2.2",
+   "values": "Relative permittivity of dielectric 2.2 (default) | scalar"
   },
   {
    "name": "Loss tangent of dielectric",
-   "default": "0"
+   "default": "0",
+   "values": "Loss tangent of dielectric 0 (default) | scalar"
   },
   {
    "name": "Line length",
-   "default": "cm"
+   "default": "cm",
+   "values": "Physical length of transmission line 1 cm (default) | positive scalar | m | cm | mm | um | in | ft"
   },
   {
    "name": "Stub mode",
-   "default": "stub"
+   "default": "stub",
+   "values": "Type of stub Not a stub (default) | Shunt | Series"
   },
   {
    "name": "Termination of stub",
-   "default": "Open"
+   "default": "Open",
+   "values": "Type of termination for stub Open (default) | Short"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   },
   {
    "name": "Modeling Options",
-   "default": "domain"
+   "default": "domain",
+   "values": "Options to model S-parameters Frequency domain (default) | Time domain"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "off"
+   "default": "off",
+   "values": "Calculate impulse response duration automatically off (default) | on"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "Manually specify impulse response duration 0 s (default) | positive scalar | s | ms | us | ns"
   },
   {
    "name": "Fitting options",
-   "default": "poles"
+   "default": "poles",
+   "values": "Fitting options for rationalfit Share all poles (default) | Share poles by columns | Fit individually"
   },
   {
    "name": "Relative error desired (dB)",
-   "default": "-40"
+   "default": "-40",
+   "values": "Relative error acceptable in rational fit output -40 (default) | real scalar"
   },
   {
    "name": "Rational fitting results",
-   "default": "read-only"
+   "default": "read-only",
+   "values": "Values of rationalfit calculations read-only (default)"
   }
  ]
 }

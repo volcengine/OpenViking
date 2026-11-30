@@ -38,83 +38,103 @@
  "params": [
   {
    "name": "Controller type",
-   "default": "P"
+   "default": "P",
+   "values": "PID controller type P (default) | I | PI | PD | PDN | PID | PIDN"
   },
   {
    "name": "Use for gain scheduling",
-   "default": "on"
+   "default": "on",
+   "values": "Enable block for gain scheduling on (default) | off"
   },
   {
    "name": "Save breakpoints in gain array",
-   "default": "off"
+   "default": "off",
+   "values": "Save breakpoints along with PID gains off (default) | on"
   },
   {
    "name": "Breakpoints",
-   "default": "3]"
+   "default": "3]",
+   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector"
   },
   {
    "name": "Number of breakpoints",
-   "default": "3"
+   "default": "3",
+   "values": "Number of breakpoints 3 (default) | positive scalar"
   },
   {
    "name": "Use external signal",
-   "default": "off"
+   "default": "off",
+   "values": "Specify breakpoints from input port off (default) | on"
   },
   {
    "name": "Gain index tolerance",
-   "default": "1e-3"
+   "default": "1e-3",
+   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar"
   },
   {
    "name": "Method of storing gains",
-   "default": "memory"
+   "default": "memory",
+   "values": "Method of storing gains Data store memory (default) | Goto/from | Output from block"
   },
   {
    "name": "P Gain Parameter Name",
-   "default": "PGain"
+   "default": "PGain",
+   "values": "Proportional gain data name PGain (default) | string"
   },
   {
    "name": "P Gain initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Proportional gain initial value 0 (default) | scalar | vector"
   },
   {
    "name": "I Gain Parameter Name",
-   "default": "IGain"
+   "default": "IGain",
+   "values": "Integral gain data name IGain (default) | string"
   },
   {
    "name": "I Gain initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Integral gain initial value 0 (default) | scalar | vector"
   },
   {
    "name": "D Gain Parameter Name",
-   "default": "DGain"
+   "default": "DGain",
+   "values": "Derivative gain data name DGain (default) | string"
   },
   {
    "name": "D Gain initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Derivative gain initial value 0 (default) | scalar | vector"
   },
   {
    "name": "N Gain Parameter Name",
-   "default": "NGain"
+   "default": "NGain",
+   "values": "Filter gain data name NGain (default) | string"
   },
   {
    "name": "N Gain initial conditions",
-   "default": "100"
+   "default": "100",
+   "values": "Filter gain initial value 100 (default) | scalar | vector"
   },
   {
    "name": "Method to trigger gain update",
-   "default": "gains"
+   "default": "gains",
+   "values": "Update trigger method Detect change in PID gains (default) | External trigger"
   },
   {
    "name": "Number of samples to delay update",
-   "default": "1"
+   "default": "1",
+   "values": "Number of samples to delay update 1 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | positive scalar"
   },
   {
    "name": "Data Type",
-   "default": "Double"
+   "default": "Double",
+   "values": "Floating point precision Double (default) | Single"
   }
  ]
 }

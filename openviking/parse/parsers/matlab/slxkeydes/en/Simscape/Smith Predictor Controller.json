@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "K p 1 (default) | positive scalar"
   },
   {
    "name": "Integral gain",
-   "default": "1"
+   "default": "1",
+   "values": "K i 1 (default) | positive scalar"
   },
   {
    "name": "Integrator initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial integrator value 0 (default) | scalar"
   },
   {
    "name": "Control action upper limit",
-   "default": "5"
+   "default": "5",
+   "values": "u max 5 (default) | scalar greater than the value of the Control action lower limit parameter"
   },
   {
    "name": "Control action lower limit",
-   "default": "0"
+   "default": "0",
+   "values": "u min 0 (default) | scalar"
   },
   {
    "name": "Model discrete transfer function numerator",
-   "default": "1"
+   "default": "1",
+   "values": "Transfer function numerator 1 (default) | scalar or vector"
   },
   {
    "name": "Model discrete transfer function denominator",
-   "default": "0.5]"
+   "default": "0.5]",
+   "values": "Transfer function denominator [1 0.5] (default) | vector"
   },
   {
    "name": "System dead time (samples)",
-   "default": "2"
+   "default": "2",
+   "values": "Number of dead-time samples 2 (default) | 0 or a positive integer"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sampling interval -1 (default) | default value or a positive number"
   }
  ]
 }

@@ -28,75 +28,93 @@
  "params": [
   {
    "name": "Type",
-   "default": "bike"
+   "default": "bike",
+   "values": "Type Sports bike (default) | Motor bike | Scooter"
   },
   {
    "name": "Color",
-   "default": "Red"
+   "default": "Red",
+   "values": "Color of vehicle Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver | Dazzle Camouflage"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1"
+   "default": "SimulinkVehicle1",
+   "values": "Name of motorcycle SimulinkVehicle1 (default) | character vector"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | scalar"
   },
   {
    "name": "Enable light controls, VehLightsControl",
-   "default": "off"
+   "default": "off",
+   "values": "Control vehicle lights off (default) | on"
   },
   {
    "name": "Headlight color [R,G,B], HeadlightColor",
-   "default": "[1,1,1]"
+   "default": "[1,1,1]",
+   "values": "Headlight color [1,1,1] (default) | 1-by-3 vector of RGB triplet values"
   },
   {
    "name": "High beam intensity, HighBeamIntensity",
-   "default": "100000"
+   "default": "100000",
+   "values": "High beam intensity 100000 (default) | positive scalar"
   },
   {
    "name": "Low beam intensity, LowBeamIntensity",
-   "default": "60000"
+   "default": "60000",
+   "values": "Low beam intensity 60000 (default) | positive scalar"
   },
   {
    "name": "High beam cone half angle, HighBeamConeAngle",
-   "default": "1.22"
+   "default": "1.22",
+   "values": "High beam cone half angle 1.22 (default) | positive scalar less than pi/2"
   },
   {
    "name": "Low beam cone half angle, LowBeamConeAngle",
-   "default": "1.22"
+   "default": "1.22",
+   "values": "Low beam cone half angle 1.22 (default) | positive scalar less than pi/2"
   },
   {
    "name": "Left headlight beam orientation [Pitch, Yaw], LeftHeadlightOrientation",
-   "default": "[0,0]"
+   "default": "[0,0]",
+   "values": "Left headlight beam orientation [0,0] (default) | 1-by-2 vector greater with values between -pi and pi"
   },
   {
    "name": "Right headlight beam orientation [Pitch, Yaw], RightHeadlightOrientation",
-   "default": "[0,0]"
+   "default": "[0,0]",
+   "values": "Right headlight beam orientation [0,0] (default) | 1-by-2 vector greater with values between -pi and pi"
   },
   {
    "name": "Brake light intensity, BrakelightIntensity",
-   "default": "500"
+   "default": "500",
+   "values": "Intensity 500 (default) | positive scalar"
   },
   {
    "name": "Turn signal light intensity, SignallightIntensity",
-   "default": "500"
+   "default": "500",
+   "values": "Intensity 500 (default) | positive scalar"
   },
   {
    "name": "Period, SignallightPeriod",
-   "default": "1"
+   "default": "1",
+   "values": "Turn signal light period 1 (default) | positive scalar"
   },
   {
    "name": "Pulse width, SignalPulseWidth",
-   "default": "50"
+   "default": "50",
+   "values": "Pulse width 50 (default) | positive scalar less than 100"
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
-   "default": ")"
+   "default": ")",
+   "values": "Motorcycle initial translation zeros( 4, 3 ) (default) | 4 -by- 3 array"
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
-   "default": ")"
+   "default": ")",
+   "values": "Motorcycle initial rotation zeros( 4, 3 ) (default) | 4 -by- 3 array"
   }
  ]
 }

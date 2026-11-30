@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Code length",
-   "default": "7"
+   "default": "7",
+   "values": "Length of generated code 7 (default) | 1 | 2 | 3 | 4 | 5 | 11 | 13"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Output sample time 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per output frame 1 (default) | positive integer"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | int8"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

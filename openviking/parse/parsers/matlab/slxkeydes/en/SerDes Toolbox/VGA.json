@@ -24,11 +24,13 @@
  "params": [
   {
    "name": "Mode",
-   "default": "On"
+   "default": "On",
+   "values": "VGA operating mode On (default) | Off"
   },
   {
    "name": "Gain",
-   "default": "1"
+   "default": "1",
+   "values": "Multiplicative gain used to scale the input waveform 1 (default) | scalar"
   }
  ]
 }

@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Non-positive definite input",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "非正定输入 Ignore (default) | Warning | Error"
   }
  ]
 }

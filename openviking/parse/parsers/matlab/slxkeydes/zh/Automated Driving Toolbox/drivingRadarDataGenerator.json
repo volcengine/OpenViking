@@ -33,187 +33,233 @@
  "params": [
   {
    "name": "Unique identifier of sensor",
-   "default": "0"
+   "default": "0",
+   "values": "唯一传感器标识符 0 (default) | positive integer"
   },
   {
    "name": "Update rate (Hz)",
-   "default": "10"
+   "default": "10",
+   "values": "传感器更新率 10 (default) | positive real scalar"
   },
   {
    "name": "Translation [ X, Y, Z ] relative to ego origin (m)",
-   "default": "0.2]"
+   "default": "0.2]",
+   "values": "传感器在自车上的位置 (m) [3.4, 0, 0.2] (default) | 1-by-3 real-valued vector of form [ x y z ]"
   },
   {
    "name": "Rotation [Yaw, Pitch, Roll] relative to ego’s frame (deg)",
-   "default": "0]"
+   "default": "0]",
+   "values": "雷达安装旋转角度 [0 0 0] (default) | 1-by-3 real-valued vector of form [ z yaw y pitch x roll ]"
   },
   {
    "name": "Enable elevation angle measurements",
-   "default": "off"
+   "default": "off",
+   "values": "启用雷达测量目标仰角 off (default) | on"
   },
   {
    "name": "Enable range rate measurements",
-   "default": "on"
+   "default": "on",
+   "values": "启用雷达测量目标距离变化率 on (default) | off"
   },
   {
    "name": "Add noise to measurements",
-   "default": "on"
+   "default": "on",
+   "values": "启用向雷达传感器测量值添加噪声 on (default) | off"
   },
   {
    "name": "Enable false reports",
-   "default": "on"
+   "default": "on",
+   "values": "启用创建雷达虚警检测 on (default) | off"
   },
   {
    "name": "Enable occlusion",
-   "default": "on"
+   "default": "on",
+   "values": "启用视线遮挡 on (default) | off"
   },
   {
    "name": "Maximum number of target reports",
-   "default": "50"
+   "default": "50",
+   "values": "检测或航迹的最大数量 50 (default) | positive integer"
   },
   {
    "name": "Target reporting format",
-   "default": "detections"
+   "default": "detections",
+   "values": "生成的目标报告格式 Clustered detections (default) | Tracks | Detections"
   },
   {
    "name": "Coordinate system",
-   "default": "Body"
+   "default": "Body",
+   "values": "报告的检测的坐标系 Body (default) | Sensor rectangular | Sensor spherical"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "输出总线名称的来源 Auto (default) | Property"
   },
   {
    "name": "Specify an output bus name",
-   "default": "BusDrivingRadarDataGenerator"
+   "default": "BusDrivingRadarDataGenerator",
+   "values": "输出总线名称 BusDrivingRadarDataGenerator (default) | valid bus name"
   },
   {
    "name": "Azimuth resolution (deg)",
-   "default": "4"
+   "default": "4",
+   "values": "雷达方位角分辨率 4 (default) | positive real scalar"
   },
   {
    "name": "Elevation resolution (deg)",
-   "default": "5"
+   "default": "5",
+   "values": "雷达仰角分辨率 5 (default) | positive real scalar"
   },
   {
    "name": "Range resolution (m)",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "雷达距离分辨率 2.5 (default) | positive real scalar"
   },
   {
    "name": "Range rate resolution (m/s)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "雷达距离变化率分辨率 0.5 (default) | positive real scalar"
   },
   {
    "name": "Azimuth bias fraction",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "雷达方位角偏差比例 0.1 (default) | nonnegative scalar"
   },
   {
    "name": "Elevation bias fraction",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "雷达仰角偏差比例 0.1 (default) | nonnegative scalar"
   },
   {
    "name": "Range bias fraction",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "距离偏差比例 0.05 (default) | nonnegative scalar"
   },
   {
    "name": "Range rate bias fraction",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "距离变化率偏差比例 0.05 (default) | nonnegative scalar"
   },
   {
    "name": "Total angular field of view [AZ, EL] (deg)",
-   "default": "5]"
+   "default": "5]",
+   "values": "雷达的角度视场 [20 5] (default) | 1-by-2 positive real-valued vector of form [azfov, elfov]"
   },
   {
    "name": "Range limits [MIN, MAX] (m)",
-   "default": "150]"
+   "default": "150]",
+   "values": "雷达的最小和最大距离 [0 150] (default) | 1-by-2 nonnegative real-valued vector of form [min max]"
   },
   {
    "name": "Range rate limits [MIN, MAX] (m/s)",
-   "default": "100]"
+   "default": "100]",
+   "values": "雷达的最小和最大距离变化率 (m/s) [-100 100] (default) | 1-by-2 real-valued vector of form [min max]"
   },
   {
    "name": "Detection probability",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "检测目标的概率 0.9 (default) | scalar in range (0, 1]"
   },
   {
    "name": "False alarm rate",
-   "default": "1e-06"
+   "default": "1e-06",
+   "values": "虚警报告率 1e-06 (default) | positive real scalar in range [10 –7, 10 –3 ]"
   },
   {
    "name": "Reference target range (m)",
-   "default": "100"
+   "default": "100",
+   "values": "给定检测概率下的参考距离 100 (default) | positive real scalar"
   },
   {
    "name": "Reference target RCS (dBsm)",
-   "default": "0"
+   "default": "0",
+   "values": "给定检测概率下的参考雷达截面积 0 (default) | real scalar"
   },
   {
    "name": "Center frequency (Hz)",
-   "default": "77e9"
+   "default": "77e9",
+   "values": "雷达频带的中心频率 77e9 (default) | positive real scalar"
   },
   {
    "name": "Filter initialization function name",
-   "default": "initcvekf"
+   "default": "initcvekf",
+   "values": "卡尔曼滤波器初始化函数 initcvekf (default) | function name"
   },
   {
    "name": "M and N for the M-out-of-N confirmation",
-   "default": "3]"
+   "default": "3]",
+   "values": "航迹确认阈值 [2 3] (default) | 1-by-2 vector of positive integers"
   },
   {
    "name": "P and R for the P-out-of-R deletion",
-   "default": "5]"
+   "default": "5]",
+   "values": "航迹删除阈值 [5 5] (default) | 1-by-2 vector of positive integers"
   },
   {
    "name": "Random number generation",
-   "default": "Repeatable"
+   "default": "Repeatable",
+   "values": "指定随机数生成器种子的方法 Repeatable (default) | Specify seed | Not repeatable"
   },
   {
    "name": "Initial seed",
-   "default": "0"
+   "default": "0",
+   "values": "随机数生成器种子 0 (default) | nonnegative integer less than 2 32"
   },
   {
    "name": "Target profiles definition",
-   "default": "block"
+   "default": "block",
+   "values": "指定目标配置文件的方法 From Scenario Reader block (default) | MATLAB expression | Parameters"
   },
   {
    "name": "MATLAB expression for target profiles",
-   "default": ""
+   "default": "",
+   "values": "用于目标配置文件的 MATLAB 表达式 MATLAB structure | MATLAB structure array | valid MATLAB expression"
   },
   {
    "name": "Unique identifier for actors",
-   "default": "[]"
+   "default": "[]",
+   "values": "场景定义的目标物标识符 [] (default) | positive integer | length- L vector of unique positive integers"
   },
   {
    "name": "User-defined integer to classify actors",
-   "default": "0"
+   "default": "0",
+   "values": "用户定义的分类标识符 0 (default) | integer | length- L vector of integers"
   },
   {
    "name": "Length of actors’ cuboids (m)",
-   "default": "4.7"
+   "default": "4.7",
+   "values": "目标物长方体的长度 4.7 (default) | positive real scalar | length- L vector of positive values"
   },
   {
    "name": "Width of actors’ cuboids (m)",
-   "default": "1.8"
+   "default": "1.8",
+   "values": "目标物长方体的宽度 1.8 (default) | positive real scalar | length- L vector of positive values"
   },
   {
    "name": "Height of actors’ cuboids (m)",
-   "default": "1.4"
+   "default": "1.4",
+   "values": "目标物长方体的高度 1.4 (default) | positive real scalar | length- L vector of positive values"
   },
   {
    "name": "Rotational center of actors from bottom center (m)",
-   "default": "0]}"
+   "default": "0]}",
+   "values": "目标物的旋转中心 {[-1.35, 0, 0]} (default) | length- L cell array of real-valued 1-by-3 vectors"
   },
   {
    "name": "Radar cross section pattern (dBsm)",
-   "default": "10]}"
+   "default": "10]}",
+   "values": "雷达截面积 {[10, 10; 10, 10]} (default) | real-valued Q -by- P matrix | length- L cell array of real-valued Q -by- P matrices"
   },
   {
    "name": "Azimuth angles defining RCSPattern (deg)",
-   "default": "180]}"
+   "default": "180]}",
+   "values": "雷达截面积方向图的方位角 {[-180 180]} (default) | length- L cell array of real-valued P -length vectors"
   },
   {
    "name": "Elevation angles defining RCSPattern (deg)",
-   "default": "90]}"
+   "default": "90]}",
+   "values": "雷达截面积方向图的仰角 {[-90 90]} (default) | length- L cell array of real-valued Q -length vectors"
   }
  ]
 }

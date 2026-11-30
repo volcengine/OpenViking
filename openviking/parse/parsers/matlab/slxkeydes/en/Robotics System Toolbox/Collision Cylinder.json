@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Enable Runtime Input Dimensions Error",
-   "default": "on"
+   "default": "on",
+   "values": "Validation of collision cylinder dimensions on (default) | off"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

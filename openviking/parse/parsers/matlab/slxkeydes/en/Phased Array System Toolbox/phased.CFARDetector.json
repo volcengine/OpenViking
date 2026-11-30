@@ -43,55 +43,68 @@
  "params": [
   {
    "name": "CFAR algorithm",
-   "default": "CA"
+   "default": "CA",
+   "values": "CFAR algorithm CA (default) | GOCA | SOCA | OS"
   },
   {
    "name": "Number of guard cells",
-   "default": "2"
+   "default": "2",
+   "values": "Number of guard cells 2 (default)"
   },
   {
    "name": "Number of training cells",
-   "default": "2"
+   "default": "2",
+   "values": "Number of training cells 2 (default)"
   },
   {
    "name": "Rank of order statistic",
-   "default": "1"
+   "default": "1",
+   "values": "Rank of order statistic 1 (default)"
   },
   {
    "name": "Threshold factor method",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Methods of obtaining threshold factor Auto (default) | Input port | Custom"
   },
   {
    "name": "Probability of false alarm",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Desired probability of false alarm 0.1 (default)"
   },
   {
    "name": "Custom threshold factor",
-   "default": "1"
+   "default": "1",
+   "values": "Custom threshold factor 1 (default)"
   },
   {
    "name": "Output format",
-   "default": "result"
+   "default": "result",
+   "values": "Format of detection results CUT result (default) | Detection index"
   },
   {
    "name": "Output detection threshold",
-   "default": "off"
+   "default": "off",
+   "values": "Output detection threshold off (default) | on"
   },
   {
    "name": "Output estimated noise power",
-   "default": "off"
+   "default": "off",
+   "values": "Output estimated noise power off (default) | on"
   },
   {
    "name": "Source of the number of detections",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of the number of detections Auto (default) | Property"
   },
   {
    "name": "Maximum number of detections",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum number of detections to report 1 (default)"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

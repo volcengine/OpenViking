@@ -54,63 +54,78 @@
  "params": [
   {
    "name": "Units",
-   "default": "(m)"
+   "default": "(m)",
+   "values": "位置端口单位 Metric (m) (default) | Metric (km) | English (ft) | English (M)"
   },
   {
    "name": "Shadow model",
-   "default": "cone"
+   "default": "cone",
+   "values": "Shadow model Dual cone (default) | Cylindrical"
   },
   {
    "name": "Output index of shadow region",
-   "default": "on"
+   "default": "on",
+   "values": "Output index of shadow region on (default) | off"
   },
   {
    "name": "Time source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Time source method Dialog (default) | Port (Julian date) | Port (T0 and elapsed Julian time)"
   },
   {
    "name": "Start date/time (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "仿真的初始开始日期和时间 juliandate(2020, 1, 1) (default) | valid scalar Julian date"
   },
   {
    "name": "Central body",
-   "default": "Earth"
+   "default": "Earth",
+   "values": "用于 eclipse 计算的掩食天体 Earth (default) | Moon | Mercury | Venus | Mars | Jupiter | Saturn | Uranus | Neptune | Custom"
   },
   {
    "name": "Equatorial radius",
-   "default": "3396200"
+   "default": "3396200",
+   "values": "自定义中心天体半径 3396200 (default) | double scalar"
   },
   {
    "name": "Include Moon",
-   "default": "on"
+   "default": "on",
+   "values": "包含 Moon 的选项 on (default) | off"
   },
   {
    "name": "Include Earth",
-   "default": "on"
+   "default": "on",
+   "values": "包含 Earth 的选项 on (default) | off"
   },
   {
    "name": "Ephemeris model",
-   "default": "DE405"
+   "default": "DE405",
+   "values": "星历模型 DE405 (default) | DE421 | DE423 | DE430 | DE432t"
   },
   {
    "name": "Limit ephemerides date range",
-   "default": "on"
+   "default": "on",
+   "values": "展开以启用星历数据范围的起点和终点 on (default) | off"
   },
   {
    "name": "Start date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "星历日期范围的起始日期 juliandate(2020, 1, 1) (default) | Julian date"
   },
   {
    "name": "End date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "星历日期范围的结束日期 juliandate(2050, 1, 1) (default) | Julian date"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Error"
+   "default": "Error",
+   "values": "超出范围时的模块行为 Error (default) | Warning | None"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "off"
+   "default": "off",
+   "values": "启用过零检测 off (default) | on"
   }
  ]
 }

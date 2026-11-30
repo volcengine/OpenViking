@@ -28,31 +28,38 @@
  "params": [
   {
    "name": "Axes limits [xmin xmax ymin ymax zmin zmax]",
-   "default": "-3050]"
+   "default": "-3050]",
+   "values": "Axes limits [0 5000 -2000 2000 -5050 -3050] (default) | six-element vector"
   },
   {
    "name": "Time interval between updates",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "Time interval 0.05 (default) | scalar"
   },
   {
    "name": "Size of craft displayed",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Scale factor 1.0 (default) | scalar"
   },
   {
    "name": "Enter view",
-   "default": "position"
+   "default": "position",
+   "values": "Entrance view Fixed position (default) | Cockpit | Fly alongside"
   },
   {
    "name": "Position of camera [xc yc zc]",
-   "default": "-3150]"
+   "default": "-3150]",
+   "values": "Camera position [2000 500 -3150] (default) | three-element vector"
   },
   {
    "name": "View angle",
-   "default": "10"
+   "default": "10",
+   "values": "View angle 10 (default) | scalar"
   },
   {
    "name": "Enable animation",
-   "default": "on"
+   "default": "on",
+   "values": "Display animation on (default) | off"
   }
  ]
 }

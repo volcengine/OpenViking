@@ -21,143 +21,178 @@
  "params": [
   {
    "name": "Display mode",
-   "default": "plot"
+   "default": "plot",
+   "values": "Display mode Line plot (default) | 2D color Histogram"
   },
   {
    "name": "Enable measurements",
-   "default": "off"
+   "default": "off",
+   "values": "Enable measurements off (default) | on"
   },
   {
    "name": "Show horizontal (jitter) histogram",
-   "default": "off"
+   "default": "off",
+   "values": "Display jitter histogram off (default) | on"
   },
   {
    "name": "Show vertical (noise) histogram",
-   "default": "off"
+   "default": "off",
+   "values": "Display noise histogram off (default) | on"
   },
   {
    "name": "Do not show horizontal or vertical histogram",
-   "default": "on"
+   "default": "on",
+   "values": "Do not show horizontal or vertical histogram on (default) | off"
   },
   {
    "name": "Show horizontal bathtub curve",
-   "default": "off"
+   "default": "off",
+   "values": "Show horizontal bathtub curve off (default) | on"
   },
   {
    "name": "Show vertical bathtub curve",
-   "default": "off"
+   "default": "off",
+   "values": "Show vertical bathtub curve off (default) | on"
   },
   {
    "name": "Eye diagram to display",
-   "default": "only"
+   "default": "only",
+   "values": "Eye diagram to display Real only (default) | Real and imaginary"
   },
   {
    "name": "Color fading",
-   "default": "off"
+   "default": "off",
+   "values": "Color fading off (default) | on"
   },
   {
    "name": "Samples per symbol",
-   "default": "8"
+   "default": "8",
+   "values": "Samples per symbol 8 (default) | positive integer"
   },
   {
    "name": "Sample offset",
-   "default": "0"
+   "default": "0",
+   "values": "Sample offset 0 (default) | nonnegative integer"
   },
   {
    "name": "Symbols per trace",
-   "default": "2"
+   "default": "2",
+   "values": "Symbols per trace 2 (default) | positive integer"
   },
   {
    "name": "Traces to display",
-   "default": "40"
+   "default": "40",
+   "values": "Number of traces to display 40 (default) | positive integer"
   },
   {
    "name": "Title",
-   "default": "None"
+   "default": "None",
+   "values": "Title label None (default)"
   },
   {
    "name": "Show grid",
-   "default": "on"
+   "default": "on",
+   "values": "Toggle scope grid on (default) | off"
   },
   {
    "name": "Y-limits (Minimum)",
-   "default": "-1.1"
+   "default": "-1.1",
+   "values": "Lower limit of y -axis -1.1 (default) | scalar"
   },
   {
    "name": "Y-limits (Maximum)",
-   "default": "1.1"
+   "default": "1.1",
+   "values": "Upper limit of y -axis 1.1 (default) | scalar"
   },
   {
    "name": "Real axis label",
-   "default": "Amplitude"
+   "default": "Amplitude",
+   "values": "Real axis label Real Amplitude (default)"
   },
   {
    "name": "Imaginary axis label",
-   "default": "Amplitude"
+   "default": "Amplitude",
+   "values": "Imaginary axis label Imaginary Amplitude (default)"
   },
   {
    "name": "Oversampling method",
-   "default": "None"
+   "default": "None",
+   "values": "Oversampling method None (default) | Input interpolation | Histogram interpolation"
   },
   {
    "name": "Color scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Color scale Linear (default) | Logarithmic"
   },
   {
    "name": "Export measurements, histograms and bathtub curves",
-   "default": "Off"
+   "default": "Off",
+   "values": "Export measurements, histograms and bathtub curves Off (default) | off"
   },
   {
    "name": "Variable name",
-   "default": "EyeData"
+   "default": "EyeData",
+   "values": "Variable name EyeData (default)"
   },
   {
    "name": "Figure color",
-   "default": "black"
+   "default": "black",
+   "values": "Figure color black (default)"
   },
   {
    "name": "Axes colors",
-   "default": "gray"
+   "default": "gray",
+   "values": "Axes colors black | gray (default)"
   },
   {
    "name": "Line",
-   "default": "yellow"
+   "default": "yellow",
+   "values": "Line style, thickness and color for line plots continuous | 0.5 | yellow (default)"
   },
   {
    "name": "Marker",
-   "default": "None"
+   "default": "None",
+   "values": "Data point marker None (default) |..."
   },
   {
    "name": "Colormap",
-   "default": "Hot"
+   "default": "Hot",
+   "values": "Colormap for histograms Hot (default) | Parula | Jet | HSV | Cool | Spring Summer | Autumn | Winter | Gray | Bone | Copper | Pink | Lines | Custom"
   },
   {
    "name": "Eye level boundaries",
-   "default": "60]"
+   "default": "60]",
+   "values": "Time range for calculating eye levels [40 60] (default) | two-element vector"
   },
   {
    "name": "Decision boundary",
-   "default": "0"
+   "default": "0",
+   "values": "Amplitude level threshold 0 (default) | scalar"
   },
   {
    "name": "Rise/Fall thresholds",
-   "default": "90]"
+   "default": "90]",
+   "values": "Amplitude levels of the rise and fall transitions [10 90] (default) | two-element vector"
   },
   {
    "name": "Hysteresis",
-   "default": "0"
+   "default": "0",
+   "values": "Amplitude tolerance of the horizontal crossings 0 (default) | scalar"
   },
   {
    "name": "BER threshold",
-   "default": "1e-12"
+   "default": "1e-12",
+   "values": "BER used for eye measurements 1e-12 (default) | nonnegative scalar from 0 to 0.5"
   },
   {
    "name": "Bathtub BERs",
-   "default": "1e-12]"
+   "default": "1e-12]",
+   "values": "BER values used to calculate openings of bathtub curves [0.5 0.1 0.01 0.001 0.0001 1e-05 1e-06 1e-07 1e-08 1e-09 1e-10 1e-11 1e-12] (default) | vector"
   },
   {
    "name": "Measurement delay",
-   "default": "0"
+   "default": "0",
+   "values": "Duration of initial data discarded from measurements 0 (default) | nonnegative scalar"
   }
  ]
 }

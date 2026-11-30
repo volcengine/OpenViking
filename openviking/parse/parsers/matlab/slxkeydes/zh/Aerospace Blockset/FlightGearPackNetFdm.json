@@ -298,31 +298,38 @@
  "params": [
   {
    "name": "Show position/altitude inputs",
-   "default": "on"
+   "default": "on",
+   "values": "位置和高度输入 on (default) | off"
   },
   {
    "name": "Show velocity/acceleration inputs",
-   "default": "off"
+   "default": "off",
+   "values": "速度和加速度输入 off (default) | on"
   },
   {
    "name": "Show control surface position inputs",
-   "default": "off"
+   "default": "off",
+   "values": "操纵面位置输入 off (default) | on"
   },
   {
    "name": "Show engine/fuel inputs",
-   "default": "off"
+   "default": "off",
+   "values": "发动机和燃油输入 off (default) | on"
   },
   {
    "name": "Show landing gear inputs",
-   "default": "off"
+   "default": "off",
+   "values": "起落架输入 off (default) | on"
   },
   {
    "name": "Show environment inputs",
-   "default": "off"
+   "default": "off",
+   "values": "环境输入 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "采样时间 1/30 (default) | scalar"
   }
  ]
 }

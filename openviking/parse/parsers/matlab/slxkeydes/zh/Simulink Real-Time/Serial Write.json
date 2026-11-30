@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Serial port",
-   "default": "1"
+   "default": "1",
+   "values": "正在访问的端口 Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8"
   },
   {
    "name": "Output Datatype",
-   "default": "terminated"
+   "default": "terminated",
+   "values": "选择输出数据类型 8 bit uint null terminated (default) | 8 bit int null terminated | count+16 bit uint | count+16 bit int | count+32 bit uint | count+32 bit int"
   },
   {
    "name": "SampleTime",
-   "default": ".01"
+   "default": ".01",
+   "values": "选择采样时间（秒） .01 (default) | double"
   }
  ]
 }

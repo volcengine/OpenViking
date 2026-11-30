@@ -34,15 +34,18 @@
  "params": [
   {
    "name": "Joystick ID",
-   "default": "Joystick1"
+   "default": "Joystick1",
+   "values": "Joystick ID Joystick1 (default) | Joystick2 | Joystick3 | Joystick4 | Joystick5 | Joystick6 | Joystick7 | Joystick8 | Joystick9 | Joystick10 | Joystick11 | Joystick12 | Joystick13 | Joystick14 | Joystick15 | Joystick16 | None"
   },
   {
    "name": "Output configuration",
-   "default": "FourAxis"
+   "default": "FourAxis",
+   "values": "Joystick output configuration FourAxis (default) | AllOutputs"
   },
   {
    "name": "Sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "Sample time 1/30 (default) | -1 | scalar"
   }
  ]
 }

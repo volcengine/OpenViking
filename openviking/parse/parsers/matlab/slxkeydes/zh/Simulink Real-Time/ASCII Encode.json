@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Format string",
-   "default": "%d\\r"
+   "default": "%d\\r",
+   "values": "用于将值转换为 ASCII 的格式指定符 %d\\r (默认) | %c | %i | %o | %u | %x | %e | %f | %g"
   },
   {
    "name": "Number of variables",
-   "default": "1"
+   "default": "1",
+   "values": "模块输入数量 1 (默认) | 整数"
   },
   {
    "name": "Max output string length",
-   "default": "128"
+   "default": "128",
+   "values": "转换后字符向量的最大长度（以字节为单位） 128 (默认) | 整数"
   },
   {
    "name": "Variable types",
-   "default": "{’double’}"
+   "default": "{’double’}",
+   "values": "Simulink ® 允许用于输入端口的数据类型 {’double’} (默认) | {’int8’} | {’uint8’} | {’int16} | {’uint16’} | {’int32’} | {’uint32’}"
   }
  ]
 }

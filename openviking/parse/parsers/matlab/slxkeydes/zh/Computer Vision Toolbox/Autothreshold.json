@@ -33,43 +33,53 @@
  "params": [
   {
    "name": "Thresholding operator",
-   "default": ">"
+   "default": ">",
+   "values": "指定阈值处理运算符 > (default) | <="
   },
   {
    "name": "Output threshold",
-   "default": "off"
+   "default": "off",
+   "values": "输出阈值 off (default) | on"
   },
   {
    "name": "Output effectiveness metric",
-   "default": "off"
+   "default": "off",
+   "values": "输出有效性度量 off (default) | on"
   },
   {
    "name": "Specify data range",
-   "default": "off"
+   "default": "off",
+   "values": "指定输入像素值范围 off (default) | on"
   },
   {
    "name": "Minimum value of input",
-   "default": "0"
+   "default": "0",
+   "values": "最小输入像素值 0 (default) | scalar"
   },
   {
    "name": "Maximum value of input",
-   "default": "255"
+   "default": "255",
+   "values": "最大输入像素值 255 (default) | scalar"
   },
   {
    "name": "When data range is exceeded",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "超出数据范围时执行的操作 Ignore (default) | Saturate | Warn and saturate | Error"
   },
   {
    "name": "Scale threshold",
-   "default": "off"
+   "default": "off",
+   "values": "指定缩放阈值 off (default) | on"
   },
   {
    "name": "Threshold scaling factor",
-   "default": "1"
+   "default": "1",
+   "values": "阈值处理的缩放因子 1 (default) | scalar"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "数据类型覆盖 off (default) | on"
   }
  ]
 }

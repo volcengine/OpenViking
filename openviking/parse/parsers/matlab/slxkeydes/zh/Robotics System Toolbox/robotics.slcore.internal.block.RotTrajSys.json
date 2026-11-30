@@ -58,43 +58,53 @@
  "params": [
   {
    "name": "Rotation format",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "姿态格式 Quaternion (default) | Rotation Matrix"
   },
   {
    "name": "Waypoint source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "路点来源 Internal (default) | External"
   },
   {
    "name": "Initial rotation",
-   "default": "0]’"
+   "default": "0]’",
+   "values": "初始姿态 [1 0 0 0]’ (default) | four-element quaternion vector | 3-by-3 rotation matrix"
   },
   {
    "name": "Final rotation",
-   "default": "0]’"
+   "default": "0]’",
+   "values": "最终姿态 [0 0 1 0]’ (default) | four-element vector | 3-by-3 rotation matrix"
   },
   {
    "name": "Time interval",
-   "default": "10]"
+   "default": "10]",
+   "values": "轨迹的起始和结束时间 [0 10] (default) | two-element vector"
   },
   {
    "name": "Use custom time scaling",
-   "default": "off"
+   "default": "off",
+   "values": "启用自定义时间缩放 off (default) | on"
   },
   {
    "name": "Parameter source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "路点来源 Internal (default) | External"
   },
   {
    "name": "Time scaling time",
-   "default": "2:0.1:3"
+   "default": "2:0.1:3",
+   "values": "时间缩放时间点 2:0.1:3 (default) | scalar | p -element vector"
   },
   {
    "name": "Time scaling values",
-   "default": "zeros(1,11)]"
+   "default": "zeros(1,11)]",
+   "values": "时间缩放向量及其前两阶导数 [0:0.1:1; ones(1,11); zeros(1,11)] (default) | three-element vector | 3-by- m matrix"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

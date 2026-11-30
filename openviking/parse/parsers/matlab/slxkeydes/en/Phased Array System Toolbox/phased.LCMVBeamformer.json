@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Constraint matrix",
-   "default": "complex([1;1])"
+   "default": "complex([1;1])",
+   "values": "LCMV beamformer constraint matrix complex([1;1]) (default) | N -by- K complex-valued matrix"
   },
   {
    "name": "Desired response vector",
-   "default": "1"
+   "default": "1",
+   "values": "Desired response for LCMV beamforming 1 (default) | real-valued K -by-1 column vector"
   },
   {
    "name": "Diagonal loading factor",
-   "default": ""
+   "default": "",
+   "values": "Diagonal loading factor positive scalar"
   },
   {
    "name": "Enable training data input",
-   "default": "off"
+   "default": "off",
+   "values": "Enable training data input port off (default) | on"
   },
   {
    "name": "Enable weights output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output of beamformer weights off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

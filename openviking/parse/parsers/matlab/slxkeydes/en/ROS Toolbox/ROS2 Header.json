@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Set Frame ID",
-   "default": "off"
+   "default": "off",
+   "values": "Specify frame associated with message data off (default) | on"
   },
   {
    "name": "Set Timestamp",
-   "default": "off"
+   "default": "off",
+   "values": "Set timestamp in header off (default) | on"
   },
   {
    "name": "Header field name",
-   "default": "name"
+   "default": "name",
+   "values": "Specify Header field name Use the default Header field name (default) | Specify your own"
   }
  ]
 }

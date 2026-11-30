@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Initial state, x_initial",
-   "default": "0"
+   "default": "0",
+   "values": "Initial internal state 0 (default) | vector"
   }
  ]
 }

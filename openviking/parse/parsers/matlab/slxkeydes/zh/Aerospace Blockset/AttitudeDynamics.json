@@ -98,163 +98,203 @@
  "params": [
   {
    "name": "Input body moments",
-   "default": "on"
+   "default": "on",
+   "values": "启用外部力矩的选项 on (default) | off"
   },
   {
    "name": "State vector coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "位置和速度状态端口坐标系 ICRF (default) | Fixed-frame"
   },
   {
    "name": "Start date/time (UTC Julian date)",
-   "default": "0)"
+   "default": "0)",
+   "values": "仿真的初始开始时间 juliandate (2020, 1, 1, 12, 0, 0) (default) | valid scalar Julian date | valid Gregorian date"
   },
   {
    "name": "Output current date/time (UTC Julian date)",
-   "default": "on"
+   "default": "on",
+   "values": "添加输出端口 t utc 的选项 on (default) | off"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "超出范围时的模块行为 Warning (default) | Error | None"
   },
   {
    "name": "Mass type",
-   "default": "Fixed"
+   "default": "Fixed",
+   "values": "航天器质量类型 Fixed (default) | Simple Variable | Custom Variable"
   },
   {
    "name": "Mass",
-   "default": "4.0"
+   "default": "4.0",
+   "values": "刚体航天器的初始质量 4.0 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Empty mass",
-   "default": "3.5"
+   "default": "3.5",
+   "values": "航天器空质量 3.5 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Full mass",
-   "default": "4.0"
+   "default": "4.0",
+   "values": "航天器满质量 4.0 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Inertia tensor",
-   "default": "0.0040]"
+   "default": "0.0040]",
+   "values": "惯性张量矩阵 [0.2273, 0, 0; 0 0.2273 0; 0 0.0040] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Empty inertia tensor",
-   "default": "0.0035]"
+   "default": "0.0035]",
+   "values": "空载惯性张量矩阵 [0.1989, 0, 0; 0 0.1989 0; 0 0.0035] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Full inertia tensor",
-   "default": "0,.0040]"
+   "default": "0,.0040]",
+   "values": "满载惯性张量矩阵 [0.2273, 0, 0; 0, 0.2273, 0; 0, 0,.0040] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Include mass flow relative velocity",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用质量流速度的选项 off (default) | on"
   },
   {
    "name": "Limit mass flow when mass is empty or full",
-   "default": "on"
+   "default": "on",
+   "values": "用于限制质量流的选项 on (default) | off"
   },
   {
    "name": "Output fuel tank status",
-   "default": "on"
+   "default": "on",
+   "values": "用于启用燃料箱状态的选项 on (default) | off"
   },
   {
    "name": "Attitude reference coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "姿态和角速率坐标系 ICRF (default) | Fixed-frame | NED | LVLH"
   },
   {
    "name": "Attitude representation",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "方向格式 Quaternion (default) | DCM | Euler angles"
   },
   {
    "name": "Initial body attitude",
-   "default": "0]"
+   "default": "0]",
+   "values": "航天器初始姿态 [1, 0, 0, 0] (default) | 4-element vector | numSat -by-4 array | 3-by-3 array | numSat -by-3-by-3 array | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Angle rotation order",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "角度旋转顺序 ZYX (default) | ZYX | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
   },
   {
    "name": "Initial body angular rates PQR",
-   "default": "0]"
+   "default": "0]",
+   "values": "初始体固连角速率 [0, 0, 0] (default) | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Include gravity gradient torque",
-   "default": "on"
+   "default": "on",
+   "values": "用于启用重力梯度力矩的选项 on (default) | off"
   },
   {
    "name": "Central body",
-   "default": "Earth"
+   "default": "Earth",
+   "values": "航天器环绕运行的天体 Earth (default) | Moon | Mercury | Venus | Mars | Jupiter | Saturn | Uranus | Neptune | Custom"
   },
   {
    "name": "Rotational rate",
-   "default": "4.06124975e-3"
+   "default": "4.06124975e-3",
+   "values": "旋转速率 4.06124975e-3 (default) | scalar"
   },
   {
    "name": "Use Earth orientation parameters (EOPs)",
-   "default": "on"
+   "default": "on",
+   "values": "用于使用地球定向参数的选项 on (default) | off"
   },
   {
    "name": "IERS EOP data file",
-   "default": "aeroiersdata.mat"
+   "default": "aeroiersdata.mat",
+   "values": "地球定向数据 aeroiersdata.mat (default) | MAT-file"
   },
   {
    "name": "Input Moon libration angles",
-   "default": "off"
+   "default": "off",
+   "values": "月球天平动欧拉角速率 off (default) | on"
   },
   {
    "name": "Output quaternion (ICRF to Fixed-frame)",
-   "default": "off"
+   "default": "off",
+   "values": "用于添加输出变换四元数端口的选项 off (default) | on"
   },
   {
    "name": "Central body spin axis source",
-   "default": "Port"
+   "default": "Port",
+   "values": "中心天体自旋源 Port (default) | Dialog"
   },
   {
    "name": "Spin axis right ascension (RA) at J2000",
-   "default": "317.68143"
+   "default": "317.68143",
+   "values": "中心天体自旋轴在 J2000 时的赤经 317.68143 (default) | double scalar"
   },
   {
    "name": "Spin axis RA rate (deg/century)",
-   "default": "-0.1061"
+   "default": "-0.1061",
+   "values": "中心天体自旋轴的赤经变化率 -0.1061 (default) | double scalar"
   },
   {
    "name": "Spin axis declination (Dec) at J2000",
-   "default": "52.88650"
+   "default": "52.88650",
+   "values": "中心天体自旋轴在 J2000 时的赤纬 52.88650 (default) | double scalar"
   },
   {
    "name": "Spin axis Dec rate (deg/century)",
-   "default": "-0.0609"
+   "default": "-0.0609",
+   "values": "中心天体自旋轴的赤纬变化率 -0.0609 (default) | double scalar"
   },
   {
    "name": "Initial rotation angle at J2000",
-   "default": "176.630"
+   "default": "176.630",
+   "values": "中心天体 x 轴旋转角 176.630 (default) | double scalar"
   },
   {
    "name": "Rotation rate (deg/day)",
-   "default": "350.89198226"
+   "default": "350.89198226",
+   "values": "中心天体 x 轴旋转速率 350.89198226 (default) | double scalar"
   },
   {
    "name": "Equatorial radius",
-   "default": "3396200"
+   "default": "3396200",
+   "values": "赤道半径 3396200 (default) | double scalar"
   },
   {
    "name": "Flattening",
-   "default": "0.00589"
+   "default": "0.00589",
+   "values": "行星扁率 0.00589 (default) | double scalar"
   },
   {
    "name": "Gravitational parameter",
-   "default": "4.305e13"
+   "default": "4.305e13",
+   "values": "引力参数 4.305e13 (default) | double scalar"
   },
   {
    "name": "Units",
-   "default": "(m/s)"
+   "default": "(m/s)",
+   "values": "参数和端口单位 Metric (m/s) (default) | Metric (km/s) | Metric (km/h) | English (ft/s) | English (kts)"
   },
   {
    "name": "Angle units",
-   "default": "Degrees"
+   "default": "Degrees",
+   "values": "角度单位 Degrees (default) | Radians"
   },
   {
    "name": "Time format",
-   "default": "date"
+   "default": "date",
+   "values": "开始日期和时间输出的时间格式 Julian date (default) | Gregorian"
   }
  ]
 }

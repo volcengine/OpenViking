@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Fraction",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction source and value 0 (default) | scalar"
   }
  ]
 }

@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Frame source",
-   "default": ""
+   "default": "",
+   "values": "用于指定帧的来源 Select from ROS network | Specify your own"
   },
   {
    "name": "Target",
-   "default": ""
+   "default": "",
+   "values": "目标坐标帧 string"
   },
   {
    "name": "Source",
-   "default": ""
+   "default": "",
+   "values": "源坐标帧 string"
   },
   {
    "name": "Output format",
-   "default": "bus"
+   "default": "bus",
+   "values": "输出变换值的格式 bus (default) | double"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "输出之间的间隔 –1 (default) | scalar"
   }
  ]
 }

@@ -12,47 +12,58 @@
  "params": [
   {
    "name": "连接",
-   "default": ""
+   "default": "",
+   "values": "要连接和显示的信号 信号连接选项"
   },
   {
    "name": "格式",
-   "default": "short"
+   "default": "short",
+   "values": "用于显示信号值的格式 short (默认) | long | shortE | longE |..."
   },
   {
    "name": "格式字符串",
-   "default": "’%d’"
+   "default": "’%d’",
+   "values": "用于格式化数据的自定义字符串 ’%d’ (默认) | 字符串"
   },
   {
    "name": "对齐",
-   "default": "Center"
+   "default": "Center",
+   "values": "模块中的文本对齐方式 Center (默认) | Left | Right"
   },
   {
    "name": "标签",
-   "default": "Hide"
+   "default": "Hide",
+   "values": "模块标签位置 Hide (默认) | Bottom | Top"
   },
   {
    "name": "布局",
-   "default": "dimensions"
+   "default": "dimensions",
+   "values": "如何排列非标量数据的元素 Preserve dimensions (默认) | Fill available space"
   },
   {
    "name": "显示非标量信号的网格",
-   "default": "on"
+   "default": "on",
+   "values": "是否显示网格 on (默认) | off"
   },
   {
    "name": "不透明度",
-   "default": "1"
+   "default": "1",
+   "values": "模块背景不透明度 1 (默认) | 标量"
   },
   {
    "name": "前景颜色",
-   "default": ""
+   "default": "",
+   "values": "模块前景颜色 [r g b] 向量"
   },
   {
    "name": "背景颜色",
-   "default": ""
+   "default": "",
+   "values": "模块的背景色。 [r g b] 向量"
   },
   {
    "name": "网格颜色",
-   "default": ""
+   "default": "",
+   "values": "模块网格颜色 [r g b] 向量"
   }
  ]
 }

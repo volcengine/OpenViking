@@ -53,31 +53,38 @@
  "params": [
   {
    "name": "Match metric",
-   "default": "differences"
+   "default": "differences",
+   "values": "匹配度量 Sum of absolute differences (default) | Sum of squared differences | Maximum absolute difference"
   },
   {
    "name": "Output",
-   "default": "metric"
+   "default": "metric",
+   "values": "匹配度量 Match metric (default) | Best match location"
   },
   {
    "name": "Search method",
-   "default": "Exhaustive"
+   "default": "Exhaustive",
+   "values": "搜索方法 Exhaustive (default) | Three-step"
   },
   {
    "name": "Output NxN matrix of metric values around best match",
-   "default": "on"
+   "default": "on",
+   "values": "输出 N×N 矩阵 on (default) | off"
   },
   {
    "name": "N",
-   "default": "3"
+   "default": "3",
+   "values": "输出矩阵的大小 3 (default) | integer"
   },
   {
    "name": "Enable ROI processing",
-   "default": "on"
+   "default": "on",
+   "values": "启用 ROI 处理 on (default) | off"
   },
   {
    "name": "Output flag indicating if ROI is valid",
-   "default": "off"
+   "default": "off",
+   "values": "有效 ROI off (default) | on"
   }
  ]
 }

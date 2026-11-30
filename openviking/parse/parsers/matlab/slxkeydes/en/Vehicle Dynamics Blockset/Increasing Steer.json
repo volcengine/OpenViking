@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Maneuver start time, tStart [s]",
-   "default": "2"
+   "default": "2",
+   "values": "Start time 2 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
-   "default": "50"
+   "default": "50",
+   "values": "Target velocity 50 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
-   "default": "mph"
+   "default": "mph",
+   "values": "Units mph (default)"
   },
   {
    "name": "Steer and countersteer speed, steerRate [deg/s]",
-   "default": "13.5"
+   "default": "13.5",
+   "values": "Steer and countersteer rate 13.5 (default) | positive scalar"
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
-   "default": "270"
+   "default": "270",
+   "values": "Handwheel steer amplitude 270 (default) | positive scalar"
   },
   {
    "name": "Steering hold time after max angle reached, tStop [s]",
-   "default": "2"
+   "default": "2",
+   "values": "Steering hold time 2 (default) | positive scalar"
   },
   {
    "name": "Lateral acceleration absolute threshold, ay_max [g]",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Lateral acceleration threshold 0.5 (default) | positive scalar"
   },
   {
    "name": "Initial steer direction",
-   "default": "Right"
+   "default": "Right",
+   "values": "Initial steer direction Right (default) | Left"
   },
   {
    "name": "Stop simulation at lateral acceleration threshold",
-   "default": "off"
+   "default": "off",
+   "values": "Option to stop simulation at lateral acceleration threshold off (default) | on"
   }
  ]
 }

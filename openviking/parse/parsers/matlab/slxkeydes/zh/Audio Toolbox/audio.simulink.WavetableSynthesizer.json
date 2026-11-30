@@ -38,39 +38,48 @@
  "params": [
   {
    "name": "Single-cycle waveform",
-   "default": "sin(2*pi*(0:511)/512)"
+   "default": "sin(2*pi*(0:511)/512)",
+   "values": "波表 sin(2*pi*(0:511)/512) (default) | vector of real values"
   },
   {
    "name": "Output wave frequency (Hz)",
-   "default": "100"
+   "default": "100",
+   "values": "生成信号的频率 100 (default) | nonnegative scalar"
   },
   {
    "name": "Output wave amplitude",
-   "default": "1"
+   "default": "1",
+   "values": "生成信号的幅度 1 (default) | nonnegative scalar"
   },
   {
    "name": "Output wave phase offset",
-   "default": "0"
+   "default": "0",
+   "values": "生成信号的归一化相位偏移 0 (default) | scalar in the range [0,1]"
   },
   {
    "name": "Output wave DC offset",
-   "default": "0"
+   "default": "0",
+   "values": "添加到生成信号每个元素的值 0 (default) | scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "512"
+   "default": "512",
+   "values": "模块输出的每帧采样点数 512 (default) | positive integer scalar"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "生成信号的采样率 44100 (default) | positive scalar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "生成信号的数据类型 double (default) | single"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

@@ -108,131 +108,163 @@
  "params": [
   {
    "name": "Use vehicle parameters",
-   "default": "on"
+   "default": "on",
+   "values": "使用车辆属性定义自车模型 on (default) | off"
   },
   {
    "name": "Use vehicle model",
-   "default": "off"
+   "default": "off",
+   "values": "使用状态空间矩阵定义自车模型 off (default) | on"
   },
   {
    "name": "Total mass",
-   "default": "1575"
+   "default": "1575",
+   "values": "自车质量 1575 (default) | positive scalar"
   },
   {
    "name": "Yaw moment of inertia",
-   "default": "2875"
+   "default": "2875",
+   "values": "绕自车垂直轴的转动惯量 2875 (default) | positive scalar"
   },
   {
    "name": "Longitudinal distance from center of gravity to front tires",
-   "default": "1.2"
+   "default": "1.2",
+   "values": "从自车质心到其前轮的距离 1.2 (default) | positive scalar"
   },
   {
    "name": "Longitudinal distance from center of gravity to rear tires",
-   "default": "1.6"
+   "default": "1.6",
+   "values": "自车质心到其后轮的距离 1.6 (default) | positive scalar"
   },
   {
    "name": "Cornering stiffness of front tires",
-   "default": "19000"
+   "default": "19000",
+   "values": "前轮刚度 19000 (default) | positive scalar"
   },
   {
    "name": "Cornering stiffness of rear tires",
-   "default": "33000"
+   "default": "33000",
+   "values": "后轮刚度 33000 (default) | positive scalar"
   },
   {
    "name": "Longitudinal acceleration tracking time constant",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "加速度跟踪时间常数 0.5 (default) | positive scalar"
   },
   {
    "name": "A",
-   "default": ""
+   "default": "",
+   "values": "自车预测模型的初始状态矩阵 square matrix"
   },
   {
    "name": "B",
-   "default": ""
+   "default": "",
+   "values": "自车预测模型的初始输入到状态矩阵 matrix with two columns"
   },
   {
    "name": "C",
-   "default": ""
+   "default": "",
+   "values": "自车预测模型的初始状态到输出矩阵 matrix with three rows"
   },
   {
    "name": "Initial longitudinal velocity",
-   "default": "15"
+   "default": "15",
+   "values": "自车模型的初始速度 15 (default) | nonnegative scalar"
   },
   {
    "name": "Transport lag between model inputs and outputs",
-   "default": "0"
+   "default": "0",
+   "values": "自车模型中的总传输延迟 0 (default) | nonnegative scalar"
   },
   {
    "name": "Maintain safe distance between lead vehicle and ego vehicle",
-   "default": "on"
+   "default": "on",
+   "values": "启用间距控制 on (default) | off"
   },
   {
    "name": "Default spacing",
-   "default": "10"
+   "default": "10",
+   "values": "与前车的最小间距 10 (default) | nonnegative scalar"
   },
   {
    "name": "Minimum steering angle",
-   "default": "-0.26"
+   "default": "-0.26",
+   "values": "最小前轮转向角 -0.26 (default) | scalar between -pi/2 and pi/2"
   },
   {
    "name": "Maximum steering angle",
-   "default": "0.26"
+   "default": "0.26",
+   "values": "最大前轮转向角 0.26 (default) | scalar between -pi/2 and pi/2"
   },
   {
    "name": "Minimum longitudinal acceleration",
-   "default": "-3"
+   "default": "-3",
+   "values": "自车最小加速度 -3 (default) | scalar"
   },
   {
    "name": "Maximum longitudinal acceleration",
-   "default": "2"
+   "default": "2",
+   "values": "自车最大加速度 2 (default) | scalar"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "控制器采样时间 0.1 (default) | positive scalar"
   },
   {
    "name": "Prediction horizon",
-   "default": "10"
+   "default": "10",
+   "values": "控制器预测时域 10 (default) | positive integer"
   },
   {
    "name": "Control horizon",
-   "default": "3"
+   "default": "3",
+   "values": "控制器控制时域 3 (default) | positive integer | vector of positive integers"
   },
   {
    "name": "Weight on velocity tracking",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "纵向速度跟踪的整定权重 0.1 (default) | positive scalar"
   },
   {
    "name": "Weight on lateral error",
-   "default": "1"
+   "default": "1",
+   "values": "横向误差的整定权重 1 (default) | positive scalar"
   },
   {
    "name": "Weight on change of longitudinal acceleration",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "纵向加速度变化的整定权重 0.1 (default) | positive scalar"
   },
   {
    "name": "Weight on change of steering angle",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "转向角变化的整定权重 0.1 (default) | positive scalar"
   },
   {
    "name": "Use suboptimal solution",
-   "default": "off"
+   "default": "off",
+   "values": "在指定迭代次数后应用次优解 off (default) | on"
   },
   {
    "name": "Maximum iteration number",
-   "default": "10"
+   "default": "10",
+   "values": "最大优化迭代次数 10 (default) | positive integer"
   },
   {
    "name": "Use external signal to enable or disable optimization",
-   "default": "off"
+   "default": "off",
+   "values": "添加用于启用优化的端口 off (default) | on"
   },
   {
    "name": "Use external signal for bumpless transfer between PFC and other controllers",
-   "default": "off"
+   "default": "off",
+   "values": "添加外部控制信号输入端口 off (default) | on"
   },
   {
    "name": "Create PFC subsystem",
-   "default": ""
+   "default": "",
+   "values": "创建自定义控制器 button"
   }
  ]
 }

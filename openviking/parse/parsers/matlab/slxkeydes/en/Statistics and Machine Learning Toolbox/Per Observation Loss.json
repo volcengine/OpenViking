@@ -38,79 +38,98 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "initMdl"
+   "default": "initMdl",
+   "values": "Initial incremental learning model initMdl (default)"
   },
   {
    "name": "Loss function",
-   "default": "classiferror"
+   "default": "classiferror",
+   "values": "Loss function to compute the per observation loss classiferror (default) | binodeviance | exponential | hinge | logit | quadratic | squarederror | epsiloninsensitive"
   },
   {
    "name": "Predictor data observation dimension",
-   "default": "rows"
+   "default": "rows",
+   "values": "Observation dimension of predictor data rows (default) | columns"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Option to specify sample time –1 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Loss data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of loss output double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Loss data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of loss output for range checking [] (default) | scalar"
   },
   {
    "name": "Loss data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of loss output for range checking [] (default) | scalar"
   },
   {
    "name": "Predict response data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of predict response Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Predict response data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of predict response for range checking [] (default) | scalar"
   },
   {
    "name": "Predict response data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of predict response for range checking [] (default) | scalar"
   },
   {
    "name": "Additional predict data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Additional predict data type Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Additional predict data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of additional predict for range checking [] (default) | scalar"
   },
   {
    "name": "Additional predict data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of additional predict for range checking [] (default) | scalar"
   },
   {
    "name": "Linear sum data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of linear sum Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Linear sum data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of linear sum for range checking [] (default) | scalar"
   },
   {
    "name": "Linear sum data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of linear sum for range checking [] (default) | scalar"
   }
  ]
 }

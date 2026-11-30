@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "FIS tree name",
-   "default": ""
+   "default": "",
+   "values": "要计算的 FIS 树 fistree object | MAT file name in quotes"
   },
   {
    "name": "Number of samples for output discretization",
-   "default": "101"
+   "default": "101",
+   "values": "输出模糊集中的点数 101 (default) | integer greater than 1"
   },
   {
    "name": "Data type",
-   "default": "double"
+   "default": "double",
+   "values": "信号数据类型 double (default) | single | fixed-point | expression"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "仿真模式 Interpreted execution (default) | Code generation"
   },
   {
    "name": "Out of range input value",
-   "default": "warning"
+   "default": "warning",
+   "values": "输入超出范围时的诊断消息行为 warning (default) | error | none"
   },
   {
    "name": "No rule fired",
-   "default": "warning"
+   "default": "warning",
+   "values": "没有规则触发时的诊断消息行为 warning (default) | error | none"
   },
   {
    "name": "Empty output fuzzy set",
-   "default": "warning"
+   "default": "warning",
+   "values": "输出模糊集为空时的诊断消息行为 warning (default) | error | none"
   }
  ]
 }

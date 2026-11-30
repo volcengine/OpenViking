@@ -68,79 +68,98 @@
  "params": [
   {
    "name": "Capacity",
-   "default": "1"
+   "default": "1",
+   "values": "指定服务器的容量 1 (default) | scalar"
   },
   {
    "name": "Service time source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "选择用于指定服务时间的来源 Dialog (default) | Signal port | Attribute | MATLAB action"
   },
   {
    "name": "Service time attribute name",
-   "default": "ServiceTime"
+   "default": "ServiceTime",
+   "values": "指定服务时间来源属性名称 ServiceTime (default) | character vector"
   },
   {
    "name": "Service time value",
-   "default": "1"
+   "default": "1",
+   "values": "指定服务时间的值 1 (default) | scalar"
   },
   {
    "name": "Service time action",
-   "default": "rand(1,1)"
+   "default": "rand(1,1)",
+   "values": "指定服务时间 dt = rand(1,1) (default) | MATLAB code"
   },
   {
    "name": "Event action",
-   "default": "Entry"
+   "default": "Entry",
+   "values": "指定实体在某些事件中的行为 Entry (default) | Service complete | Exit | Blocked | Preempt"
   },
   {
    "name": "Permit preemption based on attribute",
-   "default": "off"
+   "default": "off",
+   "values": "启用实体抢占 off (default) | on"
   },
   {
    "name": "Sorting attribute name",
-   "default": ""
+   "default": "",
+   "values": "指定用于确定优先级的属性名称 entity | entitySys.priority | character vector"
   },
   {
    "name": "Sorting direction",
-   "default": "Ascending"
+   "default": "Ascending",
+   "values": "选择实体的排序方向 Ascending (default) | Descending"
   },
   {
    "name": "Write residual time to attribute",
-   "default": "off"
+   "default": "off",
+   "values": "将被抢占实体的剩余服务时间保存到属性 off (default) | on"
   },
   {
    "name": "Residual time attribute name",
-   "default": "ResidualTime"
+   "default": "ResidualTime",
+   "values": "指定用于包含被抢占实体剩余服务时间的属性名称 ResidualTime (default) | character vector"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "输出已离开该模块的实体数 off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "输出模块中存在但尚未离开的实体数 off (default) | on"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off"
+   "default": "off",
+   "values": "待处理实体 off (default) | on"
   },
   {
    "name": "Number of pending entities, np",
-   "default": "off"
+   "default": "off",
+   "values": "待处理实体数 off (default) | on"
   },
   {
    "name": "Average wait, w",
-   "default": "off"
+   "default": "off",
+   "values": "输出平均等待时间 off (default) | on"
   },
   {
    "name": "Utilization, util",
-   "default": "off"
+   "default": "off",
+   "values": "输出服务器被占用的平均时间 off (default) | on"
   },
   {
    "name": "Number of entities preempted, p",
-   "default": "off"
+   "default": "off",
+   "values": "输出被抢占的实体数量 off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "从该模块中提取的实体数 off (default) | on"
   }
  ]
 }

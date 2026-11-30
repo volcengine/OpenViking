@@ -51,55 +51,68 @@
  "params": [
   {
    "name": "Overwrite the oldest element if queue is full",
-   "default": ""
+   "default": "",
+   "values": "指定队列覆盖策略 on (default for Simulink ® ) | off (default for SimEvents ® )"
   },
   {
    "name": "Capacity",
-   "default": "25"
+   "default": "25",
+   "values": "指定队列的容量 25 (default) | scalar"
   },
   {
    "name": "Queue type",
-   "default": "FIFO"
+   "default": "FIFO",
+   "values": "选择队列类型 FIFO (default) | LIFO | Priority"
   },
   {
    "name": "Multicast tag",
-   "default": "A"
+   "default": "A",
+   "values": "指定在接受通过多播源广播的实体时使用的标签 A (default) | character vector"
   },
   {
    "name": "Priority source",
-   "default": ""
+   "default": "",
+   "values": "指定实体的哪个属性决定其优先级 character vector | entitySys.priority"
   },
   {
    "name": "Sorting direction",
-   "default": "Ascending"
+   "default": "Ascending",
+   "values": "选择基于优先级的排序方向 Ascending (default) | Descending"
   },
   {
    "name": "Entity arrival source",
-   "default": "port"
+   "default": "port",
+   "values": "选择实体的到达源 Input port (default) | Multicast"
   },
   {
    "name": "Event action",
-   "default": "Entry"
+   "default": "Entry",
+   "values": "指定实体在某些事件中的行为 Entry (default) | Exit | Blocked"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "输出已离开该模块的实体数 off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "输出模块中存在但尚未离开的实体数 off (default) | on"
   },
   {
    "name": "Average wait, w",
-   "default": "off"
+   "default": "off",
+   "values": "输出平均等待时间 off (default) | on"
   },
   {
    "name": "Average queue length, l",
-   "default": "off"
+   "default": "off",
+   "values": "输出实体队列的平均长度 off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "从该模块中提取的实体数 off (default) | on"
   }
  ]
 }

@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Baseband file name",
-   "default": "untitled.bb"
+   "default": "untitled.bb",
+   "values": "Name of baseband file to write untitled.bb (default) | character vector"
   },
   {
    "name": "Center frequency (Hz)",
-   "default": "1e8"
+   "default": "1e8",
+   "values": "Center frequency of baseband signal 1e8 (default) | nonnegative scalar"
   },
   {
    "name": "Metadata (structure or object)",
-   "default": ")"
+   "default": ")",
+   "values": "Data describing baseband signal empty structure ( struct() ) (default) | structure | object"
   },
   {
    "name": "Number of latest samples to write",
-   "default": "inf"
+   "default": "inf",
+   "values": "Number of samples to write inf (default) | positive integer"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Select simulation mode Code generation (default) | Interpreted execution"
   }
  ]
 }

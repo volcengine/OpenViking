@@ -58,75 +58,93 @@
  "params": [
   {
    "name": "Cutoff distance",
-   "default": "30"
+   "default": "30",
+   "values": "Threshold for cutoff distance between track and truth 30 (default) | real positive scalar"
   },
   {
    "name": "Order",
-   "default": "2"
+   "default": "2",
+   "values": "Order of GOSPA metric 2 (default) | positive integer"
   },
   {
    "name": "Alpha",
-   "default": "2"
+   "default": "2",
+   "values": "Alpha parameter of GOSPA metric 2 (default) | positive scalar in range [0, 2]"
   },
   {
    "name": "Distance type",
-   "default": "posnees"
+   "default": "posnees",
+   "values": "Distance type posnees (default) | velnees | posabserr | velabserr | custom"
   },
   {
    "name": "Custom distance function",
-   "default": ""
+   "default": "",
+   "values": "Custom distance function function handle"
   },
   {
    "name": "Motion model",
-   "default": "constvel"
+   "default": "constvel",
+   "values": "Desired platform motion model constvel (default) | constacc | constturn | singer"
   },
   {
    "name": "Switching penalty",
-   "default": "0"
+   "default": "0",
+   "values": "Penalty for assignment switching 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code Generation"
   },
   {
    "name": "Assignments",
-   "default": "off"
+   "default": "off",
+   "values": "Enable assignment input off (default) | on"
   },
   {
    "name": "GOSPA metric without switching error",
-   "default": "off"
+   "default": "off",
+   "values": "Enable GOSPA metric without switching error output off (default) | on"
   },
   {
    "name": "Switching error",
-   "default": "off"
+   "default": "off",
+   "values": "Enable switching error component output off (default) | on"
   },
   {
    "name": "Localization error",
-   "default": "off"
+   "default": "off",
+   "values": "Enable localization error component output off (default) | on"
   },
   {
    "name": "Missed target error",
-   "default": "off"
+   "default": "off",
+   "values": "Enable missed target error component output off (default) | on"
   },
   {
    "name": "False track error",
-   "default": "off"
+   "default": "off",
+   "values": "Enable false track error component output off (default) | on"
   },
   {
    "name": "Track bus",
-   "default": "objectTrack"
+   "default": "objectTrack",
+   "values": "Track bus selection objectTrack (default) | custom"
   },
   {
    "name": "Truth bus",
-   "default": "Platform"
+   "default": "Platform",
+   "values": "Truth bus selection Platform (default) | Actor | custom"
   },
   {
    "name": "Track extractor function",
-   "default": ""
+   "default": "",
+   "values": "Track extractor function function handle"
   },
   {
    "name": "Truth extractor function",
-   "default": ""
+   "default": "",
+   "values": "Truth extractor function function handle"
   }
  ]
 }

@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Mini-batch size",
-   "default": "128"
+   "default": "128",
+   "values": "Size of mini-batches 128 (default) | positive integer"
   },
   {
    "name": "Classification",
-   "default": "on"
+   "default": "on",
+   "values": "Select to output sound classification on (default) | off"
   },
   {
    "name": "Predictions",
-   "default": "off"
+   "default": "off",
+   "values": "Output all scores and associated labels off (default) | on"
   }
  ]
 }

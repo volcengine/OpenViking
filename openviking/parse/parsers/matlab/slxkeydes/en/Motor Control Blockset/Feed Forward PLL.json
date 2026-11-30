@@ -53,63 +53,78 @@
  "params": [
   {
    "name": "Enable input normalization",
-   "default": "on"
+   "default": "on",
+   "values": "Enable block to normalize inputs on (default) | off"
   },
   {
    "name": "Use input port for computed parameters (run-time motor swap)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable input port to accept computed parameters off (default) | on"
   },
   {
    "name": "Position output",
-   "default": "position"
+   "default": "position",
+   "values": "Type of position output Angular position (default) | Sine and Cosine Position"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "Sample time after which block executes again 50e-6 (default) | scalar"
   },
   {
    "name": "Frequency ratio",
-   "default": "1"
+   "default": "1",
+   "values": "Ratio of frequencies of output and input signals 1 (default) | scalar"
   },
   {
    "name": "Maximum application frequency (Hz)",
-   "default": "7500"
+   "default": "7500",
+   "values": "Maximum applicable input frequency 7500 (default) | scalar"
   },
   {
    "name": "Cutoff frequency for output filter (Hz)",
-   "default": "15"
+   "default": "15",
+   "values": "Cutoff frequency of lowpass filter 15 (default) | scalar"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024"
+   "default": "1024",
+   "values": "Size of lookup table array 1024 (default) | scalar"
   },
   {
    "name": "Proportional (P)",
-   "default": "942.4778"
+   "default": "942.4778",
+   "values": "Proportional controller gain 942.4778 (default) | scalar"
   },
   {
    "name": "Integral (I)",
-   "default": "222066.099"
+   "default": "222066.099",
+   "values": "Integral controller gain 222066.099 (default) | scalar"
   },
   {
    "name": "Position unit",
-   "default": "Degrees"
+   "default": "Degrees",
+   "values": "Unit of position output Degrees (default) | Radians | Per-unit"
   },
   {
    "name": "Position data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of position output single (default) | double | fixed point"
   },
   {
    "name": "Frequency unit",
-   "default": "Degrees/sec"
+   "default": "Degrees/sec",
+   "values": "Unit of angular frequency output Degrees/sec (default) | Radians/sec | Hz"
   },
   {
    "name": "Frequency data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of angular frequency output single (default) | double | fixed point"
   },
   {
    "name": "Table data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of sine-cosine lookup table single (default) | double | fixed point"
   }
  ]
 }

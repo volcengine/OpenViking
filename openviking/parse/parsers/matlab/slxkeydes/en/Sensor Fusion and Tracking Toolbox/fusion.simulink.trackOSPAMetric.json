@@ -48,83 +48,103 @@
  "params": [
   {
    "name": "Metric",
-   "default": "OPSA"
+   "default": "OPSA",
+   "values": "Metric option OPSA (default) | OSPA(2)"
   },
   {
    "name": "Cutoff distance",
-   "default": "30"
+   "default": "30",
+   "values": "Threshold for cutoff distance between track and truth 30 (default) | real positive scalar"
   },
   {
    "name": "Order",
-   "default": "2"
+   "default": "2",
+   "values": "Order of OSPA metric 2 (default) | positive integer"
   },
   {
    "name": "Distance type",
-   "default": "posnees"
+   "default": "posnees",
+   "values": "Distance type posnees (default) | velnees | posabserr | velabserr | custom"
   },
   {
    "name": "Custom distance function",
-   "default": ""
+   "default": "",
+   "values": "Custom distance function function handle"
   },
   {
    "name": "Motion model",
-   "default": "constvel"
+   "default": "constvel",
+   "values": "Desired platform motion model constvel (default) | constacc | constturn | singer"
   },
   {
    "name": "Labeling error",
-   "default": "0"
+   "default": "0",
+   "values": "Penalty for incorrect assignment 0 (default) | nonnegative scalar"
   },
   {
    "name": "Window length",
-   "default": "100"
+   "default": "100",
+   "values": "Sliding window length for OSPA (2) metric 100 (default) | positive integer"
   },
   {
    "name": "Window sum order (q)",
-   "default": "2"
+   "default": "2",
+   "values": "Order of weighted sum for track and truth history 2 (default) | positive scalar"
   },
   {
    "name": "Window weights",
-   "default": "auto"
+   "default": "auto",
+   "values": "Options for window weights auto (default) | custom"
   },
   {
    "name": "Window weight exponent (r)",
-   "default": "1"
+   "default": "1",
+   "values": "Exponent for automatic weight calculation 1 (default) | nonnegative scalar"
   },
   {
    "name": "Custom window weights",
-   "default": ""
+   "default": "",
+   "values": "Custom weights in time window N -element of vector of nonnegative values"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code Generation"
   },
   {
    "name": "Assignments",
-   "default": "off"
+   "default": "off",
+   "values": "Enable assignment input off (default) | on"
   },
   {
    "name": "Localization error",
-   "default": "off"
+   "default": "off",
+   "values": "Enable localization error component output off (default) | on"
   },
   {
    "name": "Cardinality error",
-   "default": "off"
+   "default": "off",
+   "values": "Enable cardinality error component output off (default) | on"
   },
   {
    "name": "Track bus",
-   "default": "objectTrack"
+   "default": "objectTrack",
+   "values": "Track bus selection objectTrack (default) | custom"
   },
   {
    "name": "Truth bus",
-   "default": "Platform"
+   "default": "Platform",
+   "values": "Truth bus selection Platform (default) | Actor | custom"
   },
   {
    "name": "Track extractor function",
-   "default": ""
+   "default": "",
+   "values": "Track extractor function function handle"
   },
   {
    "name": "Truth extractor function",
-   "default": ""
+   "default": "",
+   "values": "Truth extractor function function handle"
   }
  ]
 }

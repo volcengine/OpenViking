@@ -76,23 +76,28 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Signal to connect and display signal connection options"
   },
   {
    "name": "States",
-   "default": ""
+   "default": "",
+   "values": "Signal value and color pairs scalar and RGB vector"
   },
   {
    "name": "Icon",
-   "default": ""
+   "default": "",
+   "values": "Lamp block appearance SVG image"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "Block label position Top (default) | Bottom | Hide"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "Block opacity 1 (default) | scalar"
   }
  ]
 }

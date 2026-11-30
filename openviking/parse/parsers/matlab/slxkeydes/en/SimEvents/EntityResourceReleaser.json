@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Resource to release",
-   "default": "All"
+   "default": "All",
+   "values": "Select the resources to release All (default) | Selected"
   },
   {
    "name": "Event actions",
-   "default": "Entry"
+   "default": "Entry",
+   "values": "Specify the behavior of the entity on certain events Entry (default) | Exit | Blocked"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have departed the block off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities present in the block, which have yet to depart off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "Number of entities extracted from this block off (default) | on"
   }
  ]
 }

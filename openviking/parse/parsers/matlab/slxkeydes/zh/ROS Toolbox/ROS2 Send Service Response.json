@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "服务名称 Read-only: character vector"
   },
   {
    "name": "Type",
-   "default": ""
+   "default": "",
+   "values": "服务类型 Read-only: character vector"
   },
   {
    "name": "Paired Receive Request Block",
-   "default": ""
+   "default": "",
+   "values": "配对 Receive Service Request 模块的路径 block path"
   }
  ]
 }

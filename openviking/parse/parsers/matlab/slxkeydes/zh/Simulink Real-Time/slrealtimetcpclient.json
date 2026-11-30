@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Use host-target connection",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "在开发计算机和目标计算机之间使用以太网连接 ’off’ (默认) | ’on’"
   },
   {
    "name": "Remote server IP address",
-   "default": ""
+   "default": "",
+   "values": "服务器设备的 IP 地址 x.x.x.x"
   },
   {
    "name": "Remote server port",
-   "default": ""
+   "default": "",
+   "values": "服务器设备的端口号 1–65535"
   },
   {
    "name": "Use Nagle’s algorithm",
-   "default": "on"
+   "default": "on",
+   "values": "启用 Nagle 算法以合并数据包 on (默认) | off"
   },
   {
    "name": "Client IP address",
-   "default": "无值"
+   "default": "无值",
+   "values": "正在配置的客户端设备的 IP 地址 无值 (默认) | x.x.x.x"
   },
   {
    "name": "Client local port",
-   "default": "无值"
+   "default": "无值",
+   "values": "正在配置的客户端设备的 IP 端口 无值 (默认) | 0–65535"
   }
  ]
 }

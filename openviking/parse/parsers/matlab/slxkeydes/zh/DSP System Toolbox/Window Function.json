@@ -28,103 +28,128 @@
  "params": [
   {
    "name": "Operation",
-   "default": "input"
+   "default": "input",
+   "values": "操作模式 Apply window to input (default) | Generate window | Generate and apply window"
   },
   {
    "name": "Window type",
-   "default": "Hamming"
+   "default": "Hamming",
+   "values": "窗类型 Hamming (default) | Bartlett | Blackman |..."
   },
   {
    "name": "Sampling",
-   "default": "Symmetric"
+   "default": "Symmetric",
+   "values": "采样类型 Symmetric (default) | Periodic"
   },
   {
    "name": "Sample mode",
-   "default": "Continuous"
+   "default": "Continuous",
+   "values": "采样模式 Continuous (default) | Discrete"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "采样时间 1 (default) | real scalar"
   },
   {
    "name": "Window length",
-   "default": "64"
+   "default": "64",
+   "values": "窗长度 64 (default) | positive integer"
   },
   {
    "name": "Stopband attenuation in dB",
-   "default": "50"
+   "default": "50",
+   "values": "阻带衰减 (dB) 50 (default) | nonnegative scalar"
   },
   {
    "name": "Beta",
-   "default": "10"
+   "default": "10",
+   "values": "Kaiser 窗 β 参数 10 (default) | real scalar"
   },
   {
    "name": "Number of sidelobes",
-   "default": "4"
+   "default": "4",
+   "values": "旁瓣数 4 (default) | positive integer"
   },
   {
    "name": "Maximum sidelobe level relative to mainlobe (dB)",
-   "default": "-30"
+   "default": "-30",
+   "values": "相对于主瓣的最大旁瓣电平 -30 (default) | scalar less than or equal to zero"
   },
   {
    "name": "Window function name",
-   "default": "hamming"
+   "default": "hamming",
+   "values": "窗函数名称 hamming (default) | character vector"
   },
   {
    "name": "Specify additional arguments to the hamming function",
-   "default": "off"
+   "default": "off",
+   "values": "指定窗函数的附加参数 off (default) | on"
   },
   {
    "name": "Cell array of additional arguments",
-   "default": "{’symmetric’}"
+   "default": "{’symmetric’}",
+   "values": "附加参数 {’symmetric’} (default) | cell array"
   },
   {
    "name": "Window data type",
-   "default": "double"
+   "default": "double",
+   "values": "窗数据类型 double (default) | single | Fixed-point | User-defined | Inherit via back propagation"
   },
   {
    "name": "Signed",
-   "default": "on"
+   "default": "on",
+   "values": "窗输出为有符号 on (default) | off"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "字长 16 (default) | positive integer in the range [2 128]"
   },
   {
    "name": "User-defined data type (e.g. sfix(16), float(’single))",
-   "default": "sfix(16)"
+   "default": "sfix(16)",
+   "values": "用户定义数据类型 sfix(16) (default) | built-in data type | fixed-point data type"
   },
   {
    "name": "Set fraction length in output to",
-   "default": "precision"
+   "default": "precision",
+   "values": "定点窗数据类型的定标 Best precision (default) | User-defined"
   },
   {
    "name": "Fraction length",
-   "default": "15"
+   "default": "15",
+   "values": "用户定义的小数长度 15 (default) | integer"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Overflow mode",
-   "default": "Wrap"
+   "default": "Wrap",
+   "values": "溢出模式 Wrap (default) | Saturate"
   },
   {
    "name": "Window",
-   "default": "input"
+   "default": "input",
+   "values": "窗数据类型 Same word length as input (default) | Specify word length | Binary point scaling | Slope and bias scaling"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "乘积输出数据类型 Inherit via internal rule (default) | Same as input | Binary point scaling | Slope and bias scaling"
   },
   {
    "name": "Output",
-   "default": "output"
+   "default": "output",
+   "values": "输出数据类型 Same as product output (default) | Same as input | Binary point scaling | Slope and bias scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

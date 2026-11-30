@@ -43,23 +43,28 @@
  "params": [
   {
    "name": "Event actions",
-   "default": "Entry"
+   "default": "Entry",
+   "values": "指定事件动作 Entry (default) | Unbatch | Exit | Blocked"
   },
   {
    "name": "Number of entities arrived, a",
-   "default": "off"
+   "default": "off",
+   "values": "输出已到达该模块的实体数 off (default) | on"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "输出已离开该模块的实体数 off (default) | on"
   },
   {
    "name": "Number of entities remaining to depart, rem",
-   "default": "off"
+   "default": "off",
+   "values": "输出仍留在该模块中的实体数 off (default) | on"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off"
+   "default": "off",
+   "values": "待处理实体 off (default) | on"
   }
  ]
 }

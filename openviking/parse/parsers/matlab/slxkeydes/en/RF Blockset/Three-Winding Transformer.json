@@ -12,27 +12,33 @@
  "params": [
   {
    "name": "Inductance L1",
-   "default": "H"
+   "default": "H",
+   "values": "Inductance value of first inductor 1e-6 H (default) | nonnegative scalar integer"
   },
   {
    "name": "Inductance L2",
-   "default": "H"
+   "default": "H",
+   "values": "Inductance value of second inductor 1e-6 H (default) | nonnegative scalar integer"
   },
   {
    "name": "Inductance L3",
-   "default": "H"
+   "default": "H",
+   "values": "Inductance value of third inductor 1e-6 H (default) | nonnegative scalar integer"
   },
   {
    "name": "Coefficient of coupling K12",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Coupling coefficient of first and second inductors 0.9 (default) | nonnegative scalar integer"
   },
   {
    "name": "Coefficient of coupling K13",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Coupling coefficient of first and third inductors 0.9 (default) | nonnegative scalar integer"
   },
   {
    "name": "Coefficient of coupling K23",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Coupling coefficient of second and third inductors 0.9 (default) | nonnegative scalar integer"
   }
  ]
 }

@@ -18,59 +18,73 @@
  "params": [
   {
    "name": "Channel number",
-   "default": "0"
+   "default": "0",
+   "values": "正在访问的 ThingSpeak 通道 Read-only: 0 (default) | numeric"
   },
   {
    "name": "Configure channel parameters",
-   "default": ""
+   "default": "",
+   "values": "选择并配置要访问的通道 (button)"
   },
   {
    "name": "ThingSpeak server",
-   "default": "api.thingspeak.com"
+   "default": "api.thingspeak.com",
+   "values": "用于数据传输的服务器 api.thingspeak.com (default) | character vector"
   },
   {
    "name": "Channel ID",
-   "default": "0"
+   "default": "0",
+   "values": "唯一通道 0 (default) | numeric"
   },
   {
    "name": "Write API key",
-   "default": ""
+   "default": "",
+   "values": "用于写入通道的访问密钥 character vector"
   },
   {
    "name": "Update period (secs)",
-   "default": "20"
+   "default": "20",
+   "values": "写入更新周期，以秒为单位 20 (default) | numeric"
   },
   {
    "name": "View channel web page",
-   "default": ""
+   "default": "",
+   "values": "访问通道网页 (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "模块的采样时间 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’"
   },
   {
    "name": "Output fields",
-   "default": "1"
+   "default": "1",
+   "values": "定义要写入数据的哪些部分 1 (default) | [1–8]"
   },
   {
    "name": "Initial value",
-   "default": "[]"
+   "default": "[]",
+   "values": "传输的第一个值 [] (default) | [integer]"
   },
   {
    "name": "Final value",
-   "default": "[]"
+   "default": "[]",
+   "values": "传输的最后一个值 [] (default) | [integer]"
   }
  ]
 }

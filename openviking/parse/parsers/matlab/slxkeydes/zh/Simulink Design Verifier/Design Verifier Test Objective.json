@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "启用",
-   "default": "on"
+   "default": "on",
+   "values": "指定是否启用模块 on (默认) | off"
   },
   {
    "name": "值",
-   "default": ""
+   "default": "",
+   "values": "指定测试目标 标量 | 元胞数组"
   },
   {
    "name": "显示值",
-   "default": "on"
+   "default": "on",
+   "values": "显示 values 参数的内容 on (默认) | off"
   },
   {
    "name": "直通模式",
-   "default": "on"
+   "default": "on",
+   "values": "指定模块是否在 Simulink 编辑器中显示输出端口 on (默认) | off"
   }
  ]
 }

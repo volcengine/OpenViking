@@ -29,39 +29,48 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "8"
+   "default": "8",
+   "values": "PSK 星座图的调制阶数 8 (default) | scalar"
   },
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "输出信号数据类型 Integer (default) | Bit"
   },
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "解调器输出 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "噪声方差估计的来源 Dialog (default) | Port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "噪声方差的估计值 1 (default) | positive scalar"
   },
   {
    "name": "Constellation ordering",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "符号映射 Gray (default) | Binary | User-defined"
   },
   {
    "name": "Constellation mapping",
-   "default": "[0:7]"
+   "default": "[0:7]",
+   "values": "用户定义符号映射 [0:7] (default) | vector"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "pi/8"
+   "default": "pi/8",
+   "values": "以弧度表示的相位偏移 pi/8 (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
   }
  ]
 }

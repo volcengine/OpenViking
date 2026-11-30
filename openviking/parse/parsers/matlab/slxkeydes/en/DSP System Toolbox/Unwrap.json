@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Tolerance (radians)",
-   "default": "pi"
+   "default": "pi",
+   "values": "Jump size pi (default) | scalar value"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process the input Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Reset initial phase to zero for each input frame",
-   "default": "off"
+   "default": "off",
+   "values": "Checking successive frames off (default) | on"
   }
  ]
 }

@@ -24,31 +24,38 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "8"
+   "default": "8",
+   "values": "PSK 星座图的调制阶数 8 (default) | scalar"
   },
   {
    "name": "Input type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "输入信号的类型 Integer (default) | Bit"
   },
   {
    "name": "Constellation ordering",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "符号映射 Gray (default) | Binary | User-defined"
   },
   {
    "name": "Constellation mapping",
-   "default": "[0:7]"
+   "default": "[0:7]",
+   "values": "用户定义符号映射 [0:7] (default) | vector"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "pi/8"
+   "default": "pi/8",
+   "values": "以弧度表示的相位偏移 pi/8 (default) | scalar"
   },
   {
    "name": "View constellation",
-   "default": ""
+   "default": "",
+   "values": "绘制参考星座的选项 button"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | single | Inherit via back propagation | fixdt(1,16) | fixdt(1,16,0) |"
   }
  ]
 }

@@ -48,31 +48,38 @@
  "params": [
   {
    "name": "Height (m)",
-   "default": "1.65"
+   "default": "1.65",
+   "values": "Height of pedestrian 1.65 (default) | positive scalar"
   },
   {
    "name": "Walking Speed (m/s)",
-   "default": "height"
+   "default": "height",
+   "values": "Walking speed of pedestrian 1.4 times pedestrian height (default) | nonnegative scalar"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar"
   },
   {
    "name": "Operating Frequency (Hz)",
-   "default": "300e6"
+   "default": "300e6",
+   "values": "Carrier frequency 300e6 (default) | positive scalar"
   },
   {
    "name": "Initial Position (m)",
-   "default": "[0;0;0]"
+   "default": "[0;0;0]",
+   "values": "Initial position of pedestrian [0;0;0] (default) | 3-by-1 real-valued vector"
   },
   {
    "name": "Initial Heading (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial heading of pedestrian 0 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

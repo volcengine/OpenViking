@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "斜率",
-   "default": "1"
+   "default": "1",
+   "values": "信号的斜率 1 (默认) | 标量 | 向量 | 矩阵"
   },
   {
    "name": "开始时间",
-   "default": "0"
+   "default": "0",
+   "values": "输出的开始时间 0 (默认) | 标量"
   },
   {
    "name": "初始输出",
-   "default": "0"
+   "default": "0",
+   "values": "输出信号的初始值 0 (默认) | 标量 | 向量 | 矩阵"
   },
   {
    "name": "将向量参数解释为一维向量",
-   "default": "on"
+   "default": "on",
+   "values": "将向量视为一维 on (默认) | off"
   }
  ]
 }

@@ -48,95 +48,118 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "Mdl"
+   "default": "Mdl",
+   "values": "Initial incremental learning model Mdl (default) | incrementalRegressionLinear model object | incrementalClassificationLinear model object | incrementalClassificationECOC model object"
   },
   {
    "name": "Model performance metrics to track",
-   "default": "classiferror"
+   "default": "classiferror",
+   "values": "Performance metrics function classiferror (default) | binodeviance | exponential | hinge | logit | quadratic | mse | epsiloninsensitive"
   },
   {
    "name": "Add input port for observation weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add second input port for observation weights off (default) | on"
   },
   {
    "name": "Add input port for resetting trained learner",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for resetting trained incremental learner off (default) | on"
   },
   {
    "name": "Predictor data observation dimension",
-   "default": "rows"
+   "default": "rows",
+   "values": "Observation dimension of predictor data rows (default) | columns"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Option to specify sample time –1 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Metrics data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of metrics output double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Metrics data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of metrics for range checking [] (default) | scalar"
   },
   {
    "name": "Metrics data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of metrics for range checking [] (default) | scalar"
   },
   {
    "name": "Predict response data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of predict response Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Predict response data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of predict response for range checking [] (default) | scalar"
   },
   {
    "name": "Predict response data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of predict response for range checking [] (default) | scalar"
   },
   {
    "name": "Loss data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of loss output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Loss data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of loss for range checking [] (default) | scalar"
   },
   {
    "name": "Loss data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of loss for range checking [] (default) | scalar"
   },
   {
    "name": "Additional predict data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Additional predict data type Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Additional predict data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of additional predict for range checking [] (default) | scalar"
   },
   {
    "name": "Additional loss data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Additional loss data type Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Additional loss data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of additional loss for range checking [] (default) | scalar"
   },
   {
    "name": "Additional loss data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of additional loss for range checking [] (default) | scalar"
   }
  ]
 }

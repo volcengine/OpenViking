@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Data format",
-   "default": "data"
+   "default": "data",
+   "values": "Data output type Raw data (default) | CAN Msg"
   },
   {
    "name": "Frame format",
-   "default": "CAN-FD"
+   "default": "CAN-FD",
+   "values": "Frame format type CAN-FD (default) | Classic CAN"
   },
   {
    "name": "Identifier Type",
-   "default": "identifier)"
+   "default": "identifier)",
+   "values": "Message identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
   },
   {
    "name": "Identifier",
-   "default": "100"
+   "default": "100",
+   "values": "Message identifier 100 (default) | numeric identifier of length 11 or 29 bits"
   },
   {
    "name": "Length (bytes)",
-   "default": "64"
+   "default": "64",
+   "values": "Length of message 64 (default) | positive integer less than or equal to 64(CAN-FD) | positive integer less than or equal to 8(Classic CAN)"
   },
   {
    "name": "Remote Frame",
-   "default": "off"
+   "default": "off",
+   "values": "Enable remote message off (default) | on"
   },
   {
    "name": "Enable bit rate switching",
-   "default": "off"
+   "default": "off",
+   "values": "Enable bit rate switch message off (default) | on"
   },
   {
    "name": "Output Status",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output status off (default) | on"
   }
  ]
 }

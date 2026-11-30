@@ -43,123 +43,153 @@
  "params": [
   {
    "name": "Delta Sigma Modulator architecture",
-   "default": "CIFB"
+   "default": "CIFB",
+   "values": "delta-sigma 调制器的架构 CIFB (default) | CRFB | CIFF | CRFF"
   },
   {
    "name": "Delta Sigma Modulator order",
-   "default": "order"
+   "default": "order",
+   "values": "delta-sigma 调制器的阶数 2nd order (default) | 1st order | 3rd order | 4th order | 5th order | 6th order"
   },
   {
    "name": "System bandwidth (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "delta-sigma 调制器系统的带宽 1000 (default) | nonnegative real scalar"
   },
   {
    "name": "OSR",
-   "default": "64"
+   "default": "64",
+   "values": "delta-sigma 调制器采样率与奈奎斯特速率之比 64 (default) | nonnegative real scalar"
   },
   {
    "name": "Sampling frequency (Hz)",
-   "default": "128e3"
+   "default": "128e3",
+   "values": "delta-sigma 调制器的采样频率 128e3 (default) | positive real scalar"
   },
   {
    "name": "Quantizer levels",
-   "default": "2"
+   "default": "2",
+   "values": "delta-sigma 调制器中量化器的级数 2 (default) | positive real integer"
   },
   {
    "name": "Quantizer output",
-   "default": "[-1,1]"
+   "default": "[-1,1]",
+   "values": "量化器输出的范围 [-1,1] (default) | real-valued vector"
   },
   {
    "name": "Enable dynamic range scaling",
-   "default": "off"
+   "default": "off",
+   "values": "启用系数的动态范围缩放 off (default) | on"
   },
   {
    "name": "Use custom coefficient values",
-   "default": "off"
+   "default": "off",
+   "values": "使用系数 ’a’、’g’、’b’ 和 ’c’ 的自定义值的选项 off (default) | on"
   },
   {
    "name": "Coefficient ’a’",
-   "default": "0.6515]"
+   "default": "0.6515]",
+   "values": "来自/发往量化器的反馈/前馈系数 [0.1601 0.6515] (default) | real-valued vector"
   },
   {
    "name": "Coefficient ’g’",
-   "default": "[0.0000]"
+   "default": "[0.0000]",
+   "values": "谐振器系数 [0.0000] (default) | real-valued vector"
   },
   {
    "name": "Coefficient ’b’",
-   "default": "1.0000]"
+   "default": "1.0000]",
+   "values": "从调制器输入端到每个积分器的馈入系数 [0.1601 0.6515 1.0000] (default) | real-valued vector"
   },
   {
    "name": "Coefficient ’c’",
-   "default": "1.0000]"
+   "default": "1.0000]",
+   "values": "积分器级间系数 [1.0000 1.0000] (default) | real-valued vector"
   },
   {
    "name": "Integrator opamp gain",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "运算放大器的开环增益 Inf (default) | positive real scalar"
   },
   {
    "name": "Enable Noise Impairment",
-   "default": "off"
+   "default": "off",
+   "values": "在 delta-sigma 调制器 ADC 中启用噪声计算 off (default) | on"
   },
   {
    "name": "Thermal noise value",
-   "default": "200e-6"
+   "default": "200e-6",
+   "values": "热噪声密度 200e-6 (default) | real scalar"
   },
   {
    "name": "Reference resistance (ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "用于功率计算的参考电阻 50 (default) | positive real scalar"
   },
   {
    "name": "1/f corner frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "闪烁噪声的拐角频率 1000 (default) | positive real scalar"
   },
   {
    "name": "NTF zeros opitimization flag",
-   "default": "2"
+   "default": "2",
+   "values": "优化 NTF 中零点的方法 2 (default) | 0 | 1"
   },
   {
    "name": "Modulator passband",
-   "default": "Lowpass"
+   "default": "Lowpass",
+   "values": "调制器通带类型 Lowpass (default) | Bandpass"
   },
   {
    "name": "Center frequency",
-   "default": "0"
+   "default": "0",
+   "values": "调制器中心频率 0 (default) | scalar in the range [0 0.5]"
   },
   {
    "name": "Use custom value of H_inf",
-   "default": "off"
+   "default": "off",
+   "values": "使用 H_inf 自定义值的选项 off (default) | on"
   },
   {
    "name": "Maximum out-of-band H_inf",
-   "default": "1.4"
+   "default": "1.4",
+   "values": "NTF 的最大带外增益 1.4 (default) | positive real scalar"
   },
   {
    "name": "Noise transfer function (NTF)",
-   "default": "on"
+   "default": "on",
+   "values": "绘制 NTF on (default) | off"
   },
   {
    "name": "NTF pole-zero plot",
-   "default": "off"
+   "default": "off",
+   "values": "可视化 NTF 的极点和零点位置 off (default) | on"
   },
   {
    "name": "Signal transfer function (STF)",
-   "default": "STF"
+   "default": "STF",
+   "values": "绘制 STF (default) |"
   },
   {
    "name": "Predict SNR",
-   "default": "off"
+   "default": "off",
+   "values": "预测二进制调制器的 SNR off (default) | on"
   },
   {
    "name": "Append plots",
-   "default": "off"
+   "default": "off",
+   "values": "将绘图追加到当前图窗 off (default) | on"
   },
   {
    "name": "Generate analysis plots",
-   "default": ""
+   "default": "",
+   "values": "绘制选定的分析函数 button"
   },
   {
    "name": "Export analysis data to workspace",
-   "default": "off"
+   "default": "off",
+   "values": "将分析数据导出到基础工作区 off (default) | on"
   }
  ]
 }

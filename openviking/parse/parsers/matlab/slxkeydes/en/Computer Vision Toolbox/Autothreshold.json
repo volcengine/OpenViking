@@ -33,43 +33,53 @@
  "params": [
   {
    "name": "Thresholding operator",
-   "default": ">"
+   "default": ">",
+   "values": "Specify thresholding operator > (default) | <="
   },
   {
    "name": "Output threshold",
-   "default": "off"
+   "default": "off",
+   "values": "Output threshold off (default) | on"
   },
   {
    "name": "Output effectiveness metric",
-   "default": "off"
+   "default": "off",
+   "values": "Output effectiveness metric off (default) | on"
   },
   {
    "name": "Specify data range",
-   "default": "off"
+   "default": "off",
+   "values": "Specify input pixel value range off (default) | on"
   },
   {
    "name": "Minimum value of input",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum input pixel value 0 (default) | scalar"
   },
   {
    "name": "Maximum value of input",
-   "default": "255"
+   "default": "255",
+   "values": "Maximum input pixel value 255 (default) | scalar"
   },
   {
    "name": "When data range is exceeded",
-   "default": "Ignore"
+   "default": "Ignore",
+   "values": "Operation to perform when data range is exceeded Ignore (default) | Saturate | Warn and saturate | Error"
   },
   {
    "name": "Scale threshold",
-   "default": "off"
+   "default": "off",
+   "values": "Specify scale threshold off (default) | on"
   },
   {
    "name": "Threshold scaling factor",
-   "default": "1"
+   "default": "1",
+   "values": "Scale factor for thresholding 1 (default) | scalar"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Data type override off (default) | on"
   }
  ]
 }

@@ -43,51 +43,63 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of filter coefficients Property (default) | Input port (Parallel interface)"
   },
   {
    "name": "Coefficients",
-   "default": "fir1(35,0.4)"
+   "default": "fir1(35,0.4)",
+   "values": "FIR filter coefficients fir1(35,0.4) (default) | real- or complex-valued vector"
   },
   {
    "name": "Coefficients prototype",
-   "default": "[]"
+   "default": "[]",
+   "values": "Prototype filter coefficients [] (default) | real or complex vector"
   },
   {
    "name": "Filter structure",
-   "default": "systolic"
+   "default": "systolic",
+   "values": "HDL filter architecture Direct form systolic (default) | Direct form transposed"
   },
   {
    "name": "Decimation factor",
-   "default": "2"
+   "default": "2",
+   "values": "Decimation factor 2 (default) | integer greater than two"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
-   "default": "1"
+   "default": "1",
+   "values": "Serialization requirement for input timing 1 (default) | positive integer"
   },
   {
    "name": "Optimize symmetric coefficients",
-   "default": "on"
+   "default": "on",
+   "values": "Share multipliers for symmetric coefficients on (default) | off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for type-casting the output Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow handling for type-casting the output off (default) | on"
   },
   {
    "name": "Output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of filter output Inherit: Inherit via internal rule (default) | Inherit: Same word length as input |"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable reset input port off (default) | on"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off"
+   "default": "off",
+   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on"
   }
  ]
 }

@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Standard deviation sigma",
-   "default": "1"
+   "default": "1",
+   "values": "Standard deviation 1 (default) | scalar"
   },
   {
    "name": "Mean c",
-   "default": "0"
+   "default": "0",
+   "values": "Mean 0 (default) | scalar"
   }
  ]
 }

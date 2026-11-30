@@ -28,47 +28,58 @@
  "params": [
   {
    "name": "DVB standard suffix",
-   "default": ""
+   "default": "",
+   "values": "Standard suffix S2 | S2X | SH"
   },
   {
    "name": "Frame length",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "Frame length Normal (default) | Short"
   },
   {
    "name": "Modulation order",
-   "default": "16"
+   "default": "16",
+   "values": "Modulation order 16 (default) | integer"
   },
   {
    "name": "Code identifier",
-   "default": ""
+   "default": "",
+   "values": "Code identifier 2/3 | character vector"
   },
   {
    "name": "Constellation scaling",
-   "default": "1"
+   "default": "1",
+   "values": "Constellation scaling Outer radius as 1 (default) | Unit average power"
   },
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Output type Integer (default) | Bit"
   },
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "Demodulation decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Noise variance source Property (default) | Input port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "Noise variance 1 (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) |..."
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

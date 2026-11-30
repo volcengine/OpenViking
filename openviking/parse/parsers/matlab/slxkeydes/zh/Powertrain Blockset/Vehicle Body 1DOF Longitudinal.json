@@ -74,79 +74,98 @@
  "params": [
   {
    "name": "External forces",
-   "default": "off"
+   "default": "off",
+   "values": "FExt 输入端口 off (default) | on"
   },
   {
    "name": "External moments",
-   "default": "off"
+   "default": "off",
+   "values": "MExt 输入端口 off (default) | on"
   },
   {
    "name": "Air temperature",
-   "default": "off"
+   "default": "off",
+   "values": "AirTemp 输入端口 off (default) | on"
   },
   {
    "name": "Wind X,Y,Z components",
-   "default": "off"
+   "default": "off",
+   "values": "WindXYZ 输入端口 off (default) | on"
   },
   {
    "name": "Number of wheels on front axle, NF",
-   "default": "2"
+   "default": "2",
+   "values": "前轮数量 2 (default) | scalar"
   },
   {
    "name": "Number of wheels on rear axle, NR",
-   "default": "2"
+   "default": "2",
+   "values": "后轮数量 2 (default) | scalar"
   },
   {
    "name": "Mass, m",
-   "default": "1500"
+   "default": "1500",
+   "values": "车辆质量 1500 (default) | scalar"
   },
   {
    "name": "Horizontal distance from CG to front axle, a",
-   "default": "1.4"
+   "default": "1.4",
+   "values": "前轴距离 1.4 (default) | scalar"
   },
   {
    "name": "Horizontal distance from CG to rear axle, b",
-   "default": "1.8"
+   "default": "1.8",
+   "values": "后轴距离 1.8 (default) | scalar"
   },
   {
    "name": "CG height above axles, h",
-   "default": ".35"
+   "default": ".35",
+   "values": "高度 .35 (default) | scalar"
   },
   {
    "name": "Longitudinal drag coefficient, Cd",
-   "default": ".3"
+   "default": ".3",
+   "values": "阻力 .3 (default) | scalar"
   },
   {
    "name": "Longitudinal lift coefficient, Cl",
-   "default": "0"
+   "default": "0",
+   "values": "升力 0 (default) | scalar"
   },
   {
    "name": "Longitudinal drag pitch moment, Cpm",
-   "default": "0"
+   "default": "0",
+   "values": "俯仰阻力 0 (default) | scalar"
   },
   {
    "name": "Frontal area, Af",
-   "default": "4"
+   "default": "4",
+   "values": "面积 4 (default) | scalar"
   },
   {
    "name": "Initial position, x_o",
-   "default": "0"
+   "default": "0",
+   "values": "位置 0 (default) | scalar"
   },
   {
    "name": "Initial velocity, xdot_o",
-   "default": "0"
+   "default": "0",
+   "values": "速度 0 (default) | scalar"
   },
   {
    "name": "Absolute air pressure, Pabs",
-   "default": "101325"
+   "default": "101325",
+   "values": "压力 101325 (default) | scalar"
   },
   {
    "name": "Air temperature, T",
-   "default": "273"
+   "default": "273",
+   "values": "环境空气温度 273 (default) | scalar"
   },
   {
    "name": "Gravitational acceleration, g",
-   "default": "9.81"
+   "default": "9.81",
+   "values": "重力 9.81 (default) | scalar"
   }
  ]
 }

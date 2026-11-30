@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Signal to connect and display signal connection options"
   },
   {
    "name": "Scale Mode",
-   "default": "ratio"
+   "default": "ratio",
+   "values": "Specify how to scale image Fill with fixed aspect ratio (default) | Fixed | Fill"
   },
   {
    "name": "States",
-   "default": ""
+   "default": "",
+   "values": "Match values with images to display scalar and image"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "Block label position Top (default) | Bottom | Hide"
   }
  ]
 }

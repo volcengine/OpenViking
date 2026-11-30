@@ -38,31 +38,38 @@
  "params": [
   {
    "name": "Specify CellVoltage input as [Min,Max]",
-   "default": "off"
+   "default": "off",
+   "values": "用于将 CellVoltage 输入指定为最小值和最大值的选项 off (default) | on"
   },
   {
    "name": "Cell voltage threshold (V)",
-   "default": "4.5"
+   "default": "4.5",
+   "values": "允许的最大电芯电压 4.5 (default) | scalar"
   },
   {
    "name": "Controller proportional gain",
-   "default": "100"
+   "default": "100",
+   "values": "PI 控制器的比例增益 100 (default) | scalar"
   },
   {
    "name": "Controller integral gain",
-   "default": "10"
+   "default": "10",
+   "values": "PI 控制器的积分增益 10 (default) | scalar"
   },
   {
    "name": "Controller anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "PI 控制器的抗积分饱和增益 1 (default) | scalar"
   },
   {
    "name": "Gain of signal-tracking feedback loop",
-   "default": "1"
+   "default": "1",
+   "values": "PI 控制器的跟踪系数 1 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "模块采样时间 1 (default) | 0 | -1 | positive integer"
   }
  ]
 }

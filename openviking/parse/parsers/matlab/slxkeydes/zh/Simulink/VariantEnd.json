@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Variant Start End Tag",
-   "default": "A"
+   "default": "A",
+   "values": "有界区域的唯一标识符 A (default) | valid MATLAB ® identifier"
   },
   {
    "name": "Variant Paired Block",
-   "default": "off"
+   "default": "off",
+   "values": "用于突出显示配对的 Variant Start 模块的选项 off (default) | on"
   }
  ]
 }

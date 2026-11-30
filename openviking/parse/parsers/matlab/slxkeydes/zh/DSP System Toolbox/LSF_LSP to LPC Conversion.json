@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Input",
-   "default": "1)"
+   "default": "1)",
+   "values": "线谱对或线谱频率 LSP in range (-1 1) (default) | LSF normalized in range (0 0.5) | LSF in range (0 pi)"
   }
  ]
 }

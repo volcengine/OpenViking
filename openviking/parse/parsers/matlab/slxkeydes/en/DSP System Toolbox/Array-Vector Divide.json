@@ -28,39 +28,48 @@
  "params": [
   {
    "name": "Divide along dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Dimension along which to divide 1 (default) | positive integer"
   },
   {
    "name": "Vector (V) source",
-   "default": "port"
+   "default": "port",
+   "values": "Source of vector V Input port (default) | Dialog parameter"
   },
   {
    "name": "Vector (V)",
-   "default": "0.25]"
+   "default": "0.25]",
+   "values": "Vector to divide [0.5 0.25] (default) | vector"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Saturate on integer overflow off (default) | on"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Output data type Inherit: Same as first input (default) | fixdt([],16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Output minimum [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Output maximum [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

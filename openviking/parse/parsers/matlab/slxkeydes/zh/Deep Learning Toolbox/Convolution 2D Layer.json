@@ -23,59 +23,73 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject"
+   "default": "layerObject",
+   "values": "对应的层对象 layerObject (default) | convolution2dLayer object"
   },
   {
    "name": "Data format",
-   "default": "SSC"
+   "default": "SSC",
+   "values": "输入数据的格式 SSC (default)"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的最小输出值 [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的最大输出值 [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Keep LSB | Inherit: Inherit via back propagation | Inherit: Same as first input | Inherit: Same as accumulator |"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "用于防止定点工具覆盖输出数据类型的选项 off (default) | on"
   },
   {
    "name": "Output integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点输出转换操作的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Output saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "输出转换操作的溢出操作方式 off (default) | on"
   },
   {
    "name": "Weights",
-   "default": "propagation"
+   "default": "propagation",
+   "values": "权重的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
   },
   {
    "name": "Bias",
-   "default": "propagation"
+   "default": "propagation",
+   "values": "偏置的数据类型 Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "累加器的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input |"
   },
   {
    "name": "Internal integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Internal saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "内部模块操作的溢出操作方式 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "用于指定采样时间的选项 -1 (default) | scalar"
   }
  ]
 }

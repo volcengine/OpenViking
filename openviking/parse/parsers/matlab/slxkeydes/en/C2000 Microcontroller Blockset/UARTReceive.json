@@ -26,31 +26,38 @@
  "params": [
   {
    "name": "UART module",
-   "default": "A"
+   "default": "A",
+   "values": "UART module A (default) | B"
   },
   {
    "name": "Additional package header",
-   "default": "S"
+   "default": "S",
+   "values": "Prefix header S (default)"
   },
   {
    "name": "Additional package terminator",
-   "default": "E"
+   "default": "E",
+   "values": "Suffix terminator E (default)"
   },
   {
    "name": "Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Type of data to be received uint8 (default) | double | single | int8 | int8 | int16 | int32 | uint32 | boolean"
   },
   {
    "name": "Data length",
-   "default": "1"
+   "default": "1",
+   "values": "Size of data to be received 1 (default) | positive integer"
   },
   {
    "name": "Enable blocking mode",
-   "default": "off"
+   "default": "off",
+   "values": "Enable blocking mode for data transmission off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Interval at which block reads data 0.1 (default)"
   }
  ]
 }

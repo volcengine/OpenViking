@@ -25,31 +25,38 @@
  "params": [
   {
    "name": "System Object Name",
-   "default": "array"
+   "default": "array",
+   "values": "Name of the System object cell array (default)"
   },
   {
    "name": "New",
-   "default": "Basic"
+   "default": "Basic",
+   "values": "Create a System object from a template Basic (default) | Advanced | Simulink Extension"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Select the simulation mode Code generation (default) | Interpreted Execution"
   },
   {
    "name": "Dependency",
-   "default": "auto"
+   "default": "auto",
+   "values": "Dependency parameter for MATLAB System block auto (default)"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "Off"
+   "default": "Off",
+   "values": "Specify whether overflows saturate Off (default) | On"
   },
   {
    "name": "Treat these inherited Simulink signal types as fi objects",
-   "default": "Fixed-point"
+   "default": "Fixed-point",
+   "values": "Specify fi data types Fixed-point (default) | Fixed-point & Integer"
   },
   {
    "name": "MATLAB System fimath",
-   "default": "MATLAB"
+   "default": "MATLAB",
+   "values": "Specify fixed-point settings to use Same as MATLAB (default) | Specify Other"
   }
  ]
 }

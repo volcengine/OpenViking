@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Set Frame ID",
-   "default": "off"
+   "default": "off",
+   "values": "指定与消息数据关联的帧 off (default) | on"
   },
   {
    "name": "Set Timestamp",
-   "default": "off"
+   "default": "off",
+   "values": "在 header 中设置时间戳 off (default) | on"
   },
   {
    "name": "Header field name",
-   "default": "name"
+   "default": "name",
+   "values": "指定 Header 字段名称 Use the default Header field name (default) | Specify your own"
   }
  ]
 }

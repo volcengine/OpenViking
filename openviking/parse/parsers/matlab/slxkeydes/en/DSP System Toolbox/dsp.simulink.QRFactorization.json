@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Output size",
-   "default": "Economy"
+   "default": "Economy",
+   "values": "Output size Economy (default) | Full"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

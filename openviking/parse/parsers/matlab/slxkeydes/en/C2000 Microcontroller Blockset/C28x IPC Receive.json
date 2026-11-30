@@ -25,27 +25,33 @@
  "params": [
   {
    "name": "Source",
-   "default": "(CPU1/CPU2)/CPU1"
+   "default": "(CPU1/CPU2)/CPU1",
+   "values": "Source selected to receive data C28x (CPU1/CPU2)/CPU1 (default) | ARM Cortex-M4 (CM)/CPU2"
   },
   {
    "name": "Channel",
-   "default": "0"
+   "default": "0",
+   "values": "Channel selected to receive data 0 (default) | 0–31"
   },
   {
    "name": "Data type",
-   "default": "uint16"
+   "default": "uint16",
+   "values": "Type of data to be received uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean"
   },
   {
    "name": "Data length",
-   "default": "1"
+   "default": "1",
+   "values": "Size of data to be received 1 (default) | positive integer"
   },
   {
    "name": "Enable blocking",
-   "default": "off"
+   "default": "off",
+   "values": "Specify if Core must wait to read data off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Interval at which block reads data 0.001 (default) | –1 | positive scalar"
   }
  ]
 }

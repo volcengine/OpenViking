@@ -38,79 +38,98 @@
  "params": [
   {
    "name": "File name",
-   "default": "output.bin"
+   "default": "output.bin",
+   "values": "Name of the binary file output.bin (default) | file name"
   },
   {
    "name": "Video format",
-   "default": "codes"
+   "default": "codes",
+   "values": "Format of the video data Four character codes (default) | Custom"
   },
   {
    "name": "Four character code",
-   "default": "I420"
+   "default": "I420",
+   "values": "Format of binary file I420 (default) | AYUV | CLJR | cyuv | GREY | IF09 | IMC1 | IMC2 | IMC3 | IMC4 | IUYV | IY41 | IYU1 | IYU2 | IYUV | NV12 | NV21 | UYNV | UYNY | V210 | Y411 | Y41P | Y41T | Y422 | Y42T | Y8 | Y800 | YUNV | YUY2 | YUYV | YV12 | YV16 | YVU9 | YVYU |..."
   },
   {
    "name": "Line ordering",
-   "default": "first"
+   "default": "first",
+   "values": "Binary file fill direction Top line first (default) | Bottom line first"
   },
   {
    "name": "Bit stream format",
-   "default": "Planar"
+   "default": "Planar",
+   "values": "Data format of binary file Planar (default) | Packed"
   },
   {
    "name": "Number of inputs",
-   "default": "3"
+   "default": "3",
+   "values": "Number of components in input video stream 3 (default) | 1 | 2 | 4"
   },
   {
    "name": "Inherit size of components from input data type",
-   "default": "on"
+   "default": "on",
+   "values": "All components have same number of bits on (default) | off"
   },
   {
    "name": "Component1",
-   "default": "Y’"
+   "default": "Y’",
+   "values": "Name of luminance component input port Y’ (default) | component name"
   },
   {
    "name": "Component2",
-   "default": "Cb"
+   "default": "Cb",
+   "values": "Name of blue difference component Cb (default) | component name"
   },
   {
    "name": "Component3",
-   "default": "Cr"
+   "default": "Cr",
+   "values": "Name of red difference component Cr (default) | component name"
   },
   {
    "name": "Component4",
-   "default": "Alpha"
+   "default": "Alpha",
+   "values": "Name of alpha component Alpha (default) | component name"
   },
   {
    "name": "Bits1",
-   "default": "8"
+   "default": "8",
+   "values": "Size of luminance component 8 (default) | 0 | 16 | 24 | 32"
   },
   {
    "name": "Bits2",
-   "default": "8"
+   "default": "8",
+   "values": "Size of blue difference component 8 (default) | 0 | 16 | 24 | 32"
   },
   {
    "name": "Bits3",
-   "default": "8"
+   "default": "8",
+   "values": "Size of red difference component 8 (default) | 0 | 16 | 24 | 32"
   },
   {
    "name": "Bits4",
-   "default": "8"
+   "default": "8",
+   "values": "Size of alpha component 8 (default) | 0 | 16 | 24 | 32"
   },
   {
    "name": "Component order in binary file",
-   "default": "]"
+   "default": "]",
+   "values": "Arrangement of components in binary file [ 1 2 3 ] (default) | vector of valid component identifiers"
   },
   {
    "name": "Interlaced video",
-   "default": "off"
+   "default": "off",
+   "values": "Read video data as interlaced off (default) | on"
   },
   {
    "name": "Write signed data to output file",
-   "default": "off"
+   "default": "off",
+   "values": "Write signed data to output binary file off (default) | on"
   },
   {
    "name": "Byte order in binary file",
-   "default": "endian"
+   "default": "endian",
+   "values": "Byte order in output binary file Little endian (default) | Big endian"
   }
  ]
 }

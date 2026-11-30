@@ -68,31 +68,38 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "输入和输出单位 Metric (MKS) (default) | English"
   },
   {
    "name": "Input local apparent solar time",
-   "default": "off"
+   "default": "off",
+   "values": "视太阳时 off (default) | on"
   },
   {
    "name": "Input flux and magnetic index information",
-   "default": "off"
+   "default": "off",
+   "values": "前一天的每日 F10.7 通量和磁指数信息 off (default) | on"
   },
   {
    "name": "Source for flags",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "变化标志源 Internal (default) | External"
   },
   {
    "name": "Flags",
-   "default": "ones(1,23)"
+   "default": "ones(1,23)",
+   "values": "变化标志 ones(1,23) (default)"
   },
   {
    "name": "Include anomalous oxygen number density in total mass density",
-   "default": "off"
+   "default": "off",
+   "values": "异常氧 off (default) | on"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "超出范围时的模块行为 None (default) | Warning | Error"
   }
  ]
 }

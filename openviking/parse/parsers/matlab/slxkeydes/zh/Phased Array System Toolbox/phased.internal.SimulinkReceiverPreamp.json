@@ -33,47 +33,58 @@
  "params": [
   {
    "name": "Gain (dB)",
-   "default": "20"
+   "default": "20",
+   "values": "接收机增益 20 (default)"
   },
   {
    "name": "Loss factor (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "接收机损耗因子 0 (default)"
   },
   {
    "name": "Noise specification method",
-   "default": "temperature"
+   "default": "temperature",
+   "values": "噪声指定方法 Noise temperature (default) | Noise power"
   },
   {
    "name": "Noise power (W)",
-   "default": "0"
+   "default": "0",
+   "values": "噪声功率 0 (default)"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "接收机噪声系数 0 (default)"
   },
   {
    "name": "Reference temperature (K)",
-   "default": "290"
+   "default": "290",
+   "values": "接收机参考温度 290 (default)"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "继承采样率 on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "信号采样率 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Enable enabling signal input",
-   "default": "off"
+   "default": "off",
+   "values": "添加用于指定使能信号的输入 off (default) | on"
   },
   {
    "name": "Enable phase noise input",
-   "default": "off"
+   "default": "off",
+   "values": "添加用于指定相位噪声的输入 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

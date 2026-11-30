@@ -12,95 +12,118 @@
  "params": [
   {
    "name": "Conductor width (m)",
-   "default": "0.6e-3"
+   "default": "0.6e-3",
+   "values": "Physical width of conductor 0.6e-3 (default) | scalar"
   },
   {
    "name": "Slot width (m)",
-   "default": "0.2e-3"
+   "default": "0.2e-3",
+   "values": "Physical width of slot 0.2e-3 (default) | scalar"
   },
   {
    "name": "Substrate height (m)",
-   "default": "0.635e-3"
+   "default": "0.635e-3",
+   "values": "Thickness of dielectric on which the conductor resides 0.635e-3 (default) | scalar"
   },
   {
    "name": "Strip thickness (m)",
-   "default": "0.005e-3"
+   "default": "0.005e-3",
+   "values": "Physical thickness of conductor 0.005e-3 (default) | scalar"
   },
   {
    "name": "Relative permittivity constant",
-   "default": "9.8"
+   "default": "9.8",
+   "values": "Relative permittivity of dielectric 9.8 (default) | scalar"
   },
   {
    "name": "Loss tangent of dielectric",
-   "default": "0"
+   "default": "0",
+   "values": "Dielectric loss tangent 0 (default) | scalar"
   },
   {
    "name": "Conductivity of the conductor (S/m)",
-   "default": "inf"
+   "default": "inf",
+   "values": "Conductivity of the conductor in siemens per meter inf (default) | scalar"
   },
   {
    "name": "Transmission line length (m)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Physical length of transmission line 0.01 (default) | scalar"
   },
   {
    "name": "Stub mode",
-   "default": "stub"
+   "default": "stub",
+   "values": "Type of stub Not a stub (default) | Shunt | Series"
   },
   {
    "name": "Termination of stub",
-   "default": "Open"
+   "default": "Open",
+   "values": "Stub termination Open (default) | Short"
   },
   {
    "name": "Source of frequency data",
-   "default": "User-specified"
+   "default": "User-specified",
+   "values": "Frequency data source User-specified (default)"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "[1e9:1e6:3e9]"
+   "default": "[1e9:1e6:3e9]",
+   "values": "Frequency data range [1e9:1e6:3e9] (default) | vector"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "Reference impedance 50 (default) | nonnegative scalar"
   },
   {
    "name": "Plot type",
-   "default": "plane"
+   "default": "plane",
+   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
   },
   {
    "name": "Y parameter1",
-   "default": "S11"
+   "default": "S11",
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
   },
   {
    "name": "Y parameter2",
-   "default": "S11"
+   "default": "S11",
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
   },
   {
    "name": "Y format1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "Y format2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "X parameter",
-   "default": "Freq"
+   "default": "Freq",
+   "values": "Frequency plot Freq (default)"
   },
   {
    "name": "X format",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz"
   },
   {
    "name": "Y scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y-axis scale Linear (default) | Log"
   },
   {
    "name": "X scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X-axis scale Linear (default) | Log"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "Plot specified data button"
   }
  ]
 }

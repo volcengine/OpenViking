@@ -12,43 +12,53 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "要连接并显示的信号 signal connection options"
   },
   {
    "name": "Minimum",
-   "default": "0"
+   "default": "0",
+   "values": "最小刻度线值 0 (default) | scalar"
   },
   {
    "name": "Maximum",
-   "default": "100"
+   "default": "100",
+   "values": "最大刻度标记值 100 (default) | scalar"
   },
   {
    "name": "Tick Interval",
-   "default": "auto"
+   "default": "auto",
+   "values": "主刻度标记之间的间隔 auto (default) | scalar"
   },
   {
    "name": "Scale Colors",
-   "default": ""
+   "default": "",
+   "values": "仪表刻度上的颜色指示 colors for scale ranges"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "模块标签位置 Top (default) | Bottom | Hide"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "模块背景不透明度 1 (default) | scalar"
   },
   {
    "name": "Foreground Color",
-   "default": ""
+   "default": "",
+   "values": "模块前景色 [r g b] vector"
   },
   {
    "name": "Background Color",
-   "default": ""
+   "default": "",
+   "values": "模块背景色 [r g b] vector"
   },
   {
    "name": "Font Color",
-   "default": ""
+   "default": "",
+   "values": "模块字体颜色 [r g b] vector"
   }
  ]
 }

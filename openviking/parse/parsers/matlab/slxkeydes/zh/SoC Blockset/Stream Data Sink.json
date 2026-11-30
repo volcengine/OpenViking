@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Save data in workspace",
-   "default": "off"
+   "default": "off",
+   "values": "在工作区中保存数据 off (default) | on"
   },
   {
    "name": "Variable name",
-   "default": "simOut"
+   "default": "simOut",
+   "values": "工作区变量名称 simOut (default) | any MATLAB-supported variable name"
   }
  ]
 }

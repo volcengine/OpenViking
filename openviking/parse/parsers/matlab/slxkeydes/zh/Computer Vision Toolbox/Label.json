@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Connectivity",
-   "default": "8"
+   "default": "8",
+   "values": "像素连通性类型 8 (default) | 4"
   },
   {
    "name": "Output",
-   "default": "labels"
+   "default": "labels",
+   "values": "模块输出 Label matrix and number of labels (default) | Label matrix | Number of labels"
   },
   {
    "name": "Output data type",
-   "default": "Automatic"
+   "default": "Automatic",
+   "values": "输出数据类型 Automatic (default) | uint8 | uint16 | uint32"
   },
   {
    "name": "If label exceeds data type size, mark remaining regions using",
-   "default": "type"
+   "default": "type",
+   "values": "输出标签的溢出模式 maximum value of the output data type (default) | zero"
   }
  ]
 }

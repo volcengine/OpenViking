@@ -38,35 +38,43 @@
  "params": [
   {
    "name": "Control type",
-   "default": "control"
+   "default": "control",
+   "values": "Control model PI control (default) | P control | P-PI control"
   },
   {
    "name": "Controller proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Proportional gain 1 (default) | positive scalar"
   },
   {
    "name": "Controller integral gain",
-   "default": "1"
+   "default": "1",
+   "values": "Integral gain 1 (default) | positive scalar"
   },
   {
    "name": "P controller proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "P proportional gain 1 (default) | positive scalar"
   },
   {
    "name": "Integral anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "PI anti-windup gain 1 (default) | positive scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive scalar"
   },
   {
    "name": "Discretization sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Sample time for discretization 0.001 (default) | positive scalar"
   },
   {
    "name": "Enable zero cancellation",
-   "default": "off"
+   "default": "off",
+   "values": "Feedforward zero-cancellation off (default) | on"
   }
  ]
 }

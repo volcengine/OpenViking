@@ -18,115 +18,143 @@
  "params": [
   {
    "name": "Number of pole pairs",
-   "default": "2"
+   "default": "2",
+   "values": "电机极对数 2 (default) | scalar"
   },
   {
    "name": "Rated frequency (Hz)",
-   "default": "50"
+   "default": "50",
+   "values": "电机额定频率 50 (default) | scalar"
   },
   {
    "name": "Nominal motor current (A)",
-   "default": "2"
+   "default": "2",
+   "values": "电机标称电流 2 (default) | scalar"
   },
   {
    "name": "Nominal voltage (V)",
-   "default": "24"
+   "default": "24",
+   "values": "电机标称电压 24 (default) | scalar"
   },
   {
    "name": "Maximum inverter current (A)",
-   "default": "21"
+   "default": "21",
+   "values": "最大可测量电流 21 (default) | scalar"
   },
   {
    "name": "Board resistance (ohm)",
-   "default": "0.0043"
+   "default": "0.0043",
+   "values": "逆变器桥电阻 0.0043 (default) | scalar"
   },
   {
    "name": "Current sense gain (A/ADC Count)",
-   "default": "0.0105"
+   "default": "0.0105",
+   "values": "每个 ADC 计数的电流 0.0105 (default) | scalar"
   },
   {
    "name": "Voltage sense gain (V/ADC Count)",
-   "default": "0.0098"
+   "default": "0.0098",
+   "values": "每个 ADC 计数的电压 0.0098 (default) | scalar"
   },
   {
    "name": "Measurement time (sec)",
-   "default": "5"
+   "default": "5",
+   "values": "用于测量电流并求平均的时间 5 (default) | scalar"
   },
   {
    "name": "Open loop ramp time (sec)",
-   "default": "3"
+   "default": "3",
+   "values": "分配给频率斜坡上升的时间 3 (default) | scalar"
   },
   {
    "name": "Estimation time (sec)",
-   "default": "2"
+   "default": "2",
+   "values": "运行 R s 估计算法的时间 2 (default) | scalar"
   },
   {
    "name": "Vd reference voltage 1 (PU)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "用于 R s 估计的第一参考电压 0.1 (default) | scalar"
   },
   {
    "name": "Vd reference voltage 2 (PU)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "用于 R s 估计的第二参考电压 0.2 (default) | scalar"
   },
   {
    "name": "Frequency 1 as a ratio of rated frequency (PU)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "第一个注入低频与额定频率的比值 0.1 (default) | scalar"
   },
   {
    "name": "Frequency 2 as a ratio of rated frequency (PU)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "第二个注入低频与额定频率的比值 0.2 (default) | scalar"
   },
   {
    "name": "High Frequency for Lm (Hz)",
-   "default": "200"
+   "default": "200",
+   "values": "第三个注入信号的频率 200 (default) | scalar"
   },
   {
    "name": "Voltage sweep start value voltage (PU)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "电压扫描开始时的初始电压 0.1 (default) | scalar"
   },
   {
    "name": "Voltage sweep step value voltage (PU)",
-   "default": "0.0125"
+   "default": "0.0125",
+   "values": "电压扫描的步长 0.0125 (default) | scalar"
   },
   {
    "name": "High frequency injection voltage (PU)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "第三个注入信号的电压 0.1 (default) | scalar"
   },
   {
    "name": "Current measurement delay (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "电流测量中的延迟 2 * 50e-6 (default) | scalar"
   },
   {
    "name": "Closed loop duration (sec)",
-   "default": "5"
+   "default": "5",
+   "values": "电机闭环运行持续时间 5 (default) | scalar"
   },
   {
    "name": "Closed loop speed (RPM)",
-   "default": "950"
+   "default": "950",
+   "values": "电机闭环速度 950 (default) | scalar"
   },
   {
    "name": "Iq reference current for FOC (PU)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "估计 J 和 B 时用于 FOC 的参考电流 0.2 (default) | scalar"
   },
   {
    "name": "Specify current controller gains",
-   "default": "off"
+   "default": "off",
+   "values": "指定 PI 电流控制器增益 off (default) | on"
   },
   {
    "name": "Proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "PI 控制器的比例增益 1 (default) | scalar"
   },
   {
    "name": "Integral gain",
-   "default": "1000"
+   "default": "1000",
+   "values": "PI 控制器的积分增益 1000 (default) | scalar"
   },
   {
    "name": "Speed lower limit for inertia estimation (RPM)",
-   "default": "100"
+   "default": "100",
+   "values": "滑行过程中的速度下限 100 (default) | scalar"
   },
   {
    "name": "Parameter estimation sample time (sec)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "参数估计的采样时间 50e-6 (default) | scalar"
   }
  ]
 }

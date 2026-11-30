@@ -18,39 +18,48 @@
  "params": [
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "输出波形的采样率 1e6 (default) | positive scalar"
   },
   {
    "name": "Sweep time (s)",
-   "default": "1e-4"
+   "default": "1e-4",
+   "values": "每个线性 FM 扫频的持续时间 1e-4 (default)"
   },
   {
    "name": "Sweep bandwidth (Hz)",
-   "default": "1e5"
+   "default": "1e5",
+   "values": "FM 扫频带宽 1e5 (default)"
   },
   {
    "name": "Sweep direction",
-   "default": "Up"
+   "default": "Up",
+   "values": "FM 扫频方向 Up (default) | Down | Triangle"
   },
   {
    "name": "Sweep interval",
-   "default": "Positive"
+   "default": "Positive",
+   "values": "FM 扫频区间位置 Positive (default) | Symmetric"
   },
   {
    "name": "Output signal format",
-   "default": "Sweeps"
+   "default": "Sweeps",
+   "values": "输出信号格式 Sweeps (default) | Samples"
   },
   {
    "name": "Number of samples in output",
-   "default": "100"
+   "default": "100",
+   "values": "输出中的样本数 100 (default) | positive integer"
   },
   {
    "name": "Number of sweeps in output",
-   "default": "1"
+   "default": "1",
+   "values": "输出中的扫频数 1 (default)"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

@@ -43,39 +43,48 @@
  "params": [
   {
    "name": "Filter order",
-   "default": "2"
+   "default": "2",
+   "values": "Order of filter 2 (default) | positive even scalar"
   },
   {
    "name": "Filter specification",
-   "default": "frequency"
+   "default": "frequency",
+   "values": "Specify parameters used to design filter Bandwidth and center frequency (default) | Quality factor and center frequency"
   },
   {
    "name": "Center Frequency (Hz)",
-   "default": "11025"
+   "default": "11025",
+   "values": "Center frequency of filter 11025 (default) | positive scalar"
   },
   {
    "name": "Filter Bandwidth (Hz)",
-   "default": "2205"
+   "default": "2205",
+   "values": "Bandwidth of filter 2205 (default) | positive scalar in the range [0, max(fs/2, 20,000)]"
   },
   {
    "name": "Quality Factor",
-   "default": "5"
+   "default": "5",
+   "values": "Quality factor 5 (default) | scalar in the range [0.1, 20]"
   },
   {
    "name": "Peak Gain (dB)",
-   "default": "6.0206"
+   "default": "6.0206",
+   "values": "Peak or dip gain of filter 6.0206 (default) | scalar in the range [−30, 30]"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "Specify source of input sample rate on (default) | off"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

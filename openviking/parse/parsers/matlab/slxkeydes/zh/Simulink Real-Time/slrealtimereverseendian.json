@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "1"
+   "default": "1",
+   "values": "端口数量 1 (默认)"
   },
   {
    "name": "Machine word length",
-   "default": "Byte"
+   "default": "Byte",
+   "values": "转换的单词长度 Byte (默认) | Word | Double Word"
   },
   {
    "name": "Number of inputs",
-   "default": "1"
+   "default": "1",
+   "values": "端口数量 1 (默认)"
   }
  ]
 }

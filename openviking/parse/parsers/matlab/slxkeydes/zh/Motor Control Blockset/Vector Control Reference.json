@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "alpha (a 相)轴对齐",
-   "default": "轴"
+   "default": "轴",
+   "values": "dq 参考系对齐 D 轴 (默认) | Q 轴"
   },
   {
    "name": "Theta 单位",
-   "default": "标幺"
+   "default": "标幺",
+   "values": "输入位置值的单位 标幺 (默认) | 弧度 | 度"
   },
   {
    "name": "三角查找表的数据点数",
-   "default": "1024"
+   "default": "1024",
+   "values": "查找表数组的大小 1024 (默认) | 标量"
   }
  ]
 }

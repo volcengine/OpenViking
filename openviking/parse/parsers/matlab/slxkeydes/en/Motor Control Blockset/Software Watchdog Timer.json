@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Maximum count",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum limit of watchdog timer value 10 (default) | scalar"
   },
   {
    "name": "Counter data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Data type of Status output uint8 (default) | uint16 | uint32"
   }
  ]
 }

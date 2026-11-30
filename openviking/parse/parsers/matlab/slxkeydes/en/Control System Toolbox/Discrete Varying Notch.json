@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Pre-warping frequency w0 (rad/s)",
-   "default": "0"
+   "default": "0",
+   "values": "Pre-warping frequency 0 (default) | positive scalar"
   },
   {
    "name": "Sample time Ts",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time 1 (default) | positive scalar"
   }
  ]
 }

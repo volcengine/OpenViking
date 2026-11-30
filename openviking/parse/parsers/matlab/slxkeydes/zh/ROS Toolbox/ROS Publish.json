@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Topic source",
-   "default": ""
+   "default": "",
+   "values": "用于指定话题名称的来源 Select from ROS network | Specify your own"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "要发布到的话题名称 string"
   },
   {
    "name": "Message type",
-   "default": ""
+   "default": "",
+   "values": "ROS 消息类型 string"
   },
   {
    "name": "Length of publish queue",
-   "default": "1"
+   "default": "1",
+   "values": "消息队列长度 1 (default) | integer"
   }
  ]
 }

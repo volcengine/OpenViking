@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "初始条件(Q 的状态)",
-   "default": "0"
+   "default": "0",
+   "values": "输出 Q 的初始值 0 (默认) | 标量"
   }
  ]
 }

@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Number of Inputs",
-   "default": ""
+   "default": "",
+   "values": "Number of input strings scalar"
   },
   {
    "name": "Output data type",
-   "default": "string"
+   "default": "string",
+   "values": "Output data type string (default) | | scalar"
   },
   {
    "name": "Mode",
-   "default": "stringtype(128)"
+   "default": "stringtype(128)",
+   "values": "Category of data stringtype(128) (default) | scalar"
   }
  ]
 }

@@ -30,27 +30,33 @@
  "params": [
   {
    "name": "Tag for actor in 3D scene, ActorTag",
-   "default": "SimulinkActor1"
+   "default": "SimulinkActor1",
+   "values": "名称 SimulinkActor1 (default) | character vector"
   },
   {
    "name": "Number of parts per actor to set, NumberOfParts",
-   "default": "1"
+   "default": "1",
+   "values": "名称 1 (default) | scalar"
   },
   {
    "name": "Initial array values to translate actor per part, Translation",
-   "default": "0]"
+   "default": "0]",
+   "values": "角色初始位置 [0 0 0] (default) | array"
   },
   {
    "name": "Initial array values to rotate actor per part, Rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "角色初始旋转 [0 0 0] (default) | array"
   },
   {
    "name": "Initial array values to scale actor per part, Scale",
-   "default": "1]"
+   "default": "1]",
+   "values": "角色初始缩放 [1 1 1] (default) | array"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | scalar"
   }
  ]
 }

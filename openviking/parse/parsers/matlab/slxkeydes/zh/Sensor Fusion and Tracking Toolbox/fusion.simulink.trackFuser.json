@@ -53,135 +53,168 @@
  "params": [
   {
    "name": "Fuser Index",
-   "default": "1"
+   "default": "1",
+   "values": "航迹融合器的唯一索引 1 (default) | positive integer"
   },
   {
    "name": "Assignment algorithm name",
-   "default": "MatchPairs"
+   "default": "MatchPairs",
+   "values": "分配算法 MatchPairs (default) | Munkres | Jonker-Volgenant | Auction | Custom"
   },
   {
    "name": "Name of ’Custom’ assignment function",
-   "default": ""
+   "default": "",
+   "values": "Custom 分配函数名称 function name"
   },
   {
    "name": "Threshold for assigning source to central tracks",
-   "default": "Inf]*30.0"
+   "default": "Inf]*30.0",
+   "values": "将源航迹分配给中心航迹的阈值 [1 Inf]*30.0 (default) | positive scalar | 1-by-2 vector of positive values"
   },
   {
    "name": "Maximum number of central tracks",
-   "default": "100"
+   "default": "100",
+   "values": "中心航迹的最大数量 100 (default) | positive integer"
   },
   {
    "name": "Maximum number of source configurations",
-   "default": "20"
+   "default": "20",
+   "values": "源配置的最大数量 20 (default) | positive integer"
   },
   {
    "name": "Source configurations",
-   "default": "struct(’SourceIndex’,1)"
+   "default": "struct(’SourceIndex’,1)",
+   "values": "源系统的配置 struct(’SourceIndex’,1) (default) | array of source configuration structures"
   },
   {
    "name": "Update source configurations with time",
-   "default": "off"
+   "default": "off",
+   "values": "随时间更新源配置 off (default) | on"
   },
   {
    "name": "Track state parameters",
-   "default": ""
+   "default": "",
+   "values": "航迹状态参考系的参数 structure | structure array"
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off"
+   "default": "off",
+   "values": "随时间更新航迹状态参数 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation"
   },
   {
    "name": "Confirmation threshold [M N]",
-   "default": "3]"
+   "default": "3]",
+   "values": "中心航迹确认阈值 [2 3] (default) | positive integer | real-valued 1-by-2 vector of positive integers"
   },
   {
    "name": "Deletion threshold [P Q]",
-   "default": "5]"
+   "default": "5]",
+   "values": "中心航迹删除阈值 [5 5] (default) | positive integer | real-valued 1-by-2 vector of positive integers"
   },
   {
    "name": "Central track state size",
-   "default": "6"
+   "default": "6",
+   "values": "中心航迹状态大小 6 (default) | positive integer"
   },
   {
    "name": "Central track object attributes",
-   "default": "struct"
+   "default": "struct",
+   "values": "中心航迹对象属性 struct (default) | structure"
   },
   {
    "name": "State transition function",
-   "default": "constvel"
+   "default": "constvel",
+   "values": "状态转移函数 constvel (default) | function name"
   },
   {
    "name": "State transition Jacobian function",
-   "default": ""
+   "default": "",
+   "values": "状态转移雅可比函数 function name"
   },
   {
    "name": "Process noise matrix",
-   "default": "eye(3)"
+   "default": "eye(3)",
+   "values": "过程噪声矩阵 eye(3) (default) | positive real scalar | positive definite matrix"
   },
   {
    "name": "Enable additive process noise",
-   "default": "off"
+   "default": "off",
+   "values": "启用加性过程噪声 off (default) | on"
   },
   {
    "name": "State fusion function",
-   "default": "Cross"
+   "default": "Cross",
+   "values": "状态融合函数 Cross (default) | Intersection | Custom"
   },
   {
    "name": "Name of ’Custom’ fusion function",
-   "default": ""
+   "default": "",
+   "values": "自定义分配函数的名称 function name"
   },
   {
    "name": "State fusion parameters source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "状态融合参数来源 Auto (default) | Property"
   },
   {
    "name": "Cross covariance factor",
-   "default": "0.4"
+   "default": "0.4",
+   "values": "交叉协方差因子 0.4 (default) | scalar in range (0,1)"
   },
   {
    "name": "Optimize covariance based on",
-   "default": "det"
+   "default": "det",
+   "values": "交集算法准则 det (default) | trace"
   },
   {
    "name": "State fusion custom algorithm parameters",
-   "default": ""
+   "default": "",
+   "values": "状态融合自定义算法参数 MATLAB variable"
   },
   {
    "name": "Fuse only confirmed source tracks",
-   "default": "on"
+   "default": "on",
+   "values": "仅融合已确认的源航迹 on (default) | off"
   },
   {
    "name": "Fuse coasted source tracks",
-   "default": "off"
+   "default": "off",
+   "values": "仅融合已确认的源航迹 off (default) | on"
   },
   {
    "name": "Prediction time source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "预测时间来源 Auto (default) | Input port"
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "启用暂定航迹输出端口 off (default) | on"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "启用所有航迹输出端口 off (default) | on"
   },
   {
    "name": "Enable information output",
-   "default": "off"
+   "default": "off",
+   "values": "启用分析信息的输出端口 off (default) | on"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "输出航迹总线名称的来源 Auto (default) | Property"
   },
   {
    "name": "Source of output info bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "输出信息总线名称的来源 Auto (default) | Property"
   }
  ]
 }

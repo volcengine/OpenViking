@@ -43,43 +43,53 @@
  "params": [
   {
    "name": "Decimation factor source",
-   "default": "Property"
+   "default": "Property",
+   "values": "抽取因子来源 Property (default) | Input port"
   },
   {
    "name": "Decimation factor (R)",
-   "default": "2"
+   "default": "2",
+   "values": "抽取因子 2 (default) | integer from 1 to 2048"
   },
   {
    "name": "Decimation factor (Rmax)",
-   "default": "2"
+   "default": "2",
+   "values": "可变抽取因子的上限 2 (default) | integer from 1 to 2048"
   },
   {
    "name": "Differential delay (M)",
-   "default": "1"
+   "default": "1",
+   "values": "差分延迟 1 (default) | 2"
   },
   {
    "name": "Number of sections (N)",
-   "default": "2"
+   "default": "2",
+   "values": "积分器和梳状器的节数 2 (default) | 1 | 3 | 4 | 5 | 6"
   },
   {
    "name": "Gain correction",
-   "default": "off"
+   "default": "off",
+   "values": "输出增益补偿 off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "precision"
+   "default": "precision",
+   "values": "输出数据类型 Full precision (default) | Same word length as input | Minimum section word lengths"
   },
   {
    "name": "Output word length",
-   "default": "16"
+   "default": "16",
+   "values": "输出字长 16 (default) | integer from 2 to 104"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "重置信号 off (default) | on"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off"
+   "default": "off",
+   "values": "将数据路径寄存器连接到生成的 HDL 全局复位信号的选项 off (default) | on"
   }
  ]
 }

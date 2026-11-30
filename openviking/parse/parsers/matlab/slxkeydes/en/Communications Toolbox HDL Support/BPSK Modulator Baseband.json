@@ -24,15 +24,18 @@
  "params": [
   {
    "name": "Phase offset (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Phase offset of zeroth point 0 (default) | scalar"
   },
   {
    "name": "View constellation",
-   "default": ""
+   "default": "",
+   "values": "Option to plot reference constellation button"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit via back propagation |"
   }
  ]
 }

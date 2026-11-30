@@ -53,47 +53,58 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Index"
+   "default": "Index",
+   "values": "Output mode Value and Index (default) | Value | Index | Running"
   },
   {
    "name": "Index Base",
-   "default": "One"
+   "default": "One",
+   "values": "第一个元素的索引 One (default) | Zero"
   },
   {
    "name": "Find the minimum value over",
-   "default": "input"
+   "default": "input",
+   "values": "计算最小值所沿的维度 Entire input (default) | Each row | Each column | Specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "自定义维度 1 (default) | positive scalar"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off"
+   "default": "off",
+   "values": "在 ROI 内计算最小值 off (default) | on"
   },
   {
    "name": "ROI type",
-   "default": "Rectangles"
+   "default": "Rectangles",
+   "values": "ROI 的格式 Rectangles (default) | Lines | Label matrix | Binary mask"
   },
   {
    "name": "ROI portion to process",
-   "default": "ROI"
+   "default": "ROI",
+   "values": "在其中计算最小值的 ROI 部分 Entire ROI (default) | ROI perimeter"
   },
   {
    "name": "Output",
-   "default": "ROI"
+   "default": "ROI",
+   "values": "为 ROI 计算单独最小值还是统一最小值 Individual statistics for each ROI (default) | Single statistic for all ROIs"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off"
+   "default": "off",
+   "values": "启用 Flag 端口 off (default) | on"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

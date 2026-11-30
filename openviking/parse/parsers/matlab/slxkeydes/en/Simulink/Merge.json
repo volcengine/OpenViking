@@ -29,19 +29,23 @@
  "params": [
   {
    "name": "Number of inputs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of input signals to merge 2 (default) | integer"
   },
   {
    "name": "Initial output",
-   "default": "]"
+   "default": "]",
+   "values": "Initial output value [ ] (default) | scalar | vector"
   },
   {
    "name": "Allow unequal port widths",
-   "default": "off"
+   "default": "off",
+   "values": "Allow inputs of unequal dimensions off (default) | on"
   },
   {
    "name": "Input port offsets",
-   "default": "]"
+   "default": "]",
+   "values": "Offset for input signals [ ] (default) | vector"
   }
  ]
 }

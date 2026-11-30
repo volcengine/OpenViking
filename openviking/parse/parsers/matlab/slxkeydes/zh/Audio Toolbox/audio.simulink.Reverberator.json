@@ -53,39 +53,48 @@
  "params": [
   {
    "name": "Pre-delay (s)",
-   "default": "0"
+   "default": "0",
+   "values": "混响预延迟 0 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Highcut frequency (Hz)",
-   "default": "20000"
+   "default": "20000",
+   "values": "低通滤波器截止频率 20000 (default) | scalar in the range [0, (Sample Rate)/2]"
   },
   {
    "name": "Diffusion",
-   "default": "0.50"
+   "default": "0.50",
+   "values": "混响尾音密度 0.50 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Decay factor",
-   "default": "0.50"
+   "default": "0.50",
+   "values": "混响尾音衰减因子 0.50 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "High frequency damping",
-   "default": "0.0005"
+   "default": "0.0005",
+   "values": "高频阻尼 0.0005 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Wet/dry mix",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "湿（混响）信号与干（原始）信号之比 0.3 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "指定输入采样率的来源 on (default) | off"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "输入的采样率 44100 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

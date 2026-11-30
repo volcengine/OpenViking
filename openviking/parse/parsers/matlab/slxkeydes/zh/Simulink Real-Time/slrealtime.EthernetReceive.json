@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Interface Name",
-   "default": ""
+   "default": "",
+   "values": "目标计算机以太网接口名称 wm0 | wm1 | 字符向量"
   },
   {
    "name": "Data Width",
-   "default": "64"
+   "default": "64",
+   "values": "数据端口宽度（单位：字节） 64 (默认) | 整数"
   },
   {
    "name": "Enable Simulink messages",
-   "default": "off"
+   "default": "off",
+   "values": "数据作为消息 off (默认) | on"
   },
   {
    "name": "Maximum messages in a time step",
-   "default": "1"
+   "default": "1",
+   "values": "每时间步限制数据包数量 1 (默认) | 整数"
   },
   {
    "name": "Capture filter",
-   "default": ""
+   "default": "",
+   "values": "过滤接收到的数据包 字符向量"
   },
   {
    "name": "Sample Time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (默认) | 数值"
   }
  ]
 }

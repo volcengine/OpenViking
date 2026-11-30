@@ -23,67 +23,83 @@
  "params": [
   {
    "name": "Local address",
-   "default": "0.0.0.0"
+   "default": "0.0.0.0",
+   "values": "Local host name or IP address 0.0.0.0 (default) | local host name or IP address"
   },
   {
    "name": "Local port",
-   "default": "-1"
+   "default": "-1",
+   "values": "Port of local host for binding -1 (default) | local host port"
   },
   {
    "name": "Enable local port sharing",
-   "default": "off"
+   "default": "off",
+   "values": "Allow other UDP sockets to bind to same local port off (default) | on"
   },
   {
    "name": "Remote address",
-   "default": "localhost"
+   "default": "localhost",
+   "values": "Remote host name or address localhost (default) | remote host name or IP address"
   },
   {
    "name": "Remote port",
-   "default": "9090"
+   "default": "9090",
+   "values": "Remote host port 9090 (default) | remote host port"
   },
   {
    "name": "Verify address and port connectivity",
-   "default": ""
+   "default": "",
+   "values": "Remote machine connection verification button"
   },
   {
    "name": "Output latest data",
-   "default": "off"
+   "default": "off",
+   "values": "Receive latest data off (default) | on"
   },
   {
    "name": "Data size",
-   "default": "1]"
+   "default": "1]",
+   "values": "Number of values read [1, 1] (default) | numeric array"
   },
   {
    "name": "Source Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Output data type uint8 (default) | single | double | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | ASCII"
   },
   {
    "name": "ASCII format string",
-   "default": "%f"
+   "default": "%f",
+   "values": "Format of string data %f (default) | numeric conversion specifiers"
   },
   {
    "name": "Terminator",
-   "default": "LF"
+   "default": "LF",
+   "values": "Terminator LF (default) | CR | CR/LF | LF/CR | Custom terminator"
   },
   {
    "name": "Custom Terminator",
-   "default": ""
+   "default": "",
+   "values": "Custom terminator numeric array | integer from 0 to 255"
   },
   {
    "name": "Byte order",
-   "default": "big-endian"
+   "default": "big-endian",
+   "values": "Sequential order of bytes big-endian (default) | little-endian"
   },
   {
    "name": "Enable blocking mode",
-   "default": "on"
+   "default": "on",
+   "values": "Simulation waits while receiving data on (default) | off"
   },
   {
    "name": "Timeout",
-   "default": "10"
+   "default": "10",
+   "values": "Allowed time to complete operations 10 (default) | positive scalar"
   },
   {
    "name": "Block sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Sampling time 0.01 (default) | positive numeric"
   }
  ]
 }

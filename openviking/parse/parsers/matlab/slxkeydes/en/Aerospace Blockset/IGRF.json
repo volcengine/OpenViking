@@ -83,35 +83,43 @@
  "params": [
   {
    "name": "Generation",
-   "default": "IGRF-14"
+   "default": "IGRF-14",
+   "values": "International Geomagnetic Reference Field generation IGRF-14 (default) | IGRF-13 | IGRF-11 | IGRF-12"
   },
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Units Metric (MKS) (default) | English"
   },
   {
    "name": "Input decimal year",
-   "default": "on"
+   "default": "on",
+   "values": "Desired year on (default) | off"
   },
   {
    "name": "Month",
-   "default": "January"
+   "default": "January",
+   "values": "Input month January (default) | February | March | April | May | June | July | August | September | October | November | December"
   },
   {
    "name": "Day",
-   "default": "1"
+   "default": "1",
+   "values": "Input day 1 (default) | 1 to 31"
   },
   {
    "name": "Year",
-   "default": "2025"
+   "default": "2025",
+   "values": "Input year 2025 (default) | 1900 to 2030"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "Out-of-range block behavior None (default) | Warning | Error"
   },
   {
    "name": "Output secular variance",
-   "default": "on"
+   "default": "on",
+   "values": "Secular variances on (default) | off"
   }
  ]
 }

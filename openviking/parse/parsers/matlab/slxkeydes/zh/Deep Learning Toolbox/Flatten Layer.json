@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Flattened output size",
-   "default": "1]"
+   "default": "1]",
+   "values": "展平后的输出矩阵的大小 [1 1 1] (default) | array of positive scalars"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "用于指定采样时间的选项 -1 (default) | scalar"
   }
  ]
 }

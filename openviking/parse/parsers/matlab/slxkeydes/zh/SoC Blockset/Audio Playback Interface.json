@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Output",
-   "default": "terminator"
+   "default": "terminator",
+   "values": "输出类型 To terminator (default) | To output port"
   },
   {
    "name": "Number of channels",
-   "default": "2"
+   "default": "2",
+   "values": "数据通道数 2 (default) | positive integer"
   },
   {
    "name": "Samples per frame",
-   "default": "4410"
+   "default": "4410",
+   "values": "从音频设备读取的数据向量大小 4410 (default) | positive scalar integer"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间，单位为秒 -1 (default) | positive scalar"
   }
  ]
 }

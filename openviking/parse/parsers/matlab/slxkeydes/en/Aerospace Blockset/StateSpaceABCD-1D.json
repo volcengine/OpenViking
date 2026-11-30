@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "A-matrix(v)",
-   "default": "A1"
+   "default": "A1",
+   "values": "A matrix of the state-space implementation A1 (default) | array"
   },
   {
    "name": "B-matrix(v)",
-   "default": "B1"
+   "default": "B1",
+   "values": "B matrix of the state-space implementation B1 (default) | array"
   },
   {
    "name": "C-matrix(v)",
-   "default": "C1"
+   "default": "C1",
+   "values": "C matrix of the state-space implementation C1 (default) | array"
   },
   {
    "name": "D-matrix(v)",
-   "default": "D1"
+   "default": "D1",
+   "values": "D D1 (default) | array"
   },
   {
    "name": "Scheduling variable breakpoints",
-   "default": "v_vec"
+   "default": "v_vec",
+   "values": "Breakpoints for scheduling variable v_vec (default) | vector"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0"
+   "default": "0",
+   "values": "Initial states 0 (default) | vector"
   }
  ]
 }

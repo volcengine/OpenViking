@@ -64,55 +64,68 @@
  "params": [
   {
    "name": "Coordinates, SprktFrPxz",
-   "default": "-0.05]"
+   "default": "-0.05]",
+   "values": "Front sprocket position [0.05 -0.05] (default) | vector"
   },
   {
    "name": "Mass moment of inertia, SprktFrIyy",
-   "default": "0.005"
+   "default": "0.005",
+   "values": "Front sprocket inertia 0.005 (default) | scalar"
   },
   {
    "name": "Radius, SprktFrR",
-   "default": "0.04"
+   "default": "0.04",
+   "values": "Front sprocket radius 0.04 (default) | scalar"
   },
   {
    "name": "Mass moment of inertia, SprktRrIyy",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Rear sprocket inertia 0.01 (default) | scalar"
   },
   {
    "name": "Radius, SprktRrR",
-   "default": "0.12"
+   "default": "0.12",
+   "values": "Rear sprocket radius 0.12 (default) | scalar"
   },
   {
    "name": "Mass moment of inertia, WhlRrIyy",
-   "default": "0.66"
+   "default": "0.66",
+   "values": "Rear wheel inertia 0.66 (default) | scalar"
   },
   {
    "name": "Radius, WhlRrR",
-   "default": "0.33"
+   "default": "0.33",
+   "values": "Rear wheel radius 0.33 (default) | scalar"
   },
   {
    "name": "Arm length, ArmRrLen",
-   "default": "0.535"
+   "default": "0.535",
+   "values": "Swing arm length 0.535 (default) | scalar"
   },
   {
    "name": "Stiffness, WhlDmpK",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "Wheel damper stiffness 1e4 (default) | scalar"
   },
   {
    "name": "Damping, WhlDmpC",
-   "default": "1e2"
+   "default": "1e2",
+   "values": "Wheel damping 1e2 (default) | scalar"
   },
   {
    "name": "Equilibrium angle",
-   "default": "-15e-3"
+   "default": "-15e-3",
+   "values": "Wheel damper equilibrium angle -15e-3 (default) | scalar"
   },
   {
    "name": "Rear sprocket angular velocity, SprktRrAngV0",
-   "default": "0"
+   "default": "0",
+   "values": "Angular velocity 0 (default) | scalar"
   },
   {
    "name": "Rear wheel angular velocity, WhlRrAngV0",
-   "default": "0"
+   "default": "0",
+   "values": "Angular velocity 0 (default) | scalar"
   }
  ]
 }

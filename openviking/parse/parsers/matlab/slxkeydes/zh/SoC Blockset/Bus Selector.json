@@ -78,11 +78,13 @@
  "params": [
   {
    "name": "Control protocol",
-   "default": "stream"
+   "default": "stream",
+   "values": "协议接口选择 Data stream (default) | Pixel stream | Random access read | Random access write"
   },
   {
    "name": "Control type",
-   "default": "Valid"
+   "default": "Valid",
+   "values": "控制类型选择 Valid (default) | Ready"
   }
  ]
 }

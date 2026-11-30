@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Actor Name",
-   "default": "Sim3dActor1"
+   "default": "Sim3dActor1",
+   "values": "角色名称 Sim3dActor1 (default) | string"
   },
   {
    "name": "Parent Name",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "角色的父级 Scene Origin (default) | string"
   },
   {
    "name": "Operation",
-   "default": "setup"
+   "default": "setup",
+   "values": "模块的操作模式 Create at setup (default) | Create at step | Reference by name | Reference by instance number"
   },
   {
    "name": "Path to source file",
-   "default": ""
+   "default": "",
+   "values": "角色来源文件 string"
   },
   {
    "name": "Initialization script",
-   "default": ""
+   "default": "",
+   "values": "用于初始化角色的代码 MATLAB script"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | scalar"
   },
   {
    "name": "Translation",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "相对平移 [0,0,0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Rotation",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "相对旋转 [0,0,0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Scale",
-   "default": "[1,1,1]"
+   "default": "[1,1,1]",
+   "values": "相对缩放 [1,1,1] (default) | real 1-by-3 vector"
   },
   {
    "name": "Input ports",
-   "default": ""
+   "default": "",
+   "values": "用户选择的输入端口列表 text area"
   },
   {
    "name": "Output ports",
-   "default": ""
+   "default": "",
+   "values": "用户选择的输出端口列表 text area"
   }
  ]
 }

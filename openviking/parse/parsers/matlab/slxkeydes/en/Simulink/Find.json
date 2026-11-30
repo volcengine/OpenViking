@@ -28,47 +28,58 @@
  "params": [
   {
    "name": "Index output format",
-   "default": "indices"
+   "default": "indices",
+   "values": "Format for indices of nonzero elements Linear indices (default) | Subscripts"
   },
   {
    "name": "Number of input dimensions",
-   "default": "1"
+   "default": "1",
+   "values": "Number of dimensions for the input signal 1 (default) | scalar"
   },
   {
    "name": "Index mode",
-   "default": "Zero-based"
+   "default": "Zero-based",
+   "values": "Specify zero- or one-based indexing Zero-based (default) | One-based"
   },
   {
    "name": "Show output port for nonzero input values",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for nonzero values off (default) | on"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit: Inherit via internal rule (default) | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) |"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Select data type mode Inherit (default) | Built in | Fixed Point"
   },
   {
    "name": "Data type override",
-   "default": ""
+   "default": "",
+   "values": "Specify data type override mode for this signal Inherit | Off"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "Specify signed or unsigned Signed (default) | Unsigned"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
   },
   {
    "name": "Scaling",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Method for scaling your fixed-point data Integer (default)"
   }
  ]
 }

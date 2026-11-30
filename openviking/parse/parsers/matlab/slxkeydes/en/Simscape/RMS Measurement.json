@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Base frequency (Hz)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Fundamental frequency 60 Hz (default) | scalar"
   },
   {
    "name": "Specify harmonics",
-   "default": "off"
+   "default": "off",
+   "values": "RMS output mode off (default) | on"
   },
   {
    "name": "Harmonic numbers",
-   "default": "2]"
+   "default": "2]",
+   "values": "Harmonics specification [0 1 2] (default) | vector"
   },
   {
    "name": "Sample time",
-   "default": "0"
+   "default": "0",
+   "values": "Block sample time 0 (default) | positive number"
   }
  ]
 }

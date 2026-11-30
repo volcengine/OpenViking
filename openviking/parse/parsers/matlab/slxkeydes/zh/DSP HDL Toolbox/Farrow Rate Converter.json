@@ -48,55 +48,68 @@
  "params": [
   {
    "name": "Rate change source",
-   "default": "Property"
+   "default": "Property",
+   "values": "速率变化的来源 Property (default) | Input port"
   },
   {
    "name": "Rate change (fsin/fsout)",
-   "default": "147/160"
+   "default": "147/160",
+   "values": "速率变化因子 147/160 (default) | positive real scalar"
   },
   {
    "name": "Coefficients matrix",
-   "default": "0]"
+   "default": "0]",
+   "values": "FIR 滤波器系数 [-1/6 1/2 -1/3 0;1/2 -1 -1/2 1;-1/2 1/2 1 0;1/6 0 -1/6 0] (default) | matrix of real values"
   },
   {
    "name": "Filter structure",
-   "default": "systolic"
+   "default": "systolic",
+   "values": "HDL 滤波器架构 Direct form systolic (default) | Direct form transposed"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
-   "default": "1"
+   "default": "1",
+   "values": "输入时序的串行化要求 1 (default) | positive integer"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "对输出进行类型转换的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "对输出进行类型转换的溢出处理 off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "滤波器系数的数据类型 Inherit: Same word length as input (default) |"
   },
   {
    "name": "RateChange",
-   "default": "fixdt(0,16)"
+   "default": "fixdt(0,16)",
+   "values": "速率变化因子的数据类型 fixdt(0,16) (default) |"
   },
   {
    "name": "Multiplicand",
-   "default": "rule"
+   "default": "rule",
+   "values": "被乘数的数据类型 Inherit: Inherit via internal rule (default) |"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "滤波器输出的数据类型 Inherit: Same as first input (default) |"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "启用复位输入端口的选项 off (default) | on"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off"
+   "default": "off",
+   "values": "将数据路径寄存器连接到生成的 HDL 全局复位信号的选项 off (default) | on"
   }
  ]
 }

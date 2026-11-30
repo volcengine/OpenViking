@@ -33,67 +33,83 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "5"
+   "default": "5",
+   "values": "输入字的位数 5 (default) | positive real integer"
   },
   {
    "name": "Input polarity",
-   "default": "Bipolar"
+   "default": "Bipolar",
+   "values": "DAC 输入信号的极性 Bipolar (default) | Unipolar"
   },
   {
    "name": "Use external start clock",
-   "default": "on"
+   "default": "on",
+   "values": "连接到外部启动转换时钟 on (default) | off"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "内部启动转换时钟的频率 1e6 (default) | positive real scalar"
   },
   {
    "name": "Reference (V)",
-   "default": "2"
+   "default": "2",
+   "values": "参考电压 2 (default) | real scalar"
   },
   {
    "name": "Bias (V)",
-   "default": "0"
+   "default": "0",
+   "values": "添加到输出的偏置电压 0 (default) | real scalar"
   },
   {
    "name": "Show ready port",
-   "default": "off"
+   "default": "off",
+   "values": "启用模块上的 ready 端口 off (default) | on"
   },
   {
    "name": "Enable linearity impairments",
-   "default": "on"
+   "default": "on",
+   "values": "在 DAC 仿真中启用偏移误差和增益误差 on (default) | off"
   },
   {
    "name": "Offset error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "按特定值移动量化步长 0 LSB (default) | real scalar"
   },
   {
    "name": "Gain error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "DAC 传输曲线斜率的误差 0 LSB (default) | real scalar"
   },
   {
    "name": "Enable timing impairments",
-   "default": "on"
+   "default": "on",
+   "values": "在 DAC 仿真中启用时序损伤 on (default) | off"
   },
   {
    "name": "Specify switch timing using",
-   "default": "time"
+   "default": "time",
+   "values": "指定 DAC 如何计算开关时序 Settling time (default) | Slew rate"
   },
   {
    "name": "Settling time (s)",
-   "default": "2e-7"
+   "default": "2e-7",
+   "values": "输出稳定所需的时间 2e-7 (default) | nonnegative real scalar"
   },
   {
    "name": "Settling time tolerance (LSB)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "计算稳定时间的容差 0.5 (default) | positive real scalar"
   },
   {
    "name": "Rising slew rate",
-   "default": "5015625"
+   "default": "5015625",
+   "values": "DAC 开关的上升压摆率 5015625 (default) | positive real scalar | positive real vector"
   },
   {
    "name": "Falling slew rate",
-   "default": "-5015625"
+   "default": "-5015625",
+   "values": "DAC 开关的下降压摆率 -5015625 (default) | negative real scalar | negative real vector"
   }
  ]
 }

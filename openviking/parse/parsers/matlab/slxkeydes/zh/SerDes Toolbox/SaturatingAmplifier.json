@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Mode",
-   "default": "On"
+   "default": "On",
+   "values": "放大器工作模式 On (default) | Off"
   },
   {
    "name": "Specification",
-   "default": "Gain’"
+   "default": "Gain’",
+   "values": "限幅放大器输出的输入规格 ’Limit and Linear Gain’ (default) | ’VinVout’"
   },
   {
    "name": "Limit",
-   "default": "1.2"
+   "default": "1.2",
+   "values": "限幅放大器的限幅电压 1.2 (default) | real positive scalar"
   },
   {
    "name": "LinearGain",
-   "default": "1"
+   "default": "1",
+   "values": "线性区域中的放大器增益 1 (default) | real positive scalar"
   },
   {
    "name": "VinVout",
-   "default": ""
+   "default": "",
+   "values": "输入电压响应及对应的输出电压响应 N ×2 matrix | N ×2× M matrix"
   },
   {
    "name": "Slice select",
-   "default": "0"
+   "default": "0",
+   "values": "选择要使用的 3D GPZ 矩阵的角点 0 (default) | nonegative scalar integer"
   },
   {
    "name": "Visualize Response",
-   "default": ""
+   "default": "",
+   "values": "绘制输入电压与输出电压响应 button"
   }
  ]
 }

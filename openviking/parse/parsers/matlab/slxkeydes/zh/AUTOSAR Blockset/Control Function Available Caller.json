@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "ControlFunctionAvailable"
+   "default": "ControlFunctionAvailable",
+   "values": "AUTOSAR 组件用于调用 FiM 服务接口 ControlFunctionAvailable 的客户端端口名称 ControlFunctionAvailable (default) | character vector"
   },
   {
    "name": "Operation",
-   "default": "SetFunctionAvailable"
+   "default": "SetFunctionAvailable",
+   "values": "指定 FiM 服务接口 ControlFunctionAvailable 中定义的操作 SetFunctionAvailable (default)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | scalar"
   }
  ]
 }

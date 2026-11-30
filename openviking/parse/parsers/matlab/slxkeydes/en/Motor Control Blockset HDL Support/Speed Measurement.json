@@ -29,55 +29,68 @@
  "params": [
   {
    "name": "Position unit",
-   "default": "Radians"
+   "default": "Radians",
+   "values": "Unit of angular position Radians (default) | Degrees | Per unit"
   },
   {
    "name": "Position scaling datatype",
-   "default": "uint32"
+   "default": "uint32",
+   "values": "Range for mapping input position uint32 (default) | uint16 | uint64"
   },
   {
    "name": "Speed calculation criteria",
-   "default": "speed"
+   "default": "speed",
+   "values": "Method of speed calculation Maximum application speed (default) | Speed resolution | Time interval for speed calculation"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "100e-6"
+   "default": "100e-6",
+   "values": "Sample time after which block executes again 100e-6 (default) | scalar"
   },
   {
    "name": "Maximum application speed (RPM)",
-   "default": "1000"
+   "default": "1000",
+   "values": "Maximum measurable rotor speed 1000 (default) | scalar"
   },
   {
    "name": "Speed Resolution (RPM)",
-   "default": "5e-6"
+   "default": "5e-6",
+   "values": "Minimum detectable speed 5e-6 (default) | scalar"
   },
   {
    "name": "Delays for speed calculation (number of samples)",
-   "default": "28"
+   "default": "28",
+   "values": "Number of angular position samples measured 299 or 28 (default) | scalar"
   },
   {
    "name": "Maximum measurable speed (RPM)",
-   "default": "10713.2857"
+   "default": "10713.2857",
+   "values": "Maximum measurable speed 1000 or 10344.8276 or 10713.2857 (default) | scalar"
   },
   {
    "name": "Measurable speed resolution (RPM)",
-   "default": "4.9892e-06"
+   "default": "4.9892e-06",
+   "values": "Minimum speed resolution used for speed computation 4.6566e-07 or 4.9892e-06 (default) | scalar"
   },
   {
    "name": "Speed unit",
-   "default": "RPM"
+   "default": "RPM",
+   "values": "Unit of angular speed output RPM (default) | Degrees/Sec | Radians/Sec | Per unit based on maximum measurable speed | Per unit based on dialog"
   },
   {
    "name": "Per unit speed (RPM)",
-   "default": "1000"
+   "default": "1000",
+   "values": "Speed (in RPM) for per-unit calculation 1000 (default)"
   },
   {
    "name": "Speed data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of angular speed output single (default) | double | fixed point"
   },
   {
    "name": "Use input port for Discrete step size",
-   "default": "off"
+   "default": "off",
+   "values": "Specify sample step size with input port off (default) | on"
   }
  ]
 }

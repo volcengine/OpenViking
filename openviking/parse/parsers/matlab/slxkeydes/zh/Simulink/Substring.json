@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Inherit maximum length from input",
-   "default": "on"
+   "default": "on",
+   "values": "使用与输入字符串相同的最大长度 on (default) | off"
   },
   {
    "name": "Output data type",
-   "default": "string"
+   "default": "string",
+   "values": "输出数据类型 string (default) |"
   },
   {
    "name": "Output string from ’idx’ to end",
-   "default": "off"
+   "default": "off",
+   "values": "从 idx 到末尾提取字符串 off (default) | on"
   }
  ]
 }

@@ -53,27 +53,33 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Airspeed input",
-   "default": "TAS"
+   "default": "TAS",
+   "values": "Airspeed input type TAS (default) | EAS | CAS"
   },
   {
    "name": "Airspeed output",
-   "default": "EAS"
+   "default": "EAS",
+   "values": "Airspeed output type EAS (default) | CAS | TAS"
   },
   {
    "name": "Method",
-   "default": "Lookup"
+   "default": "Lookup",
+   "values": "Method for computing conversion factor Table Lookup (default) | Equation"
   },
   {
    "name": "Subsonic airspeeds only",
-   "default": "off"
+   "default": "off",
+   "values": "Use with subsonic airspeed off (default) | on"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "Out-of-range block behavior None (default) | Warning | Error"
   }
  ]
 }

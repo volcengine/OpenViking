@@ -48,15 +48,18 @@
  "params": [
   {
    "name": "Continuous PWM",
-   "default": "PWM"
+   "default": "PWM",
+   "values": "连续脉宽调制方法 SPWM: sinusoidal PWM (default) | SVM: space vector modulation"
   },
   {
    "name": "Sampling mode",
-   "default": "Natural"
+   "default": "Natural",
+   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1e3"
+   "default": "1e3",
+   "values": "开关速率 1e3 (default) | positive scalar"
   }
  ]
 }

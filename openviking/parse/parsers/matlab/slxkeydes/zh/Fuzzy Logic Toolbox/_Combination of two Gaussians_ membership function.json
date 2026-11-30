@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Standard deviation for left curve sigma1",
-   "default": "3"
+   "default": "3",
+   "values": "左侧高斯标准差 3 (default) | scalar"
   },
   {
    "name": "Mean for left curve c1",
-   "default": "-1"
+   "default": "-1",
+   "values": "左侧高斯均值 -1 (default) | scalar"
   },
   {
    "name": "Standard deviation for right curve sigma2",
-   "default": "1"
+   "default": "1",
+   "values": "右侧高斯标准差 1 (default) | scalar"
   },
   {
    "name": "Mean for right curve c2",
-   "default": "5"
+   "default": "5",
+   "values": "右侧高斯均值 5 (default) | scalar"
   }
  ]
 }

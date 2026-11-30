@@ -38,15 +38,18 @@
  "params": [
   {
    "name": "Continuous PWM",
-   "default": "PWM"
+   "default": "PWM",
+   "values": "Continuous pulse width modulation method SPWM: sinusoidal PWM (default) | SVM: space vector modulation"
   },
   {
    "name": "Sampling mode",
-   "default": "Natural"
+   "default": "Natural",
+   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1e3"
+   "default": "1e3",
+   "values": "Switching rate 1e3 (default) | positive scalar"
   }
  ]
 }

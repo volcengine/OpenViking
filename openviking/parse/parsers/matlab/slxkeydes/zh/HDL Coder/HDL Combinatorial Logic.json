@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Input table",
-   "default": ""
+   "default": "",
+   "values": "输入排列矩阵 matrix"
   },
   {
    "name": "Output table",
-   "default": ""
+   "default": "",
+   "values": "输出矩阵 matrix"
   }
  ]
 }

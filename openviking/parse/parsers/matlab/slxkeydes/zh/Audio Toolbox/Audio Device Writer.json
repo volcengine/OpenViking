@@ -24,39 +24,48 @@
  "params": [
   {
    "name": "Driver",
-   "default": "DirectSound"
+   "default": "DirectSound",
+   "values": "用于访问音频设备的驱动程序 DirectSound (default) | ASIO | WASAPI"
   },
   {
    "name": "Device",
-   "default": "device"
+   "default": "device",
+   "values": "用于播放音频采样的设备 default audio device (default)"
   },
   {
    "name": "Info",
-   "default": ""
+   "default": "",
+   "values": "查看有关音频输出配置的信息 button"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "指定输入采样率的来源 on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "设备用于播放音频数据的采样率 44100 (default) | positive scalar"
   },
   {
    "name": "Device bit depth",
-   "default": "integer"
+   "default": "integer",
+   "values": "设备用于执行数模转换的数据类型 16-bit integer (default) | 8-bit integer | 24-bit integer | 32-bit float"
   },
   {
    "name": "Use default channel mapping",
-   "default": "on"
+   "default": "on",
+   "values": "切换通道映射源 on (default) | off"
   },
   {
    "name": "Device output channels",
-   "default": "[1:MaximumOutputChannels]"
+   "default": "[1:MaximumOutputChannels]",
+   "values": "指定非默认通道映射 [1:MaximumOutputChannels] (default) | scalar | vector"
   },
   {
    "name": "Output number of samples underrun",
-   "default": "off"
+   "default": "off",
+   "values": "指定用于输出欠载样本数的输出端口 off (default) | on"
   }
  ]
 }

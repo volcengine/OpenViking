@@ -18,39 +18,48 @@
  "params": [
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": "30e3"
+   "default": "30e3",
+   "values": "可分辨的最小正频率 30e3 (default) | real positive scalar"
   },
   {
    "name": "No. of spectral averages",
-   "default": "4"
+   "default": "4",
+   "values": "频谱平均次数 4 (default) | positive integer scalar"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "延迟测量分析以避免瞬态 0 (default) | real nonnegative scalar"
   },
   {
    "name": "Frequency offset vector (Hz)",
-   "default": "10e6]"
+   "default": "10e6]",
+   "values": "相对于基频计算相位噪声的频率点 [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector"
   },
   {
    "name": "Specify target",
-   "default": "off"
+   "default": "off",
+   "values": "指定目标相位噪声向量 off (default) | on"
   },
   {
    "name": "Phase noise vector (dBc/Hz)",
-   "default": "-300]"
+   "default": "-300]",
+   "values": "给定频率偏移向量对应的目标相位噪声曲线 [-300 -300 -300 -300 -300] (default) | real valued vector"
   },
   {
    "name": "Set stop time",
-   "default": ""
+   "default": "",
+   "values": "将建议的最小仿真停止时间设置为模型停止时间 button"
   },
   {
    "name": "Plot phase noise",
-   "default": ""
+   "default": "",
+   "values": "绘制输入信号的相位噪声曲线 button"
   },
   {
    "name": "Export measurement results",
-   "default": ""
+   "default": "",
+   "values": "仿真后导出测量结果 button"
   }
  ]
 }

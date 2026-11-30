@@ -43,31 +43,38 @@
  "params": [
   {
    "name": "Operation",
-   "default": "Blend"
+   "default": "Blend",
+   "values": "指定操作 Blend (default) | Binary mask | Highlight selected pixels"
   },
   {
    "name": "Opacity factor(s) source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "不透明度因子的来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Opacity factor(s)",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "不透明度因子 0.75 (default) | scalar | matrix"
   },
   {
    "name": "Location source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "选择叠加位置的来源。如果将此参数设置为 Input port，则会启用 Location 输入端口。 Specify via dialog (default) | Input port"
   },
   {
    "name": "Location [x y]",
-   "default": "1]"
+   "default": "1]",
+   "values": "叠加位置索引 [1 1] (default) | two-element vector"
   },
   {
    "name": "Mask source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "掩码源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Mask",
-   "default": "0"
+   "default": "0",
+   "values": "二值掩膜 0 (default) | 1 | matrix"
   }
  ]
 }

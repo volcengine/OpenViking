@@ -68,71 +68,88 @@
  "params": [
   {
    "name": "Method",
-   "default": "FDAF"
+   "default": "FDAF",
+   "values": "计算滤波器系数的方法 Constrained FDAF (default) | Partitioned constrained FDAF | Unconstrained FDAF | Partitioned unconstrained FDAF"
   },
   {
    "name": "Filter length",
-   "default": "32"
+   "default": "32",
+   "values": "滤波器系数向量的长度 32 (default) | positive, integer-valued scalar"
   },
   {
    "name": "Block length",
-   "default": "32"
+   "default": "32",
+   "values": "系数更新的块长度 32 (default) | positive, integer-valued scalar"
   },
   {
    "name": "Specify step size from port",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定步长的标志 off (default) | on"
   },
   {
    "name": "Step size",
-   "default": "1"
+   "default": "1",
+   "values": "自适应步长 1 (default) | real scalar in the range (0,1]"
   },
   {
    "name": "Specify leakage factor from port",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定泄漏因子的标志 off (default) | on"
   },
   {
    "name": "LeakageFactor",
-   "default": "1"
+   "default": "1",
+   "values": "自适应泄漏因子 1 (default) | real scalar in the range (0,1]"
   },
   {
    "name": "Specify averaging factor from port",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定平均因子的标志 off (default) | on"
   },
   {
    "name": "Averaging factor",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "信号功率的平均因子 0.9 (default) | real scalar in the range (0,1]"
   },
   {
    "name": "Specify offset from port",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定偏移的标志 off (default) | on"
   },
   {
    "name": "Offset",
-   "default": "0"
+   "default": "0",
+   "values": "归一化项的偏移 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Initial FFT input signal power",
-   "default": "1"
+   "default": "1",
+   "values": "初始 FFT 输入信号功率 1 (default) | positive numeric scalar"
   },
   {
    "name": "Initial time-domain coefficients",
-   "default": "0"
+   "default": "0",
+   "values": "滤波器的初始时域系数 0 (default) | scalar | vector"
   },
   {
    "name": "Enable adapt port",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用系数更新的标志 off (default) | on"
   },
   {
    "name": "Enable reset port",
-   "default": "off"
+   "default": "off",
+   "values": "用于重置内部状态的标志 off (default) | on"
   },
   {
    "name": "Output filter FFT coefficients",
-   "default": "off"
+   "default": "off",
+   "values": "用于输出滤波器系数 DFT 的标志 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

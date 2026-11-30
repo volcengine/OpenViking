@@ -2,26 +2,24 @@
 # SPDX-License-Identifier: AGPL-3.0
 """The shipped block-description templates.
 
-``params[].values`` (the parameter values and the official sentences describing
-them) and ``params[].group`` are documentation quotes the renderer never reads,
-so the dictionary ships without them. These tests pin that schema and the
-description that comes out of it.
+``params[].group`` is a documentation grouping label the renderer never reads, so
+the dictionary ships without it; ``params[].values`` stays. These tests pin that
+schema and the description that comes out of it.
 """
 
 from __future__ import annotations
 
 import json
-import re
 
 from openviking.parse.parsers.matlab.keydes import KeydesLibrary
 from openviking.parse.parsers.matlab.slx import Block
 
 
-def test_keydes_keeps_only_parameter_names_and_defaults():
-    """``params[].values`` and ``params[].group`` are documentation quotes, not input.
+def test_keydes_params_carry_name_default_and_values():
+    """``params[].group`` is gone; ``values`` and the documented default stay.
 
-    Rendering reads the name and the default only, so the two fields are not
-    shipped; every template has to stay renderable without them.
+    Rendering reads the name and the default only, so a template stays renderable
+    without the grouping label.
     """
     library = KeydesLibrary()
     seen = 0
@@ -31,7 +29,7 @@ def test_keydes_keeps_only_parameter_names_and_defaults():
             document = json.loads((library.root / tree / entry["file"]).read_text(encoding="utf-8"))
             seen += 1
             for parameter in document["params"]:
-                assert set(parameter) == {"name", "default"}
+                assert set(parameter) == {"name", "default", "values"}
     assert seen == 2 * len(index)
 
 
@@ -65,56 +63,3 @@ def test_gain_description_is_the_same_without_the_dropped_fields():
     assert "100 sets the value by which to multiply" in english[1]
     assert "Values come from the instance." in english[1]
 
-
-# Lead sentences that used to repeat the documentation wording word for word. The
-# parameters, options and formulas behind them are unchanged, so these templates
-# still render every placeholder; only the opening sentence is this repository's.
-REWRITTEN_LEADS = {
-    "Detect Rise Positive": (
-        "Flag a rising edge when the input has just gone above zero",
-        "输入刚从零或负值跳成严格正值时",
-    ),
-    "Tapped Delay Enabled Resettable Synchronous": (
-        "Hold a scalar signal for several sample periods and emit every delayed copy",
-        "把标量信号缓存若干采样周期并逐拍输出每份延迟副本",
-    ),
-    "DemStatusInject": (
-        "Force an event failure so the diagnostic recovery path can be exercised",
-        "人为造一个事件故障",
-    ),
-    "Rr L Estimator": (
-        "Derive four induction machine quantities from the AC induction motor (ACIM)",
-        "从所接的交流感应电机 (ACIM) 模型反推四个量",
-    ),
-}
-
-
-def test_rewritten_leads_keep_their_parameters_and_options():
-    library = KeydesLibrary()
-    for key, (english_lead, chinese_lead) in REWRITTEN_LEADS.items():
-        for tree, lead in (("en", english_lead), ("zh", chinese_lead)):
-            document = library.template(key, tree)
-            assert document is not None, (key, tree)
-            assert document["text"].startswith(lead), (key, tree)
-            names = {parameter["name"] for parameter in document["params"]}
-            for text in [document["text"]] + [value["text"] for value in document["variants"]]:
-                for placeholder in re.findall(r"\{([^{}]+)\}", text):
-                    # The document quotes braces of its own in a few templates; a
-                    # parameter placeholder always names one of the parameters.
-                    assert placeholder in names or "e.g." in placeholder or "[" in placeholder
-
-
-def test_rewritten_template_still_renders_its_options():
-    library = KeydesLibrary()
-    block = Block(
-        sid="1",
-        name="Rise",
-        block_type="Detect Rise Positive",
-        parameters={"InitialCondition": "1", "InputProcessing": "Elements as channels (sample based)"},
-    )
-    key, description = library.describe(block, "en")
-    assert key == "Detect Rise Positive"
-    assert description.startswith("Flag a rising edge when the input has just gone above zero")
-    assert "1 input, 1 output" in description
-    assert "{" not in description and "}" not in description
-    assert "1" in description

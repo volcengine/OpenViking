@@ -133,451 +133,563 @@
  "params": [
   {
    "name": "Air mass flow estimation model",
-   "default": "Phasing"
+   "default": "Phasing",
+   "values": "选择空气质量流量估计模型 Dual Variable Cam Phasing (default) | Simple Speed-Density"
   },
   {
    "name": "Torque estimation model",
-   "default": "Structure"
+   "default": "Structure",
+   "values": "选择扭矩估计模型 Torque Structure (default) | Simple Torque Lookup"
   },
   {
    "name": "Engine commanded load table, f_lcmd",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Torque command breakpoints, f_lcmd_tq_bpt",
-   "default": "175]"
+   "default": "175]",
+   "values": "断点 [15 26.43 37.86 49.29 60.71 72.14 83.57 95 106.4 117.9 129.3 140.7 152.1 163.6 175] (default) | vector"
   },
   {
    "name": "Speed breakpoints, f_lcmd_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "Throttle area percent, f_tap",
-   "default": ""
+   "default": "",
+   "values": "查找表，% array"
   },
   {
    "name": "Throttle area percent load breakpoints, f_tap_ld_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector"
   },
   {
    "name": "Throttle area percent speed breakpoints, f_tap_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "Throttle area percent to position percent table, f_tpp",
-   "default": "100]"
+   "default": "100]",
+   "values": "查找表 [0 100] (default) | vector"
   },
   {
    "name": "Throttle area percent to position percent area breakpoints, f_tpp_tap_bpt",
-   "default": "100]"
+   "default": "100]",
+   "values": "断点 [0 100] (default) | vector"
   },
   {
    "name": "Wastegate area percent, f_wap",
-   "default": ""
+   "default": "",
+   "values": "查找表，% array"
   },
   {
    "name": "Load breakpoints, f_wap_ld_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector"
   },
   {
    "name": "Speed breakpoints, f_wap_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点，单位为 rpm [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "Intake cam phaser angle, f_icp",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Exhaust cam phaser angle, f_ecp",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Load breakpoints, f_cp_ld_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector"
   },
   {
    "name": "Speed breakpoints, f_cp_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "Commanded EGR percent, f_egrpct_cmd",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Load breakpoints, f_egrpct_ld_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0 0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector"
   },
   {
    "name": "Speed breakpoints, f_egrpct_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "EGR valve area percent, f_egr_areapct_cmd",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Open EGR valve standard flow, f_egr_max_stdflow",
-   "default": "0]"
+   "default": "0]",
+   "values": "断点 [74.87 74.87 74.74 74.39 73.81 72.98 71.91 70.58 68.97 67.06 64.84 62.25 59.27 55.81 51.79 47.07 36.33 24.22 12.11 0] (default) | vector"
   },
   {
    "name": "Normalized EGR valve standard flow breakpoints, f_egr_areapct_nrmlzdflow_bpt",
-   "default": "1]"
+   "default": "1]",
+   "values": "断点 [0 0.03448 0.06897 0.1034 0.1379 0.1724 0.2069 0.2414 0.2759 0.3103 0.3448 0.3793 0.4138 0.4483 0.4828 0.5172 0.5517 0.5862 0.6207 0.6552 0.6897 0.7241 0.7586 0.7931 0.8276 0.8621 0.8966 0.931 0.9655 1] (default) | vector"
   },
   {
    "name": "EGR valve pressure ratio breakpoints, f_egr_areapct_pr_bpt",
-   "default": ""
+   "default": "",
+   "values": "断点 vector"
   },
   {
    "name": "Injector slope, Sinj",
-   "default": "6.452"
+   "default": "6.452",
+   "values": "斜率 6.452 (default) | scalar"
   },
   {
    "name": "Stoichiometric air-fuel ratio, afr_stoich",
-   "default": "14.6"
+   "default": "14.6",
+   "values": "比值 14.6 (default) | scalar"
   },
   {
    "name": "Relative air-fuel ratio lambda, f_lamcmd",
-   "default": ""
+   "default": "",
+   "values": "空燃比 (AFR) 查找表 array"
   },
   {
    "name": "Load breakpoints, f_lamcmd_ld_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector"
   },
   {
    "name": "Speed breakpoints, f_lamcmd_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "Engine startup lambda enrichment delta vs coolant temperature, f_startup_lambda_delta",
-   "default": "0]"
+   "default": "0]",
+   "values": "查找表 [0.5 0.3 0.2 0] (default) | vector"
   },
   {
    "name": "Engine startup lambda enrichment delta time constant vs coolant temperature, f_startup_lambda_delta_timecnst",
-   "default": "0]"
+   "default": "0]",
+   "values": "Lambda 时间常数 [90 40 12 0] (default) | vector"
   },
   {
    "name": "Engine startup coolant temperature breakpoints, f_startup_ect_bpt",
-   "default": "50]"
+   "default": "50]",
+   "values": "断点 [-40 0 20 50] (default) | vector"
   },
   {
    "name": "Closed-loop feedback",
-   "default": "off"
+   "default": "off",
+   "values": "最小化指令 AFR 误差 off (default) | on"
   },
   {
    "name": "Dither",
-   "default": "off"
+   "default": "off",
+   "values": "对催化转化效率建模 off (default) | on"
   },
   {
    "name": "Closed-loop fuel proportional gain, ClsdLpFuelPGain",
-   "default": "0.005"
+   "default": "0.005",
+   "values": "比例增益 0.005 (default) | scalar"
   },
   {
    "name": "Closed-loop fuel integral gain, ClsdLpFuelIGain",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "积分增益 0.05 (default) | scalar"
   },
   {
    "name": "Closed-loop fuel integrator limit, ClsdLpFuelIntgLmt",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "积分器限值 0.2 (default) | scalar"
   },
   {
    "name": "Lambda dither amplitude, LambdaDitherAmp",
-   "default": "0.03"
+   "default": "0.03",
+   "values": "Amplitude 0.03 (default) | scalar"
   },
   {
    "name": "Lambda dither frequency, LambdaDitherFrq",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "频率 0.75 (default) | scalar"
   },
   {
    "name": "Oxygen sensor stoichiometric reset voltage, O2ResetStoichVoltSen",
-   "default": "2500"
+   "default": "2500",
+   "values": "闭环 AFR 控制 2500 (default) | scalar"
   },
   {
    "name": "Oxygen sensor minimum voltage reset, O2ResetMinVoltSen",
-   "default": "0"
+   "default": "0",
+   "values": "闭环 AFR 控制 0 (default) | scalar"
   },
   {
    "name": "Oxygen sensor maximum voltage reset, O2ResetMaxVoltSen",
-   "default": "5000"
+   "default": "5000",
+   "values": "闭环 AFR 控制 5000 (default) | scalar"
   },
   {
    "name": "Oxygen sensor voltage learn update period, O2LearnUpdatePerSen",
-   "default": "4"
+   "default": "4",
+   "values": "闭环 AFR 控制 4 (default) | scalar"
   },
   {
    "name": "Oxygen sensor voltage amplitude minimum, O2AmpMinVoltSen",
-   "default": "250"
+   "default": "250",
+   "values": "闭环 AFR 控制 250 (default) | scalar"
   },
   {
    "name": "Oxygen sensor ready voltage, O2ReadyVoltSen",
-   "default": "1150"
+   "default": "1150",
+   "values": "闭环 AFR 控制 1150 (default) | scalar"
   },
   {
    "name": "Oxygen sensor not ready voltage, O2NotReadyVoltSen",
-   "default": "1950"
+   "default": "1950",
+   "values": "闭环 AFR 控制 1950 (default) | scalar"
   },
   {
    "name": "Spark advance table, f_sa",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Load breakpoints, f_sa_ld_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector"
   },
   {
    "name": "Speed breakpoints, f_sa_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "Target idle speed, N_idle",
-   "default": "750"
+   "default": "750",
+   "values": "速度 750 (default) | scalar"
   },
   {
    "name": "Enable torque command limit, Trq_idlecmd_enable",
-   "default": "1"
+   "default": "1",
+   "values": "转矩 1 (default) | scalar"
   },
   {
    "name": "Maximum torque command, Trq_idlecmd_max",
-   "default": "50"
+   "default": "50",
+   "values": "转矩 50 (default) | scalar"
   },
   {
    "name": "Proportional gain, Kp_idle",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "PI 控制器 0.05 (default) | scalar"
   },
   {
    "name": "Integral gain, Ki_idle",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "PI 控制器 0.2 (default) | scalar"
   },
   {
    "name": "Rev-limiter speed threshold, EngRevLim",
-   "default": "6000"
+   "default": "6000",
+   "values": "发动机转速限制 6000 (default) | scalar"
   },
   {
    "name": "Engine cranking speed, CrankSpeed",
-   "default": "150"
+   "default": "150",
+   "values": "发动机转速 150 (default) | scalar"
   },
   {
    "name": "Enable Engine Stop-Start",
-   "default": "off"
+   "default": "off",
+   "values": "选择以启用发动机起停逻辑 off (default) | on"
   },
   {
    "name": "External Enable Port",
-   "default": "off"
+   "default": "off",
+   "values": "创建输入端口 off (default) | on"
   },
   {
    "name": "Engine stop time, EngStopTime",
-   "default": "5"
+   "default": "5",
+   "values": "发动机停止时间 5 (default) | scalar"
   },
   {
    "name": "Catalyst light off time, CatLightOffTime",
-   "default": "0"
+   "default": "0",
+   "values": "催化剂起燃时间 0 (default) | scalar"
   },
   {
    "name": "Sample time, Ts",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "采样时间 0.01 (default) | scalar"
   },
   {
    "name": "Number of cylinders, NCyl",
-   "default": "4"
+   "default": "4",
+   "values": "发动机气缸数 4 (default) | scalar"
   },
   {
    "name": "Crank revolutions per power stroke, Cps",
-   "default": "2"
+   "default": "2",
+   "values": "每冲程转数 2 (default) | scalar"
   },
   {
    "name": "Total displaced volume, Vd",
-   "default": "0.0015"
+   "default": "0.0015",
+   "values": "体积 0.0015 (default) | scalar"
   },
   {
    "name": "Ideal gas constant air, Rair",
-   "default": "287"
+   "default": "287",
+   "values": "常量 287 (default) | scalar"
   },
   {
    "name": "Air standard pressure, Pstd",
-   "default": "101325"
+   "default": "101325",
+   "values": "压力 101325 (default) | scalar"
   },
   {
    "name": "Air standard temperature, Tstd",
-   "default": "293.15"
+   "default": "293.15",
+   "values": "温度 293.15 (default) | scalar"
   },
   {
    "name": "Speed-density volumetric efficiency, f_nv",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Speed-density intake manifold pressure breakpoints, f_nv_prs_bpt",
-   "default": "166]"
+   "default": "166]",
+   "values": "断点 [31 40.64 50.29 59.93 69.57 79.21 88.86 98.5 108.1 117.8 127.4 137.1 146.7 156.4 166] (default) | vector"
   },
   {
    "name": "Speed-density engine speed breakpoints, f_nv_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   },
   {
    "name": "Cylinder volume at intake valve close table, f_vivc",
-   "default": ""
+   "default": "",
+   "values": "二维查找表 array"
   },
   {
    "name": "Engine speed breakpoints, f_tm_corr_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 973.7 1197 1421 1645 1868 2092 2316 2539 2763 2987 3211 3434 3658 3882 4105 4329 4553 4776 5000] (default) | vector"
   },
   {
    "name": "Cylinder volume intake cam phase breakpoints, f_vivc_icp_bpt",
-   "default": "50]"
+   "default": "50]",
+   "values": "断点 [0 2.632 5.263 7.895 10.53 13.16 15.79 18.42 21.05 23.68 26.32 28.95 31.58 34.21 36.84 39.47 42.11 44.74 47.37 50] (default) | vector"
   },
   {
    "name": "Cylinder trapped mass correction factor, f_tm_corr",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Normalized density breakpoints, f_tm_corr_nd_bpt",
-   "default": "2]"
+   "default": "2]",
+   "values": "断点 [0.3 0.3895 0.4789 0.5684 0.6579 0.7474 0.8368 0.9263 1.016 1.105 1.195 1.284 1.374 1.463 1.553 1.642 1.732 1.821 1.911 2] (default) | vector"
   },
   {
    "name": "Intake mass flow, f_mdot_intk",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Exhaust cam phase breakpoints, f_mdot_air_ecp_bpt",
-   "default": "50]"
+   "default": "50]",
+   "values": "断点 [0 2.632 5.263 7.895 10.53 13.16 15.79 18.42 21.05 23.68 26.32 28.95 31.58 34.21 36.84 39.47 42.11 44.74 47.37 50] (default) | vector"
   },
   {
    "name": "Trapped mass flow breakpoints, f_mdot_trpd_bpt",
-   "default": "110]"
+   "default": "110]",
+   "values": "断点 [0 5.79 11.58 17.37 23.16 28.95 34.74 40.53 46.32 52.11 57.89 63.68 69.47 75.26 81.05 86.84 92.63 98.42 104.2 110] (default) | vector"
   },
   {
    "name": "Air mass flow correction factor, f_mdot_air_corr",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Engine load breakpoints for air mass flow correction, f_mdot_air_corr_ld_bpt",
-   "default": ""
+   "default": "",
+   "values": "断点 vector"
   },
   {
    "name": "Engine speed breakpoints for air mass flow correction, f_mdot_air_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 973.7 1197 1421 1645 1868 2092 2316 2539 2763 2987 3211 3434 3658 3882 4105 4329 4553 4776 5000] (default) | vector"
   },
   {
    "name": "EGR flow time constant, tau_egr",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "常量 0.2 (default) | scalar"
   },
   {
    "name": "Intake system pressure ratio table, f_intksys_stdflow_pr",
-   "default": ""
+   "default": "",
+   "values": "表 array"
   },
   {
    "name": "Standard mass flow rate breakpoints for intake pressure ratio, f_intksys_stdflow_bpt",
-   "default": "226.4]"
+   "default": "226.4]",
+   "values": "断点 [0 29.67 59.34 89.01 117.8 144.1 155.7 166 175.2 183.3 190.7 197 202.7 207.7 212.2 216.1 219.4 222.2 224.5 226.4] (default) | vector"
   },
   {
    "name": "EGR valve standard mass flow rate, f_egr_stdflow",
-   "default": ""
+   "default": "",
+   "values": "表 vector"
   },
   {
    "name": "EGR valve standard flow pressure ratio breakpoints, f_egr_stdflow_pr_bpt",
-   "default": ""
+   "default": "",
+   "values": "断点 vector"
   },
   {
    "name": "EGR valve standard flow area percent breakpoints, f_egr_stdflow_egrap_bpt",
-   "default": "[0;5;10;15;20;25;30;35;40;45;50;55;60;65;70;75;80;85;90;95;100]"
+   "default": "[0;5;10;15;20;25;30;35;40;45;50;55;60;65;70;75;80;85;90;95;100]",
+   "values": "断点 [0;5;10;15;20;25;30;35;40;45;50;55;60;65;70;75;80;85;90;95;100] (default) | vector"
   },
   {
    "name": "Torque table, f_tq_nl",
-   "default": ""
+   "default": "",
+   "values": "查找表 [L x N] array"
   },
   {
    "name": "Torque table load breakpoints, f_tq_nl_l_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector | [1 x L] vector"
   },
   {
    "name": "Torque table speed breakpoints, f_tq_nl_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1053.57142857143 1357.14285714286 1660.71428571429 1964.28571428571 2267.85714285714 2571.42857142857 2875 3178.57142857143 3482.14285714286 3785.71428571429 4089.28571428571 4392.85714285714 4696.42857142857 5000] (default) | vector | [1 x N] vector"
   },
   {
    "name": "Crank angle pressure and torque",
-   "default": "off"
+   "default": "off",
+   "values": "启用曲轴角信号 off (default) | on"
   },
   {
    "name": "Cylinder pressure, f_crk_prs",
-   "default": ""
+   "default": "",
+   "values": "气缸压力表 L x M x N array"
   },
   {
    "name": "Brake torque, f_crk_btq",
-   "default": ""
+   "default": "",
+   "values": "制动扭矩表 L x M x N array"
   },
   {
    "name": "Speed breakpoints, f_crk_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "速度断点 [750 5000] (default) | 1 x N vector"
   },
   {
    "name": "Load breakpoints, f_crk_l_bpt",
-   "default": "1.4]"
+   "default": "1.4]",
+   "values": "负荷断点 [0.2 1.4] (default) | 1 x L vector"
   },
   {
    "name": "Crank angle breakpoints, f_crk_ang_bpt",
-   "default": "660]"
+   "default": "660]",
+   "values": "曲轴转角断点 [60 660] (default) | 1 x M vector"
   },
   {
    "name": "TDC compression angles by cylinder, f_crk_tdc_ang",
-   "default": "360]"
+   "default": "360]",
+   "values": "各气缸的 TDC 压缩角 [0 540 180 360] (default) | vector"
   },
   {
    "name": "Inner torque table, f_tq_inr",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Friction torque table, f_tq_fric",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Engine temperature modifier on friction torque, f_fric_temp_mod",
-   "default": "0.987]"
+   "default": "0.987]",
+   "values": "查找表 [3.96 3.22 2.56 2.26 2.11 2 1.9 1.83 1.76 1.7 1.65 1.6 1.55 1.49 1.44 1.41 1.38 1.35 1.32 1.3 1.27 1.25 1.24 1.21 1.2 1.18 1.16 1.15 1.13 1.12 1.11 1.1 1.09 1.08 1.07 1.06 1.05 1.05 1.04 1.03 1.02 1.02 1.01 1.01 1 1 1 0.999 0.997 0.995 0.993 0.991 0.989 0.987] (default) | vector | vector"
   },
   {
    "name": "Engine temperature modifier breakpoints, f_fric_temp_bpt",
-   "default": "380]"
+   "default": "380]",
+   "values": "断点 [274 276 278 280 282 284 286 288 290 292 294 296 298 300 302 304 306 308 310 312 314 316 318 320 322 324 326 328 330 332 334 336 338 340 342 344 346 348 350 352 354 356 358 360 362 364 366 368 370 372 374 376 378 380] (default) | vector | vector"
   },
   {
    "name": "Pumping torque table, f_tq_pump",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Optimal spark table, f_sa_opt",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Inner torque load breakpoints, f_tq_inr_l_bpt",
-   "default": "1.4]"
+   "default": "1.4]",
+   "values": "断点 [0.2 0.28571 0.37143 0.45714 0.54286 0.62857 0.71429 0.8 0.88571 0.97143 1.0571 1.1429 1.2286 1.3143 1.4] (default) | vector"
   },
   {
    "name": "Inner torque speed breakpoints, f_tq_inr_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1053.5714 1357.1429 1660.7143 1964.2857 2267.8571 2571.4286 2875 3178.5714 3482.1429 3785.7143 4089.2857 4392.8571 4696.4286 5000] (default) | vector"
   },
   {
    "name": "Spark efficiency table, f_m_sa",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Spark retard from optimal, f_del_sa_bpt",
-   "default": "48]"
+   "default": "48]",
+   "values": "断点 [0 0.75 1.5 2.25 3 3.75 4.5 5.25 6 6.75 7.5 8.25 9 9.75 10.5 11.25 12 12.75 13.5 14.25 15 15.75 16.5 17.25 18 18.75 19.5 20.25 21 21.75 22.5 23.25 24 24.75 25.5 26.25 27 27.75 28.5 29.25 30 30.75 31.5 32.25 33 33.75 34.5 35.25 36 36.75 37.5 38.25 39 39.75 40.5 41.25 42 42.75 43.5 44.25 45 45.75 46.5 47.25 48] (default) | vector"
   },
   {
    "name": "Lambda efficiency, f_m_lam",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Lambda breakpoints, f_m_lam_bpt",
-   "default": "1.1]"
+   "default": "1.1]",
+   "values": "断点 [0.65 0.7 0.75 0.8 0.85 0.9 0.95 1 1.05 1.1] (default) | vector"
   },
   {
    "name": "Exhaust temperature table, f_t_exh",
-   "default": ""
+   "default": "",
+   "values": "查找表 array"
   },
   {
    "name": "Load breakpoints, f_t_exh_l_bpt",
-   "default": "1.25]"
+   "default": "1.25]",
+   "values": "断点 [0.2 0.275 0.35 0.425 0.5 0.575 0.65 0.725 0.8 0.875 0.95 1.025 1.1 1.175 1.25] (default) | vector"
   },
   {
    "name": "Speed breakpoints, f_t_exh_n_bpt",
-   "default": "5000]"
+   "default": "5000]",
+   "values": "断点 [750 1054 1357 1661 1964 2268 2571 2875 3179 3482 3786 4089 4393 4696 5000] (default) | vector"
   }
  ]
 }

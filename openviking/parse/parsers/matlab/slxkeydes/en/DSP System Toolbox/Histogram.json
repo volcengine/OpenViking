@@ -29,51 +29,63 @@
  "params": [
   {
    "name": "Lower limit of histogram",
-   "default": ""
+   "default": "",
+   "values": "Lower boundary of lowest-valued bin scalar"
   },
   {
    "name": "Upper limit of histogram",
-   "default": ""
+   "default": "",
+   "values": "Upper boundary of highest-valued bin scalar"
   },
   {
    "name": "Number of bins",
-   "default": ""
+   "default": "",
+   "values": "Number of histogram bins positive integer"
   },
   {
    "name": "Find the histogram over",
-   "default": "column"
+   "default": "column",
+   "values": "Compute histogram over each column or entire input Each column (default) | Entire input"
   },
   {
    "name": "Normalized",
-   "default": "off"
+   "default": "off",
+   "values": "Normalize output off (default) | on"
   },
   {
    "name": "Running histogram",
-   "default": "off"
+   "default": "off",
+   "values": "Track frequency distribution over time off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "sample"
+   "default": "sample",
+   "values": "Reset event Non-zero sample (default) | None | Rising edge | Falling edge | Either edge"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "Product output data type Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "input"
+   "default": "input",
+   "values": "Accumulator data type Inherit: Same as input (default) | Inherit: Same as product output | fixdt([],16,0)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Message type",
-   "default": "ApplyLinkWrench"
+   "default": "ApplyLinkWrench",
+   "values": "Type of message ApplyLinkWrench (default) | ApplyJointTorque | SetLinkWorldPose | SetLinkLinearVelocity | SetLinkAngularVelocity | SetJointPosition | SetJointVelocity"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Sampling time of input 0.001 (default) | positive"
   }
  ]
 }

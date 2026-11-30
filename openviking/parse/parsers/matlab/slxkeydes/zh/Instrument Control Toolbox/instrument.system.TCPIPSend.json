@@ -18,31 +18,38 @@
  "params": [
   {
    "name": "Remote address",
-   "default": ""
+   "default": "",
+   "values": "远程主机名或地址 remote host name or IP address"
   },
   {
    "name": "Port",
-   "default": "80"
+   "default": "80",
+   "values": "远程主机端口 80 (default) | remote host port"
   },
   {
    "name": "Verify address and port connectivity",
-   "default": ""
+   "default": "",
+   "values": "远程机器连接验证 button"
   },
   {
    "name": "Byte order",
-   "default": "big-endian"
+   "default": "big-endian",
+   "values": "字节顺序 big-endian (default) | little-endian"
   },
   {
    "name": "Enable blocking mode",
-   "default": "on"
+   "default": "on",
+   "values": "发送数据时仿真等待 on (default) | off"
   },
   {
    "name": "Timeout",
-   "default": "10"
+   "default": "10",
+   "values": "完成操作所允许的时间 10 (default) | positive scalar"
   },
   {
    "name": "Transfer Delay",
-   "default": "on"
+   "default": "on",
+   "values": "启用延迟确认 on (default) | off"
   }
  ]
 }

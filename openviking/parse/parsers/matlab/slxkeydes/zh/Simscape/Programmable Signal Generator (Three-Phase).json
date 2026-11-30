@@ -23,95 +23,118 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "1e-5"
+   "default": "1e-5",
+   "values": "模块采样时间 1e-5 (default) | 0 | positive scalar"
   },
   {
    "name": "Variation configuration",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "幅值变化类型 Constant (default) | Ramp | Step | Modulation | Table"
   },
   {
    "name": "Magnitude (value)",
-   "default": "100"
+   "default": "100",
+   "values": "所生成三相正弦波的幅值 100 (default) | scalar"
   },
   {
    "name": "Rate of change (value/s)",
-   "default": "100"
+   "default": "100",
+   "values": "幅值变化率 100 (default) | scalar"
   },
   {
    "name": "Step value (value)",
-   "default": "100"
+   "default": "100",
+   "values": "幅值阶跃值 100 (default) | scalar"
   },
   {
    "name": "Modulation magnitude",
-   "default": "50"
+   "default": "50",
+   "values": "调制幅值 50 (default) | scalar"
   },
   {
    "name": "Modulation frequency",
-   "default": "10"
+   "default": "10",
+   "values": "调制频率 10 (default) | scalar"
   },
   {
    "name": "Start time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "幅值变化开始时间 0.1 (default) | scalar"
   },
   {
    "name": "Stop time",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "幅值变化停止时间 0.6 (default) | scalar"
   },
   {
    "name": "Table data",
-   "default": "90]"
+   "default": "90]",
+   "values": "幅值表值 [0 30 60 90] (default) | vector"
   },
   {
    "name": "Time values",
-   "default": "0.9]"
+   "default": "0.9]",
+   "values": "幅值时间值 [0 0.3 0.6 0.9] (default) | vector"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "100"
+   "default": "100",
+   "values": "所生成三相正弦波的频率 100 (default) | scalar"
   },
   {
    "name": "Rate of change (Hz/s)",
-   "default": "100"
+   "default": "100",
+   "values": "频率变化率 100 (default) | scalar"
   },
   {
    "name": "Step value (Hz)",
-   "default": "100"
+   "default": "100",
+   "values": "频率阶跃值 100 (default) | scalar"
   },
   {
    "name": "Phase shift (deg)",
-   "default": "100"
+   "default": "100",
+   "values": "所生成三相正弦波的相移 100 (default) | scalar"
   },
   {
    "name": "Rate of change (deg/s)",
-   "default": "100"
+   "default": "100",
+   "values": "相位变化率 100 (default) | scalar"
   },
   {
    "name": "Step value (deg)",
-   "default": "100"
+   "default": "100",
+   "values": "相位阶跃值 100 (default) | scalar"
   },
   {
    "name": "Enable harmonic A",
-   "default": "off"
+   "default": "off",
+   "values": "谐波 A 重叠 off (default) | on"
   },
   {
    "name": "Harmonic sequence",
-   "default": "Sequence"
+   "default": "Sequence",
+   "values": "谐波 A 序列类型 Zero Sequence (default) | Positive Sequence | Negative Sequence"
   },
   {
    "name": "Harmonic order",
-   "default": "3"
+   "default": "3",
+   "values": "谐波 A 阶次 3 (default) | scalar"
   },
   {
    "name": "Harmonic magnitude",
-   "default": "50"
+   "default": "50",
+   "values": "谐波 A 幅值 50 (default) | scalar"
   },
   {
    "name": "Harmonic phase shift",
-   "default": "180"
+   "default": "180",
+   "values": "谐波 A 相移 180 (default) | scalar"
   },
   {
    "name": "Enable harmonic B",
-   "default": "off"
+   "default": "off",
+   "values": "谐波 B 重叠 off (default) | on"
   }
  ]
 }

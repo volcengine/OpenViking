@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Specify Current input as cell current(s)",
-   "default": "off"
+   "default": "off",
+   "values": "将电流输入端口指定为向量的选项 off (default) | on"
   },
   {
    "name": "Nominal cell energy capacity, Enom, (W*Hr)",
-   "default": "113.1300"
+   "default": "113.1300",
+   "values": "电池单体的标称能量容量 113.1300 (default) | positive scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "模块采样时间 1 (default) | 0 | -1 | integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
   }
  ]
 }

@@ -19,35 +19,43 @@
  "params": [
   {
    "name": "Config name",
-   "default": ""
+   "default": "",
+   "values": "Specify XCP CAN FD session name select from list"
   },
   {
    "name": "Event name",
-   "default": ""
+   "default": "",
+   "values": "Select an event select from list"
   },
   {
    "name": "All Measurements",
-   "default": ""
+   "default": "",
+   "values": "List all measurements available for event measurements list"
   },
   {
    "name": "Selected Measurements",
-   "default": ""
+   "default": "",
+   "values": "List selected measurements measurement names"
   },
   {
    "name": "Block Output Settings",
-   "default": "conversion)"
+   "default": "conversion)",
+   "values": "Set the port output as Compu method conversion values or raw values Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)"
   },
   {
    "name": "DAQ List Priority",
-   "default": ""
+   "default": "",
+   "values": "Specify a priority value for server device driver priority value"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Specify sampling time of block -1 (default)"
   },
   {
    "name": "Enable Timestamp",
-   "default": "off"
+   "default": "off",
+   "values": "Enable reading timestamp from incoming DTO packets off (default) | on"
   }
  ]
 }

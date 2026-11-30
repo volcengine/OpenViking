@@ -44,91 +44,113 @@
  "params": [
   {
    "name": "Lock-up clutch configuration",
-   "default": "Lock-up"
+   "default": "Lock-up",
+   "values": "Select lock-up clutch configuration Lock-up (default) | No lock-up | External lock-up input"
   },
   {
    "name": "Impeller shaft inertia, Ji",
-   "default": ".1"
+   "default": ".1",
+   "values": "Inertia .1 (default) | scalar"
   },
   {
    "name": "Impeller shaft viscous damping, bi",
-   "default": ".001"
+   "default": ".001",
+   "values": "Viscous damping coefficient .001 (default) | scalar"
   },
   {
    "name": "Turbine shaft inertia, Jt",
-   "default": ".1"
+   "default": ".1",
+   "values": "Inertia .1 (default) | scalar"
   },
   {
    "name": "Turbine shaft viscous damping, bt",
-   "default": ".001"
+   "default": ".001",
+   "values": "Viscous damping coefficient .001 (default) | scalar"
   },
   {
    "name": "Initial impeller shaft velocity, omegai_o",
-   "default": "0"
+   "default": "0",
+   "values": "Angular velocity 0 (default) | scalar"
   },
   {
    "name": "Initial turbine shaft velocity, omegat_o",
-   "default": "0"
+   "default": "0",
+   "values": "Angular velocity 0 (default) | scalar"
   },
   {
    "name": "Speed ratio vector, phi",
-   "default": "0.97]"
+   "default": "0.97]",
+   "values": "Ratio [ 0 0.50 0.60 0.70 0.80 0.87 0.92 0.94 0.96 0.97] (default) | vector"
   },
   {
    "name": "Capacity factor parameterization",
-   "default": "torque)"
+   "default": "torque)",
+   "values": "Select factor ratio type Input speed / sqrt(input torque) (default) | Absorbed torque / input speed^2"
   },
   {
    "name": "Capacity vector, psi",
-   "default": "50.00]"
+   "default": "50.00]",
+   "values": "Vector [12.2938 12.8588 13.1452 13.6285 14.6163 16.2675 19.3503 22.1046 29.9986 50.00] (default) | vector"
   },
   {
    "name": "Torque ratio vector, zeta",
-   "default": "0.9983]"
+   "default": "0.9983]",
+   "values": "Vector [2.2320 1.5462 1.4058 1.2746 1.1528 1.0732 1.0192 0.9983 0.9983 0.9983] (default) | vector"
   },
   {
    "name": "Fluid torque response time constant (set to 0 to disable), tauTC",
-   "default": ".02"
+   "default": ".02",
+   "values": "Time constant .02 (default) | scalar"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Select interpolation method Linear (default) | Flat | Nearest"
   },
   {
    "name": "Clutch force equivalent net radius, Reff",
-   "default": ".3"
+   "default": ".3",
+   "values": "Effective radius .3 (default) | scalar"
   },
   {
    "name": "Static friction coefficient, mus",
-   "default": "1.2"
+   "default": "1.2",
+   "values": "Coefficient 1.2 (default) | scalar"
   },
   {
    "name": "Kinetic friction coefficient, muk",
-   "default": "1"
+   "default": "1",
+   "values": "Coefficient 1 (default) | scalar"
   },
   {
    "name": "Start simulation with clutch initially locked",
-   "default": "off"
+   "default": "off",
+   "values": "Select to initially lock clutch off (default) | on"
   },
   {
    "name": "Lock-up speed ratio threshold, philu",
-   "default": ".85"
+   "default": ".85",
+   "values": "Threshold .85 (default) | scalar"
   },
   {
    "name": "Minimum lock-up engagement speed, omegal",
-   "default": "900*pi/30"
+   "default": "900*pi/30",
+   "values": "Angular velocity 900*pi/30 (default) | scalar"
   },
   {
    "name": "Lock-up disengagement speed, omegau",
-   "default": "800*pi/30"
+   "default": "800*pi/30",
+   "values": "Angular velocity 800*pi/30 (default) | scalar"
   },
   {
    "name": "Lock-up clutch force gain, K_c",
-   "default": "5000"
+   "default": "5000",
+   "values": "Gain 5000 (default) | scalar"
   },
   {
    "name": "Lock-up clutch time constant, tauC",
-   "default": ".0500"
+   "default": ".0500",
+   "values": "Time constant .0500 (default) | scalar"
   }
  ]
 }

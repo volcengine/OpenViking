@@ -78,107 +78,133 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Object"
+   "default": "Object",
+   "values": "Robot model source RigidBodyTree Object (default) | Robot Library"
   },
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree"
+   "default": "twoJointRigidBodyTree",
+   "values": "Robot rigid body tree model twoJointRigidBodyTree (default) | rigidBodyTree object | Robot name in Robot Library"
   },
   {
    "name": "Actor name",
-   "default": "SimulinkRobot1"
+   "default": "SimulinkRobot1",
+   "values": "Name of actor to represent robot in Unreal Engine scene SimulinkRobot1 (default) | string scalar"
   },
   {
    "name": "Use existing Simulink 3D actor specified in the actor name prompt",
-   "default": "off"
+   "default": "off",
+   "values": "Use an existing actor in the Unreal Engine scene to represent the robot off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | positive scalar"
   },
   {
    "name": "Initial base translation",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial translation of robot base [0 0 0] (default)"
   },
   {
    "name": "Initial base rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial rotation of robot base [0 0 0] (default)"
   },
   {
    "name": "Initial joint configuration",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial joint configuration [0 0] (default) | N -element row vector"
   },
   {
    "name": "End effector",
-   "default": "tool"
+   "default": "tool",
+   "values": "End-effector body name tool (default)"
   },
   {
    "name": "End effector to target actor offset as an input signal",
-   "default": ""
+   "default": "",
+   "values": "off (default) | on"
   },
   {
    "name": "End effector to target actor translation",
-   "default": "0]"
+   "default": "0]",
+   "values": "[0 0 0] (default) |"
   },
   {
    "name": "End effector to target actor rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "[0 0 0] (default) |"
   },
   {
    "name": "Enable region-based target actor grasp approach",
-   "default": "off"
+   "default": "off",
+   "values": "Grasp target actors automatically when target actors are within specified bounds of end effector off (default) | on"
   },
   {
    "name": "Enable target actor grasp region as an input signal",
-   "default": "off"
+   "default": "off",
+   "values": "Specify regions for grasping target actor at input ports off (default) | on"
   },
   {
    "name": "End effector to target actor grasp region translation difference",
-   "default": "0.2]"
+   "default": "0.2]",
+   "values": "Translation difference of grasp region [0.2 0.2 0.2] (default)"
   },
   {
    "name": "End effector to target actor grasp region rotation difference",
-   "default": "0]"
+   "default": "0]",
+   "values": "Rotation difference of grasp region [0 0 0] (default)"
   },
   {
    "name": "Enable visual geometry visualization in 3D scene",
-   "default": "on"
+   "default": "on",
+   "values": "Add rigid body tree visual geometry in 3D visualization environment on (default) | off"
   },
   {
    "name": "Enable collision geometry visualization in 3D scene",
-   "default": "off"
+   "default": "off",
+   "values": "Visualize rigid body tree collision geometry in 3D visualization environment off (default) | on"
   },
   {
    "name": "Collision geometry color",
-   "default": "0]"
+   "default": "0]",
+   "values": "Color of the rigid body tree collision geometry [0 1 0] (default) | vector"
   },
   {
    "name": "Collision geometry transparency",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Transparency of the rigid body tree collision geometry 0.1 (default) | scalar"
   },
   {
    "name": "Enable config input signal",
-   "default": "on"
+   "default": "on",
+   "values": "Specify desired robot configurations at input port on (default) | off"
   },
   {
    "name": "Enable grasp settings input signals",
-   "default": ""
+   "default": "",
+   "values": "off (default) | on"
   },
   {
    "name": "Enable translation and rotation input signals",
-   "default": "off"
+   "default": "off",
+   "values": "Specify translation and rotation of robot base at input ports off (default) | on"
   },
   {
    "name": "Enable ground truth config output signal",
-   "default": "off"
+   "default": "off",
+   "values": "Output ground truth configuration off (default) | on"
   },
   {
    "name": "Enable target grasped status output signal",
-   "default": "off"
+   "default": "off",
+   "values": "Output grasp status off (default) | on"
   },
   {
    "name": "Enable ground truth translation and rotation output signal",
-   "default": "off"
+   "default": "off",
+   "values": "Output ground truth pose of robot base off (default) | on"
   }
  ]
 }

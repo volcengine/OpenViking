@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Validate parameter",
-   "default": "on"
+   "default": "on",
+   "values": "在正常模式仿真期间验证参数的选项 on (default) | off"
   },
   {
    "name": "Destination",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "写入变量和参数的选项 Block parameter (default) | Model workspace variable | Base workspace variable"
   },
   {
    "name": "Workspace variable name",
-   "default": ""
+   "default": "",
+   "values": "工作区变量的名称 no default"
   },
   {
    "name": "Parameter owner block",
-   "default": ""
+   "default": "",
+   "values": "参数所属模块的模块路径和模块参数名称 no default"
   }
  ]
 }

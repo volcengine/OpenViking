@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Index",
-   "default": ""
+   "default": "",
+   "values": "CANopen 寄存器的索引 integer"
   },
   {
    "name": "Access Mode",
-   "default": "Subindex"
+   "default": "Subindex",
+   "values": "选择 CoE 变量的访问模式 Single Subindex (default) | Complete Access"
   },
   {
    "name": "Subindex",
-   "default": ""
+   "default": "",
+   "values": "CANopen 寄存器的子索引 integer"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "CANopen 寄存器的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "CANopen 寄存器的维度 1 (default)"
   },
   {
    "name": "Network Device Index",
-   "default": "0"
+   "default": "0",
+   "values": "EtherCAT 网络标识符 0 (default) | 0-11"
   },
   {
    "name": "SubDevice Name",
-   "default": ""
+   "default": "",
+   "values": "包含 CANopen 寄存器的设备名称 character vector"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块的采样时间 -1 (default) | numeric"
   }
  ]
 }

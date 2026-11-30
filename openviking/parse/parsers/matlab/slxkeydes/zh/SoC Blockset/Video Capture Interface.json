@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Input",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "仿真视频数据的来源 From dialog (default) | From input port | From timeseries object"
   },
   {
    "name": "Value",
-   "default": "uint8(floor(rand(1,3*160*120)*255))"
+   "default": "uint8(floor(rand(1,3*160*120)*255))",
+   "values": "要导入的图像 uint8(floor(rand(1,3*160*120)*255)) (default) | 3 M N -element vector"
   },
   {
    "name": "Object name",
-   "default": "[]"
+   "default": "[]",
+   "values": "timeseries 对象名称 [] (default) | MATLAB workspace variable"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间，单位为秒 -1 (default) | positive scalar"
   },
   {
    "name": "Show event port",
-   "default": "off"
+   "default": "off",
+   "values": "启用任务事件端口的选项 off (default) | on"
   }
  ]
 }

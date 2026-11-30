@@ -13,15 +13,18 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "CAN device device list option"
   },
   {
    "name": "Bus speed",
-   "default": ""
+   "default": "",
+   "values": "Speed of CAN bus numeric"
   },
   {
    "name": "Sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Simulation refresh rate 0.01 (default) | numeric"
   }
  ]
 }

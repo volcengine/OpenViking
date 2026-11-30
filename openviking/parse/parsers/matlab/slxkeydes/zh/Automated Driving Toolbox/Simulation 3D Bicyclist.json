@@ -39,27 +39,33 @@
  "params": [
   {
    "name": "Scale",
-   "default": "1]"
+   "default": "1]",
+   "values": "骑行者的缩放因子 [1, 1, 1] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Initial position [X, Y, Z] (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "骑行者的初始位置 [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Initial rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]"
+   "default": "0]",
+   "values": "骑行者旋转的初始角度 [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Name",
-   "default": "SimulinkBicyclist1"
+   "default": "SimulinkBicyclist1",
+   "values": "骑行者的名称 SimulinkBicyclist1 (default) | bicyclist name"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | positive scalar"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off"
+   "default": "off",
+   "values": "输出行人的位置和姿态 off (default) | on"
   }
  ]
 }

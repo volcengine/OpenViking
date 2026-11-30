@@ -29,35 +29,43 @@
  "params": [
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Integer or bit pair output indicator Integer (default) | Bit"
   },
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "Demodulator output Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of noise variance estimate Dialog (default) | Port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "Noise variance estimate 1 (default) | positive scalar"
   },
   {
    "name": "Constellation ordering",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "Symbol mapping Gray (default) | Binary"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "pi/4"
+   "default": "pi/4",
+   "values": "Phase offset of zeroth point pi/4 (default) | scalar"
   },
   {
    "name": "Output",
-   "default": ""
+   "default": "",
+   "values": "Output data type Same as input"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
   }
  ]
 }

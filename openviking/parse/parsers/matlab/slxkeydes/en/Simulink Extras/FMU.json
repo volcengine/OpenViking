@@ -18,43 +18,53 @@
  "params": [
   {
    "name": "FMU name",
-   "default": ""
+   "default": "",
+   "values": "FMU name character vector"
   },
   {
    "name": "Enable FMU tolerance",
-   "default": "off"
+   "default": "off",
+   "values": "Enable FMU tolerance off (default) | on"
   },
   {
    "name": "Relative tolerance",
-   "default": "1E-3"
+   "default": "1E-3",
+   "values": "FMU relative tolerance 1E-3 (default) | scalar"
   },
   {
    "name": "Simulate FMU using",
-   "default": "x86_64-windows"
+   "default": "x86_64-windows",
+   "values": "Select binary for simulation x86_64-windows (default) | x86-windows | x86_64-linux"
   },
   {
    "name": "Enable event mode",
-   "default": "on"
+   "default": "on",
+   "values": "FMU in event mode on (default) | off"
   },
   {
    "name": "Communication Step Size",
-   "default": "-1"
+   "default": "-1",
+   "values": "Step size between co-simulation time instants -1 (default) | scalar positive"
   },
   {
    "name": "Enable FMU debug logging",
-   "default": "off"
+   "default": "off",
+   "values": "Enable FMU logging display for debug purposes off (default) | on"
   },
   {
    "name": "Filter logs by return status",
-   "default": ""
+   "default": "",
+   "values": "Filter debug logs OK | Warning | Discard | Error | Fatal | Pending"
   },
   {
    "name": "Redirect debug logs to",
-   "default": "File"
+   "default": "File",
+   "values": "Direct streaming debug logs File (default) | Display"
   },
   {
    "name": "Call FMU functions using",
-   "default": ""
+   "default": "",
+   "values": "Specify source of FMI API for the generated code auto | source code | shared library"
   }
  ]
 }

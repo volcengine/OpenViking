@@ -29,75 +29,93 @@
  "params": [
   {
    "name": "1. Propagated data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "指定传播的数据类型的方式 Inherit via propagation rule (default) | Specify via dialog"
   },
   {
    "name": "1.1. Propagated data type (e.g. fixdt(1,16), fixdt(’single’))",
-   "default": "fixdt(1,16)"
+   "default": "fixdt(1,16)",
+   "values": "传播的数据类型 fixdt(1,16) (default) | data type string"
   },
   {
    "name": "1.1 If any reference input is double, output is",
-   "default": "double"
+   "default": "double",
+   "values": "当参考输入为 double 时的输出数据类型 double (default) | single"
   },
   {
    "name": "1.2 If any reference input is single, output is",
-   "default": "single"
+   "default": "single",
+   "values": "当参考输入为 single 时的输出数据类型 single (default) | double"
   },
   {
    "name": "1.3 Is-Signed",
-   "default": "IsSigned2"
+   "default": "IsSigned2",
+   "values": "传播的数据类型的符号性 IsSigned1 or IsSigned2 (default) | IsSigned1 | IsSigned2 | TRUE | FALSE"
   },
   {
    "name": "1.4.1 Number-of-bits: Base",
-   "default": "NumBits2])"
+   "default": "NumBits2])",
+   "values": "传播的数据类型基数的位数 max([NumBits1 NumBits2]) (default) | NumBits1 | NumBits2 | min([NumBits1 NumBits2]) | NumBits1+NumBits2"
   },
   {
    "name": "1.4.2 Number-of-bits: Multiplicative adjustment",
-   "default": "1"
+   "default": "1",
+   "values": "传播的数据类型的乘法调整位数 1 (default) | positive integer"
   },
   {
    "name": "1.4.3 Number-of-bits: Additive adjustment",
-   "default": "0"
+   "default": "0",
+   "values": "传播的数据类型的加法调整位数 0 (default) | positive integer"
   },
   {
    "name": "1.4.4 Number-of-bits: Allowable final values",
-   "default": "’-1’"
+   "default": "’-1’",
+   "values": "传播的数据类型中允许的位数 ’-1’ (default) | scalar or vector of positive integers"
   },
   {
    "name": "2. Propagated scaling",
-   "default": "rule"
+   "default": "rule",
+   "values": "传播的定标模式 Inherit via propagation rule (default) | Specify via dialog | Obtain via best precision"
   },
   {
    "name": "2.1. Propagated scaling (Slope, e.g. 2^-9 or [Slope Bias], e.g. [1.25 3])",
-   "default": ""
+   "default": "",
+   "values": "斜率或斜率和偏置 2^-10 | slope | slope and bias in square brackets"
   },
   {
    "name": "2.1. Values used to determine best precision scaling",
-   "default": "-7]"
+   "default": "-7]",
+   "values": "用于约束精度的值 [5 -7] (default)"
   },
   {
    "name": "2.1.1. Slope: Base",
-   "default": "Slope2])"
+   "default": "Slope2])",
+   "values": "传播的数据类型基数的斜率 min([Slope1 Slope2]) (default) | Slope1 | Slope2 | min([Slope1 Slope2]) | max([Bias1 Bias2]) | Slope1*Slope2 | Slope1/Slope2 | PosRange1 | PosRange2 | max([PosRange1 PosRange2]) | min([PosRange1 PosRange2]) | PosRange1*PosRange2 | PosRange1/PosRange2"
   },
   {
    "name": "2.1.2. Slope: Multiplicative adjustment",
-   "default": "1"
+   "default": "1",
+   "values": "传播数据类型的乘性调整斜率 1 (default) | scalar"
   },
   {
    "name": "2.1.3. Slope: Additive adjustment",
-   "default": "0"
+   "default": "0",
+   "values": "传播数据类型的加性调整斜率 0 (default) | scalar"
   },
   {
    "name": "2.2.1. Bias: Base",
-   "default": "Bias1"
+   "default": "Bias1",
+   "values": "Prop 的基础偏置 Bias1 (default) | Bias2 | max([Bias1 Bias2]) | min([Bias1 Bias2]) | Bias1*Bias2 | Bias1/Bias2 | Bias1+Bias2 | Bias1-Bias2"
   },
   {
    "name": "2.2.2. Bias: Multiplicative adjustment",
-   "default": "1"
+   "default": "1",
+   "values": "传播数据类型的乘性偏置 1 (default) | scalar"
   },
   {
    "name": "2.3.2. Bias: Additive adjustment",
-   "default": "0"
+   "default": "0",
+   "values": "传播数据类型的加性偏置 0 (default) | scalar"
   }
  ]
 }

@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Input signal offset",
-   "default": "1"
+   "default": "1",
+   "values": "Input signal offset factor 1 (default) | scalar"
   },
   {
    "name": "Carrier frequency (Hz)",
-   "default": "300"
+   "default": "300",
+   "values": "Carrier frequency in Hz 300 (default) | positive scalar"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial phase offset in radians 0 (default) | scalar"
   }
  ]
 }

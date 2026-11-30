@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Output(s)",
-   "default": "A"
+   "default": "A",
+   "values": "Output of AR model coefficients A (default) | A and K | K"
   },
   {
    "name": "Inherit estimation order from input dimensions",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit estimation order from input dimensions on (default) | off"
   },
   {
    "name": "Estimation order",
-   "default": "4"
+   "default": "4",
+   "values": "Order of AR model 4 (default) | nonnegative integer"
   }
  ]
 }

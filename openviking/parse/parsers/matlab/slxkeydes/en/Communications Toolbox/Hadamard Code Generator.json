@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "Code length",
-   "default": "64"
+   "default": "64",
+   "values": "Code length 64 (default) | positive integer"
   },
   {
    "name": "Code index",
-   "default": "60"
+   "default": "60",
+   "values": "Row index of OVSF code matrix 60 (default) | integer"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time, in seconds 1 (default) | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Number of OVSF chips output 1 (default) | positive integer"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output type double (default) | int8"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

@@ -33,31 +33,38 @@
  "params": [
   {
    "name": "Enable moving average filter on input",
-   "default": "On"
+   "default": "On",
+   "values": "Option to enable frequency-dependent moving average filter On (default) | Off"
   },
   {
    "name": "Enable input normalization",
-   "default": "Off"
+   "default": "Off",
+   "values": "Option to enable normalization of input Off (default) | On"
   },
   {
    "name": "Loop filter proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "LF proportional gain 1 (default) | positive scalar"
   },
   {
    "name": "Loop filter integral gain",
-   "default": "10"
+   "default": "10",
+   "values": "LF integral gain 10 (default) | positive scalar"
   },
   {
    "name": "Initial frequency (Hz)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Initial estimate of input frequency 60 Hz (default) | scalar"
   },
   {
    "name": "Initial phase angle (rad)",
-   "default": "rad"
+   "default": "rad",
+   "values": "Initial estimate of phase angle 0 rad (default) | scalar or vector"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   }
  ]
 }

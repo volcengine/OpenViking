@@ -24,23 +24,28 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Integer or bit pair input indicator Integer (default) | Bit"
   },
   {
    "name": "Constellation ordering",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "Symbol mapping Gray (default) | Binary"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "pi/4"
+   "default": "pi/4",
+   "values": "Phase offset of zeroth point pi/4 (default) | scalar"
   },
   {
    "name": "View constellation",
-   "default": ""
+   "default": "",
+   "values": "Option to plot reference constellation button"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit via back propagation |"
   }
  ]
 }

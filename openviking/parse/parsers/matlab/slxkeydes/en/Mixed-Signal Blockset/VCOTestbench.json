@@ -23,55 +23,68 @@
  "params": [
   {
    "name": "Measurement",
-   "default": "noise"
+   "default": "noise",
+   "values": "Target metric to be measured Phase noise (default) | Kvco and Fo"
   },
   {
    "name": "Set stop time",
-   "default": ""
+   "default": "",
+   "values": "Set recommended minimum simulation stop time as model stop time button"
   },
   {
    "name": "Plot measurement",
-   "default": ""
+   "default": "",
+   "values": "Plot measurements button"
   },
   {
    "name": "Export measurement results",
-   "default": ""
+   "default": "",
+   "values": "Export measurement results button"
   },
   {
    "name": "Control voltage (V)",
-   "default": "2"
+   "default": "2",
+   "values": "VCO control voltage 2 (default) | scalar"
   },
   {
    "name": "Range of control voltage (V)",
-   "default": "7]"
+   "default": "7]",
+   "values": "Range of VCO control voltages [2 7] (default) | two-element row vector"
   },
   {
    "name": "Autofill setup parameters",
-   "default": ""
+   "default": "",
+   "values": "Automatically calculate setup parameters for phase noise measurement button"
   },
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": "30e3"
+   "default": "30e3",
+   "values": "Smallest positive frequency that can be resolved 30e3 (default) | real positive scalar"
   },
   {
    "name": "No. of spectral averages",
-   "default": "8"
+   "default": "8",
+   "values": "Number of spectral averages 8 (default) | positive integer scalar"
   },
   {
    "name": "Hold-off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delays measurement analysis to avoid transients 0 (default)"
   },
   {
    "name": "Autofill target metric",
-   "default": ""
+   "default": "",
+   "values": "Automatically populate target phase noise metric button"
   },
   {
    "name": "Phase noise frequency offset vector (Hz)",
-   "default": "10e6]"
+   "default": "10e6]",
+   "values": "Phase noise frequency offset vector [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector"
   },
   {
    "name": "Phase noise vector (dBc/Hz)",
-   "default": "-100]"
+   "default": "-100]",
+   "values": "Phase noise vector [-45 -55 -65 -75 -100] (default) | real valued vector"
   }
  ]
 }

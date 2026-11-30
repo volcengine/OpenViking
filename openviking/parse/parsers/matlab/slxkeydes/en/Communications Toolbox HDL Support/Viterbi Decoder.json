@@ -35,75 +35,93 @@
  "params": [
   {
    "name": "Trellis structure",
-   "default": "133])"
+   "default": "133])",
+   "values": "Trellis description of convolutional code poly2trellis(7,[171 133]) (default)"
   },
   {
    "name": "numInputSymbols",
-   "default": ""
+   "default": "",
+   "values": "Number of symbols input to encoder 2 K"
   },
   {
    "name": "numOutputSymbols",
-   "default": ""
+   "default": "",
+   "values": "Number of symbols output from encoder 2 N"
   },
   {
    "name": "numStates",
-   "default": ""
+   "default": "",
+   "values": "Number of states in encoder power of 2"
   },
   {
    "name": "nextStates",
-   "default": ""
+   "default": "",
+   "values": "Next states matrix of integers"
   },
   {
    "name": "outputs",
-   "default": ""
+   "default": "",
+   "values": "Outputs matrix of octal numbers"
   },
   {
    "name": "Punctured code",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable specification of code puncturing off (default) | on"
   },
   {
    "name": "Puncture vector",
-   "default": "1]"
+   "default": "1]",
+   "values": "Puncture pattern vector [1; 1; 0; 1; 0; 1] (default) | vector"
   },
   {
    "name": "Enable erasures input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable erasures input port off (default) | on"
   },
   {
    "name": "Decision type",
-   "default": "Unquantized"
+   "default": "Unquantized",
+   "values": "Decoder decision type Unquantized (default) | Hard decision | Soft decision"
   },
   {
    "name": "Number of soft decision bits",
-   "default": "4"
+   "default": "4",
+   "values": "Soft input word length 4 (default) | positive integer"
   },
   {
    "name": "Error if quantized input values are out of range",
-   "default": "off"
+   "default": "off",
+   "values": "Option to error if quantized input values are out of range off (default) | on"
   },
   {
    "name": "Traceback depth",
-   "default": "34"
+   "default": "34",
+   "values": "Traceback depth 34 (default) | positive integer"
   },
   {
    "name": "Operation mode",
-   "default": "Continuous"
+   "default": "Continuous",
+   "values": "Termination method of encoded frame Continuous (default) | Truncated | Terminated"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to add reset input port off (default) | on"
   },
   {
    "name": "Delay reset action to next time step",
-   "default": "off"
+   "default": "off",
+   "values": "Option to delay reset action until next time step off (default) | on"
   },
   {
    "name": "State metric word length",
-   "default": "16"
+   "default": "16",
+   "values": "State metric word length 16 (default) | positive integer"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
   }
  ]
 }

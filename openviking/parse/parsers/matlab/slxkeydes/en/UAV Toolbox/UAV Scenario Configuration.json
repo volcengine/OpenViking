@@ -12,27 +12,33 @@
  "params": [
   {
    "name": "MATLAB or model workspace variable name",
-   "default": "’singleUAVScenario’"
+   "default": "’singleUAVScenario’",
+   "values": "MATLAB or model workspace variable name ’singleUAVScenario’ (default) | string"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time 0.1 (default) | positive double"
   },
   {
    "name": "Sensor motion bus name",
-   "default": "’SensorMotionBus’"
+   "default": "’SensorMotionBus’",
+   "values": "Sensor motion bus name ’SensorMotionBus’ (default) | string"
   },
   {
    "name": "Platform motion bus name",
-   "default": "’PlatformMotionBus’"
+   "default": "’PlatformMotionBus’",
+   "values": "Platform motion bus name ’PlatformMotionBus’ (default) | string"
   },
   {
    "name": "Scenario motion bus name",
-   "default": "’SensorMotionBus’"
+   "default": "’SensorMotionBus’",
+   "values": "Scenario motion bus name ’SensorMotionBus’ (default) | string"
   },
   {
    "name": "Scenario motion signal name",
-   "default": "’ScenarioMotions’"
+   "default": "’ScenarioMotions’",
+   "values": "Scenario motion signal name ’ScenarioMotions’ (default) | string"
   }
  ]
 }

@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Action name",
-   "default": ""
+   "default": "",
+   "values": "Name of user-defined action string"
   },
   {
    "name": "Bus object name",
-   "default": ""
+   "default": "",
+   "values": "Name of bus object string"
   },
   {
    "name": "Event name",
-   "default": ""
+   "default": "",
+   "values": "Name of user-defined event string"
   },
   {
    "name": "Maximum Points on Path",
-   "default": "500"
+   "default": "500",
+   "values": "Maximum number of points on path 500 (default) | positive scalar"
   }
  ]
 }

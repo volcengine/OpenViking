@@ -12,107 +12,133 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "1e9"
+   "default": "1e9",
+   "values": "载波频率 1e9 (default) | scalar"
   },
   {
    "name": "Local oscillator frequency (Hz)",
-   "default": "0.9e9"
+   "default": "0.9e9",
+   "values": "本振 (LO) 频率 0.9e9 (default) | scalar"
   },
   {
    "name": "Reference input power (dBm)",
-   "default": "-10"
+   "default": "-10",
+   "values": "参考输入功率 -10 (default) | scalar"
   },
   {
    "name": "Nominal output power (dbm)",
-   "default": "-20"
+   "default": "-20",
+   "values": "标称本振功率 -20 (default) | scalar"
   },
   {
    "name": "Use data file",
-   "default": "off"
+   "default": "off",
+   "values": "指定要使用的数据文件 off (default) | on"
   },
   {
    "name": "Data file",
-   "default": "samplespur1.s2d"
+   "default": "samplespur1.s2d",
+   "values": "数据文件 samplespur1.s2d (default)"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "混频器的输入阻抗 50 (default) | real scalar | vector of positive real scalars"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "混频器的输出阻抗 50 (default) | real scalar | vector of positive real scalars"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "将 RF 负电路端子接地 on (default) | off"
   },
   {
    "name": "IMT table",
-   "default": "99]"
+   "default": "99]",
+   "values": "IMT 杂散可视化 [99 99 99; 99 0 99; 99 99 99] (default) | square matrix"
   },
   {
    "name": "Output signal power (dBm)",
-   "default": "0"
+   "default": "0",
+   "values": "期望输出单音的信号功率 0 (default) | scalar"
   },
   {
    "name": "Mixer type",
-   "default": "Upconverter"
+   "default": "Upconverter",
+   "values": "混频器类型 Upconverter (default) | Downconverter"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "使用指定的信号功率和混频器类型可视化 IMT 表值 button"
   },
   {
    "name": "Simulate noise",
-   "default": "on"
+   "default": "on",
+   "values": "模拟器件噪声或相位噪声 on (default) | off"
   },
   {
    "name": "Noise type",
-   "default": "figure"
+   "default": "figure",
+   "values": "噪声类型 Noise figure (default) | Spot noise data"
   },
   {
    "name": "Noise distribution",
-   "default": "White"
+   "default": "White",
+   "values": "噪声分布 White (default) | Piece-wise linear | Colored"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "噪声系数 0 (default) | scalar"
   },
   {
    "name": "Frequencies (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "频率数据 0 (default) | scalar | vector"
   },
   {
    "name": "Minimum noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "最小噪声系数 0 (default) | scalar | vector"
   },
   {
    "name": "Optimal reflection coefficient",
-   "default": "0"
+   "default": "0",
+   "values": "最佳反射系数 0 (default) | scalar | vector"
   },
   {
    "name": "Equivalent normalized noise resistance",
-   "default": "0"
+   "default": "0",
+   "values": "等效归一化噪声电阻 0 (default) | scalar | vector"
   },
   {
    "name": "Add LO phase noise",
-   "default": "off"
+   "default": "off",
+   "values": "添加相位噪声 off (default) | on"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "1"
+   "default": "1",
+   "values": "相位噪声频率偏移 1 (default) | scalar | vector"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-Inf"
+   "default": "-Inf",
+   "values": "相位噪声电平 -Inf (default) | scalar | vector | matrix"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on"
+   "default": "on",
+   "values": "自动估计冲激响应持续时间 on (default) | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "冲激响应持续时间 1e-10 s (default) | scalar"
   }
  ]
 }

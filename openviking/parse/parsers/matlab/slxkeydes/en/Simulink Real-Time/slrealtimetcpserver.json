@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Use host-target connection",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Use Ethernet connection between the development computer and target computers ’off’ (default) | ’on’"
   },
   {
    "name": "Server IP address",
-   "default": ""
+   "default": "",
+   "values": "IP address of the server device that is being configured x.x.x.x"
   },
   {
    "name": "Server port",
-   "default": ""
+   "default": "",
+   "values": "IP port of the server device that is being configured 1–65535"
   },
   {
    "name": "Use Nagle’s algorithm",
-   "default": "on"
+   "default": "on",
+   "values": "Enable Nagle’s algorithm to combine packets on (default) | off"
   }
  ]
 }

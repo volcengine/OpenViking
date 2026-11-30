@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Action name",
-   "default": ""
+   "default": "",
+   "values": "用户定义动作的名称 string"
   },
   {
    "name": "Bus object name",
-   "default": ""
+   "default": "",
+   "values": "总线对象的名称 string"
   },
   {
    "name": "Event name",
-   "default": ""
+   "default": "",
+   "values": "用户定义事件的名称 string"
   },
   {
    "name": "Maximum Points on Path",
-   "default": "500"
+   "default": "500",
+   "values": "路径上的最大点数 500 (default) | positive scalar"
   }
  ]
 }

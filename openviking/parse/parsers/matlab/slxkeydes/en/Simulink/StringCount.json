@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Case sensitive",
-   "default": "on"
+   "default": "on",
+   "values": "Case sensitivity on (default) | off"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | int8 | uint8 | int16 | uint16 | int32 | uint32 |"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Category of data type Inherit (default) | Built in | Expression"
   }
  ]
 }

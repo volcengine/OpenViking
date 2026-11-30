@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Phase-a axis alignment",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "dqz 1 z 2 o 1 o 2 参考坐标系对齐 Q-axis (default) | D-axis"
   }
  ]
 }

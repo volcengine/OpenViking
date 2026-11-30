@@ -13,19 +13,23 @@
  "params": [
   {
    "name": "Minimum resistance",
-   "default": "Ohm"
+   "default": "Ohm",
+   "values": "电位器的最小输入电阻 10 Ohm (default) | positive scalar"
   },
   {
    "name": "Maximum resistance",
-   "default": "Ohm"
+   "default": "Ohm",
+   "values": "电位器的最大输入电阻 1e6 Ohm (default) | positive scalar"
   },
   {
    "name": "Potentiometer type",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "电位器的曲线类型 Linear (default) | Logarithmic | Antilog"
   },
   {
    "name": "Percentage of resistance at half wiper",
-   "default": ""
+   "default": "",
+   "values": "电位器的最大输入电阻 positive scalar"
   }
  ]
 }

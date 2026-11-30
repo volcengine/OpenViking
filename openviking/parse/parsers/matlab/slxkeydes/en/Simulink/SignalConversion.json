@@ -27,15 +27,18 @@
  "params": [
   {
    "name": "Output",
-   "default": ""
+   "default": "",
+   "values": "Type of conversion Signal copy | Virtual bus | Nonvirtual bus"
   },
   {
    "name": "Data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Nonvirtual bus data type Inherit: auto (default) | Bus: |"
   },
   {
    "name": "Exclude this block from ’Block reduction’ optimization",
-   "default": "off"
+   "default": "off",
+   "values": "Option to exclude block from block reduction optimization off (default) | on"
   }
  ]
 }

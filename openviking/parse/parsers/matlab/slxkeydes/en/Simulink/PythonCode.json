@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Port and Parameter Symbols",
-   "default": ""
+   "default": "",
+   "values": "Symbols and symbol properties table"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample period -1 (default) | scalar | vector"
   },
   {
    "name": "Output",
-   "default": ""
+   "default": "",
+   "values": "Output code no default"
   },
   {
    "name": "Start",
-   "default": ""
+   "default": "",
+   "values": "Initialization code no default"
   },
   {
    "name": "Terminate",
-   "default": ""
+   "default": "",
+   "values": "Termination code no default"
   }
  ]
 }

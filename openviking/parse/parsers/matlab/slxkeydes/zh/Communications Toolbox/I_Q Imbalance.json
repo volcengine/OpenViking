@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "I/Q amplitude imbalance (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "I/Q 幅度不平衡 0 (default) | scalar"
   },
   {
    "name": "I/Q phase imbalance (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "I/Q 相位不平衡 0 (default) | scalar"
   },
   {
    "name": "I dc offset",
-   "default": "0"
+   "default": "0",
+   "values": "同相分量 DC 偏移 0 (default) | scalar"
   },
   {
    "name": "Q dc offset",
-   "default": "0"
+   "default": "0",
+   "values": "正交分量 DC 偏移 0 (default) | scalar"
   }
  ]
 }

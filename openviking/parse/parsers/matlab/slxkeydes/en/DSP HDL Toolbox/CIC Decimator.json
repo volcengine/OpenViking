@@ -43,43 +43,53 @@
  "params": [
   {
    "name": "Decimation factor source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of decimation factor Property (default) | Input port"
   },
   {
    "name": "Decimation factor (R)",
-   "default": "2"
+   "default": "2",
+   "values": "Decimation factor 2 (default) | integer from 1 to 2048"
   },
   {
    "name": "Decimation factor (Rmax)",
-   "default": "2"
+   "default": "2",
+   "values": "Upper bound of variable decimation factor 2 (default) | integer from 1 to 2048"
   },
   {
    "name": "Differential delay (M)",
-   "default": "1"
+   "default": "1",
+   "values": "Differential delay 1 (default) | 2"
   },
   {
    "name": "Number of sections (N)",
-   "default": "2"
+   "default": "2",
+   "values": "Number of integrator and comb sections 2 (default) | 1 | 3 | 4 | 5 | 6"
   },
   {
    "name": "Gain correction",
-   "default": "off"
+   "default": "off",
+   "values": "Output gain compensation off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "precision"
+   "default": "precision",
+   "values": "Data type of output Full precision (default) | Same word length as input | Minimum section word lengths"
   },
   {
    "name": "Output word length",
-   "default": "16"
+   "default": "16",
+   "values": "Word length of output 16 (default) | integer from 2 to 104"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Reset signal off (default) | on"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off"
+   "default": "off",
+   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on"
   }
  ]
 }

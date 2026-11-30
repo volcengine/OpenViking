@@ -24,51 +24,63 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": ""
+   "default": "",
+   "values": "打开绘图窗口 button"
   },
   {
    "name": "Show plot on block open",
-   "default": "off"
+   "default": "off",
+   "values": "双击模块以打开绘图 off (default) | on"
   },
   {
    "name": "Response Optimization",
-   "default": ""
+   "default": "",
+   "values": "打开 Response Optimizer button"
   },
   {
    "name": "Include reference signal tracking in assertion",
-   "default": "on"
+   "default": "on",
+   "values": "检查信号是否跟踪参考信号 on (default) | off"
   },
   {
    "name": "Times",
-   "default": "linspace(0,10)"
+   "default": "linspace(0,10)",
+   "values": "时间向量 linspace(0,10) (default) | vector of positive values | MATLAB expression"
   },
   {
    "name": "Amplitudes",
-   "default": "1-exp(-linspace(0,10)/2)"
+   "default": "1-exp(-linspace(0,10)/2)",
+   "values": "参考信号幅值 1-exp(-linspace(0,10)/2) (default) | vector | MATLAB expression"
   },
   {
    "name": "Absolute tolerance",
-   "default": "eps^(1/3)"
+   "default": "eps^(1/3)",
+   "values": "信号的绝对容差 eps^(1/3) (default) | positive real scalar"
   },
   {
    "name": "Relative tolerance",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "信号的相对容差 0.01 (default) | positive real scalar"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "启用或禁用检查 on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "’’"
+   "default": "’’",
+   "values": "断言失败时要计算的表达式 ’’ (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "断言失败时停止仿真 off (default) | on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "创建输出信号 off (default) | on"
   }
  ]
 }

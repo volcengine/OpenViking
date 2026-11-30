@@ -38,107 +38,133 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "linearMdl"
+   "default": "linearMdl",
+   "values": "Initial incremental linear classification model linearMdl (default) | incrementalClassificationLinear model object"
   },
   {
    "name": "Add input port for observation weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add second input port for observation weights off (default) | on"
   },
   {
    "name": "Add input port for resetting trained learner",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for resetting trained incremental learner off (default) | on"
   },
   {
    "name": "Predictor data observation dimension",
-   "default": "rows"
+   "default": "rows",
+   "values": "Observation dimension of predictor data rows (default) | columns"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Option to specify sample time –1 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Beta data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of linear coefficient estimates Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Beta data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of beta for range checking [] (default) | scalar"
   },
   {
    "name": "Beta data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of beta for range checking [] (default) | scalar"
   },
   {
    "name": "Bias data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of intercept estimates Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Bias data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of bias for range checking [] (default) | scalar"
   },
   {
    "name": "Bias data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of bias for range checking [] (default) | scalar"
   },
   {
    "name": "Internal states data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of internal states Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Internal states data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of internal states for range checking [] (default) | scalar"
   },
   {
    "name": "Internal states data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of internal states for range checking [] (default) | scalar"
   },
   {
    "name": "Prior data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of prior term double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Prior data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of prior term for range checking [] (default) | scalar"
   },
   {
    "name": "Prior data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of prior term for range checking [] (default) | scalar"
   },
   {
    "name": "Mu data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of predictor means Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Mu data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of mu for range checking [] (default) | scalar"
   },
   {
    "name": "Mu data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of mu for range checking [] (default) | scalar"
   },
   {
    "name": "Sigma data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of predictor standard deviations Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Sigma data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of sigma for range checking [] (default) | scalar"
   },
   {
    "name": "Sigma data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of sigma for range checking [] (default) | scalar"
   }
  ]
 }

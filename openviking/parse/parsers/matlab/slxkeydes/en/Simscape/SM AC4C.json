@@ -68,71 +68,88 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive number"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive number"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator time constant 0 (default) | positive number"
   },
   {
    "name": "Regulator output gain, K_A (pu)",
-   "default": "300"
+   "default": "300",
+   "values": "Regulator gain 300 (default) | positive number"
   },
   {
    "name": "Regulator output time constant, T_A (s)",
-   "default": "0.015"
+   "default": "0.015",
+   "values": "Regulator time constant 0.015 (default) | positive number"
   },
   {
    "name": "Regulator denominator (lag) time constant, T_B (s)",
-   "default": "10"
+   "default": "10",
+   "values": "Regulator lag time constant 10 (default) | positive number"
   },
   {
    "name": "Regulator numerator (lead) time constant, T_C (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Regulator lead time constant 1 (default) | positive number"
   },
   {
    "name": "Maximum regulator output, V_Rmax (pu)",
-   "default": "5.64"
+   "default": "5.64",
+   "values": "Upper limit of the regulator output 5.64 (default) | real number"
   },
   {
    "name": "Minimum regulator output, V_Rmin (pu)",
-   "default": "-4.53"
+   "default": "-4.53",
+   "values": "Lower limit of the regulator output -4.53 (default) | real number"
   },
   {
    "name": "Voltage regulator input (voltage error) maximum limit, V_Imax (pu)",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum limit of the voltage error 10 (default) | real number"
   },
   {
    "name": "Voltage regulator input (voltage error) minimum limit, V_Imin (pu)",
-   "default": "-10"
+   "default": "-10",
+   "values": "Minimum limit of the voltage error -10 (default) | real number"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "OEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "UEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "SCL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor 0 (default) | positive number"
   }
  ]
 }

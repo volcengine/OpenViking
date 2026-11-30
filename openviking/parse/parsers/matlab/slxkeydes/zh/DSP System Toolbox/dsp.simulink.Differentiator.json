@@ -23,35 +23,43 @@
  "params": [
   {
    "name": "Design minimum order filter",
-   "default": "on"
+   "default": "on",
+   "values": "设计最小阶数滤波器 on (default) | off"
   },
   {
    "name": "Filter order",
-   "default": "31"
+   "default": "31",
+   "values": "微分器滤波器的阶数 31 (default) | odd positive integer"
   },
   {
    "name": "Maximum passband ripple (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "最大通带波纹 0.1 (default) | positive scalar"
   },
   {
    "name": "Scale filter coefficients",
-   "default": "off"
+   "default": "off",
+   "values": "缩放滤波器系数 off (default) | on"
   },
   {
    "name": "View Filter Response",
-   "default": "button"
+   "default": "button",
+   "values": "查看滤波器响应 button (default)"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "仿真方式 Interpreted execution (default) | Code generation"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Coefficients",
-   "default": "fixdt(1,16)"
+   "default": "fixdt(1,16)",
+   "values": "系数 fixdt(1,16) (default) | fixdt(1,16,0) |"
   }
  ]
 }

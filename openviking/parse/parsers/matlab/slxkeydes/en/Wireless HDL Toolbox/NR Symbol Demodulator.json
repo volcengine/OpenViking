@@ -43,19 +43,23 @@
  "params": [
   {
    "name": "Modulation source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for modulation type Property (default) | Input port"
   },
   {
    "name": "Modulation",
-   "default": "BPSK"
+   "default": "BPSK",
+   "values": "Modulation type BPSK (default) | QPSK | 16-QAM | 64-QAM | 256-QAM | pi/2-BPSK"
   },
   {
    "name": "Decision type",
-   "default": "Soft"
+   "default": "Soft",
+   "values": "Type of demapping Soft (default) | Hard"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   }
  ]
 }

@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "函数",
-   "default": "min"
+   "default": "min",
+   "values": "指定最小值或最大值 min (默认) | max"
   },
   {
    "name": "初始条件",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "将输出重置后的值 0.0 (默认) | 标量或向量"
   }
  ]
 }

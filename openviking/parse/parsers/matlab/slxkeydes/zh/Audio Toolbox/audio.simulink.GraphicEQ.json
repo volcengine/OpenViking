@@ -23,43 +23,53 @@
  "params": [
   {
    "name": "EQ Order",
-   "default": "2"
+   "default": "2",
+   "values": "各个均衡器频带的阶数 2 (default) | positive even integer"
   },
   {
    "name": "Bandwidth",
-   "default": "octave"
+   "default": "octave",
+   "values": "滤波器带宽（倍频程） 1 octave (default) | 2/3 octave | 1/3 octave"
   },
   {
    "name": "Structure",
-   "default": "Cascade"
+   "default": "Cascade",
+   "values": "实现类型 Cascade (default) | Parallel"
   },
   {
    "name": "Gains",
-   "default": ""
+   "default": "",
+   "values": "每个倍频程或分数倍频程频带的增益 (dB) 0 | scalar"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "导出滤波器的变量名 myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "如果变量已存在则覆盖 on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "将滤波器导出到工作区 button"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "指定输入采样率的来源 off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "输入的采样率 44100 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

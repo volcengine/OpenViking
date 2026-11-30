@@ -13,111 +13,138 @@
  "params": [
   {
    "name": "Button Type",
-   "default": "Momentary"
+   "default": "Momentary",
+   "values": "按钮对点击的响应 Momentary (default) | Latch"
   },
   {
    "name": "Text",
-   "default": "Button’"
+   "default": "Button’",
+   "values": "按钮标签文本 ’Callback Button’ (default) | string | character array"
   },
   {
    "name": "Lock Aspect Ratio",
-   "default": "on"
+   "default": "on",
+   "values": "用于保持模块宽高比的选项 on (default) | off"
   },
   {
    "name": "ClickFcn",
-   "default": ""
+   "default": "",
+   "values": "响应点击而执行的 MATLAB 代码 MATLAB code"
   },
   {
    "name": "PressFcn",
-   "default": ""
+   "default": "",
+   "values": "响应按下而执行的 MATLAB 代码 MATLAB code"
   },
   {
    "name": "Press Delay (ms)",
-   "default": "500"
+   "default": "500",
+   "values": "为触发按下而按住按钮的时间 500 (default) | scalar"
   },
   {
    "name": "Repeat Interval (ms)",
-   "default": "0"
+   "default": "0",
+   "values": "重复执行 PressFcn 代码的时间间隔 0 (default) | scalar"
   },
   {
    "name": "Select State",
-   "default": "Default"
+   "default": "Default",
+   "values": "要配置的状态选择 Default (default) | Pressed | Latched | Latched and Pressed"
   },
   {
    "name": "Color",
-   "default": ""
+   "default": "",
+   "values": "标签字体颜色 [r g b] vector"
   },
   {
    "name": "Horizontal Alignment",
-   "default": "Left"
+   "default": "Left",
+   "values": "标签和图标对与模块的水平对齐 Left (default) | Center | Right"
   },
   {
    "name": "Vertical Alignment",
-   "default": "Center"
+   "default": "Center",
+   "values": "标签和图标对与模块的垂直对齐 Center (default) | Bottom | Top"
   },
   {
    "name": "Icon and Label X Offset",
-   "default": "0"
+   "default": "0",
+   "values": "图标和标签对相对于模块的水平偏移 0 (default) | scalar"
   },
   {
    "name": "Icon and Label Y Offset",
-   "default": "0"
+   "default": "0",
+   "values": "图标和标签对相对于模块的垂直偏移 0 (default) | scalar"
   },
   {
    "name": "Icon Placement",
-   "default": "Left"
+   "default": "Left",
+   "values": "图标相对于标签的位置 Left (default) | Top | Right | Bottom"
   },
   {
    "name": "Icon Width",
-   "default": ""
+   "default": "",
+   "values": "图标宽度 scalar"
   },
   {
    "name": "Icon Height",
-   "default": ""
+   "default": "",
+   "values": "图标高度 scalar"
   },
   {
    "name": "Image X Offset",
-   "default": ""
+   "default": "",
+   "values": "图像左边缘相对于模块左边缘的水平偏移 scalar"
   },
   {
    "name": "Image Y Offset",
-   "default": ""
+   "default": "",
+   "values": "图像上边缘相对于模块上边缘的垂直偏移 scalar"
   },
   {
    "name": "Image Width",
-   "default": ""
+   "default": "",
+   "values": "图像宽度 scalar"
   },
   {
    "name": "Image Height",
-   "default": ""
+   "default": "",
+   "values": "图像高度 scalar"
   },
   {
    "name": "Use Background Color",
-   "default": "on"
+   "default": "on",
+   "values": "用于为按钮指定纯色背景颜色的选项 on (default) | off"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "按钮背景不透明度 1 (default) | scalar"
   },
   {
    "name": "Corner Radius",
-   "default": ""
+   "default": "",
+   "values": "按钮背景颜色区域的圆角半径 scalar"
   },
   {
    "name": "X Offset",
-   "default": ""
+   "default": "",
+   "values": "前景图像左边缘相对于模块左边缘的水平偏移 scalar"
   },
   {
    "name": "Y Offset",
-   "default": ""
+   "default": "",
+   "values": "前景图像上边缘相对于模块上边缘的垂直偏移 scalar"
   },
   {
    "name": "Width",
-   "default": ""
+   "default": "",
+   "values": "前景图像宽度 scalar"
   },
   {
    "name": "Height",
-   "default": ""
+   "default": "",
+   "values": "前景图像高度 scalar"
   }
  ]
 }

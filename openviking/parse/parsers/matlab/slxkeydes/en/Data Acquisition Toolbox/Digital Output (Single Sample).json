@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "Device with which you want to generate data"
   },
   {
    "name": "Lines",
-   "default": ""
+   "default": "",
+   "values": "Device line selection and configuration options depend on device"
   },
   {
    "name": "Number of ports",
-   "default": ""
+   "default": "",
+   "values": "Number of input data ports 1 for all lines | 1 per line"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Block execution rate 1 (default)"
   }
  ]
 }

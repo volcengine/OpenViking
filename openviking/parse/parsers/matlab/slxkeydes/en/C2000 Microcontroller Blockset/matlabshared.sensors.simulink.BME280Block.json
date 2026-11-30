@@ -33,55 +33,68 @@
  "params": [
   {
    "name": "I2C module",
-   "default": "I2C_A"
+   "default": "I2C_A",
+   "values": "Module for communication I2C_A (default)"
   },
   {
    "name": "I2C address",
-   "default": "0x77"
+   "default": "0x77",
+   "values": "I2C address of BME280 sensor 0x77 (default) | 0x76"
   },
   {
    "name": "Pressure (Pa)",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for reading pressure on (default) | off"
   },
   {
    "name": "Temperature (℃)",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for reading temperature on (default) | off"
   },
   {
    "name": "Humidity (%)",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for reading humidity on (default) | off"
   },
   {
    "name": "Status",
-   "default": "off"
+   "default": "off",
+   "values": "Set output port for obtaining status of values read off (default) | on"
   },
   {
    "name": "Filter coefficient",
-   "default": "0"
+   "default": "0",
+   "values": "Filter coefficient for IIR filter 0 (default) | 2 | 4 | 8 | 16"
   },
   {
    "name": "Stand by time",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Standby time to read values 0.5 (default) | 10 | 20 | 62.5 | 125 | 250 | 500 | 1000"
   },
   {
    "name": "Pressure oversampling factor",
-   "default": "1"
+   "default": "1",
+   "values": "Oversampling factor for the measured pressure value 1 (default) | 2 | 4 | 8 | 16"
   },
   {
    "name": "Humidity oversampling factor",
-   "default": "1"
+   "default": "1",
+   "values": "Oversampling factor for the measured humidity value 1 (default) | 2 | 4 | 8 | 16"
   },
   {
    "name": "Temperature oversampling factor",
-   "default": "1"
+   "default": "1",
+   "values": "Oversampling factor for the measured humidity value 1 (default) | 2 | 4 | 8 | 16"
   },
   {
    "name": "Data type",
-   "default": "single"
+   "default": "single",
+   "values": "Output data type for values from BME280 sensor single (default) | double"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Time interval to read data -1 (default) | positive integer"
   }
  ]
 }

@@ -53,63 +53,78 @@
  "params": [
   {
    "name": "Port Configuration",
-   "default": "Simulink"
+   "default": "Simulink",
+   "values": "Specify configuration Simulink (default) | Two-way connection"
   },
   {
    "name": "Clutch force equivalent net radius, Reff",
-   "default": "1"
+   "default": "1",
+   "values": "Radius 1 (default) | positive scalar"
   },
   {
    "name": "Number of disks, Ndisk",
-   "default": "1"
+   "default": "1",
+   "values": "Ratio 1 (default) | positive scalar"
   },
   {
    "name": "Effective applied pressure area, Aeff",
-   "default": ".01"
+   "default": ".01",
+   "values": "Pressure area .01 (default) | positive scalar"
   },
   {
    "name": "Engagement pressure threshold, Peng",
-   "default": "0"
+   "default": "0",
+   "values": "Pressure threshold 0 (default) | scalar"
   },
   {
    "name": "Input shaft inertia, Jin",
-   "default": ".1"
+   "default": ".1",
+   "values": "Inertia .1 (default) | positive scalar"
   },
   {
    "name": "Output shaft inertia, Jout",
-   "default": ".1"
+   "default": ".1",
+   "values": "Inertia .1 (default) | positive scalar"
   },
   {
    "name": "Kinetic friction coefficient, muk",
-   "default": ".3"
+   "default": ".3",
+   "values": "Coefficient .3 (default) | positive scalar"
   },
   {
    "name": "Static friction coefficient, mus",
-   "default": ".5"
+   "default": ".5",
+   "values": "Coefficient .5 (default) | positive scalar"
   },
   {
    "name": "Input shaft viscous damping, bin",
-   "default": ".001"
+   "default": ".001",
+   "values": "Damping .001 (default) | positive scalar"
   },
   {
    "name": "Output shaft viscous damping, bout",
-   "default": ".001"
+   "default": ".001",
+   "values": "Damping .001 (default) | positive scalar"
   },
   {
    "name": "Initial input shaft velocity, win_o",
-   "default": "0"
+   "default": "0",
+   "values": "Initial velocity 0 (default) | scalar"
   },
   {
    "name": "Initial output shaft velocity, wout_o",
-   "default": "0"
+   "default": "0",
+   "values": "Initial velocity 0 (default) | scalar"
   },
   {
    "name": "Clutch actuation time constant, tauC",
-   "default": ".01"
+   "default": ".01",
+   "values": "Constant .01 (default) | scalar"
   },
   {
    "name": "Start simulation with clutch locked",
-   "default": "off"
+   "default": "off",
+   "values": "Select to initially lock clutch off (default) | on"
   }
  ]
 }

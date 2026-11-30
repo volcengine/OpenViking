@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Topic source",
-   "default": ""
+   "default": "",
+   "values": "Source for specifying topic name Select from ROS network | Specify your own"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "Topic name to publish to string"
   },
   {
    "name": "Message type",
-   "default": ""
+   "default": "",
+   "values": "ROS message type string"
   },
   {
    "name": "Length of publish queue",
-   "default": "1"
+   "default": "1",
+   "values": "Message queue length 1 (default) | integer"
   }
  ]
 }

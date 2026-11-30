@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Register name",
-   "default": "RegA"
+   "default": "RegA",
+   "values": "Name of register RegA (default) | character vector"
   },
   {
    "name": "Output data type",
-   "default": "uint16"
+   "default": "uint16",
+   "values": "Data type of output data uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean | fixed point data type"
   },
   {
    "name": "Output vector size",
-   "default": "1"
+   "default": "1",
+   "values": "Vector size of output data 1 (default) | positive integer"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Simulation interval of sampling -1 (default) | nonnegative scalar"
   }
  ]
 }

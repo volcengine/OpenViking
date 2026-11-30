@@ -29,79 +29,98 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "16"
+   "default": "16",
+   "values": "调制阶数 16 (default) | positive integer"
   },
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "输出类型 Integer (default) | Bit"
   },
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "解调判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "噪声方差源 Dialog (default) | Port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "噪声方差 1 (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Constellation ordering",
-   "default": "Binary"
+   "default": "Binary",
+   "values": "符号的映射顺序 Binary (default) | Gray | User-defined"
   },
   {
    "name": "Constellation mapping",
-   "default": "[0:15]"
+   "default": "[0:15]",
+   "values": "用户定义的星座映射 [0:15] (default) | vector"
   },
   {
    "name": "Normalization method",
-   "default": "symbols"
+   "default": "symbols",
+   "values": "星座的缩放方法 Min. distance between symbols (default) | Average Power | Peak Power"
   },
   {
    "name": "Minimum distance",
-   "default": "2"
+   "default": "2",
+   "values": "两个最近星座点之间的距离 2 (default) | positive scalar"
   },
   {
    "name": "Average power, referenced to 1 ohm (watts)",
-   "default": "1"
+   "default": "1",
+   "values": "平均功率 1 (default) | positive scalar"
   },
   {
    "name": "Peak power, referenced to 1 ohm (watts)",
-   "default": "1"
+   "default": "1",
+   "values": "最大功率 1 (default) | positive scalar"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "信号星座的旋转 0 (default) | numeric scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Derotate factor",
-   "default": "input"
+   "default": "input",
+   "values": "去旋转因子数据类型 Inherit: Same word length as input (default) | fixdt(1,16) |"
   },
   {
    "name": "Denormalization factor",
-   "default": "input"
+   "default": "input",
+   "values": "反归一化因子数据类型 Inherit: Same word length as input (default) | fixdt(1,16) |"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | fixdt(1,16) |"
   },
   {
    "name": "Rounding mode",
-   "default": "Wrap"
+   "default": "Wrap",
+   "values": "定点运算的舍入模式 Wrap (default) | Saturate"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "对整数溢出进行饱和的选项 off (default) | on"
   },
   {
    "name": "Sum",
-   "default": "rule"
+   "default": "rule",
+   "values": "求和数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as product output | fixdt(1,16) |"
   }
  ]
 }

@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Ladder topology",
-   "default": "Tee"
+   "default": "Tee",
+   "values": "梯形拓扑类型 LC Lowpass Tee (default)"
   },
   {
    "name": "Inductance",
-   "default": "H"
+   "default": "H",
+   "values": "电感值 [1.3324e-5 1.3324e-5] H (default) | real number"
   },
   {
    "name": "Capacitance",
-   "default": "F"
+   "default": "F",
+   "values": "电容值 1.1327e-9 F (default) | real number"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "在内部接地并隐藏负端子 on (default) | off"
   }
  ]
 }

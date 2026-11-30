@@ -46,47 +46,58 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "风速单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Specification",
-   "default": "MIL-F-8785C"
+   "default": "MIL-F-8785C",
+   "values": "军用参考标准 MIL-F-8785C (default) | MIL-HDBK-1797 | MIL-HDBK-1797B"
   },
   {
    "name": "Model type",
-   "default": "-r)"
+   "default": "-r)",
+   "values": "湍流模型 Continuous Dryden (+q -r) (default) | Continuous Von Karman (+q +r) | Continuous Von Karman (-q +r) | Continuous Von Karman (+q -r) | Continuous Dryden (+q +r) | Continuous Dryden (-q +r) | Discrete Dryden (+q -r) | Discrete Dryden (+q +r) | Discrete Dryden (-q +r)"
   },
   {
    "name": "Wind speed at 6 m defines the low altitude intensity",
-   "default": "15"
+   "default": "15",
+   "values": "实测风速 15 (default) | real scalar"
   },
   {
    "name": "Wind direction at 6 m (degrees clockwise from north)",
-   "default": "0"
+   "default": "0",
+   "values": "实测风向 0 (default) | real scalar"
   },
   {
    "name": "Probability of exceedance of high-altitude intensity",
-   "default": "Light"
+   "default": "Light",
+   "values": "湍流强度 10^-2 - Light (default) | 10^-1 | 2x10^-1 | 10^-3 - Moderate | 10^-4 | 10^-5 - Severe | 10^-6"
   },
   {
    "name": "Scale length at medium/high altitudes (m)",
-   "default": "533.4"
+   "default": "533.4",
+   "values": "湍流尺度长度 533.4 (default) | real scalar"
   },
   {
    "name": "Wingspan",
-   "default": "10"
+   "default": "10",
+   "values": "翼展 10 (default) | real scalar"
   },
   {
    "name": "Band limited noise sample time (seconds)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "噪声采样时间 0.1 (default) | real scalar"
   },
   {
    "name": "Random noise seeds",
-   "default": "23344]"
+   "default": "23344]",
+   "values": "噪声种子 [ug vg wg pg] [23341 23342 23343 23344] (default) | four-element vector"
   },
   {
    "name": "Turbulence on",
-   "default": "on"
+   "default": "on",
+   "values": "湍流信号 on (default) | off"
   }
  ]
 }

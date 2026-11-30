@@ -23,71 +23,88 @@
  "params": [
   {
    "name": "Configure custom code settings",
-   "default": ""
+   "default": "",
+   "values": "Option to specify custom code location button"
   },
   {
    "name": "Port and Parameter Symbols",
-   "default": ""
+   "default": "",
+   "values": "Symbols and symbol properties table"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample period -1 (default) | scalar | vector"
   },
   {
    "name": "Block specified custom code supports multiple instances",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify the same custom code locally in multiple C Function blocks off (default) | on"
   },
   {
    "name": "Output",
-   "default": ""
+   "default": "",
+   "values": "Output code no default"
   },
   {
    "name": "Start",
-   "default": ""
+   "default": "",
+   "values": "Initialization code no default"
   },
   {
    "name": "Initialize Conditions",
-   "default": ""
+   "default": "",
+   "values": "Reinitialization code no default"
   },
   {
    "name": "Terminate",
-   "default": ""
+   "default": "",
+   "values": "Termination code no default"
   },
   {
    "name": "Headers",
-   "default": ""
+   "default": "",
+   "values": "Locally specify header files for custom code no default"
   },
   {
    "name": "Sources",
-   "default": ""
+   "default": "",
+   "values": "Locally specify source files for the custom code no default"
   },
   {
    "name": "Libraries",
-   "default": ""
+   "default": "",
+   "values": "Locally specify a list of static or shared libraries no default"
   },
   {
    "name": "Search Directories",
-   "default": ""
+   "default": "",
+   "values": "Locally specify directories containing header and source files for custom code no default"
   },
   {
    "name": "Defines",
-   "default": ""
+   "default": "",
+   "values": "Locally specify preprocessor macro definition to be added to the compiler command line no default"
   },
   {
    "name": "Compiler Flags",
-   "default": ""
+   "default": "",
+   "values": "Locally specify additional flags to be added to the compiler command line no default"
   },
   {
    "name": "Linker Flags",
-   "default": ""
+   "default": "",
+   "values": "Locally specify additional flags to be added to the linker command line no default"
   },
   {
    "name": "Use same code as simulation",
-   "default": "on"
+   "default": "on",
+   "values": "Option to use same or different codes for simulation and code generation on (default) | off"
   },
   {
    "name": "Generate code as - is (optimizations off)",
-   "default": "on"
+   "default": "on",
+   "values": "Option to allow parsing for code generation code on (default) | off"
   }
  ]
 }

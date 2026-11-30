@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Data type",
-   "default": "double"
+   "default": "double",
+   "values": "接收到的 ADC 测量的数据类型 double (default) | single | uint8 | int8 | int16 | int32 | uint16 | uint32"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | nonnegative scalar"
   }
  ]
 }

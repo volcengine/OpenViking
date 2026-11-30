@@ -38,35 +38,43 @@
  "params": [
   {
    "name": "Peak type(s)",
-   "default": "Minima"
+   "default": "Minima",
+   "values": "Type of peaks to identify Maxima and Minima (default) | Maxima | Minima"
   },
   {
    "name": "Index base",
-   "default": "Zero"
+   "default": "Zero",
+   "values": "Index base Zero (default) | One"
   },
   {
    "name": "Output peak indices",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output of peak indices off (default) | on"
   },
   {
    "name": "Output peak values",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output of peak values off (default) | on"
   },
   {
    "name": "Maximum number of peaks to find",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum number of peak values to identify 10 (default) | integer greater than or equal to 1"
   },
   {
    "name": "Ignore peaks within threshold of neighboring values",
-   "default": "off"
+   "default": "off",
+   "values": "Ignore peaks below a threshold off (default) | on"
   },
   {
    "name": "Threshold",
-   "default": "0"
+   "default": "0",
+   "values": "Threshold below which peaks are ignored 0 (default) | positive real scalar | vector"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   }
  ]
 }

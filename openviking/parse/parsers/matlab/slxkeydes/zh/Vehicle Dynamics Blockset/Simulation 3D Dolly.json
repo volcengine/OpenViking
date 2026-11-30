@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Type",
-   "default": "dolly"
+   "default": "dolly",
+   "values": "Type One-axle dolly (default) | Two-axle dolly | Three-axle dolly"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1"
+   "default": "SimulinkVehicle1",
+   "values": "台车名称 SimulinkVehicle1 (default) | character vector"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | scalar"
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
-   "default": ")"
+   "default": ")",
+   "values": "车辆初始平移 zeros( 5, 3 ) (default) | zeros( 8, 3 ) | zeros( 11, 3 )"
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
-   "default": ")"
+   "default": ")",
+   "values": "初始旋转 zeros( 5, 3 ) (default) | zeros( 8, 3 ) | zeros( 11, 3 )"
   }
  ]
 }

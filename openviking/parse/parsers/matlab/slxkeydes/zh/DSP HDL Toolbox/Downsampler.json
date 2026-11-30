@@ -38,15 +38,18 @@
  "params": [
   {
    "name": "Downsample factor (K)",
-   "default": "2"
+   "default": "2",
+   "values": "降采样因子 2 (default) | integer in the range [1, 2.^16]"
   },
   {
    "name": "Sample offset (0 to K-1)",
-   "default": "0"
+   "default": "0",
+   "values": "采样偏移 0 (default) | integer in the range [0, 2.^16 – 1]"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "启用复位输入端口的选项 off (default) | on"
   }
  ]
 }

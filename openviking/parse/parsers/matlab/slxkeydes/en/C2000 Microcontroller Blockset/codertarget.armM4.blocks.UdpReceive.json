@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Local IP Port",
-   "default": "25000"
+   "default": "25000",
+   "values": "IP port on the receiving UDP host 25000 (default) | positive integer in the range [1,65535]"
   },
   {
    "name": "Remote IP address (0.0.0.0 for accepting all)",
-   "default": "192.1.168.10"
+   "default": "192.1.168.10",
+   "values": "IP address from which the block receives UDP packets 192.1.168.10 (default) | 0.0.0.0"
   },
   {
    "name": "Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Data type of elements in UDP packets uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Data size (N)",
-   "default": "1"
+   "default": "1",
+   "values": "Number of data elements in each UDP packet 1 (default)"
   },
   {
    "name": "Enable variable length",
-   "default": "off"
+   "default": "off",
+   "values": "Variable length off (default) | on"
   },
   {
    "name": "Maximum data size (N)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum length of data 1 (default) | positive integer"
   },
   {
    "name": "Wait until data received",
-   "default": "on"
+   "default": "on",
+   "values": "Wait until requested data is available on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "How often this block reads packets from the sending UDP host 0.1 (default)"
   }
  ]
 }

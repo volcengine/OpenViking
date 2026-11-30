@@ -18,51 +18,63 @@
  "params": [
   {
    "name": "Doppler Output",
-   "default": "’Frequency’"
+   "default": "’Frequency’",
+   "values": "Doppler output domain ’Frequency’ (default) | ’Speed’"
   },
   {
    "name": "Propagation Speed (m/s)",
-   "default": "physconst(\"LightSpeed\")"
+   "default": "physconst(\"LightSpeed\")",
+   "values": "Signal propagation speed physconst(\"LightSpeed\") (default) | positive scalar"
   },
   {
    "name": "Doppler Offset (Hz)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Doppler axis offset 0.0 (default) | scalar"
   },
   {
    "name": "Time Span (s)",
-   "default": "0.100"
+   "default": "0.100",
+   "values": "Time span of display 0.100 (default) | positive scalar"
   },
   {
    "name": "Operating Frequency (Hz)",
-   "default": "300e6"
+   "default": "300e6",
+   "values": "Operating frequency 300e6 (default) | positive scalar"
   },
   {
    "name": "Doppler Resolution (Hz)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Doppler interval between samples 1.0 (default) | positive scalar"
   },
   {
    "name": "Time Resolution (s)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Time difference between rows 0.001 (default) | positive scalar"
   },
   {
    "name": "Show Grid",
-   "default": "on"
+   "default": "on",
+   "values": "Show Cartesian grid overlay on (default) | off"
   },
   {
    "name": "Show Ticks",
-   "default": "on"
+   "default": "on",
+   "values": "Show tick value labels on (default) | off"
   },
   {
    "name": "Time Label",
-   "default": "(s)’"
+   "default": "(s)’",
+   "values": "Time axis label ’Time (s)’ (default) | string"
   },
   {
    "name": "Colorbar Label",
-   "default": "’dB’"
+   "default": "’dB’",
+   "values": "Color bar label ’dB’ (default) | string"
   },
   {
    "name": "Title",
-   "default": "Time’"
+   "default": "Time’",
+   "values": "Window title ’Doppler vs. Time’ (default) | string"
   }
  ]
 }

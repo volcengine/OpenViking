@@ -43,51 +43,63 @@
  "params": [
   {
    "name": "Voltage constant, Kv",
-   "default": ".1"
+   "default": ".1",
+   "values": "常量 .1 (default) | scalar"
   },
   {
    "name": "Field winding resistance, Rf",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "电阻 0.2 (default) | scalar"
   },
   {
    "name": "Field winding inductance, Lf",
-   "default": "0.002"
+   "default": "0.002",
+   "values": "电感 0.002 (default) | scalar"
   },
   {
    "name": "Stator winding resistance, Rs",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "电阻 0.01 (default) | scalar"
   },
   {
    "name": "Diode voltage drop, Vd",
-   "default": "0.7"
+   "default": "0.7",
+   "values": "电压 0.7 (default) | scalar"
   },
   {
    "name": "Regulator bandwidth, Fv",
-   "default": "2000"
+   "default": "2000",
+   "values": "带宽 2000 (default) | scalar"
   },
   {
    "name": "Current filter bandwidth, Fc",
-   "default": "1000"
+   "default": "1000",
+   "values": "带宽 1000 (default) | scalar"
   },
   {
    "name": "Field voltage max, Vfmax",
-   "default": "100"
+   "default": "100",
+   "values": "最大励磁电压 100 (default) | scalar"
   },
   {
    "name": "Field voltage min, Vfmin",
-   "default": "-100"
+   "default": "-100",
+   "values": "最小励磁电压 -100 (default) | scalar"
   },
   {
    "name": "Coulomb friction, Kc",
-   "default": "0"
+   "default": "0",
+   "values": "摩擦 0 (default) | scalar"
   },
   {
    "name": "Viscous friction, Kb",
-   "default": "0"
+   "default": "0",
+   "values": "摩擦 0 (default) | scalar"
   },
   {
    "name": "Windage, Kw",
-   "default": "0"
+   "default": "0",
+   "values": "风阻 0 (default) | scalar"
   }
  ]
 }

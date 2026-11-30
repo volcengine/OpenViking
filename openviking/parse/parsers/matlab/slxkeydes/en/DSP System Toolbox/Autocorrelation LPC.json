@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Output(s)",
-   "default": "A"
+   "default": "A",
+   "values": "Type of prediction coefficients A (default) | A and K | K"
   },
   {
    "name": "Output prediction error power (P)",
-   "default": "off"
+   "default": "off",
+   "values": "Output prediction error power off (default) | on"
   },
   {
    "name": "Inherit prediction order from input dimensions",
-   "default": "off"
+   "default": "off",
+   "values": "Inherit prediction order from input dimensions off (default) | on"
   },
   {
    "name": "Prediction order (N)",
-   "default": "1"
+   "default": "1",
+   "values": "Prediction order 1 (default) | scalar"
   }
  ]
 }

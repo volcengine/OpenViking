@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "输入单位 Metric (MKS) (default) | English"
   },
   {
    "name": "Degree",
-   "default": "4"
+   "default": "4",
+   "values": "Degree of harmonic model 4 (default) | 2 | 3"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "超出范围输入的行为 Warning (default) | Error None"
   },
   {
    "name": "Planet model",
-   "default": "Mercury"
+   "default": "Mercury",
+   "values": "行星模型 Mercury (default) | Venus | Earth | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Custom"
   },
   {
    "name": "Equatorial radius",
-   "default": "6378136.3"
+   "default": "6378136.3",
+   "values": "行星赤道半径 6378136.3 (default) | scalar"
   },
   {
    "name": "Gravitational parameter",
-   "default": "398600441500000"
+   "default": "398600441500000",
+   "values": "行星引力参数 398600441500000 (default) | scalar"
   },
   {
    "name": "J values",
-   "default": "-1.6204000e-06]"
+   "default": "-1.6204000e-06]",
+   "values": "带谐系数 [1.0826269e-03 -2.5323000e-06 -1.6204000e-06] (default) | 3-element array"
   }
  ]
 }

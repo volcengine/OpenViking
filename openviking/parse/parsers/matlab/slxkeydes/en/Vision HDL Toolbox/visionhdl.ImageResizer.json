@@ -43,59 +43,73 @@
  "params": [
   {
    "name": "Input height and width",
-   "default": "[1080,1920]"
+   "default": "[1080,1920]",
+   "values": "Dimensions of active frame in input stream [1080,1920] (default) | [ ActiveVideoLines, ActivePixelsPerLine ]"
   },
   {
    "name": "Input size source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of input active frame size Property (default) | Input port"
   },
   {
    "name": "Maximum input height and width",
-   "default": "[1080,1920]"
+   "default": "[1080,1920]",
+   "values": "Active frame size that accommodates the largest anticipated input size [1080,1920] (default) | [ ActiveVideoLines, ActivePixelsPerLine ]"
   },
   {
    "name": "Output height and width",
-   "default": "[720,1280]"
+   "default": "[720,1280]",
+   "values": "Dimensions of active frame in output stream [720,1280] (default) | [ ActiveVideoLines, ActivePixelsPerLine ]"
   },
   {
    "name": "Output size source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of input active frame size Property (default) | Input port"
   },
   {
    "name": "Maximum output height and width",
-   "default": "1280]"
+   "default": "1280]",
+   "values": "Active frame size that accommodates the largest anticipated output size [720, 1280] (default) | [ ActiveVideoLines, ActivePixelsPerLine ]"
   },
   {
    "name": "Insert horizontal blanking",
-   "default": "off"
+   "default": "off",
+   "values": "Add invalid cycles between active lines off (default) | on"
   },
   {
    "name": "Minimum output horizontal blanking",
-   "default": "370"
+   "default": "370",
+   "values": "Number of inactive cycles to insert between output lines 370 (default)"
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear"
+   "default": "Bilinear",
+   "values": "Method of interpolating pixel values Bilinear (default) | Nearest Neighbor"
   },
   {
    "name": "Perform antialiasing on downscale",
-   "default": "on"
+   "default": "on",
+   "values": "Apply antialiasing filter before resizing on (default) | off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow action for internal fixed-point calculations off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "fixdt(0,16)"
+   "default": "fixdt(0,16)",
+   "values": "Interpolation filter coefficients data type fixdt(0,16) (default) |"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Output data type Inherit: Same as first input (default) | fixdt(0,16,0) |"
   }
  ]
 }

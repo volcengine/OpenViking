@@ -18,39 +18,48 @@
  "params": [
   {
    "name": "Threshold voltage",
-   "default": "0"
+   "default": "0",
+   "values": "Threshold voltage 0 (default) | positive scalar"
   },
   {
    "name": "Characterization",
-   "default": "Resistance"
+   "default": "Resistance",
+   "values": "Characterization Resistance (default) | Insertion loss"
   },
   {
    "name": "On resistance",
-   "default": "10"
+   "default": "10",
+   "values": "On resistance 10 (default) | positive scalar"
   },
   {
    "name": "Off resistance",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Off resistance 1e-6 (default) | positive scalar"
   },
   {
    "name": "Insertion loss (dB)",
-   "default": "1"
+   "default": "1",
+   "values": "Insertion loss 1 (default) | scalar"
   },
   {
    "name": "Isolation (dB)",
-   "default": "70"
+   "default": "70",
+   "values": "Isolation value 70 (default) | scalar"
   },
   {
    "name": "Loading type",
-   "default": "Reflective"
+   "default": "Reflective",
+   "values": "Loading type Reflective (default) | Absorptive"
   },
   {
    "name": "Port terminations (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Port terminations 50 (default) | scalar | vector of size 1-by-3"
   },
   {
    "name": "Ground and hide reference terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   }
  ]
 }

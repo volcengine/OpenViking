@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Integration method",
-   "default": "Coherent"
+   "default": "Coherent",
+   "values": "Integration method Coherent (default) | Noncoherent"
   },
   {
    "name": "Number of pulses to integrate",
-   "default": "10"
+   "default": "10",
+   "values": "Number of pulses to integrate 10 (default)"
   },
   {
    "name": "Integration overlap (in pulses)",
-   "default": "0"
+   "default": "0",
+   "values": "Integration overlap 0 (default)"
   }
  ]
 }

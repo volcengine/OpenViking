@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Maneuver start time, tStart [s]",
-   "default": "2"
+   "default": "2",
+   "values": "开始时间 2 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
-   "default": "50"
+   "default": "50",
+   "values": "目标速度 50 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
-   "default": "mph"
+   "default": "mph",
+   "values": "单位 mph (default)"
   },
   {
    "name": "Steer and countersteer speed, steerRate [deg/s]",
-   "default": "13.5"
+   "default": "13.5",
+   "values": "转向和反向转向速率 13.5 (default) | positive scalar"
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
-   "default": "270"
+   "default": "270",
+   "values": "方向盘转向幅度 270 (default) | positive scalar"
   },
   {
    "name": "Steering hold time after max angle reached, tStop [s]",
-   "default": "2"
+   "default": "2",
+   "values": "转向保持时间 2 (default) | positive scalar"
   },
   {
    "name": "Lateral acceleration absolute threshold, ay_max [g]",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "横向加速度阈值 0.5 (default) | positive scalar"
   },
   {
    "name": "Initial steer direction",
-   "default": "Right"
+   "default": "Right",
+   "values": "初始转向方向 Right (default) | Left"
   },
   {
    "name": "Stop simulation at lateral acceleration threshold",
-   "default": "off"
+   "default": "off",
+   "values": "用于在横向加速度阈值处停止仿真的选项 off (default) | on"
   }
  ]
 }

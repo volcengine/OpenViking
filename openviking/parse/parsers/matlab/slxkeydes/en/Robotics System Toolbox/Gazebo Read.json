@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Topic source",
-   "default": "Gazebo"
+   "default": "Gazebo",
+   "values": "Source for specifying topic From Gazebo (default) | Specify your own"
   },
   {
    "name": "Topic",
-   "default": "/my_topic"
+   "default": "/my_topic",
+   "values": "Topic name of message /my_topic (default) | string"
   },
   {
    "name": "Message type",
-   "default": "gazebo_msgs/Pose"
+   "default": "gazebo_msgs/Pose",
+   "values": "Gazebo message type gazebo_msgs/Pose (default) | gazebo_msgs/Image | gazebo_msgs/IMU | gazebo_msgs/LaserScan | gazebo_msgs/JointState | gazebo_msgs/LinkState"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Sampling time of input 0.001 (default) | positive scalar"
   },
   {
    "name": "Number of Joint Axis",
-   "default": "2"
+   "default": "2",
+   "values": "Number of joint axis 2 (default) | positive integer in range [1, 100]"
   }
  ]
 }

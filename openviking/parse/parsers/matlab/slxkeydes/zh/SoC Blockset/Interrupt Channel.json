@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Interrupts",
-   "default": ""
+   "default": "",
+   "values": "中断名称、触发类型和优先级 table"
   },
   {
    "name": "Interrupt processing time",
-   "default": "100e-6"
+   "default": "100e-6",
+   "values": "中断访问的处理时间 100e-6 (default) | positive scalar"
   }
  ]
 }

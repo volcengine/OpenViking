@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Topic source",
-   "default": "Gazebo"
+   "default": "Gazebo",
+   "values": "指定 topic 的来源 From Gazebo (default) | Specify your own"
   },
   {
    "name": "Topic",
-   "default": "/my_topic"
+   "default": "/my_topic",
+   "values": "自定义消息的 topic 名称 /my_topic (default) | string"
   },
   {
    "name": "Message type",
-   "default": "gazebo_msgs/TestPose"
+   "default": "gazebo_msgs/TestPose",
+   "values": "Gazebo 自定义消息类型 gazebo_msgs/TestPose (default) | string"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "输入的采样时间 0.001 (default) | positive"
   }
  ]
 }

@@ -38,39 +38,48 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "采样时间 0.1 (default) | positive scalar | –1"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "浮点精度 double (default) | single"
   },
   {
    "name": "Excitation signal source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "激励信号源 Block parameters (default) | External ports"
   },
   {
    "name": "Frequencies",
-   "default": "2]"
+   "default": "2]",
+   "values": "用于估计的频率 [0.5 1 2] (default) | vector"
   },
   {
    "name": "Amplitudes",
-   "default": "1"
+   "default": "1",
+   "values": "注入扰动的幅值 1 (default) | scalar | vector"
   },
   {
    "name": "Number of frequencies",
-   "default": "3"
+   "default": "3",
+   "values": "外部提供的频率数 3 (default) | positive integer"
   },
   {
    "name": "Waveform Type",
-   "default": "sine"
+   "default": "sine",
+   "values": "波形类型 sine (default) | cosine | both"
   },
   {
    "name": "Phase Shift",
-   "default": "0"
+   "default": "0",
+   "values": "波的相移 0 (default) | scalar | vector"
   },
   {
    "name": "Generate three-phase perturbation signal",
-   "default": "off"
+   "default": "off",
+   "values": "Generate three-phase perturbation signal off (default) | on"
   }
  ]
 }

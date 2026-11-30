@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "从配对的 Send Action Goal 模块继承的动作名称 character vector"
   },
   {
    "name": "Type",
-   "default": ""
+   "default": "",
+   "values": "从配对的 Send Action Goal 模块继承的动作类型 character vector"
   },
   {
    "name": "Paired Send Action Goal Block",
-   "default": ""
+   "default": "",
+   "values": "指向配对的 Send Action Goal 模块的路径 block path"
   },
   {
    "name": "Show Feedback output port",
-   "default": "off"
+   "default": "off",
+   "values": "启用反馈输出端口 off (default) | on"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "off"
+   "default": "off",
+   "values": "启用错误代码输出端口 off (default) | on"
   }
  ]
 }

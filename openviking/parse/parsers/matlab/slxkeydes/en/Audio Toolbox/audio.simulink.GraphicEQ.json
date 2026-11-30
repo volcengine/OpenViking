@@ -23,43 +23,53 @@
  "params": [
   {
    "name": "EQ Order",
-   "default": "2"
+   "default": "2",
+   "values": "Order of individual equalizer bands 2 (default) | positive even integer"
   },
   {
    "name": "Bandwidth",
-   "default": "octave"
+   "default": "octave",
+   "values": "Filter bandwidth (octaves) 1 octave (default) | 2/3 octave | 1/3 octave"
   },
   {
    "name": "Structure",
-   "default": "Cascade"
+   "default": "Cascade",
+   "values": "Type of implementation Cascade (default) | Parallel"
   },
   {
    "name": "Gains",
-   "default": ""
+   "default": "",
+   "values": "Gain of each octave or fractional octave band (dB) 0 | scalar"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "Variable name of exported filter myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "Overwrite variable if it already exists on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "Export filter to workspace button"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "Specify source of input sample rate off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

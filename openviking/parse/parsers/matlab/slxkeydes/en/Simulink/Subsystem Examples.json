@@ -28,95 +28,118 @@
  "params": [
   {
    "name": "Read/Write permissions",
-   "default": "ReadWrite"
+   "default": "ReadWrite",
+   "values": "Levels of access to contents of subsystem ReadWrite (default) | ReadOnly | NoReadOrWrite"
   },
   {
    "name": "Name of error callback function",
-   "default": ""
+   "default": "",
+   "values": "Name of function to be called if error occurs no default"
   },
   {
    "name": "Permit hierarchical resolution",
-   "default": "All"
+   "default": "All",
+   "values": "Resolution for workspace variable names All (default) | ExplicitOnly | None"
   },
   {
    "name": "Treat as atomic unit",
-   "default": ""
+   "default": "",
+   "values": "Option to execute subsystem as one unit off | on"
   },
   {
    "name": "Show subsystem reinitialize ports",
-   "default": "off"
+   "default": "off",
+   "values": "Option to display reinitialize event ports off (default) | on"
   },
   {
    "name": "Minimize algebraic loop occurrences",
-   "default": "off"
+   "default": "off",
+   "values": "Option to eliminate artificial algebraic loops off (default) | on"
   },
   {
    "name": "Schedule as",
-   "default": "time"
+   "default": "time",
+   "values": "Type of scheduling Sample time (default) | Periodic partition | Aperiodic partition"
   },
   {
    "name": "Partition name",
-   "default": ""
+   "default": "",
+   "values": "Name of partition no default"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Time interval -1 (default) | [Ts 0]"
   },
   {
    "name": "Treat as grouped when propagating variant conditions",
-   "default": "on"
+   "default": "on",
+   "values": "Option to treat subsystem as unit when propagating variant conditions on (default) | off"
   },
   {
    "name": "Function packaging",
-   "default": ""
+   "default": "",
+   "values": "Code format Auto | Inline | Nonreusable function | Reusable function"
   },
   {
    "name": "Function name options",
-   "default": ""
+   "default": "",
+   "values": "How to name generated function Auto | Use subsystem name | User specified"
   },
   {
    "name": "Function name",
-   "default": ""
+   "default": "",
+   "values": "Name of function for subsystem code no default"
   },
   {
    "name": "File name options",
-   "default": ""
+   "default": "",
+   "values": "How to name generated file Auto | Use subsystem name | Use function name | User specified"
   },
   {
    "name": "File name (no extension)",
-   "default": ""
+   "default": "",
+   "values": "Name of generated file no default"
   },
   {
    "name": "Function interface",
-   "default": "void_void"
+   "default": "void_void",
+   "values": "How to use arguments with generated function void_void (default) | Allow arguments (Optimized) | Allow arguments (Match graphical interface)"
   },
   {
    "name": "Function with separate data",
-   "default": "off"
+   "default": "off",
+   "values": "Control code generation for subsystem off (default) | on"
   },
   {
    "name": "Memory section for initialize/terminate functions",
-   "default": "model"
+   "default": "model",
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
   },
   {
    "name": "Memory section for execution functions",
-   "default": "model"
+   "default": "model",
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
   },
   {
    "name": "Memory section for constants",
-   "default": "model"
+   "default": "model",
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
   },
   {
    "name": "Memory section for internal data",
-   "default": "model"
+   "default": "model",
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
   },
   {
    "name": "Memory section for parameters",
-   "default": "model"
+   "default": "model",
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
   },
   {
    "name": "Subsystem file name",
-   "default": ""
+   "default": "",
+   "values": "Filename of referenced subsystem no default"
   }
  ]
 }

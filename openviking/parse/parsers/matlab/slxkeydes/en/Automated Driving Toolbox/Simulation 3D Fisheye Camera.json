@@ -40,51 +40,63 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1"
+   "default": "1",
+   "values": "Unique sensor identifier 1 (default) | positive integer"
   },
   {
    "name": "Parent name",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "Name of parent vehicle Scene Origin (default) | vehicle name"
   },
   {
    "name": "Mounting location",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |..."
   },
   {
    "name": "Specify offset",
-   "default": "off"
+   "default": "off",
+   "values": "Specify offset from mounting location off (default) | on"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Translation offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Rotational offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | positive scalar"
   },
   {
    "name": "Distortion center (pixels)",
-   "default": "360]"
+   "default": "360]",
+   "values": "Center of distortion [640, 360] (default) | real-valued 1-by-2 vector"
   },
   {
    "name": "Image size (pixels)",
-   "default": "1280]"
+   "default": "1280]",
+   "values": "Image size produced by camera [720, 1280] (default) | real-valued 1-by-2 vector of positive integers"
   },
   {
    "name": "Mapping coefficients",
-   "default": "0]"
+   "default": "0]",
+   "values": "Polynomial coefficients for projection function [320, 0, 0, 0] (default) | real-valued 1-by-4 vector"
   },
   {
    "name": "Stretch matrix",
-   "default": "1]"
+   "default": "1]",
+   "values": "Transforms point from sensor plane to camera plane [1, 0; 0, 1] (default) | real-valued 2-by-2 matrix"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off"
+   "default": "off",
+   "values": "Output location and orientation of sensor off (default) | on"
   }
  ]
 }

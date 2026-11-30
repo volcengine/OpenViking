@@ -26,67 +26,83 @@
  "params": [
   {
    "name": "Data to output as",
-   "default": "data"
+   "default": "data",
+   "values": "Select your data signal raw data (default) | manually specify signals | CANdb specified signals | ARXML specified signals"
   },
   {
    "name": "Database file",
-   "default": ""
+   "default": "",
+   "values": "ARXML or CAN database file character vector"
   },
   {
    "name": "Message list",
-   "default": ""
+   "default": "",
+   "values": "CAN message list array of character vectors"
   },
   {
    "name": "Name",
-   "default": "Msg"
+   "default": "Msg",
+   "values": "CAN message name CAN Msg (default) | character vector"
   },
   {
    "name": "Identifier type",
-   "default": "identifier)"
+   "default": "identifier)",
+   "values": "CAN identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
   },
   {
    "name": "CAN Identifier",
-   "default": "0"
+   "default": "0",
+   "values": "CAN message identifier 0 (default) | 0 to 536870911"
   },
   {
    "name": "Length (bytes)",
-   "default": "8"
+   "default": "8",
+   "values": "CAN message length 8 (default) | 0 to 8"
   },
   {
    "name": "Add signal",
-   "default": ""
+   "default": "",
+   "values": "Add CAN signal"
   },
   {
    "name": "Delete signal",
-   "default": ""
+   "default": "",
+   "values": "Remove CAN signal"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "Signals table table"
   },
   {
    "name": "Output identifier",
-   "default": "off"
+   "default": "off",
+   "values": "Add CAN ID output port off (default)"
   },
   {
    "name": "Output timestamp",
-   "default": "off"
+   "default": "off",
+   "values": "Add Timestamp output port off (default) | on"
   },
   {
    "name": "Output error",
-   "default": "off"
+   "default": "off",
+   "values": "Add Error output port off (default) | on"
   },
   {
    "name": "Output remote",
-   "default": "off"
+   "default": "off",
+   "values": "Add Remote output port off (default) | on"
   },
   {
    "name": "Output length",
-   "default": "off"
+   "default": "off",
+   "values": "Add Length output port off (default) | on"
   },
   {
    "name": "Output status",
-   "default": "off"
+   "default": "off",
+   "values": "Add Status output port off (default) | on"
   }
  ]
 }

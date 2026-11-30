@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Output type",
-   "default": "Signal"
+   "default": "Signal",
+   "values": "Type of block output Signal (default) | Function Call"
   },
   {
    "name": "Initial buffer size",
-   "default": "256"
+   "default": "256",
+   "values": "Initial size of buffer for scheduled time steps 256 (default) | integer"
   },
   {
    "name": "Use fixed buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "Option to use fixed-size buffer off (default) | on"
   }
  ]
 }

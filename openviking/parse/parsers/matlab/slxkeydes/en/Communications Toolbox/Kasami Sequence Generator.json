@@ -33,47 +33,58 @@
  "params": [
   {
    "name": "Generator polynomial",
-   "default": "1’"
+   "default": "1’",
+   "values": "Generator polynomial ’z^6 + z + 1’ (default) | polynomial character vector | string scalar | binary-valued row vector | integer-valued row vector"
   },
   {
    "name": "Initial states",
-   "default": "1]"
+   "default": "1]",
+   "values": "Initial states [0 0 0 0 0 1] (default) | binary-valued scalar | binary-valued row vector"
   },
   {
    "name": "Sequence index(es)",
-   "default": "0"
+   "default": "0",
+   "values": "Sequence index 0 (default) | integer | vector of the form [ k m ]"
   },
   {
    "name": "Shift",
-   "default": "0"
+   "default": "0",
+   "values": "Sequence offset from starting point 0 (default) | integer"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output variable-length signals off (default) | on"
   },
   {
    "name": "Maximum output size source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port"
   },
   {
    "name": "Maximum output size",
-   "default": "1]"
+   "default": "1]",
+   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Output sample time 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame 1 (default) | positive integer"
   },
   {
    "name": "Reset on nonzero input",
-   "default": "off"
+   "default": "off",
+   "values": "Option to reset output signal off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | boolean"
   }
  ]
 }

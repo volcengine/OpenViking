@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Left base point a",
-   "default": "-9"
+   "default": "-9",
+   "values": "左侧过渡区域的足部 -9 (default) | scalar"
   },
   {
    "name": "Left top point b",
-   "default": "-7"
+   "default": "-7",
+   "values": "左侧过渡区域的肩部 -7 (default) | scalar"
   },
   {
    "name": "Right top point c",
-   "default": "-9"
+   "default": "-9",
+   "values": "右侧过渡区域的肩部 -9 (default) | scalar"
   },
   {
    "name": "Right base point d",
-   "default": "-7"
+   "default": "-7",
+   "values": "右侧过渡区域的足部 -7 (default) | scalar"
   }
  ]
 }

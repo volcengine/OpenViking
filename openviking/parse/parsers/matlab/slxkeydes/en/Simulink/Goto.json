@@ -19,23 +19,28 @@
  "params": [
   {
    "name": "Goto tag",
-   "default": "A"
+   "default": "A",
+   "values": "Block identifier A (default) |..."
   },
   {
    "name": "Tag visibility",
-   "default": "local"
+   "default": "local",
+   "values": "Scope of the Goto block tag local (default) | scoped | global"
   },
   {
    "name": "Icon display",
-   "default": "Tag"
+   "default": "Tag",
+   "values": "Text to display on block icon Tag (default) | Signal name | Tag and signal name"
   },
   {
    "name": "Rename All",
-   "default": ""
+   "default": "",
+   "values": "Propagate name throughout model button"
   },
   {
    "name": "Corresponding blocks",
-   "default": ""
+   "default": "",
+   "values": "Blocks connected to this Goto block block path |..."
   }
  ]
 }

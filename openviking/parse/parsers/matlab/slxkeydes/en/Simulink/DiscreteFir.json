@@ -42,87 +42,108 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Source of coefficients Dialog parameters (default) | Input port"
   },
   {
    "name": "Filter structure",
-   "default": "form"
+   "default": "form",
+   "values": "Filter structure Direct form (default) | Direct form symmetric | Direct form antisymmetric | Direct form transposed | Lattice MA"
   },
   {
    "name": "Coefficients",
-   "default": "0.5]"
+   "default": "0.5]",
+   "values": "Filter coefficients [0.5 0.5] (default) | scalar | vector | matrix"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)"
   },
   {
    "name": "Initial states",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions of filter states 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Show enable port",
-   "default": "off"
+   "default": "off",
+   "values": "Create enable port off (default) | on"
   },
   {
    "name": "External reset",
-   "default": "None"
+   "default": "None",
+   "values": "External state reset None (default) | Rising | Falling | Either | Level | Level hold"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View filter response button"
   },
   {
    "name": "Tap sum",
-   "default": "input"
+   "default": "input",
+   "values": "Tap sum data type Inherit: Same as input (default) | Inherit: Inherit via internal rule | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |"
   },
   {
    "name": "Coefficients minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of coefficients [] (default) | scalar"
   },
   {
    "name": "Coefficients maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of coefficients [] (default) | scalar"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |"
   },
   {
    "name": "State",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "State data type Inherit: Same as accumulator (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) |"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) |"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   }
  ]
 }

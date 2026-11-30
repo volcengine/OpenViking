@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Current error limit (A)",
-   "default": "0"
+   "default": "0",
+   "values": "电流错误限值 0 (default) | nonnegative scalar"
   },
   {
    "name": "Qualification time (s)",
-   "default": "2"
+   "default": "2",
+   "values": "错误确认时间 2 (default) | positive scalar"
   },
   {
    "name": "Disqualification time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "错误取消确认时间 0 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
   }
  ]
 }

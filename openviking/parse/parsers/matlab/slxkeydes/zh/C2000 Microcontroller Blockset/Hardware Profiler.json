@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Measurement mode",
-   "default": "(ERAD)"
+   "default": "(ERAD)",
+   "values": "选择硬件性能分析技术 Embedded Real-time Analysis & Diagnostic (ERAD) (default) | General Purpose Input Output (GPIO) | Timer"
   },
   {
    "name": "ERAD module",
-   "default": "1"
+   "default": "1",
+   "values": "指定 ERAD 模块 1 (default) | 2 | 3 | 4"
   },
   {
    "name": "GPIO number",
-   "default": "0"
+   "default": "0",
+   "values": "指定 GPIO 编号 0 (default)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块从 Hardware Profiler 读取数据的采样时间 -1 (default)"
   }
  ]
 }

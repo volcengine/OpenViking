@@ -25,11 +25,13 @@
  "params": [
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Enable zero-crossing detection on (default) | off"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   }
  ]
 }

@@ -78,107 +78,133 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Object"
+   "default": "Object",
+   "values": "机器人模型源 RigidBodyTree Object (default) | Robot Library"
   },
   {
    "name": "Rigid body tree",
-   "default": "twoJointRigidBodyTree"
+   "default": "twoJointRigidBodyTree",
+   "values": "机器人刚体树模型 twoJointRigidBodyTree (default) | rigidBodyTree object | Robot name in Robot Library"
   },
   {
    "name": "Actor name",
-   "default": "SimulinkRobot1"
+   "default": "SimulinkRobot1",
+   "values": "在 Unreal Engine 场景中表示机器人的 actor 的名称 SimulinkRobot1 (default) | string scalar"
   },
   {
    "name": "Use existing Simulink 3D actor specified in the actor name prompt",
-   "default": "off"
+   "default": "off",
+   "values": "使用 Unreal Engine 场景中的现有 actor 来表示机器人 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | positive scalar"
   },
   {
    "name": "Initial base translation",
-   "default": "0]"
+   "default": "0]",
+   "values": "机器人基座的初始平移 [0 0 0] (default)"
   },
   {
    "name": "Initial base rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "机器人基座的初始旋转 [0 0 0] (default)"
   },
   {
    "name": "Initial joint configuration",
-   "default": "0]"
+   "default": "0]",
+   "values": "初始关节配置 [0 0] (default) | N -element row vector"
   },
   {
    "name": "End effector",
-   "default": "tool"
+   "default": "tool",
+   "values": "末端执行器刚体名称 tool (default)"
   },
   {
    "name": "End effector to target actor offset as an input signal",
-   "default": ""
+   "default": "",
+   "values": "off (default) | on"
   },
   {
    "name": "End effector to target actor translation",
-   "default": "0]"
+   "default": "0]",
+   "values": "[0 0 0] (default) |"
   },
   {
    "name": "End effector to target actor rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "[0 0 0] (default) |"
   },
   {
    "name": "Enable region-based target actor grasp approach",
-   "default": "off"
+   "default": "off",
+   "values": "当目标 actor 位于末端执行器的指定边界内时自动抓取目标 actor off (default) | on"
   },
   {
    "name": "Enable target actor grasp region as an input signal",
-   "default": "off"
+   "default": "off",
+   "values": "在输入端口指定用于抓取目标 actor 的区域 off (default) | on"
   },
   {
    "name": "End effector to target actor grasp region translation difference",
-   "default": "0.2]"
+   "default": "0.2]",
+   "values": "抓取区域的平移差 [0.2 0.2 0.2] (default)"
   },
   {
    "name": "End effector to target actor grasp region rotation difference",
-   "default": "0]"
+   "default": "0]",
+   "values": "抓取区域的旋转差 [0 0 0] (default)"
   },
   {
    "name": "Enable visual geometry visualization in 3D scene",
-   "default": "on"
+   "default": "on",
+   "values": "在 3D 可视化环境中添加刚体树可视几何体 on (default) | off"
   },
   {
    "name": "Enable collision geometry visualization in 3D scene",
-   "default": "off"
+   "default": "off",
+   "values": "在 3D 可视化环境中可视化刚体树碰撞几何体 off (default) | on"
   },
   {
    "name": "Collision geometry color",
-   "default": "0]"
+   "default": "0]",
+   "values": "刚体树碰撞几何体的颜色 [0 1 0] (default) | vector"
   },
   {
    "name": "Collision geometry transparency",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "刚体树碰撞几何体的透明度 0.1 (default) | scalar"
   },
   {
    "name": "Enable config input signal",
-   "default": "on"
+   "default": "on",
+   "values": "在输入端口指定所需机器人配置 on (default) | off"
   },
   {
    "name": "Enable grasp settings input signals",
-   "default": ""
+   "default": "",
+   "values": "off (default) | on"
   },
   {
    "name": "Enable translation and rotation input signals",
-   "default": "off"
+   "default": "off",
+   "values": "在输入端口指定机器人基座的平移和旋转 off (default) | on"
   },
   {
    "name": "Enable ground truth config output signal",
-   "default": "off"
+   "default": "off",
+   "values": "输出真值配置 off (default) | on"
   },
   {
    "name": "Enable target grasped status output signal",
-   "default": "off"
+   "default": "off",
+   "values": "输出抓取状态 off (default) | on"
   },
   {
    "name": "Enable ground truth translation and rotation output signal",
-   "default": "off"
+   "default": "off",
+   "values": "输出机器人基座的真值位姿 off (default) | on"
   }
  ]
 }

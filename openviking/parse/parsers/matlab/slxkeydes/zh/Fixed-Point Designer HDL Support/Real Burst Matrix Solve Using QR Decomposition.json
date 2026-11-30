@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Matrices and Linear Algebra/Linear System Solvers/Real_Burst_Matrix_Solve_Using_QR_Decomposition.md"
  ],
- "text": "实值矩阵的 A x = B，x 由 burst 布局下的 QR 分解算出，输入 4 路、输出 3 路；按 {Output datatype} 指定输出矩阵 X 的数据类型；{Number of rows in matrices A and B} 指定矩阵 A 和 B 的行数、{Number of columns in matrix A} 指定矩阵 A 的列数、{Number of columns in matrix B} 指定矩阵 B 的列数、{Regularization parameter} 指定正则化参数，按实例取值。",
+ "text": "使用 QR 分解计算实值矩阵方程 A x = B 中 x 的值，输入 4 路、输出 3 路；按 {Output datatype} 指定输出矩阵 X 的数据类型；{Number of rows in matrices A and B} 指定矩阵 A 和 B 的行数、{Number of columns in matrix A} 指定矩阵 A 的列数、{Number of columns in matrix B} 指定矩阵 B 的列数、{Regularization parameter} 指定正则化参数，按实例取值。",
  "variants": [],
  "ports": [
   {
@@ -48,23 +48,28 @@
  "params": [
   {
    "name": "Number of rows in matrices A and B",
-   "default": "4"
+   "default": "4",
+   "values": "矩阵 A 和 B 的行数 4 (default) | positive integer-valued scalar"
   },
   {
    "name": "Number of columns in matrix A",
-   "default": "4"
+   "default": "4",
+   "values": "矩阵 A 的列数 4 (default) | positive integer-valued scalar"
   },
   {
    "name": "Number of columns in matrix B",
-   "default": "1"
+   "default": "1",
+   "values": "矩阵 B 的列数 1 (default) | positive integer-valued scalar"
   },
   {
    "name": "Regularization parameter",
-   "default": "0"
+   "default": "0",
+   "values": "正则化参数 0 (default) | nonnegative scalar"
   },
   {
    "name": "Output datatype",
-   "default": "fixdt(1,18,14)"
+   "default": "fixdt(1,18,14)",
+   "values": "输出矩阵 X 的数据类型 fixdt(1,18,14) (default) | double | single | fixdt(1,16,0) |"
   }
  ]
 }

@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "MAVLink dialect source",
-   "default": "dialects"
+   "default": "dialects",
+   "values": "用于指定 MAVLink 消息定义的来源 Select from standard MAVLink dialects (default) | Specify your own"
   },
   {
    "name": "MAVLink dialect",
-   "default": "common.xml"
+   "default": "common.xml",
+   "values": "用于解析 MAVLink 消息的消息定义 common.xml (default) | string"
   },
   {
    "name": "MAVLink version",
-   "default": "2"
+   "default": "2",
+   "values": "MAVLink 协议版本 2 (default) | 1"
   },
   {
    "name": "MAVLink Message type",
-   "default": "HEARTBEAT"
+   "default": "HEARTBEAT",
+   "values": "MAVLink 消息 HEARTBEAT (default)"
   }
  ]
 }

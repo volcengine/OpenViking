@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Variable name",
-   "default": "vout"
+   "default": "vout",
+   "values": "MATLAB 工作区变量名称 vout (default) | valid MATLAB variable name"
   },
   {
    "name": "Number of inputs",
-   "default": "1"
+   "default": "1",
+   "values": "输入端口数 1 (default) | positive integer"
   },
   {
    "name": "Limit data points to last",
-   "default": "10"
+   "default": "10",
+   "values": "要导出的最大帧数 10 (default) | positive integer"
   },
   {
    "name": "Decimation",
-   "default": "1"
+   "default": "1",
+   "values": "对视频信号进行下采样 1 (default) | positive integer"
   },
   {
    "name": "Log fixed-point data as a fi object",
-   "default": "off"
+   "default": "off",
+   "values": "创建定点数值对象 off (default) | on"
   },
   {
    "name": "Input port labels",
-   "default": "R|G|B"
+   "default": "R|G|B",
+   "values": "输入端口名称 R|G|B (default)"
   }
  ]
 }

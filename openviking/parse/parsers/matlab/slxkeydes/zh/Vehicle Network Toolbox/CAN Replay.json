@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "文件名",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "具有报文的 MAT 文件的路径和名称 untitled.mat (默认) | 文件名"
   },
   {
    "name": "变量名称",
-   "default": "ans"
+   "default": "ans",
+   "values": "MAT 文件中存储报文的变量 ans (默认) | 变量"
   },
   {
    "name": "回放报文的次数",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "重复值 Inf (默认) | 整数"
   },
   {
    "name": "将报文回放给",
-   "default": "总线"
+   "default": "总线",
+   "values": "指定输出位置 CAN 总线 (默认) | Output port"
   },
   {
    "name": "设备",
-   "default": ""
+   "default": "",
+   "values": "CAN 设备和通道 设备列表选项"
   },
   {
    "name": "采样时间",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "模块执行速率 0.01 (默认) | 数值"
   },
   {
    "name": "作为总线输出",
-   "default": "off"
+   "default": "off",
+   "values": "启用信号总线输出 off (默认) | on"
   }
  ]
 }

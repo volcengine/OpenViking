@@ -19,9 +19,9 @@ slxkeydes/
 模板文件的字段（`key`、`title`、`toolbox`、`kind`、`source_docs`、`text`、`variants`、
 `ports`、`params`）和写法规则见上游仓库的 `matlab/simulink/slxkeydes/README.md`。这个
 分支只用而不改它们：`text` 是带 `{参数名}` 占位符的一句话，`variants[].when` 是开关型
-参数的取值组合，`params[]` 只有 `name` 和 `default`，`default` 是实例没带该参数时的取值。
-上游模板里的 `params[].values`（参数取值与官方说明）和 `params[].group` 不随仓库分发，
-渲染只读 `name` 和 `default`，删掉这两项前后每个模板的描述不变。
+参数的取值组合，`params[]` 带 `name`、`default` 和 `values`，`default` 是实例没带该参数时的取值，
+`values` 是文档里该参数的可选值与说明。上游模板里的 `params[].group`（参数分组标签）不随仓库分发，
+渲染只读 `name` 和 `default`，去掉 `group` 前后每个模板的描述不变。
 
 ## 渲染
 

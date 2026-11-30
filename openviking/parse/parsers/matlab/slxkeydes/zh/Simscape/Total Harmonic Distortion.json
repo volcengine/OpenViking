@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Fundamental frequency",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "基波频率，单位为 Hz 60 Hz (default)"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | nonnegative scalar"
   }
  ]
 }

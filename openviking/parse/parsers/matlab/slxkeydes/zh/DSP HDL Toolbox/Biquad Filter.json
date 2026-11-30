@@ -40,99 +40,123 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "操作模式 Dialog parameters (default) | Input port(s) | Filter object"
   },
   {
    "name": "Filter",
-   "default": "BQF"
+   "default": "BQF",
+   "values": "滤波器对象的名称 BQF (default) | dsp.BiquadFilter System object name"
   },
   {
    "name": "Filter structure",
-   "default": "transposed"
+   "default": "transposed",
+   "values": "滤波器结构 Direct form II transposed (default) | Direct form I | Direct form I transposed | Direct form II"
   },
   {
    "name": "SOS Matrix (Mx6)",
-   "default": "0.2]"
+   "default": "0.2]",
+   "values": "SOS 矩阵 [1 0.3 0.4 1 0.1 0.2] (default) | M -by-6 matrix"
   },
   {
    "name": "Scale values",
-   "default": "1"
+   "default": "1",
+   "values": "缩放值 1 (default) | scalar | vector"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "初始条件 0 (default) | scalar | vector"
   },
   {
    "name": "Initial conditions on zeros side",
-   "default": "0"
+   "default": "0",
+   "values": "零点侧的初始条件 0 (default) | scalar | vector"
   },
   {
    "name": "Initial conditions on poles side",
-   "default": "0"
+   "default": "0",
+   "values": "极点侧的初始条件 0 (default) | scalar | vector"
   },
   {
    "name": "Scale values mode",
-   "default": "(g)"
+   "default": "(g)",
+   "values": "指定缩放值的模式 Specify via input port (g) (default) | Assume all are unity and optimize"
   },
   {
    "name": "Action when the a0 values of the SOS matrix are not one",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "SOS 矩阵的 a0 值不为 1 时的操作 Warning (default) | None | Error"
   },
   {
    "name": "Optimize unity scale values",
-   "default": "on"
+   "default": "on",
+   "values": "优化单位缩放值 on (default) | off"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "输入处理 Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "查看滤波器响应 button"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Section input",
-   "default": "input"
+   "default": "input",
+   "values": "节输入数据类型 Same as input (default) | Binary point scaling"
   },
   {
    "name": "Section output",
-   "default": "input"
+   "default": "input",
+   "values": "节输出数据类型 Same as section input (default) | Binary point scaling"
   },
   {
    "name": "Multiplicand",
-   "default": "output"
+   "default": "output",
+   "values": "被乘数数据类型 Same as output (default) | Binary point scaling"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "系数数据类型 Same word length as input (default) | Specify word length | Binary point scaling"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "乘积输出数据类型 Same as input (default) | Inherit via internal rule | Binary point scaling"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "累加器数据类型 Same as product output (default) | Same as input | Binary point scaling"
   },
   {
    "name": "States",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "状态数据类型 Same as accumulator (default) | Same as input | Binary point scaling"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "输出数据类型 Same as accumulator (default) | Same as input | Binary point scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "锁定数据类型设置 off (default) | on"
   }
  ]
 }

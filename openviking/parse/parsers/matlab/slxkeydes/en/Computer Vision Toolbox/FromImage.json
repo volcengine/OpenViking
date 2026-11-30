@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Output dimensions",
-   "default": "3]"
+   "default": "3]",
+   "values": "Dimensions of block output signal [480 640 3] (default)"
   }
  ]
 }

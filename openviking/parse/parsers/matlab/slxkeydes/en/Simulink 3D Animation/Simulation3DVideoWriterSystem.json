@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Filename",
-   "default": "output.avi"
+   "default": "output.avi",
+   "values": "Name of video file output.avi (default) | character vector | string"
   },
   {
    "name": "File action",
-   "default": "Preserve"
+   "default": "Preserve",
+   "values": "How to manage video file Preserve (default) | Overwrite | character vector | string"
   },
   {
    "name": "Recording interval (s)",
-   "default": "inf]"
+   "default": "inf]",
+   "values": "Recording time interval [0 inf] (default) | real positive 1-by-2 vector"
   }
  ]
 }

@@ -33,79 +33,98 @@
  "params": [
   {
    "name": "Vector of state-of-charge values, SOC (-)",
-   "default": "1]"
+   "default": "1]",
+   "values": "SOC 断点 [0,.1,.25,.5,.75,.9, 1] (default) | vector of scalars in the range [0, 1]"
   },
   {
    "name": "Vector of temperatures, T",
-   "default": "313]"
+   "default": "313]",
+   "values": "温度断点 [278, 293, 313] (default) | vector of positive scalars"
   },
   {
    "name": "No-load voltage, V0(SOC,T), (V)",
-   "default": "4.19]"
+   "default": "4.19]",
+   "values": "V 0 查找表 [3.49, 3.5, 3.51; 3.55, 3.57, 3.56; 3.62, 3.63, 3.64; 3.71, 3.71, 3.72; 3.91, 3.93, 3.94; 4.07, 4.08, 4.08; 4.19, 4.19, 4.19] (default) | matrix of nonnegative entries"
   },
   {
    "name": "Charging pulse test resistance, R0Dt(SOC,T), (ohm)",
-   "default": "[.0117,.0085,.009;.011,.0085,.009;.0114,.0087,.0092;.0107,.0082,.0088;.0107,.0083,.0091;.0113,.0085,.0089;.0116,.0085,.0089]"
+   "default": "[.0117,.0085,.009;.011,.0085,.009;.0114,.0087,.0092;.0107,.0082,.0088;.0107,.0083,.0091;.0113,.0085,.0089;.0116,.0085,.0089]",
+   "values": "Δt 秒脉冲期间的充电电阻 [.0117,.0085,.009;.011,.0085,.009;.0114,.0087,.0092;.0107,.0082,.0088;.0107,.0083,.0091;.0113,.0085,.0089;.0116,.0085,.0089] (default) | matrix of nonnegative entries"
   },
   {
    "name": "Discharging pulse test resistance, R0Dt(SOC,T), (ohm)",
-   "default": "[.0117,.0085,.009;.011,.0085,.009;.0114,.0087,.0092;.0107,.0082,.0088;.0107,.0083,.0091;.0113,.0085,.0089;.0116,.0085,.0089]"
+   "default": "[.0117,.0085,.009;.011,.0085,.009;.0114,.0087,.0092;.0107,.0082,.0088;.0107,.0083,.0091;.0113,.0085,.0089;.0116,.0085,.0089]",
+   "values": "Δt 秒脉冲期间的放电电阻 [.0117,.0085,.009;.011,.0085,.009;.0114,.0087,.0092;.0107,.0082,.0088;.0107,.0083,.0091;.0113,.0085,.0089;.0116,.0085,.0089] (default) | matrix of nonnegative entries"
   },
   {
    "name": "Cell capacity, AH (A*Hr)",
-   "default": "27"
+   "default": "27",
+   "values": "完全充电时的电池容量 27 (default) | nonnegative scalar"
   },
   {
    "name": "Number of series modules, Ns",
-   "default": "10"
+   "default": "10",
+   "values": "串联模组数 10 (default) | positive scalar"
   },
   {
    "name": "Number of parallel modules, Np",
-   "default": "1"
+   "default": "1",
+   "values": "并联模组数 1 (default) | positive scalar"
   },
   {
    "name": "Charging efficiency ratio",
-   "default": "1"
+   "default": "1",
+   "values": "充电效率比 1 (default) | nonnegative scalar in the range (0,1]"
   },
   {
    "name": "Minimum cell voltage (V)",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "电芯最小电压 2.5 (default) | positive scalar"
   },
   {
    "name": "Maximum cell voltage (V)",
-   "default": "4.5"
+   "default": "4.5",
+   "values": "电芯最大电压 4.5 (default) | positive scalar"
   },
   {
    "name": "Minimum state of charge, SOCmin(-)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "最小荷电状态 0.1 (default) | nonnegative scalar in the range [0,1]"
   },
   {
    "name": "Maximum state of charge, SOCmax(-)",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "最大荷电状态 0.9 (default) | nonnegative scalar in the range [0,1]"
   },
   {
    "name": "Minimum pack current (A)",
-   "default": "-200"
+   "default": "-200",
+   "values": "电池包最小电流 -200 (default) | negative scalar"
   },
   {
    "name": "Maximum pack current (A)",
-   "default": "200"
+   "default": "200",
+   "values": "电池包最大电流 200 (default) | positive scalar"
   },
   {
    "name": "Minimum cell power (W)",
-   "default": "-inf"
+   "default": "-inf",
+   "values": "电池电芯最小功率 -inf (default) | negative scalar"
   },
   {
    "name": "Maximum cell power (W)",
-   "default": "inf"
+   "default": "inf",
+   "values": "电池电芯最大功率 inf (default) | positive scalar"
   },
   {
    "name": "Time horizon (s)",
-   "default": "10"
+   "default": "10",
+   "values": "时间区间 10 (default) | positive scalar"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
   }
  ]
 }

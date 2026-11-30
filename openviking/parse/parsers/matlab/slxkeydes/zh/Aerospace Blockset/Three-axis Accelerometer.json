@@ -43,55 +43,68 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "单位 Metric (MKS) (default) | English"
   },
   {
    "name": "Accelerometer location",
-   "default": "0]"
+   "default": "0]",
+   "values": "加速度计位置 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Subtract gravity",
-   "default": "on"
+   "default": "on",
+   "values": "减去重力 on (default) | off"
   },
   {
    "name": "Second order dynamics",
-   "default": "on"
+   "default": "on",
+   "values": "二阶动态 on (default) | off"
   },
   {
    "name": "Natural frequency (rad/sec)",
-   "default": "190"
+   "default": "190",
+   "values": "自然频率 190 (default) | scalar"
   },
   {
    "name": "Damping ratio",
-   "default": "0.707"
+   "default": "0.707",
+   "values": "阻尼比 0.707 (default) | scalar"
   },
   {
    "name": "Scale factors and cross-coupling",
-   "default": "1]"
+   "default": "1]",
+   "values": "比例因子和交叉耦合 [1 0 0; 0 1 0; 0 0 1] (default) | 3-by-3 matrix"
   },
   {
    "name": "Measurement bias",
-   "default": "0]"
+   "default": "0]",
+   "values": "测量偏置 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Update rate (sec)",
-   "default": "0"
+   "default": "0",
+   "values": "更新速率 0 (default) | scalar"
   },
   {
    "name": "Noise on",
-   "default": "on"
+   "default": "on",
+   "values": "白噪声 on (default) | off"
   },
   {
    "name": "Noise seeds",
-   "default": "23095]"
+   "default": "23095]",
+   "values": "噪声种子 [23093 23094 23095] (default) | three-element vector"
   },
   {
    "name": "Noise power",
-   "default": "0.001]"
+   "default": "0.001]",
+   "values": "噪声功率 [0.001 0.001 0.001] (default) | three-element vector"
   },
   {
    "name": "Lower and upper output limits",
-   "default": "inf]"
+   "default": "inf]",
+   "values": "加速度的最小值和最大值 [-inf -inf -inf inf inf inf] (default) | six-element vector"
   }
  ]
 }

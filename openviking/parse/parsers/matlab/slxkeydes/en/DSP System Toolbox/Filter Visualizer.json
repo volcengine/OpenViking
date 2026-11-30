@@ -23,171 +23,213 @@
  "params": [
   {
    "name": "Num Filters",
-   "default": "1"
+   "default": "1",
+   "values": "Number of filters to display 1 (default) | positive integer in the range [1 20]"
   },
   {
    "name": "Filter Type",
-   "default": "FIR"
+   "default": "FIR",
+   "values": "Type of filter response FIR (default) | IIR"
   },
   {
    "name": "Legend",
-   "default": "off"
+   "default": "off",
+   "values": "Display signal legend off (default) | on"
   },
   {
    "name": "Magnitude Phase",
-   "default": ""
+   "default": "",
+   "values": "Plot magnitude and phase response of filter button"
   },
   {
    "name": "FFT Length",
-   "default": "2048"
+   "default": "2048",
+   "values": "FFT length 2048 (default) | positive integer"
   },
   {
    "name": "Normalized Frequency",
-   "default": "on"
+   "default": "on",
+   "values": "Display the frequency response in normalized units on (default) | off"
   },
   {
    "name": "Sample Rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate in Hz 44100 (default) | positive scalar"
   },
   {
    "name": "Range",
-   "default": "[0,1]"
+   "default": "[0,1]",
+   "values": "Frequency range [0,1] (default) | two-element numeric vector"
   },
   {
    "name": "Display Unit",
-   "default": "(dB)"
+   "default": "(dB)",
+   "values": "Magnitude units Magnitude (dB) (default) | Magnitude | Magnitude squared"
   },
   {
    "name": "Display Precision",
-   "default": "4"
+   "default": "4",
+   "values": "Precision of data in scope display 4 (default) | positive integer ≤ 15"
   },
   {
    "name": "Title",
-   "default": ""
+   "default": "",
+   "values": "Display title character vector | string"
   },
   {
    "name": "X-Scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Scale of frequency axis Linear (default) | Log"
   },
   {
    "name": "Y-Limits",
-   "default": ""
+   "default": "",
+   "values": "y -axis limits [ −25 25 ] | [ ymin ymax ]"
   },
   {
    "name": "Show Grid",
-   "default": "on"
+   "default": "on",
+   "values": "Show internal grid lines on (default) | off"
   },
   {
    "name": "Plot Type",
-   "default": "Line"
+   "default": "Line",
+   "values": "Type of plot Line (default) | Stairs | Stem"
   },
   {
    "name": "Font Size",
-   "default": "8.5"
+   "default": "8.5",
+   "values": "Font size of labels 8.5 (default) | scalar in the range [1,100]"
   },
   {
    "name": "Background",
-   "default": "black"
+   "default": "black",
+   "values": "Window background black (default) | color picker"
   },
   {
    "name": "Axes",
-   "default": "black"
+   "default": "black",
+   "values": "Axes background color black (default) | color picker"
   },
   {
    "name": "Labels",
-   "default": "gray"
+   "default": "gray",
+   "values": "Color of labels gray (default) | color picker"
   },
   {
    "name": "Line",
-   "default": ""
+   "default": "",
+   "values": "Filter for line property settings filter names"
   },
   {
    "name": "Visible",
-   "default": "on"
+   "default": "on",
+   "values": "Filter visibility on (default) | off"
   },
   {
    "name": "Style",
-   "default": "-"
+   "default": "-",
+   "values": "Line style - (default) |: | -. | -- | None"
   },
   {
    "name": "Width",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Line width 1.5 (default) | 0.5 | 1 | 2 |..."
   },
   {
    "name": "Marker",
-   "default": "None"
+   "default": "None",
+   "values": "Data point markers None (default) | + | x |..."
   },
   {
    "name": "Color",
-   "default": "yellow"
+   "default": "yellow",
+   "values": "Line color yellow (default) | color picker"
   },
   {
    "name": "Copy to Clipboard",
-   "default": ""
+   "default": "",
+   "values": "Send display to clipboard button"
   },
   {
    "name": "Preserve Colors",
-   "default": "off"
+   "default": "off",
+   "values": "Preserve colors when copying to clipboard off (default) | on"
   },
   {
    "name": "Print",
-   "default": ""
+   "default": "",
+   "values": "Print display button"
   },
   {
    "name": "Channel",
-   "default": "Filter"
+   "default": "Filter",
+   "values": "Filter for which to obtain measurements Filter (default) | filter name"
   },
   {
    "name": "Data Cursors",
-   "default": ""
+   "default": "",
+   "values": "Enable cursor measurements button"
   },
   {
    "name": "Snap to data",
-   "default": "off"
+   "default": "off",
+   "values": "Snap cursors to data off (default) | on"
   },
   {
    "name": "Lock cursor spacing",
-   "default": "off"
+   "default": "off",
+   "values": "Lock cursor spacing off (default) | on"
   },
   {
    "name": "Peak Finder",
-   "default": ""
+   "default": "",
+   "values": "Enable peak finder measurements button"
   },
   {
    "name": "Num Peaks",
-   "default": "3"
+   "default": "3",
+   "values": "Maximum number of peaks to show 3 (default) | positive integer less than 100"
   },
   {
    "name": "Min Height",
-   "default": "-Inf"
+   "default": "-Inf",
+   "values": "Level above which scope detects peaks -Inf (default) | real scalar value"
   },
   {
    "name": "Min Distance",
-   "default": "1"
+   "default": "1",
+   "values": "Minimum number of samples between adjacent peaks 1 (default) | positive integer"
   },
   {
    "name": "Threshold",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum difference in height of peak and its neighboring samples 0 (default) | nonnegative scalar"
   },
   {
    "name": "Label Peaks",
-   "default": ""
+   "default": "",
+   "values": "Label peaks button"
   },
   {
    "name": "Filter Names",
-   "default": "[]"
+   "default": "[]",
+   "values": "Input filter names [] (default) | character vector | string | array of strings or character vectors."
   },
   {
    "name": "Maximize Axes",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Maximize size of plots Auto (default) | Off | On"
   },
   {
    "name": "Axes Scaling",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Y-axis scaling mode Auto (default) | Manual | Updates | OnceAtStop"
   },
   {
    "name": "Number of Updates",
-   "default": "100"
+   "default": "100",
+   "values": "Number of updates before scaling 100 (default) | integer"
   }
  ]
 }

@@ -53,27 +53,33 @@
  "params": [
   {
    "name": "Enable averaging",
-   "default": "off"
+   "default": "off",
+   "values": "平均 LS 估计 off (default) | on"
   },
   {
    "name": "Number of symbols to be averaged",
-   "default": "2"
+   "default": "2",
+   "values": "要平均的符号数 2 (default) | integer in range from 2 to 14"
   },
   {
    "name": "Enable interpolation",
-   "default": "off"
+   "default": "off",
+   "values": "插值 LS 估计 off (default) | on"
   },
   {
    "name": "Interpolation factor",
-   "default": "3"
+   "default": "3",
+   "values": "插值因子 3 (default) | integer in range from 2 to 12"
   },
   {
    "name": "Maximum number of subcarriers per symbol",
-   "default": "52"
+   "default": "52",
+   "values": "每个符号的最大子载波数 52 (default) | integer in range from 2 to 65, 536"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "重置信号 off (default) | on"
   }
  ]
 }

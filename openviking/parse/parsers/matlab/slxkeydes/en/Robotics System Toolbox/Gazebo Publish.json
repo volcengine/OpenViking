@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Topic source",
-   "default": "Gazebo"
+   "default": "Gazebo",
+   "values": "Source for specifying topic From Gazebo (default) | Specify your own"
   },
   {
    "name": "Topic",
-   "default": "/my_topic"
+   "default": "/my_topic",
+   "values": "Topic name of custom message /my_topic (default) | string"
   },
   {
    "name": "Message type",
-   "default": "gazebo_msgs/TestPose"
+   "default": "gazebo_msgs/TestPose",
+   "values": "Gazebo custom message type gazebo_msgs/TestPose (default) | string"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Sampling time of input 0.001 (default) | positive"
   }
  ]
 }

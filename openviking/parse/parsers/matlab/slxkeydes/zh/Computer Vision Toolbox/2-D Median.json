@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Sort algorithm",
-   "default": "sort"
+   "default": "sort",
+   "values": "Algorithm to sort input array Quick sort (default) | Insertion sort"
   },
   {
    "name": "Find the median value over",
-   "default": "input"
+   "default": "input",
+   "values": "Dimension in which to compute median Entire input (default) | Each row | Each column | Specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "自定义维度 1 (default) | positive scalar"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "用于防止定点工具覆盖数据类型的选项 off (default) | on"
   }
  ]
 }

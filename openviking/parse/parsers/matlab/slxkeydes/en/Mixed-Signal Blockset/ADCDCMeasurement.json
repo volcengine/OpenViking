@@ -33,47 +33,58 @@
  "params": [
   {
    "name": "Input range (V)",
-   "default": "1]"
+   "default": "1]",
+   "values": "Dynamic range of ADC [-1 1] (default) | 2-element vector"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delays measurement analysis to avoid corruption by transients 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Number of bits",
-   "default": "5"
+   "default": "5",
+   "values": "Number of physical bits in ADC 5 (default) | positive real integer"
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "10e6"
+   "default": "10e6",
+   "values": "Frequency of the start conversion clock of ADC 10e6 (default) | positive real scalar"
   },
   {
    "name": "Recommended min. simulation stop time (s)",
-   "default": "3.2e-5"
+   "default": "3.2e-5",
+   "values": "Minimum time simulation must run for meaningful result 3.2e-5 (default) | positive real scalar"
   },
   {
    "name": "Set as model stop time",
-   "default": ""
+   "default": "",
+   "values": "Automatically set recommended min. simulation stop time as model stop time button"
   },
   {
    "name": "Endpoint",
-   "default": "on"
+   "default": "on",
+   "values": "Measure DNL, INL using endpoint method on (default) | off"
   },
   {
    "name": "Best fit",
-   "default": "on"
+   "default": "on",
+   "values": "Measure DNL, INL using best fit method on (default) | off"
   },
   {
    "name": "Output result to base workspace",
-   "default": "off"
+   "default": "off",
+   "values": "Store detailed test results to base workspace off (default) | on"
   },
   {
    "name": "Workspace variable name",
-   "default": "adc_dc_out"
+   "default": "adc_dc_out",
+   "values": "Name of the variable that stores detailed test results adc_dc_out (default) | character string"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "Plot measurement results button"
   }
  ]
 }

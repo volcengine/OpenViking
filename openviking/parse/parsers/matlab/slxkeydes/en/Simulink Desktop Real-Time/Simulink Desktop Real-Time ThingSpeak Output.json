@@ -18,59 +18,73 @@
  "params": [
   {
    "name": "Channel number",
-   "default": "0"
+   "default": "0",
+   "values": "ThingSpeak channel being accessed Read-only: 0 (default) | numeric"
   },
   {
    "name": "Configure channel parameters",
-   "default": ""
+   "default": "",
+   "values": "Select and configure channel to access (button)"
   },
   {
    "name": "ThingSpeak server",
-   "default": "api.thingspeak.com"
+   "default": "api.thingspeak.com",
+   "values": "Server for data transfer api.thingspeak.com (default) | character vector"
   },
   {
    "name": "Channel ID",
-   "default": "0"
+   "default": "0",
+   "values": "Unique channel 0 (default) | numeric"
   },
   {
    "name": "Write API key",
-   "default": ""
+   "default": "",
+   "values": "Access key for writing to channel character vector"
   },
   {
    "name": "Update period (secs)",
-   "default": "20"
+   "default": "20",
+   "values": "Write update period, in seconds 20 (default) | numeric"
   },
   {
    "name": "View channel web page",
-   "default": ""
+   "default": "",
+   "values": "Access web page for channel (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of block 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
   },
   {
    "name": "Output fields",
-   "default": "1"
+   "default": "1",
+   "values": "Define which parts of data to write 1 (default) | [1–8]"
   },
   {
    "name": "Initial value",
-   "default": "[]"
+   "default": "[]",
+   "values": "First value transmitted [] (default) | [integer]"
   },
   {
    "name": "Final value",
-   "default": "[]"
+   "default": "[]",
+   "values": "Last value transmitted [] (default) | [integer]"
   }
  ]
 }

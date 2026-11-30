@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Action for out of range index value",
-   "default": "Clip"
+   "default": "Clip",
+   "values": "索引值超出范围时的操作 Clip (default) | Clip and warn | Error"
   },
   {
    "name": "Source of codebook",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "码本来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Codebook values",
-   "default": "[1:10]"
+   "default": "[1:10]",
+   "values": "码本值 [1:10] (default) | vector | matrix"
   },
   {
    "name": "Codebook and output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Codebook and output data type double (default) | Same as input | single | Inherit via back propagation | numeric type"
   }
  ]
 }

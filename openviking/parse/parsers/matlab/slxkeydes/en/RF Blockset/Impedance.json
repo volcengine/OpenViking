@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Impedance type",
-   "default": "independent"
+   "default": "independent",
+   "values": "Frequency dependency Frequency independent (default) | Frequency dependent"
   },
   {
    "name": "Complex impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Impedance value 50 (default) | scalar complex number | vector of complex numbers"
   },
   {
    "name": "Frequency",
-   "default": "1e9"
+   "default": "1e9",
+   "values": "Frequency values for frequency dependent impedance 1e9 (default) | nonnegative scalar number | nonnegative vector numbers"
   }
  ]
 }

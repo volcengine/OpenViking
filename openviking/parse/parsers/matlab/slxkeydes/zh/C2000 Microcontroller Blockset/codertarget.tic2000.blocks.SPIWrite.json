@@ -43,35 +43,43 @@
  "params": [
   {
    "name": "SPI module",
-   "default": "SPI_A"
+   "default": "SPI_A",
+   "values": "用于写入数据的 SPI 模块 SPI_A (default) | SPI_B | SPI_C | SPI_D"
   },
   {
    "name": "Clock polarity",
-   "default": "Rising_edge"
+   "default": "Rising_edge",
+   "values": "SPI 时钟极性 Rising_edge (default) | Falling_edge"
   },
   {
    "name": "Clock phase",
-   "default": "No_delay"
+   "default": "No_delay",
+   "values": "SPI 时钟相位 No_delay (default) | Delay_half_cycle"
   },
   {
    "name": "Enable blocking mode",
-   "default": "off"
+   "default": "off",
+   "values": "SPI 阻塞模式使能 off (default) | on"
   },
   {
    "name": "Data bits",
-   "default": "8"
+   "default": "8",
+   "values": "SPI 传输中的位数 8 (default) | integer in [1 16]"
   },
   {
    "name": "Chip select calling method",
-   "default": "peripheral"
+   "default": "peripheral",
+   "values": "选择 SPI 外设设备的方法 Provided by the SPI peripheral (default) | Explicit GPIO calls"
   },
   {
    "name": "Chip select pin polarity",
-   "default": "low"
+   "default": "low",
+   "values": "SPI 片选引脚极性 Active low (default) | Active high"
   },
   {
    "name": "Chip select pin",
-   "default": "0"
+   "default": "0",
+   "values": "SPI 外设选择引脚 0 (default) | positive integer scalar"
   }
  ]
 }

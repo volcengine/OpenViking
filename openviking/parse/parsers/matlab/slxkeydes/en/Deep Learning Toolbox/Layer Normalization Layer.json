@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject"
+   "default": "layerObject",
+   "values": "Corresponding layer object layerObject (default) | layerNormalizationLayer object"
   },
   {
    "name": "Data format",
-   "default": "CT"
+   "default": "CT",
+   "values": "Format of input data CT (default) | C | SC | SSC | SSSC"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Keep LSB | Inherit: Inherit via back propagation | Inherit: Same as first input | Inherit: Same as accumulator |"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Scale",
-   "default": "propagation"
+   "default": "propagation",
+   "values": "Data type of scale Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
   },
   {
    "name": "Offset",
-   "default": "propagation"
+   "default": "propagation",
+   "values": "Data type of offset Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Option to specify sample time -1 (default) | scalar"
   }
  ]
 }

@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "初始条件 0 (default) | scalar | vector | matrix"
   }
  ]
 }

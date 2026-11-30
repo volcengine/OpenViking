@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Network Device Index",
-   "default": "0"
+   "default": "0",
+   "values": "EtherCAT network identifier 0 (default) | 0-11"
   },
   {
    "name": "Log messages to statusmonitor",
-   "default": "on"
+   "default": "on",
+   "values": "Enable message logging on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": ".001"
+   "default": ".001",
+   "values": "Sample time of block .001 (default) | numeric"
   }
  ]
 }

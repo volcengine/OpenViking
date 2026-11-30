@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Signal",
-   "default": "1:10"
+   "default": "1:10",
+   "values": "Signal to import 1:10 (default) | MATLAB workspace variable | MATLAB expression"
   },
   {
    "name": "Trigger type",
-   "default": "edge"
+   "default": "edge",
+   "values": "Type of triggering event Rising edge (default) | Falling edge | Either edge"
   },
   {
    "name": "Initial output",
-   "default": "0"
+   "default": "0",
+   "values": "Initial output value 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame 1 (default) | positive integer"
   },
   {
    "name": "Form output after final data value by",
-   "default": "zero"
+   "default": "zero",
+   "values": "Values to output after final imported signal value Setting to zero (default) | Holding final value | Cyclic repetition"
   }
  ]
 }

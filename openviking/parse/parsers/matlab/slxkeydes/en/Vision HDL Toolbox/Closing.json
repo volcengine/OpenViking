@@ -34,15 +34,18 @@
  "params": [
   {
    "name": "Neighborhood",
-   "default": "0,1,0]"
+   "default": "0,1,0]",
+   "values": "Pixel neighborhood [0,1,0; 1,1,1; 0,1,0] (default) | vector or matrix of 1 s and 0 s"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "Size of line memory buffer 2048 (default) | positive integer"
   },
   {
    "name": "Padding method",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Method for padding Constant (default) | None"
   }
  ]
 }

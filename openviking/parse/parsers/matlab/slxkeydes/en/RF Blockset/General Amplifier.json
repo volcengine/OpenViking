@@ -12,135 +12,168 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file"
+   "default": "file",
+   "values": "Data source that describes the amplifier behavior Data file (default) | RFDATA object"
   },
   {
    "name": "Data file",
-   "default": "default.s2d"
+   "default": "default.s2d",
+   "values": "Name of file that contains amplifier data default.s2d (default) | string | character vector"
   },
   {
    "name": "RFDATA object",
-   "default": "’default.amp’)"
+   "default": "’default.amp’)",
+   "values": "RF data object that contains amplifier data read(rfdata.data, ’default.amp’) (default) | rfdata.data object"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Method to interpolate network parameters Linear (default) | Spline | Cubic"
   },
   {
    "name": "Noise type",
-   "default": "figure"
+   "default": "figure",
+   "values": "Type of noise data Noise figure (default) | Spot noise data | Noise factor | Noise temperature"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Available signal-to-noise ratio at the input to available signal-to-noise ratio at the output 0 (default) | scalar ratio | vector of ratios"
   },
   {
    "name": "Minimum noise figure",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum ratio of available signal-to-noise ratio at input to available signal-to-noise ratio at output 0 (default) | scalar ratio | vector of ratios"
   },
   {
    "name": "Optimal reflection coefficient",
-   "default": "1+0i"
+   "default": "1+0i",
+   "values": "Optimal source impedance 1+0i (default) | complex scalar | complex vector"
   },
   {
    "name": "Equivalent normalized noise resistance",
-   "default": "1"
+   "default": "1",
+   "values": "Normalized resistance values used to take noise measurement 1 (default) | positive scalar | positive vector"
   },
   {
    "name": "Noise factor",
-   "default": "1"
+   "default": "1",
+   "values": "Ratio of available signal-to-noise power at input to available signal-to-noise power at output 1 (default) | scalar ratio | vector of ratios"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "0"
+   "default": "0",
+   "values": "Equivalent temperature that produces the same amount of noise as amplifier 0 (default) | nonnegative scalar | nonnegative vector"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "2.0e9"
+   "default": "2.0e9",
+   "values": "Domain of frequencies to express noise data 2.0e9 (default) | nonnegative scalar | nonnegative vector"
   },
   {
    "name": "IP3 type",
-   "default": "OIP3"
+   "default": "OIP3",
+   "values": "Type of third order intercept OIP3 (default) | IIP3"
   },
   {
    "name": "IP3 (dBm)",
-   "default": "inf"
+   "default": "inf",
+   "values": "IP3 value inf (default) | scalar | vector"
   },
   {
    "name": "1dB gain compression power (dBm)",
-   "default": "inf"
+   "default": "inf",
+   "values": "Output power value at which gain has decreased by 1 dB inf (default) | scalar | vector"
   },
   {
    "name": "Output saturation power (dBm)",
-   "default": "inf"
+   "default": "inf",
+   "values": "Output power value that amplifier produces when fully saturated inf (default) | scalar | vector"
   },
   {
    "name": "Gain compression at saturation (dB)",
-   "default": "3"
+   "default": "3",
+   "values": "Decrease in gain value 3 (default) | scalar | vector"
   },
   {
    "name": "Source of frequency data",
-   "default": "source"
+   "default": "source",
+   "values": "Frequency data source Extracted from data source (default) | User-specified"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "[1e9:1e8:2.9e9]"
+   "default": "[1e9:1e8:2.9e9]",
+   "values": "Frequency data range [1e9:1e8:2.9e9] (default) | vector"
   },
   {
    "name": "Source of input power",
-   "default": "User-specified"
+   "default": "User-specified",
+   "values": "Input power source User-specified (default) | Extracted from data source"
   },
   {
    "name": "Input power data (dBm)",
-   "default": "[0:19]"
+   "default": "[0:19]",
+   "values": "Input power data range [0:19] (default) | vector"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "Reference impedance 50 (default) | nonnegative scalar"
   },
   {
    "name": "Plot type",
-   "default": "plane"
+   "default": "plane",
+   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
   },
   {
    "name": "Y parameter1",
-   "default": "S11"
+   "default": "S11",
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
   },
   {
    "name": "Y parameter2",
-   "default": "S11"
+   "default": "S11",
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
   },
   {
    "name": "Y format1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "Y format2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "X parameter",
-   "default": "Freq"
+   "default": "Freq",
+   "values": "Frequency plot Freq (default) | AM"
   },
   {
    "name": "X format",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz |..."
   },
   {
    "name": "Y scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y-axis scale Linear (default) | Log"
   },
   {
    "name": "X scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X-axis scale Linear (default) | Log"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "Plot specified data button"
   },
   {
    "name": "Bias",
-   "default": "1.9"
+   "default": "1.9",
+   "values": "Amplifier bias 1.9 (default) | scalar"
   }
  ]
 }

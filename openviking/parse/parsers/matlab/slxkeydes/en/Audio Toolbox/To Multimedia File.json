@@ -55,51 +55,63 @@
  "params": [
   {
    "name": "File name",
-   "default": "output.wav"
+   "default": "output.wav",
+   "values": "File name output.wav (default) | character vector"
   },
   {
    "name": "File type",
-   "default": "WAV"
+   "default": "WAV",
+   "values": "File type of multimedia file WAV (default) | AVI MJ2000 | WMA | WMV | MPEG4 | FLAC | MP3 | OGG | OPUS"
   },
   {
    "name": "Write",
-   "default": "only"
+   "default": "only",
+   "values": "Type of multimedia Audio only (default) | Video and audio | Video only"
   },
   {
    "name": "Audio Quality (0-100)",
-   "default": "75"
+   "default": "75",
+   "values": "Quality of audio file 75 (default) | integer in range [0 100]"
   },
   {
    "name": "Audio Bit Rate (kb/s)",
-   "default": "128"
+   "default": "128",
+   "values": "Audio compressor 128 (default) | 64 | 96 | 160 | 192 | 256 | 320"
   },
   {
    "name": "Audio compressor",
-   "default": "(uncompressed)"
+   "default": "(uncompressed)",
+   "values": "Audio compressor None (uncompressed) (default) | character vector"
   },
   {
    "name": "Audio data type",
-   "default": "integer"
+   "default": "integer",
+   "values": "Audio data type 16-bit integer (default) | Determine from input data type | 8-bit integer | 24-bit integer | 32-bit integer | 32-bit float | 64-bit float"
   },
   {
    "name": "Video compressor",
-   "default": "(uncompressed)"
+   "default": "(uncompressed)",
+   "values": "Video compressor None (uncompressed) (default) | character vector"
   },
   {
    "name": "Compression Factor (>1)",
-   "default": "10"
+   "default": "10",
+   "values": "Compression factor greater than 1) 10 (default) | integer > 1"
   },
   {
    "name": "File color format",
-   "default": "RGB"
+   "default": "RGB",
+   "values": "File color format RGB (default) | YCbCr 4:2:2"
   },
   {
    "name": "Image signal",
-   "default": "signals"
+   "default": "signals",
+   "values": "Image signal Separate color signals (default) | One multidimensional signal"
   },
   {
    "name": "Video Quality (0-100)",
-   "default": "75"
+   "default": "75",
+   "values": "Quality of video 75 (default) | integer in range [0 100]"
   }
  ]
 }

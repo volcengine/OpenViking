@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Trigger Edge",
-   "default": "Edge"
+   "default": "Edge",
+   "values": "选择触发沿类型 Rising Edge (默认) | Falling Edge | Both Edges"
   },
   {
    "name": "ISR Task Priority",
-   "default": "（高优先级）"
+   "default": "（高优先级）",
+   "values": "为函数选择 ISR 任务优先级 245 （高优先级） (默认) | 235 （中等优先级） | 225 （低优先级）"
   }
  ]
 }

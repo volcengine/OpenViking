@@ -43,23 +43,28 @@
  "params": [
   {
    "name": "Mode",
-   "default": "samples"
+   "default": "samples",
+   "values": "Specify which values to discard and which values to keep Remove beginning samples (default) | Remove ending samples | Keep beginning samples | Keep ending samples"
   },
   {
    "name": "Number of input data-offset pairs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of input data-offset pairs 2 (default) | positive integer"
   },
   {
    "name": "Output port length",
-   "default": "input"
+   "default": "input",
+   "values": "Mode to specify output port length Same as input (default) | User-defined"
   },
   {
    "name": "Output length",
-   "default": "9"
+   "default": "9",
+   "values": "Desired length of output vectors 9 (default) | positive integer"
   },
   {
    "name": "Action for out of range offset value",
-   "default": "Clip"
+   "default": "Clip",
+   "values": "Action for out of range offset value Clip (default) | Clip and warn | Error"
   }
  ]
 }

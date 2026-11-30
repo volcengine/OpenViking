@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Spectrum type",
-   "default": "bands)"
+   "default": "bands)",
+   "values": "Type of spectrum Mel (128 bands) (default) | Mel (256 bands) | Linear"
   },
   {
    "name": "Content type",
-   "default": "sounds"
+   "default": "sounds",
+   "values": "Type of audio content Environmental sounds (default) | Musical sounds"
   },
   {
    "name": "Embedding length",
-   "default": "512"
+   "default": "512",
+   "values": "Output embedding length 512 (default) | 6144"
   },
   {
    "name": "Mini-batch size",
-   "default": "128"
+   "default": "128",
+   "values": "Size of mini-batches 128 (default) | positive integer"
   }
  ]
 }

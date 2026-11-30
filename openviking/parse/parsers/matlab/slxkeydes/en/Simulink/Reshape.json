@@ -25,11 +25,13 @@
  "params": [
   {
    "name": "Output dimensionality",
-   "default": "array"
+   "default": "array",
+   "values": "Dimensions of output signal 1-D array (default) | Column vector (2-D) | Row vector (2-D) | Customize | Derive from reference input port"
   },
   {
    "name": "Output dimensions",
-   "default": "[1,1]"
+   "default": "[1,1]",
+   "values": "Custom dimensions of output signal [1,1] (default) | [integer] | [integer,integer]"
   }
  ]
 }

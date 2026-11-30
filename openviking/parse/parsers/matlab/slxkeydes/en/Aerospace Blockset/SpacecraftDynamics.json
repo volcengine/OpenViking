@@ -173,479 +173,598 @@
  "params": [
   {
    "name": "Input body forces",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable external forces on (default) | off"
   },
   {
    "name": "Input body moments",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable external moments on (default) | off"
   },
   {
    "name": "Input external accelerations",
-   "default": "off"
+   "default": "off",
+   "values": "Option to input additional force accelerations off (default) | on"
   },
   {
    "name": "External acceleration coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "Frame for acceleration input port ICRF (default) | Fixed-frame"
   },
   {
    "name": "State vector output coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "Position and velocity state output port coordinate frame ICRF (default) | Fixed-frame"
   },
   {
    "name": "Output total inertial acceleration",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable total acceleration port off (default) | on"
   },
   {
    "name": "Start date/time (UTC Julian date)",
-   "default": "0)"
+   "default": "0)",
+   "values": "Initial start time for simulation juliandate (2020, 1, 1, 12, 0, 0) (default) | valid scalar Julian date | valid Gregorian date including year, month, day, hours, minutes, seconds as 1D or 6-element array for Gregorian dates"
   },
   {
    "name": "Output current date/time (UTC Julian date)",
-   "default": "on"
+   "default": "on",
+   "values": "Option to add output port t utc on (default) | off"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Out-of-range block behavior Warning (default) | Error | None"
   },
   {
    "name": "Mass type",
-   "default": "Fixed"
+   "default": "Fixed",
+   "values": "Spacecraft mass type Fixed (default) | Simple Variable | Custom Variable"
   },
   {
    "name": "Mass",
-   "default": "4.0"
+   "default": "4.0",
+   "values": "Initial mass of rigid body spacecraft 4.0 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Empty mass",
-   "default": "3.5"
+   "default": "3.5",
+   "values": "Spacecraft empty mass 3.5 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Full mass",
-   "default": "4.0"
+   "default": "4.0",
+   "values": "Spacecraft full mass 4.0 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Inertia tensor",
-   "default": "0.0040]"
+   "default": "0.0040]",
+   "values": "Inertia tensor matrix [0.2273, 0, 0; 0 0.2273 0; 0 0.0040] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Empty inertia tensor",
-   "default": "0.0035]"
+   "default": "0.0035]",
+   "values": "Empty inertia tensor matrix [0.1989, 0, 0; 0 0.1989 0; 0 0.0035] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Full inertia tensor",
-   "default": "0,.0040]"
+   "default": "0,.0040]",
+   "values": "Full inertia tensor matrix [0.2273, 0, 0; 0, 0.2273, 0; 0, 0,.0040] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Include mass flow relative velocity",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable mass flow velocity off (default) | on"
   },
   {
    "name": "Limit mass flow when mass is empty or full",
-   "default": "on"
+   "default": "on",
+   "values": "Option to limit mass flow on (default) | off"
   },
   {
    "name": "Output fuel tank status",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable fuel tank status on (default) | off"
   },
   {
    "name": "Initial state format",
-   "default": "elements"
+   "default": "elements",
+   "values": "Input method for initial states of orbit Orbital elements (default) | ICRF state vector | Fixed-frame state vector"
   },
   {
    "name": "Orbit type",
-   "default": "Keplerian"
+   "default": "Keplerian",
+   "values": "Orbit classification Keplerian (default) | Elliptical equatorial | Circular | Circular equatorial"
   },
   {
    "name": "Semi-major axis",
-   "default": "6786000"
+   "default": "6786000",
+   "values": "Half of major axis of ellipse 6786000 (default) | scalar | 1D array of size numSat"
   },
   {
    "name": "Eccentricity",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Deviation of orbit 0.01 (default) | scalar | value between 0 and 1, or greater than 1 for Keplerian orbit type | 1D array of size numSat"
   },
   {
    "name": "Inclination",
-   "default": "50"
+   "default": "50",
+   "values": "Tilt angle of orbital plane 50 (default) | scalar | 1D array of size numSat | degrees between 0 and 180 | radians between 0 and pi"
   },
   {
    "name": "RAAN",
-   "default": "95"
+   "default": "95",
+   "values": "Angular distance in equatorial plane 95 (default) | scalar value between 0 and 360 | 1D array of size numSat"
   },
   {
    "name": "Argument of periapsis",
-   "default": "93"
+   "default": "93",
+   "values": "Angle from spacecraft ascending node to periapsis 93 (default) | value between 0 and 360 | 1D array of size numSat"
   },
   {
    "name": "True anomaly",
-   "default": "203"
+   "default": "203",
+   "values": "Angle between periapsis and initial position of spacecraft 203 (default) | scalar value between 0 and 360 | 1D array of size numSat"
   },
   {
    "name": "Argument of latitude",
-   "default": "200"
+   "default": "200",
+   "values": "Angle between ascending node and initial position of spacecraft 200 (default) | scalar | value between 0 and 360 | 1D array of size numSat"
   },
   {
    "name": "Longitude of periapsis",
-   "default": "100"
+   "default": "100",
+   "values": "Angle between ICRF x -axis and eccentricity vector 100 (default) | scalar | value between 0 and 360 | 1D array of size numSat"
   },
   {
    "name": "True longitude",
-   "default": "150"
+   "default": "150",
+   "values": "Angle between ICRF x -axis and initial position of spacecraft 150 (default) | scalar | value between 0 and 360 | 1D array of size numSat | numSat -by-3 vector"
   },
   {
    "name": "ICRF position",
-   "default": "-4676600.0]"
+   "default": "-4676600.0]",
+   "values": "Cartesian position vector of spacecraft [3649700.0 3308200.0 -4676600.0] (default) | 3-element vector | | numSat -by-3 array"
   },
   {
    "name": "ICRF velocity",
-   "default": "2573.4]"
+   "default": "2573.4]",
+   "values": "Cartesian velocity vector of spacecraft [-2750.8 6666.4 2573.4] (default) | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Fixed-frame position",
-   "default": "-4669861.6]"
+   "default": "-4669861.6]",
+   "values": "Position vector of spacecraft [-4142689.0 -2676864.7 -4669861.6] (default) | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Fixed-frame velocity",
-   "default": "2568.1]"
+   "default": "2568.1]",
+   "values": "Velocity vector of spacecraft [1452.7 -6720.7 2568.1] (default) | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Attitude reference coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "Attitude and angular rate coordinate frame ICRF (default) | Fixed-frame | NED | LVLH"
   },
   {
    "name": "Attitude representation",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "Orientation format Quaternion (default) | DCM | Euler angles"
   },
   {
    "name": "Initial body attitude",
-   "default": "0]"
+   "default": "0]",
+   "values": "Spacecraft initial attitude [1, 0, 0, 0] (default) | 4-element vector | numSat -by-4 array | 3-by-3 array | numSat -by-3-by-3 array"
   },
   {
    "name": "Angle rotation order",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "Angle rotation order ZYX (default) | ZYX | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
   },
   {
    "name": "Initial body angular rates PQR",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial body-fixed angular rates [0, 0, 0] (default) | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Output total inertial angular acceleration",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable total vehicle acceleration off (default) | on"
   },
   {
    "name": "Include gravity gradient torque",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable gravity gradient torque on (default) | off"
   },
   {
    "name": "Central body",
-   "default": "Earth"
+   "default": "Earth",
+   "values": "Celestial body around which spacecraft orbits Earth (default) | Moon | Mercury | Venus | Mars | Jupiter | Saturn | Uranus | Neptune | Sun | Custom"
   },
   {
    "name": "Gravitational potential model",
-   "default": "Neptune"
+   "default": "Neptune",
+   "values": "Gravity model for central body Spherical harmonics when Central body set to Earth, Moon, Mars, or Custom, Oblate ellipsoid when Central body set to Mercury, Venus, Jupiter, Saturn, Uranus, or Neptune (default) | Point-mass | Oblate ellipsoid (J2)"
   },
   {
    "name": "Spherical harmonic model",
-   "default": "Mars,"
+   "default": "Mars,",
+   "values": "Spherical harmonic model EGM2008 for Central body set to Earth, LP-100K for Central body set to Moon, GMM2B for Central body set to Mars, (default) | EGM96 | EIGEN-GL04C | LP-165P"
   },
   {
    "name": "Rotational rate",
-   "default": "4.06124975e-3"
+   "default": "4.06124975e-3",
+   "values": "Rotational rate 4.06124975e-3 (default) | scalar"
   },
   {
    "name": "Spherical harmonic coefficient file",
-   "default": "aerogmm2b.mat"
+   "default": "aerogmm2b.mat",
+   "values": "Harmonic coefficient MAT file aerogmm2b.mat (default) | harmonic coefficient MAT file"
   },
   {
    "name": "Degree",
-   "default": "120"
+   "default": "120",
+   "values": "Degree of harmonic model 120 (default) | scalar | maximum of 2159"
   },
   {
    "name": "Use Earth orientation parameters (EOPs)",
-   "default": "on"
+   "default": "on",
+   "values": "Option to use Earth orientation parameters on (default) | off"
   },
   {
    "name": "IERS EOP data file",
-   "default": "aeroiersdata.mat"
+   "default": "aeroiersdata.mat",
+   "values": "Earth orientation data aeroiersdata.mat (default) | MAT file"
   },
   {
    "name": "Input Moon libration angles",
-   "default": "off"
+   "default": "off",
+   "values": "Moon libration Euler angle rate off (default) | on"
   },
   {
    "name": "Output quaternion (ICRF to Fixed-frame)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to add output transformation quaternion port off (default) | on"
   },
   {
    "name": "Central body spin axis source",
-   "default": "Port"
+   "default": "Port",
+   "values": "Central body spin source Port (default) | Dialog"
   },
   {
    "name": "Spin axis right ascension (RA) at J2000",
-   "default": "317.68143"
+   "default": "317.68143",
+   "values": "Right ascension of central body spin axis at J2000 317.68143 (default) | double scalar"
   },
   {
    "name": "Spin axis RA rate (deg/century)",
-   "default": "-0.1061"
+   "default": "-0.1061",
+   "values": "Right ascension rate of central body spin axis -0.1061 (default) | double scalar"
   },
   {
    "name": "Spin axis declination (Dec) at J2000",
-   "default": "52.88650"
+   "default": "52.88650",
+   "values": "Declination of central body spin axis at J2000 52.88650 (default) | double scalar"
   },
   {
    "name": "Spin axis Dec rate (deg/century)",
-   "default": "-0.0609"
+   "default": "-0.0609",
+   "values": "Declination rate of central body spin axis -0.0609 (default) | double scalar"
   },
   {
    "name": "Initial rotation angle at J2000",
-   "default": "176.630"
+   "default": "176.630",
+   "values": "Rotation angle of central body x -axis 176.630 (default) | double scalar"
   },
   {
    "name": "Rotation rate (deg/day)",
-   "default": "350.89198226"
+   "default": "350.89198226",
+   "values": "Rotation rate of central body x -axis 350.89198226 (default) | double scalar"
   },
   {
    "name": "Equatorial radius",
-   "default": "3.3962e6"
+   "default": "3.3962e6",
+   "values": "Equatorial radius 3.3962e6 (default) | double scalar"
   },
   {
    "name": "Flattening",
-   "default": "0.00589"
+   "default": "0.00589",
+   "values": "Flattening of planet 0.00589 (default) | double scalar"
   },
   {
    "name": "Gravitational parameter",
-   "default": "4.305e13"
+   "default": "4.305e13",
+   "values": "Gravitational parameter 4.305e13 (default) | double scalar"
   },
   {
    "name": "Second degree zonal harmonic (J2)",
-   "default": "1.0826269e-03"
+   "default": "1.0826269e-03",
+   "values": "Most significant or largest spherical harmonic term 1.0826269e-03 (default) | double scalar"
   },
   {
    "name": "Include atmospheric drag",
-   "default": "off"
+   "default": "off",
+   "values": "Option to include atmospheric drag off (default) | on"
   },
   {
    "name": "Atmospheric density source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of atmospheric density value Dialog (default) | Port"
   },
   {
    "name": "Atmospheric model",
-   "default": "NRLMSISE-00"
+   "default": "NRLMSISE-00",
+   "values": "Atmospheric model NRLMSISE-00 (default)"
   },
   {
    "name": "Flux source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of space weather data Dialog (default) | Port"
   },
   {
    "name": "Space weather data file",
-   "default": "aeroSpaceWeatherData.mat"
+   "default": "aeroSpaceWeatherData.mat",
+   "values": "MAT file of space weather data aeroSpaceWeatherData.mat (default) | MAT file name"
   },
   {
    "name": "F10.7 extrapolation method",
-   "default": "clip"
+   "default": "clip",
+   "values": "Extrapolation method for f107Average and f107Daily None - clip (default) | Constant | Least squares fit"
   },
   {
    "name": "Magnetic index extrapolation method",
-   "default": "clip"
+   "default": "clip",
+   "values": "Extrapolation method for magnetic index information None - clip (default) | Constant | IGRF"
   },
   {
    "name": "Flags source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Variation flag source Dialog (default) | Port"
   },
   {
    "name": "Flags",
-   "default": "ones(1,23)"
+   "default": "ones(1,23)",
+   "values": "Variation flags ones(1,23) (default)"
   },
   {
    "name": "Include anomalous oxygen in density calculation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to include anomalous oxygen in density calculation off (default) | on"
   },
   {
    "name": "Drag coefficient source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of drag coefficient Dialog (default) | Port"
   },
   {
    "name": "Drag coefficient",
-   "default": "2.179"
+   "default": "2.179",
+   "values": "Spacecraft coefficient of drag 2.179 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Drag area source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of drag area Dialog (default) | Port"
   },
   {
    "name": "Drag area",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Area to compute acceleration due to atmospheric drag 1.0 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Ephemeris model",
-   "default": "DE405"
+   "default": "DE405",
+   "values": "Ephemeris model DE405 (default) | DE421 | DE423 | DE430 | DE432t"
   },
   {
    "name": "Limit ephemerides date range",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable start and end of range of ephemeris data off (default) | on"
   },
   {
    "name": "Start date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "Start date of ephemerides date range juliandate(2020, 1, 1) (default) | Julian date"
   },
   {
    "name": "End date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "End date of ephemerides date range juliandate(2050, 1, 1) (default) | Julian date"
   },
   {
    "name": "Include third body gravity",
-   "default": "off"
+   "default": "off",
+   "values": "Acceleration due to third body gravity off (default) | on"
   },
   {
    "name": "Sun",
-   "default": "on"
+   "default": "on",
+   "values": "Include gravitational acceleration due to Sun on (default) | off"
   },
   {
    "name": "Sun gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Third body gravity model for Sun Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Mercury",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Mercury off (default) | on"
   },
   {
    "name": "Mercury gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Mercury gravity model Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Venus",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Venus off (default) | on"
   },
   {
    "name": "Venus gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Venus gravity model Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Earth",
-   "default": "on"
+   "default": "on",
+   "values": "Include gravitational acceleration due to Earth on (default) | off"
   },
   {
    "name": "Earth gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Earth gravity model Point-mass (default) | Oblate ellipsoid (J2) | Spherical harmonics"
   },
   {
    "name": "Moon",
-   "default": "on"
+   "default": "on",
+   "values": "Include gravitational acceleration due to Moon on (default) | off"
   },
   {
    "name": "Moon gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Moon gravity model Point-mass (default) | Oblate ellipsoid (J2) | Spherical harmonics"
   },
   {
    "name": "Mars",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Mars off (default) | on"
   },
   {
    "name": "Mars gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Mars gravity model Point-mass (default) | Oblate ellipsoid (J2) | Spherical harmonics"
   },
   {
    "name": "Jupiter",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Jupiter off (default) | on"
   },
   {
    "name": "Jupiter gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Jupiter gravity model Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Saturn",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Saturn off (default) | on"
   },
   {
    "name": "Saturn gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Saturn gravity model Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Uranus",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Uranus off (default) | on"
   },
   {
    "name": "Uranus gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Uranus gravity model Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Neptune",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Neptune off (default) | on"
   },
   {
    "name": "Neptune gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Neptune gravity model Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Pluto",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to Pluto off (default) | on"
   },
   {
    "name": "Pluto gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Pluto gravity model Point-mass (default) | Oblate ellipsoid (J2)"
   },
   {
    "name": "Custom",
-   "default": "off"
+   "default": "off",
+   "values": "Include gravitational acceleration due to custom planet off (default) | on"
   },
   {
    "name": "Custom gravity model",
-   "default": "Point-mass"
+   "default": "Point-mass",
+   "values": "Custom gravity model Point-mass (default) | Oblate ellipsoid (J2) | Spherical harmonics"
   },
   {
    "name": "Gravitational parameter (m^3/s^2)",
-   "default": "42.828314258067e12"
+   "default": "42.828314258067e12",
+   "values": "Custom gravitational acceleration 42.828314258067e12 (default) | scalar | vector of length numCustom3rdBodies"
   },
   {
    "name": "Include solar radiation pressure (SRP)",
-   "default": "off"
+   "default": "off",
+   "values": "Acceleration due to solar radiation pressure off (default) | on"
   },
   {
    "name": "Eclipse fraction source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of eclipse fraction Dialog (default) | Port"
   },
   {
    "name": "Shadow model",
-   "default": "cone"
+   "default": "cone",
+   "values": "Shadow model Dual cone (default) | Cylindrical"
   },
   {
    "name": "Include Earth",
-   "default": "on"
+   "default": "on",
+   "values": "Option to include Earth on (default) | off"
   },
   {
    "name": "Include Moon",
-   "default": "on"
+   "default": "on",
+   "values": "Option to include Moon on (default) | off"
   },
   {
    "name": "Reflectivity coefficient source",
-   "default": "’Dialog’"
+   "default": "’Dialog’",
+   "values": "Source for spacecraft coefficient of reflectivity ’Dialog’ (default) | ’Port’"
   },
   {
    "name": "Reflectivity coefficient",
-   "default": "1.8"
+   "default": "1.8",
+   "values": "Spacecraft coefficient of reflectivity 1.8 (default) | scalar | 2D array of size numSat | between [1,2]"
   },
   {
    "name": "SRP area source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source for spacecraft solar radiation pressure area Dialog (default) | Port"
   },
   {
    "name": "SRP area",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Cross section area of the spacecraft seen by the Sun 1.0 (default) | scalar | 2D array of size numSat"
   },
   {
    "name": "Solar flux pressure (W*s/m^3)",
-   "default": "4.5344321e-6"
+   "default": "4.5344321e-6",
+   "values": "Spacecraft solar flux pressure 4.5344321e-6 (default) | scalar"
   },
   {
    "name": "Units",
-   "default": "(m/s)"
+   "default": "(m/s)",
+   "values": "Parameter and port units Metric (m/s) (default) | Metric (km/s) | Metric (km/h) | English (ft/s) | English (kts)"
   },
   {
    "name": "Angle units",
-   "default": "Degrees"
+   "default": "Degrees",
+   "values": "Angle units Degrees (default) | Radians"
   },
   {
    "name": "Time format",
-   "default": "date"
+   "default": "date",
+   "values": "Time format for start date and time output Julian date (default) | Gregorian"
   }
  ]
 }

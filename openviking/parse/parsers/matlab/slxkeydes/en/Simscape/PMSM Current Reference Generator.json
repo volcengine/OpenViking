@@ -43,71 +43,88 @@
  "params": [
   {
    "name": "Nominal dc-link voltage (V)",
-   "default": "V"
+   "default": "V",
+   "values": "Rated DC voltage 300 V (default) | positive number"
   },
   {
    "name": "Maximum power (W)",
-   "default": "W"
+   "default": "W",
+   "values": "Rated power 30000 W (default) | positive number"
   },
   {
    "name": "Maximum torque (N*m)",
-   "default": "N*m"
+   "default": "N*m",
+   "values": "Rated torque 250 N*m (default) | positive number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | -1 or positive number"
   },
   {
    "name": "Current references",
-   "default": "control"
+   "default": "control",
+   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based | Automatically generated lookup-table"
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
-   "default": "rpm"
+   "default": "rpm",
+   "values": "Rotor speed lookup vector [0, 3000] rpm (default) | positive monotonically increasing vector"
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
-   "default": "N*m"
+   "default": "N*m",
+   "values": "Torque reference lookup vector [-100, 0, 100] N*m (default) | positive monotonically increasing vector"
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
-   "default": "V"
+   "default": "V",
+   "values": "DC-link voltage lookup vector [300, 350] V (default) | positive monotonically increasing vector"
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc) (A)",
-   "default": "A"
+   "default": "A",
+   "values": "Reference d-axis current values zeros(2,3,2) A (default) | real matrix"
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc) (A)",
-   "default": "A"
+   "default": "A",
+   "values": "Reference q-axis current values zeros(2,3,2) A (default) | real matrix"
   },
   {
    "name": "PWM method",
-   "default": "modulation"
+   "default": "modulation",
+   "values": "Pulse width modulation method SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
   },
   {
    "name": "Modulation factor",
-   "default": "1"
+   "default": "1",
+   "values": "Modulation factor 1 (default) | positive scalar"
   },
   {
    "name": "Number of pole pairs",
-   "default": "8"
+   "default": "8",
+   "values": "Pole pairs 8 (default) | positive integer"
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
-   "default": "Wb"
+   "default": "Wb",
+   "values": "PM Flux Linkage 0.04 Wb (default) | positive scalar"
   },
   {
    "name": "D-axis inductance (H)",
-   "default": "0.00024"
+   "default": "0.00024",
+   "values": "Inductance of d-axis 0.00024 (default) | positive scalar"
   },
   {
    "name": "Q-axis inductance (H)",
-   "default": "0.00029"
+   "default": "0.00029",
+   "values": "Inductance of q-axis 0.00029 (default) | positive scalar"
   },
   {
    "name": "Stator resistance (Ohm)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Resistance of stator 0.01 (default) | positive scalar"
   }
  ]
 }

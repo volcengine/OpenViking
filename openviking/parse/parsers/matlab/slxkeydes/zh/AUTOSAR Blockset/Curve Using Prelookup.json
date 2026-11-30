@@ -23,35 +23,43 @@
  "params": [
   {
    "name": "Targeted Routine Library",
-   "default": ""
+   "default": "",
+   "values": "指示用于模块代码替换的 AUTOSAR 例程库 IFX (fixed-point) | IFL (floating-point)"
   },
   {
    "name": "Targeted Routine",
-   "default": ""
+   "default": "",
+   "values": "用于代码替换的 AUTOSAR 库例程 Ifx_IpoCur | Ifl_IpoCur"
   },
   {
    "name": "Data Specification",
-   "default": "values"
+   "default": "values",
+   "values": "选择如何输入表数据 Explicit values (default) | Lookup table object"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "Simulink.LookupTable 对象的名称 Simulink.LookupTable object"
   },
   {
    "name": "Table data",
-   "default": "4]"
+   "default": "4]",
+   "values": "定义输出值表 [1 2 4] (default) | character vector"
   },
   {
    "name": "Edit table and breakpoints",
-   "default": ""
+   "default": "",
+   "values": "启动 Lookup Table Editor 对话框 button"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope"
+   "default": "point-slope",
+   "values": "选择 Linear point-slope 或 Flat 插值方法 Linear point-slope (default) | Flat"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero"
+   "default": "Zero",
+   "values": "定点或浮点运算的舍入模式 Zero (default) | Round"
   }
  ]
 }

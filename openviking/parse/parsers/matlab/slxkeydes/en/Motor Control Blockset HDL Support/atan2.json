@@ -29,11 +29,13 @@
  "params": [
   {
    "name": "Approximation method",
-   "default": "None"
+   "default": "None",
+   "values": "Type of approximation used for atan2 computation None (default) | CORDIC | Lookup"
   },
   {
    "name": "Output unit",
-   "default": "Radians"
+   "default": "Radians",
+   "values": "Unit of output values Radians (default) | PerUnit"
   }
  ]
 }

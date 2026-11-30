@@ -65,51 +65,63 @@
  "params": [
   {
    "name": "File name",
-   "default": "speech_dft.mp3"
+   "default": "speech_dft.mp3",
+   "values": "Name of multimedia file speech_dft.mp3 (default) | character vector"
   },
   {
    "name": "Inherit sample time from file",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample time from file on (default) | off"
   },
   {
    "name": "Desired sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "Block sample time 1/30 (default) | real positive scalar"
   },
   {
    "name": "Number of times to play file",
-   "default": "inf"
+   "default": "inf",
+   "values": "Number of times to play multimedia file inf (default) | positive integer"
   },
   {
    "name": "Read range",
-   "default": "Inf]"
+   "default": "Inf]",
+   "values": "Range of audio samples [1 Inf] (default) | two-element vector"
   },
   {
    "name": "Output end-of-file indicator",
-   "default": "off"
+   "default": "off",
+   "values": "End-of-file indicator off (default) | on"
   },
   {
    "name": "Multimedia outputs",
-   "default": "only"
+   "default": "only",
+   "values": "Type of media Audio only (default) | Video and audio | Video only"
   },
   {
    "name": "Samples per audio channel",
-   "default": "1024"
+   "default": "1024",
+   "values": "Samples per audio channel 1024 (default) | positive integer"
   },
   {
    "name": "Output color format",
-   "default": "RGB"
+   "default": "RGB",
+   "values": "Color format of video RGB (default) | Intensity | YCbCr 4:2:2"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "Output port configuration for RGB video One multidimensional signal (default) | Separate color signals | Simulink image signal"
   },
   {
    "name": "Audio output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Audio output data type double (default) | single | int16 | uint8"
   },
   {
    "name": "Video output data type",
-   "default": "single"
+   "default": "single",
+   "values": "Video output data type single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32 | Inherit from file"
   }
  ]
 }

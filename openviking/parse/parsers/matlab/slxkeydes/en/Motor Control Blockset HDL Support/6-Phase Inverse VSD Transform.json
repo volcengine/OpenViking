@@ -29,11 +29,13 @@
  "params": [
   {
    "name": "Power invariant",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable power invariant transformation off (default) | on"
   },
   {
    "name": "Motor type",
-   "default": "offset)"
+   "default": "offset)",
+   "values": "Type of six-phase PMSM Asymmetric (30 degree offset) (default) | Symmetric (60 degree offset)"
   }
  ]
 }

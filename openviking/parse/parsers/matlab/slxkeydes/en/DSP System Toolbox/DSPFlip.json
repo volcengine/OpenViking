@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Flip along",
-   "default": "Columns"
+   "default": "Columns",
+   "values": "Specify dimension to flip along Columns (default) | Rows"
   }
  ]
 }

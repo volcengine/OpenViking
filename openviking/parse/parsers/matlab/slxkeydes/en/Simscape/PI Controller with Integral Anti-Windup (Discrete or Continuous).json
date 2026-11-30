@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "Proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "K p 1 (default) | positive scalar"
   },
   {
    "name": "Integral gain",
-   "default": "1"
+   "default": "1",
+   "values": "K i 1 (default) | positive scalar"
   },
   {
    "name": "Upper saturation limit",
-   "default": "5"
+   "default": "5",
+   "values": "B 5 (default) | scalar greater than the value of the Lower saturation limit parameter"
   },
   {
    "name": "Lower saturation limit",
-   "default": "-5"
+   "default": "-5",
+   "values": "A -5 (default) | scalar"
   },
   {
    "name": "Integrator initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial integrator value 0 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   }
  ]
 }

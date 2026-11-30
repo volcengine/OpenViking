@@ -18,7 +18,8 @@
  "params": [
   {
    "name": "State owner block",
-   "default": "none"
+   "default": "none",
+   "values": "Name of state owner block none (default)"
   }
  ]
 }

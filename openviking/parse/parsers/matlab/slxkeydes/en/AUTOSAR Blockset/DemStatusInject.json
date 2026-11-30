@@ -6,53 +6,64 @@
  "source_docs": [
   "AUTOSAR Blockset/Classic Platform/Basic Software/Diagnostic Event Manager (Dem)/Dem_Status_Inject.md"
  ],
- "text": "Force an event failure so the diagnostic recovery path can be exercised, {Trigger type} sets the inject condition; {EventID} sets the event, {Fault type} sets the type of fault, {Test Failed} Indicates the result of the most recently performed test, {Test Failed this Operation Cycle} Indicates whether a diagnostic test has reported a failure during the current operation cycle, {Pending DTC} Indicates whether a diagnostic test has reported a failure during the current or last completed operation cycle, {Confirmed DTC} Indicates whether a malfunction was detected enough times to warrant that the DTC should be stored in long-term memory, {Test Not Complete Since Last Clear} Indicates whether a test has run and completed since the last time a call was made to ClearDiagnosticInformation, {Test Failed Since Last Clear} Indicates whether a test has failed since the last time a call was made to ClearDiagnosticInformation, {Test Not Complete This Operation Cycle} sets the test not performed during the current operation cycle and {Warning Indicator Requested} Indicates the status of any warning indicators associated with a particular DTC. Values come from the instance.",
+ "text": "Inject an event failure to test recovery, {Trigger type} sets the inject condition; {EventID} sets the event, {Fault type} sets the type of fault, {Test Failed} Indicates the result of the most recently performed test, {Test Failed this Operation Cycle} Indicates whether a diagnostic test has reported a failure during the current operation cycle, {Pending DTC} Indicates whether a diagnostic test has reported a failure during the current or last completed operation cycle, {Confirmed DTC} Indicates whether a malfunction was detected enough times to warrant that the DTC should be stored in long-term memory, {Test Not Complete Since Last Clear} Indicates whether a test has run and completed since the last time a call was made to ClearDiagnosticInformation, {Test Failed Since Last Clear} Indicates whether a test has failed since the last time a call was made to ClearDiagnosticInformation, {Test Not Complete This Operation Cycle} sets the test not performed during the current operation cycle and {Warning Indicator Requested} Indicates the status of any warning indicators associated with a particular DTC. Values come from the instance.",
  "variants": [],
  "ports": [],
  "params": [
   {
    "name": "EventID",
-   "default": "0"
+   "default": "0",
+   "values": "Specify the event 0 (default) | integer"
   },
   {
    "name": "Fault type",
-   "default": "Fail"
+   "default": "Fail",
+   "values": "Specify the type of fault Event Fail (default) | Event Pass | Operation Cycle Start | Operation Cycle End | Fault Record Overwritten | Fault Maturation | Clear Diagnostic | Aging | Healing | Indicator Conditions Met"
   },
   {
    "name": "Trigger type",
-   "default": "rising"
+   "default": "rising",
+   "values": "Specify the inject condition rising (default) | falling | either | function-call"
   },
   {
    "name": "Test Failed",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Indicates the result of the most recently performed test Clear (default) | Set"
   },
   {
    "name": "Test Failed this Operation Cycle",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Indicates whether a diagnostic test has reported a failure during the current operation cycle Clear (default) | Set"
   },
   {
    "name": "Pending DTC",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Indicates whether a diagnostic test has reported a failure during the current or last completed operation cycle Clear (default) | Set"
   },
   {
    "name": "Confirmed DTC",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Indicates whether a malfunction was detected enough times to warrant that the DTC should be stored in long-term memory Clear (default) | Set"
   },
   {
    "name": "Test Not Complete Since Last Clear",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Indicates whether a test has run and completed since the last time a call was made to ClearDiagnosticInformation Clear (default) | Set"
   },
   {
    "name": "Test Failed Since Last Clear",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Indicates whether a test has failed since the last time a call was made to ClearDiagnosticInformation Clear (default) | Set"
   },
   {
    "name": "Test Not Complete This Operation Cycle",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Test not performed during the current operation cycle Clear (default) | Set"
   },
   {
    "name": "Warning Indicator Requested",
-   "default": "Clear"
+   "default": "Clear",
+   "values": "Indicates the status of any warning indicators associated with a particular DTC Clear (default) | Set"
   }
  ]
 }

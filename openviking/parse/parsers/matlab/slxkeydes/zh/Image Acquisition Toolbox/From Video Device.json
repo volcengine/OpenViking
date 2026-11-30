@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "图像采集设备 available devices"
   },
   {
    "name": "Video format",
-   "default": ""
+   "default": "",
+   "values": "设备支持的视频格式 available video formats"
   },
   {
    "name": "Video source",
-   "default": ""
+   "default": "",
+   "values": "设备支持的视频输入源 available video input sources"
   },
   {
    "name": "Edit properties...",
-   "default": ""
+   "default": "",
+   "values": "视频源属性 button"
   },
   {
    "name": "Enable hardware triggering",
-   "default": "off"
+   "default": "off",
+   "values": "硬件触发采集 off (default) | on"
   },
   {
    "name": "ROI position",
-   "default": "width]"
+   "default": "width]",
+   "values": "视频图像中的感兴趣区域 [0, 0, maximum height, maximum width] (default) | [row, column, height, width]"
   },
   {
    "name": "Output color space",
-   "default": "rgb"
+   "default": "rgb",
+   "values": "视频输出颜色空间 rgb (default) | grayscale | YCbCr | bayer"
   },
   {
    "name": "Preview...",
-   "default": ""
+   "default": "",
+   "values": "实时视频数据预览 button"
   },
   {
    "name": "Block sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "模块采样率 1/30 (default) | numeric"
   },
   {
    "name": "Ports mode",
-   "default": ""
+   "default": "",
+   "values": "视频输出信号类型 One multidimensional signal | Separate color signals"
   },
   {
    "name": "Data type",
-   "default": "single"
+   "default": "single",
+   "values": "视频输出数据类型 single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32"
   },
   {
    "name": "Read All Frames",
-   "default": "off"
+   "default": "off",
+   "values": "捕获所有可用的图像帧 off (default) | on"
   },
   {
    "name": "Metadata Output Ports",
-   "default": ""
+   "default": "",
+   "values": "Kinect ® for Windows ® 输出端口"
   }
  ]
 }

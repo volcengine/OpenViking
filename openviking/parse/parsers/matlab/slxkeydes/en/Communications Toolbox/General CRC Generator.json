@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Generator polynomial",
-   "default": "1’"
+   "default": "1’",
+   "values": "Generator polynomial ’z^16 + z^12 + z^5 + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
   },
   {
    "name": "Initial states",
-   "default": "0"
+   "default": "0",
+   "values": "Initial states of internal shift register 0 (default) | 1 | binary row vector"
   },
   {
    "name": "Direct method",
-   "default": "off"
+   "default": "off",
+   "values": "Use direct algorithm for CRC checksum calculations off (default) | on"
   },
   {
    "name": "Reflect input bytes",
-   "default": "off"
+   "default": "off",
+   "values": "Reflect input bytes off (default) | on"
   },
   {
    "name": "Reflect checksums before final XOR",
-   "default": "off"
+   "default": "off",
+   "values": "Reflect checksums before final XOR off (default) | on"
   },
   {
    "name": "Final XOR",
-   "default": "0"
+   "default": "0",
+   "values": "Final XOR 0 (default) | 1 | binary row vector"
   },
   {
    "name": "Checksums per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Number of checksums calculated for each frame 1 (default) | positive integer"
   }
  ]
 }

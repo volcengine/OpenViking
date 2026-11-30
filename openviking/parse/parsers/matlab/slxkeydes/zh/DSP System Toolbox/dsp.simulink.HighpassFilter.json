@@ -23,55 +23,68 @@
  "params": [
   {
    "name": "Filter type",
-   "default": "FIR"
+   "default": "FIR",
+   "values": "FIR 或 IIR 滤波器 FIR (default) | IIR"
   },
   {
    "name": "Design minimum order filter",
-   "default": "on"
+   "default": "on",
+   "values": "以最小阶数设计滤波器 on (default) | off"
   },
   {
    "name": "Filter order",
-   "default": "50"
+   "default": "50",
+   "values": "高通滤波器的阶数 50 (default) | positive integer"
   },
   {
    "name": "Stopband edge frequency (Hz)",
-   "default": "8e3"
+   "default": "8e3",
+   "values": "阻带边缘频率 8e3 (default) | real positive scalar"
   },
   {
    "name": "Passband edge frequency (Hz)",
-   "default": "12e3"
+   "default": "12e3",
+   "values": "通带边缘频率 12e3 (default) | real positive scalar"
   },
   {
    "name": "Minimum stopband attenuation (dB)",
-   "default": "80"
+   "default": "80",
+   "values": "最小阻带衰减 80 (default) | real positive scalar"
   },
   {
    "name": "Maximum passband ripple (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "最大通带波纹 0.1 (default) | real positive scalar"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)"
+   "default": "1)",
+   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "输入采样率 44100 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "打开滤波器可视化工具 button"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Coefficients",
-   "default": "fixdt(1,16)"
+   "default": "fixdt(1,16)",
+   "values": "系数数据类型 fixdt(1,16) (default) | fixdt(1,16,0) |"
   }
  ]
 }

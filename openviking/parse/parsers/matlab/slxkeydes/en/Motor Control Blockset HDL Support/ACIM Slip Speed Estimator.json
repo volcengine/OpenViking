@@ -29,31 +29,38 @@
  "params": [
   {
    "name": "Number of pole pairs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of pole pairs available in motor 2 (default) | scalar"
   },
   {
    "name": "Rotor resistance (Ohm)",
-   "default": "1.05"
+   "default": "1.05",
+   "values": "Rotor resistance of motor 1.05 (default) | scalar"
   },
   {
    "name": "Rotor leakage inductance (H)",
-   "default": "6.81e-3"
+   "default": "6.81e-3",
+   "values": "Leakage inductance of rotor winding 6.81e-3 (default) | scalar"
   },
   {
    "name": "Magnetizing inductance (H)",
-   "default": "30e-3"
+   "default": "30e-3",
+   "values": "Magnetizing inductance of induction motor 30e-3 (default) | scalar"
   },
   {
    "name": "Output saturation (rpm)",
-   "default": "150"
+   "default": "150",
+   "values": "Saturation value for the block output 150 (default) | scalar"
   },
   {
    "name": "Input units",
-   "default": "(PU)"
+   "default": "(PU)",
+   "values": "Unit of input values Per-Unit (PU) (default) | SI Units"
   },
   {
    "name": "Base speed (rpm)",
-   "default": "1500"
+   "default": "1500",
+   "values": "Base speed for per-unit system 1500 (default) | scalar"
   }
  ]
 }

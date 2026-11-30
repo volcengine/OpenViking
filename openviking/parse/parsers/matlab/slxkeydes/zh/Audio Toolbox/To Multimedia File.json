@@ -55,51 +55,63 @@
  "params": [
   {
    "name": "File name",
-   "default": "output.wav"
+   "default": "output.wav",
+   "values": "文件名 output.wav (default) | character vector"
   },
   {
    "name": "File type",
-   "default": "WAV"
+   "default": "WAV",
+   "values": "多媒体文件的文件类型 WAV (default) | AVI MJ2000 | WMA | WMV | MPEG4 | FLAC | MP3 | OGG | OPUS"
   },
   {
    "name": "Write",
-   "default": "only"
+   "default": "only",
+   "values": "多媒体类型 Audio only (default) | Video and audio | Video only"
   },
   {
    "name": "Audio Quality (0-100)",
-   "default": "75"
+   "default": "75",
+   "values": "音频文件质量 75 (default) | integer in range [0 100]"
   },
   {
    "name": "Audio Bit Rate (kb/s)",
-   "default": "128"
+   "default": "128",
+   "values": "音频压缩器 128 (default) | 64 | 96 | 160 | 192 | 256 | 320"
   },
   {
    "name": "Audio compressor",
-   "default": "(uncompressed)"
+   "default": "(uncompressed)",
+   "values": "音频压缩器 None (uncompressed) (default) | character vector"
   },
   {
    "name": "Audio data type",
-   "default": "integer"
+   "default": "integer",
+   "values": "音频数据类型 16-bit integer (default) | Determine from input data type | 8-bit integer | 24-bit integer | 32-bit integer | 32-bit float | 64-bit float"
   },
   {
    "name": "Video compressor",
-   "default": "(uncompressed)"
+   "default": "(uncompressed)",
+   "values": "视频压缩器 None (uncompressed) (default) | character vector"
   },
   {
    "name": "Compression Factor (>1)",
-   "default": "10"
+   "default": "10",
+   "values": "压缩因子大于 1) 10 (default) | integer > 1"
   },
   {
    "name": "File color format",
-   "default": "RGB"
+   "default": "RGB",
+   "values": "文件颜色格式 RGB (default) | YCbCr 4:2:2"
   },
   {
    "name": "Image signal",
-   "default": "signals"
+   "default": "signals",
+   "values": "图像信号 Separate color signals (default) | One multidimensional signal"
   },
   {
    "name": "Video Quality (0-100)",
-   "default": "75"
+   "default": "75",
+   "values": "视频质量 75 (default) | integer in range [0 100]"
   }
  ]
 }

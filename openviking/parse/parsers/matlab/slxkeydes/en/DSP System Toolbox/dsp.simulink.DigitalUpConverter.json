@@ -23,103 +23,128 @@
  "params": [
   {
    "name": "Interpolation factor",
-   "default": "100"
+   "default": "100",
+   "values": "Interpolation factor 100 (default) | positive integer > 1 | vector of positive integers"
   },
   {
    "name": "Minimum order filter design",
-   "default": "on"
+   "default": "on",
+   "values": "Design minimum-order filter on (default) | off"
   },
   {
    "name": "Order of first filter stage",
-   "default": "10"
+   "default": "10",
+   "values": "Order of first filter stage 10 (default) | positive even integer"
   },
   {
    "name": "Number of sections of CIC interpolator",
-   "default": "3"
+   "default": "3",
+   "values": "Number of sections of CIC interpolator 3 (default) | positive integer"
   },
   {
    "name": "Source of stopband frequency",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of stopband frequency Auto (default) | Property"
   },
   {
    "name": "Type of oscillator",
-   "default": "wave"
+   "default": "wave",
+   "values": "Type of oscillator Sine wave (default) | NCO"
   },
   {
    "name": "Center frequency of output signal",
-   "default": "0.9333"
+   "default": "0.9333",
+   "values": "Center frequency of output signal 0.9333 (default) | positive scalar"
   },
   {
    "name": "Order of CIC compensation filter stage",
-   "default": "12"
+   "default": "12",
+   "values": "Order of CIC compensation filter stage 12 (default) | positive integer"
   },
   {
    "name": "Two sided bandwidth of input signal",
-   "default": "0.0133"
+   "default": "0.0133",
+   "values": "Two-sided bandwidth of input signal 0.0133 (default) | positive scalar"
   },
   {
    "name": "Stopband frequency",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Stopband frequency 0.01 (default) | positive scalar"
   },
   {
    "name": "Passband ripple of cascade response (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Passband ripple of cascade response 0.1 (default) | positive scalar"
   },
   {
    "name": "Stopband attenuation of cascade response (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "Stopband attenuation of cascade response 60 (default) | positive scalar"
   },
   {
    "name": "Number of NCO accumulator bits",
-   "default": "16"
+   "default": "16",
+   "values": "Number of NCO accumulator bits 16 (default) | positive integer"
   },
   {
    "name": "Number of NCO quantized accumulator bits",
-   "default": "12"
+   "default": "12",
+   "values": "Number of NCO quantized accumulator bits 12 (default) | positive integer"
   },
   {
    "name": "Dither control for NCO",
-   "default": "on"
+   "default": "on",
+   "values": "Dither control for NCO on (default) | off"
   },
   {
    "name": "Number of NCO dither bits",
-   "default": "4"
+   "default": "4",
+   "values": "Number of NCO dither bits 4 (default) | positive integer"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)"
+   "default": "1)",
+   "values": "Mode to specify input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "300e3"
+   "default": "300e3",
+   "values": "Sample rate of input signal 300e3 (default) | positive scalar"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View Filter Response button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   },
   {
    "name": "Stage output",
-   "default": "input"
+   "default": "input",
+   "values": "Stage output Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Output Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum [] (default) | scalar"
   },
   {
    "name": "Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

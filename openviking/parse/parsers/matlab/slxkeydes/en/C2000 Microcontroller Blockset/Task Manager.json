@@ -30,79 +30,98 @@
  "params": [
   {
    "name": "Enable task simulation",
-   "default": "on"
+   "default": "on",
+   "values": "Enable simulation of task duration on (default) | off"
   },
   {
    "name": "List of tasks",
-   "default": "Task1"
+   "default": "Task1",
+   "values": "List of tasks Task1 (default)"
   },
   {
    "name": "Add",
-   "default": ""
+   "default": "",
+   "values": "Add task button"
   },
   {
    "name": "Delete",
-   "default": ""
+   "default": "",
+   "values": "Delete existing task button"
   },
   {
    "name": "Use Schedule Editor ordering",
-   "default": "off"
+   "default": "off",
+   "values": "Specify task priority using Schedule Editor tool off (default) | on"
   },
   {
    "name": "Name",
-   "default": "Task1"
+   "default": "Task1",
+   "values": "Name of task Task1 (default) | character vector"
   },
   {
    "name": "Type",
-   "default": "Timer-driven"
+   "default": "Timer-driven",
+   "values": "Trigger type of task Timer-driven (default) | Event-driven"
   },
   {
    "name": "Period",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Timer period 0.1 (default) | positive scalar"
   },
   {
    "name": "Core",
-   "default": "0"
+   "default": "0",
+   "values": "Processor core to execute task 0 (default) | non-negative integer | -1"
   },
   {
    "name": "Priority",
-   "default": "10"
+   "default": "10",
+   "values": "Priority of task in scheduler 10 (default) | positive integer"
   },
   {
    "name": "Drop tasks that overrun",
-   "default": "off"
+   "default": "off",
+   "values": "Drop tasks that overrun off (default) | on"
   },
   {
    "name": "Play recorded task execution sequence",
-   "default": "off"
+   "default": "off",
+   "values": "Enable playback from file off (default) | on"
   },
   {
    "name": "Specify task duration via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of task execution time Dialog (default) | Input port | Record task execution statistics"
   },
   {
    "name": "Percent",
-   "default": "100"
+   "default": "100",
+   "values": "Likelihood of distribution 100 (default) | positive scalar"
   },
   {
    "name": "Mean",
-   "default": "1e-06"
+   "default": "1e-06",
+   "values": "Mean task duration in simulation 1e-06 (default) | positive scalar"
   },
   {
    "name": "SD",
-   "default": "0"
+   "default": "0",
+   "values": "Standard deviation of task duration in simulation 0 (default) | positive scalar"
   },
   {
    "name": "Min",
-   "default": "1e-06"
+   "default": "1e-06",
+   "values": "Lower limit of task duration 1e-06 (default) | positive scalar"
   },
   {
    "name": "Max",
-   "default": "1e-06"
+   "default": "1e-06",
+   "values": "Upper limit of task duration 1e-06 (default) | positive scalar"
   },
   {
    "name": "File name",
-   "default": ""
+   "default": "",
+   "values": "File containing diagnostic scheduling data filepath"
   }
  ]
 }

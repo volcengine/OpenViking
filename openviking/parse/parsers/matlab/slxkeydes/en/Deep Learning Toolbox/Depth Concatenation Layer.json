@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Layer",
-   "default": "layerObject"
+   "default": "layerObject",
+   "values": "Corresponding layer object layerObject (default) | depthConcatenationLayer object"
   },
   {
    "name": "Data format",
-   "default": "SSC"
+   "default": "SSC",
+   "values": "Format of input data SSC (default) | C | CT | SC | SSSC"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Option to specify sample time -1 (default) | scalar"
   }
  ]
 }

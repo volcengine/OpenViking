@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "Source",
-   "default": ""
+   "default": "",
+   "values": "Source for specifying service name Select from ROS network | Specify your own"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "Service name character vector"
   },
   {
    "name": "Type",
-   "default": ""
+   "default": "",
+   "values": "Service type character vector"
   },
   {
    "name": "Connection timeout",
-   "default": "5"
+   "default": "5",
+   "values": "Timeout for service server connection 5 (default) | positive numeric scalar"
   },
   {
    "name": "Keep persistent connection",
-   "default": "off"
+   "default": "off",
+   "values": "Keep connection to service server off (default) | on"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on"
+   "default": "on",
+   "values": "Enable error code output port on (default) | off"
   }
  ]
 }

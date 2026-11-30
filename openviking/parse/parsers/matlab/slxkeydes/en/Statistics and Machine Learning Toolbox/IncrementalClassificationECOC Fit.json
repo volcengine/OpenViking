@@ -38,107 +38,133 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "ecocMdl"
+   "default": "ecocMdl",
+   "values": "Initial incremental classification ECOC model ecocMdl (default) | incrementalClassificationECOC model object"
   },
   {
    "name": "Add input port for observation weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add second input port for observation weights off (default) | on"
   },
   {
    "name": "Add input port for resetting trained learner",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for resetting trained incremental learner off (default) | on"
   },
   {
    "name": "Predictor data observation dimension",
-   "default": "rows"
+   "default": "rows",
+   "values": "Observation dimension of predictor data rows (default) | columns"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Option to specify sample time –1 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Binary learner beta data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of linear coefficient estimates output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Binary learner beta data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of beta for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner beta data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of beta for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner bias data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of intercept estimates output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Binary learner bias data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of bias for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner bias data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of bias for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner internal states data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of binary learner internal states output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Binary learner internal states data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of binary learner internal states for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner internal states data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of binary learner internal states for range checking [] (default) | scalar"
   },
   {
    "name": "Prior data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of prior term double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Prior data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of prior term for range checking [] (default) | scalar"
   },
   {
    "name": "Prior data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of prior term for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner mu data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of binary learner mu output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Binary learner mu data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of binary learner mu for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner mu data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of binary learner mu for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner sigma data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of binary learner sigma output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Binary learner sigma data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of binary learner sigma for range checking [] (default) | scalar"
   },
   {
    "name": "Binary learner sigma data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of binary learner sigma for range checking [] (default) | scalar"
   }
  ]
 }

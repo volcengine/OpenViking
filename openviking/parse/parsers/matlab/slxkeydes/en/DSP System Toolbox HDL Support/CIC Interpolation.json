@@ -24,55 +24,68 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Source of filter information Dialog parameters (default) | Filter object"
   },
   {
    "name": "Interpolation factor (R)",
-   "default": "2"
+   "default": "2",
+   "values": "Interpolation factor 2 (default) | integer"
   },
   {
    "name": "Differential Delay (M)",
-   "default": "1"
+   "default": "1",
+   "values": "Differential delay 1 (default) | positive integer"
   },
   {
    "name": "Number of sections (N)",
-   "default": "2"
+   "default": "2",
+   "values": "Number of filter sections 2 (default) | positive integer"
   },
   {
    "name": "Data type specification mode",
-   "default": "precision"
+   "default": "precision",
+   "values": "Specify word length and fraction length of filter sections and output Full precision (default) | Minimum section word lengths | Specify word lengths | Binary point scaling"
   },
   {
    "name": "Section word lengths",
-   "default": "]"
+   "default": "]",
+   "values": "Word length of filter sections [ 16 16 16 16 ] (default) | scalar | row vector"
   },
   {
    "name": "Section fraction lengths",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction length of filter sections 0 (default) | integer"
   },
   {
    "name": "Output word length",
-   "default": "32"
+   "default": "32",
+   "values": "Word length of filter output 32 (default) | integer"
   },
   {
    "name": "Output fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction length of filter output 0 (default) | integer"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method of processing input Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Rate processing rule Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Filter object",
-   "default": ""
+   "default": "",
+   "values": "Multirate filter object dsp.CICInterpolator System object"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View filter response button"
   }
  ]
 }

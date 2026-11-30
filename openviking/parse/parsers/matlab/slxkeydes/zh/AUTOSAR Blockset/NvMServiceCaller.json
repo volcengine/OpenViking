@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "客户端端口名称",
-   "default": "NvMService"
+   "default": "NvMService",
+   "values": "AUTOSAR 组件用于调用 NvM 服务接口 NvMService 的客户端端口的名称 NvMService (默认) | 字符向量"
   },
   {
    "name": "操作",
-   "default": "GetDataIndex"
+   "default": "GetDataIndex",
+   "values": "指定在 NvM 服务接口 NvMService 中定义的操作 GetDataIndex (默认) | GetErrorStatus | EraseNvBlock | InvalidateNvBlock | ReadBlock | RestoreBlockDefaults | SetDataIndex | SetRamBlockStatus | WriteBlock"
   },
   {
    "name": "参量设定",
-   "default": "uint8(1)"
+   "default": "uint8(1)",
+   "values": "为操作读取或写入访问权限指定数据类型和维度 uint8(1) (默认) | 字符向量"
   },
   {
    "name": "采样时间",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (默认) | 标量"
   }
  ]
 }

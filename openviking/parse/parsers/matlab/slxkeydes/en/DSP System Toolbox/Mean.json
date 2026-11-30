@@ -28,51 +28,63 @@
  "params": [
   {
    "name": "Running mean",
-   "default": "off"
+   "default": "off",
+   "values": "Option to select running mean off (default) | on"
   },
   {
    "name": "Find the mean value over",
-   "default": "column"
+   "default": "column",
+   "values": "Dimension over which the block computes the mean value Each column (default) | Entire input | Each row | Specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Custom dimension 1 (default) | scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process the input in running mode Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Accumulator",
-   "default": "input"
+   "default": "input",
+   "values": "Accumulator data type Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Output data type Inherit: Same as accumulator (default) | fixdt([],16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value the block can output [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value the block can output [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

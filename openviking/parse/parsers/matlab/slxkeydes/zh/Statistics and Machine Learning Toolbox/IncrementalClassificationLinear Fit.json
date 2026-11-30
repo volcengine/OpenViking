@@ -38,107 +38,133 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "linearMdl"
+   "default": "linearMdl",
+   "values": "初始增量线性分类模型 linearMdl (default) | incrementalClassificationLinear model object"
   },
   {
    "name": "Add input port for observation weights",
-   "default": "off"
+   "default": "off",
+   "values": "添加用于观测权重的第二个输入端口 off (default) | on"
   },
   {
    "name": "Add input port for resetting trained learner",
-   "default": "off"
+   "default": "off",
+   "values": "添加用于重置已训练的增量学习器的输入端口 off (default) | on"
   },
   {
    "name": "Predictor data observation dimension",
-   "default": "rows"
+   "default": "rows",
+   "values": "预测变量数据的观测维度 rows (default) | columns"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "用于指定采样时间的选项 –1 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   },
   {
    "name": "Beta data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "线性系数估计的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Beta data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 beta 最小值 [] (default) | scalar"
   },
   {
    "name": "Beta data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 beta 最大值 [] (default) | scalar"
   },
   {
    "name": "Bias data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "截距估计值的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Bias data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 bias 最小值 [] (default) | scalar"
   },
   {
    "name": "Bias data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 bias 最大值 [] (default) | scalar"
   },
   {
    "name": "Internal states data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "内部状态的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Internal states data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的内部状态最小值 [] (default) | scalar"
   },
   {
    "name": "Internal states data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的内部状态最大值 [] (default) | scalar"
   },
   {
    "name": "Prior data type",
-   "default": "double"
+   "default": "double",
+   "values": "先验项的数据类型 double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Prior data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的先验项最小值 [] (default) | scalar"
   },
   {
    "name": "Prior data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的先验项最大值 [] (default) | scalar"
   },
   {
    "name": "Mu data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "预测变量均值的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Mu data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 mu 最小值 [] (default) | scalar"
   },
   {
    "name": "Mu data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 mu 最大值 [] (default) | scalar"
   },
   {
    "name": "Sigma data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "预测变量标准差的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Sigma data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 sigma 最小值 [] (default) | scalar"
   },
   {
    "name": "Sigma data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 sigma 最大值 [] (default) | scalar"
   }
  ]
 }

@@ -34,27 +34,33 @@
  "params": [
   {
    "name": "Pole pairs input",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Method to specify number of pole pairs available in motor Specify via dialog (default) | Input port"
   },
   {
    "name": "Number of pole pairs",
-   "default": "4"
+   "default": "4",
+   "values": "Number of pole pairs available in motor 4 (default) | scalar"
   },
   {
    "name": "Input mechanical angle unit",
-   "default": "unit"
+   "default": "unit",
+   "values": "Unit of mechanical position of rotor Per unit (default) | Radians | Degrees"
   },
   {
    "name": "Offset input type",
-   "default": "port"
+   "default": "port",
+   "values": "Method to specify offset Input port (default) | Specify via dialog"
   },
   {
    "name": "Mechanical offset",
-   "default": "0"
+   "default": "0",
+   "values": "Value of mechanical position offset 0 (default) | scalar"
   },
   {
    "name": "Input data type",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of input ports single (default) | double | fixed point"
   }
  ]
 }

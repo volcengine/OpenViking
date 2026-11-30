@@ -12,31 +12,38 @@
  "params": [
   {
    "name": "Source type",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Noise type Ideal voltage (default) | Ideal current"
   },
   {
    "name": "Noise distribution",
-   "default": "White"
+   "default": "White",
+   "values": "Noise distribution type White (default) | Piece-wise linear | Colored"
   },
   {
    "name": "Noise power spectral density",
-   "default": "0"
+   "default": "0",
+   "values": "Single-sided noise power spectral distribution 0 (default) | scalar | vector"
   },
   {
    "name": "Frequencies",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Frequencies for piece-wise linear noise distribution 0 Hz (default) | vector of non-negative frequencies | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on"
+   "default": "on",
+   "values": "Estimate impulse response duration on (default) | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "Impulse response duration to simulate colored noise 1e-10 s (default) | scalar | s | ms | us | ns"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   }
  ]
 }

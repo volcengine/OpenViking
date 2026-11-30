@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "t-min",
-   "default": "0"
+   "default": "0",
+   "values": "X-axis lower limit 0 (default) | scalar | vector"
   },
   {
    "name": "t-max",
-   "default": "20"
+   "default": "20",
+   "values": "X-axis upper limit 20 (default) | scalar | vector"
   },
   {
    "name": "y-min",
-   "default": "–1"
+   "default": "–1",
+   "values": "Y-axis lower limit –1 (default) | scalar | vector"
   },
   {
    "name": "y-max",
-   "default": "1"
+   "default": "1",
+   "values": "Y-axis upper limit 1 (default) | scalar | vector"
   },
   {
    "name": "Plot title",
-   "default": "empty"
+   "default": "empty",
+   "values": "Figure title empty (default) | character vector"
   },
   {
    "name": "Workspace variable for export",
-   "default": "multisimout"
+   "default": "multisimout",
+   "values": "Variable name for saving plot data multisimout (default) | character vector"
   }
  ]
 }

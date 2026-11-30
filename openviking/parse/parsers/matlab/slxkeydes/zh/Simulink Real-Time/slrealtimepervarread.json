@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Variable name",
-   "default": "Variable1"
+   "default": "Variable1",
+   "values": "持久变量的名称 Variable1 (default) | character vector | string"
   },
   {
    "name": "Default value",
-   "default": "0"
+   "default": "0",
+   "values": "目标计算机上不存在变量时持久变量的起始值 0 (default) | supports same data types as Data port"
   }
  ]
 }

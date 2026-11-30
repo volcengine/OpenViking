@@ -38,71 +38,88 @@
  "params": [
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar"
   },
   {
    "name": "Phase code",
-   "default": "Frank"
+   "default": "Frank",
+   "values": "Code type used for phase modulation Frank (default)"
   },
   {
    "name": "Custom phase code",
-   "default": "[1,-1]"
+   "default": "[1,-1]",
+   "values": "Custom phase code [1,-1] (default) | M -length vector of complex values"
   },
   {
    "name": "Chip width (s)",
-   "default": "1e-5"
+   "default": "1e-5",
+   "values": "Chip time duration 1e-5 (default) | positive scalar"
   },
   {
    "name": "Number of chips",
-   "default": "4"
+   "default": "4",
+   "values": "Number of chips in waveform 4 (default) | positive integer"
   },
   {
    "name": "Zadoff-Chu sequence index",
-   "default": "1"
+   "default": "1",
+   "values": "Sequence index for Zadoff-Chu code type 1 (default) | positive integer"
   },
   {
    "name": "Pulse repetition frequency (Hz)",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "Pulse repetition frequency 1e4 (default) | positive scalar"
   },
   {
    "name": "Enable PRF selection input",
-   "default": "off"
+   "default": "off",
+   "values": "Select predefined PRF off (default) | on"
   },
   {
    "name": "Source of Frequency Offset",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of frequency offset Property (default) | Input port"
   },
   {
    "name": "Frequency Offset (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "Frequency offset 0 (default) | scalar"
   },
   {
    "name": "Source of simulation sample time",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Source of simulation sample time Derive from waveform parameters (default) | Inherit from Simulink engine"
   },
   {
    "name": "Output signal format",
-   "default": "Pulses"
+   "default": "Pulses",
+   "values": "Format of the output signal Pulses (default) | Samples"
   },
   {
    "name": "Number of samples in output",
-   "default": "100"
+   "default": "100",
+   "values": "Number of samples in output 100 (default) | positive integer"
   },
   {
    "name": "Number of pulses in output",
-   "default": "1"
+   "default": "1",
+   "values": "Number of pulses in output 1 (default) | positive integer"
   },
   {
    "name": "Enable PRF Output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output of PRF off (default) | on"
   },
   {
    "name": "Enable Matched Filter Coefficients Output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output of matched filter coefficients off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

@@ -28,47 +28,58 @@
  "params": [
   {
    "name": "DVB standard suffix",
-   "default": ""
+   "default": "",
+   "values": "标准后缀 S2 | S2X | SH"
   },
   {
    "name": "Frame length",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "车架长度 Normal (default) | Short"
   },
   {
    "name": "Modulation order",
-   "default": "16"
+   "default": "16",
+   "values": "调制阶数 16 (default) | integer"
   },
   {
    "name": "Code identifier",
-   "default": ""
+   "default": "",
+   "values": "代码标识符 2/3 | character vector"
   },
   {
    "name": "Constellation scaling",
-   "default": "1"
+   "default": "1",
+   "values": "星座缩放 Outer radius as 1 (default) | Unit average power"
   },
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "输出类型 Integer (default) | Bit"
   },
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "解调判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Property"
+   "default": "Property",
+   "values": "噪声方差源 Property (default) | Input port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "噪声方差 1 (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) |..."
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

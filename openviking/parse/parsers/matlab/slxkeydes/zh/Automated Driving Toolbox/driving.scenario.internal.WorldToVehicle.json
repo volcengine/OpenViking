@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Source of actors bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "目标位姿总线的名称源 Auto (default) | Property"
   },
   {
    "name": "Actors bus name",
-   "default": ""
+   "default": "",
+   "values": "目标位姿总线名称 valid bus name"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

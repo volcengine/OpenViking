@@ -12,75 +12,93 @@
  "params": [
   {
    "name": "Source of channel model",
-   "default": "free-space"
+   "default": "free-space",
+   "values": "信道源 Isotropic free-space (default) | Ray-tracing"
   },
   {
    "name": "Antenna gain",
-   "default": "dBi"
+   "default": "dBi",
+   "values": "发射天线的增益 0 dBi (default) | real scalar or vector | positive scalar or vector"
   },
   {
    "name": "Impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "发射天线的输入阻抗 50 (default) | complex scalar or vector"
   },
   {
    "name": "Path loss",
-   "default": "dB"
+   "default": "dB",
+   "values": "自由空间路径损耗 10 dB (default) | real scalar or vector | positive scalar or vector"
   },
   {
    "name": "Path delay",
-   "default": "s"
+   "default": "s",
+   "values": "自由空间路径延迟 0 s (default) | nonnegative scalar"
   },
   {
    "name": "Map",
-   "default": "\"none\""
+   "default": "\"none\"",
+   "values": "用于可视化或表面数据的地图 \"none\" (default) | siteviewer object | triangulation object | string scalar | character vector"
   },
   {
    "name": "Propagation model",
-   "default": "’raytracing’"
+   "default": "’raytracing’",
+   "values": "传播模型 ’raytracing’ (default) | RayTracing object"
   },
   {
    "name": "Tx site",
-   "default": ""
+   "default": "",
+   "values": "发射机站点 txsite object | array of txsite objects"
   },
   {
    "name": "Rx site",
-   "default": ""
+   "default": "",
+   "values": "接收机站点 rxsite object"
   },
   {
    "name": "View Site",
-   "default": ""
+   "default": "",
+   "values": "显示 RF 传播场景 button"
   },
   {
    "name": "Carrier frequencies",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "信道的载波频率 2.1 GHz (default) | nonnegative scalar or row vector"
   },
   {
    "name": "Simulate noise",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "模拟热噪声 ’on’ (default) | ’off’"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "RF 电路端子接地 ’on’ (default) | ’off’"
   },
   {
    "name": "Edit System",
-   "default": ""
+   "default": "",
+   "values": "编辑或展开 Channel 模块 button"
   },
   {
    "name": "Modeling options",
-   "default": "domain"
+   "default": "domain",
+   "values": "对频率相关信道参数建模的技术 Time domain (default) | Frequency domain"
   },
   {
    "name": "Relative error desired (dB)",
-   "default": "-40"
+   "default": "-40",
+   "values": "有理拟合的相对误差 -40 (default) | scalar"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "自动计算冲激响应持续时间 ’on’ (default) | ’off’"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "冲激响应持续时间 0 s (default) | scalar"
   }
  ]
 }

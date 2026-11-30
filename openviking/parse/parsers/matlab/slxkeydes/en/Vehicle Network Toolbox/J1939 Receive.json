@@ -24,35 +24,43 @@
  "params": [
   {
    "name": "Config name",
-   "default": "ConfigX"
+   "default": "ConfigX",
+   "values": "Name of the J1939 network configuration to associate ConfigX (default) | character vector"
   },
   {
    "name": "Node name",
-   "default": "NodeX"
+   "default": "NodeX",
+   "values": "Name of the J1939 node NodeX (default) | character vector"
   },
   {
    "name": "Parameter Group",
-   "default": ""
+   "default": "",
+   "values": "Parameter group number (PGN) and name from database character vector"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "Signals defined in the parameter group array of character vectors"
   },
   {
    "name": "Source Address Filter",
-   "default": "all"
+   "default": "all",
+   "values": "Filter messages based on source address Allow all (default) | Allow only"
   },
   {
    "name": "Destination Address Filter",
-   "default": "specific"
+   "default": "specific",
+   "values": "Filter out message based on destination address global and node specific (default) | global only | node specific only"
   },
   {
    "name": "Sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Simulation refresh rate 0.01 (default) | double"
   },
   {
    "name": "Output New Message Received status",
-   "default": "0"
+   "default": "0",
+   "values": "Create a Msg Status output 0 (default) | 1"
   }
  ]
 }

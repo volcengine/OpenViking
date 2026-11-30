@@ -43,43 +43,53 @@
  "params": [
   {
    "name": "Method",
-   "default": "8"
+   "default": "8",
+   "values": "Detection method FAST 5 of 8 (default) | FAST 7 of 12 | FAST 9 of 16 | Harris"
   },
   {
    "name": "Source of minimum contrast value",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for threshold that indicates corner for FAST algorithm Property (default) | Input port"
   },
   {
    "name": "MinContrast value",
-   "default": "20"
+   "default": "20",
+   "values": "Threshold that indicates corner for FAST algorithm 20 (default) | nonnegative integer"
   },
   {
    "name": "Source of threshold value",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for threshold that indicates corner for Harris algorithm Property (default) | Input port"
   },
   {
    "name": "Threshold value",
-   "default": "2000"
+   "default": "2000",
+   "values": "Threshold that indicates corner for Harris algorithm 2000 (default) | nonnegative integer"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "Size of line buffer 2048 (default) | integer"
   },
   {
    "name": "Padding method",
-   "default": "Symmetric"
+   "default": "Symmetric",
+   "values": "Method for padding Symmetric (default) | Replicate | Reflection | None"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow action for internal fixed-point calculations off (default) | on"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Data type for corner output port Inherit same as first input (default) | data type expression | Inherit via internal rule"
   }
  ]
 }

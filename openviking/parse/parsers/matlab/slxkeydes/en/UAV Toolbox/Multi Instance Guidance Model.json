@@ -28,31 +28,38 @@
  "params": [
   {
    "name": "Model Type",
-   "default": "MultirotorGuidance"
+   "default": "MultirotorGuidance",
+   "values": "UAV guidance model type MultirotorGuidance (default) | FixedWingGuidance"
   },
   {
    "name": "Number of Instances",
-   "default": "5"
+   "default": "5",
+   "values": "Number of UAVs to simulate 5 (default) | positive integer"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "Input and output numeric data types double (default) | single"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   },
   {
    "name": "Initial State",
-   "default": ""
+   "default": "",
+   "values": "Initial UAV state tab multiple table entries"
   },
   {
    "name": "Configuration",
-   "default": ""
+   "default": "",
+   "values": "UAV controller configuration tab multiple table entries"
   },
   {
    "name": "Input/Output Bus Names",
-   "default": ""
+   "default": "",
+   "values": "Simulink bus signal names tab bus names"
   }
  ]
 }

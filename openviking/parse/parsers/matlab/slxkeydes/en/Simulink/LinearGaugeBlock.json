@@ -12,43 +12,53 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Signal to connect and display signal connection options"
   },
   {
    "name": "Minimum",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum tick mark value 0 (default) | scalar"
   },
   {
    "name": "Maximum",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum tick mark value 100 (default) | scalar"
   },
   {
    "name": "Tick Interval",
-   "default": "auto"
+   "default": "auto",
+   "values": "Interval between major tick marks auto (default) | scalar"
   },
   {
    "name": "Scale Colors",
-   "default": ""
+   "default": "",
+   "values": "Color indications on gauge scale colors for scale ranges"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "Block label position Top (default) | Bottom | Hide"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "Block background opacity 1 (default) | scalar"
   },
   {
    "name": "Foreground Color",
-   "default": ""
+   "default": "",
+   "values": "Block foreground color [r g b] vector"
   },
   {
    "name": "Background Color",
-   "default": ""
+   "default": "",
+   "values": "Block background color [r g b] vector"
   },
   {
    "name": "Font Color",
-   "default": ""
+   "default": "",
+   "values": "Block font color [r g b] vector"
   }
  ]
 }

@@ -31,11 +31,13 @@
  "params": [
   {
    "name": "Function",
-   "default": "floor"
+   "default": "floor",
+   "values": "Rounding function floor (default) | ceil | round | fix"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   }
  ]
 }

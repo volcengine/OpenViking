@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Target frequency (Hz)",
-   "default": "2.1e9"
+   "default": "2.1e9",
+   "values": "用于测量锁定时间的 PLL 目标工作频率 2.1e9 (default) | real positive scalar"
   },
   {
    "name": "Error tolerance (Hz)",
-   "default": "1e5"
+   "default": "1e5",
+   "values": "锁定时间测量的误差容差 1e5 (default) | real positive scalar"
   }
  ]
 }

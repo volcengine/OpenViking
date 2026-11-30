@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Filter specification",
-   "default": "attenuation"
+   "default": "attenuation",
+   "values": "Filter design parameters Transition width and stopband attenuation (default) | Filter order and transition width | Filter order and stopband attenuation | Coefficients"
   },
   {
    "name": "Transition width (Hz)",
-   "default": ""
+   "default": "",
+   "values": "Transition width in Hz 4.1e3 | positive real scalar"
   },
   {
    "name": "Filter order",
-   "default": ""
+   "default": "",
+   "values": "Filter order 52 | even positive integer"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80"
+   "default": "80",
+   "values": "Stopband attenuation 80 (default) | positive real scalar"
   },
   {
    "name": "Numerator",
-   "default": "’Structure’,’interp’)"
+   "default": "’Structure’,’interp’)",
+   "values": "FIR halfband filter coefficients designHalfbandFIR(’TransitionWidth’,0.186, ’StopbandAttenuation’,80, ’Structure’,’interp’) (default) | row vector"
   },
   {
    "name": "Design method",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Filter design method Auto (default) | Equiripple | Kaiser"
   },
   {
    "name": "Input highpass subband",
-   "default": "off"
+   "default": "off",
+   "values": "Input highpass subband off (default) | on"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)"
+   "default": "1)",
+   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input signal 44100 (default) | positive real scalar"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View Filter Response button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for output fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Coefficients",
-   "default": "fixdt(1,16)"
+   "default": "fixdt(1,16)",
+   "values": "Word and fraction lengths of coefficients fixdt(1,16) (default) | fixdt(1,16,0)"
   }
  ]
 }

@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Type of control",
-   "default": "Proportional"
+   "default": "Proportional",
+   "values": "Dynamics control Proportional (default) | Rate or velocity | Spiral divergence | Second order - Short period | Acceleration(*) | Roll attitude(*) | Unstable short period(*) | Second order - Phugoid(*)"
   },
   {
    "name": "Calculated value",
-   "default": "frequency"
+   "default": "frequency",
+   "values": "Crossover frequency or pilot gain Crossover frequency (default) | Pilot gain"
   },
   {
    "name": "Controlled element gain",
-   "default": "1"
+   "default": "1",
+   "values": "Controlled element gain 1 (default) | scalar"
   },
   {
    "name": "Pilot gain",
-   "default": "3"
+   "default": "3",
+   "values": "Pilot gain 3 (default) | scalar"
   },
   {
    "name": "Crossover frequency (rad/s)",
-   "default": "3"
+   "default": "3",
+   "values": "Crossover frequency 3 (default) | scalar in the range of 1 and 10"
   },
   {
    "name": "Pilot time delay(s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Pilot time delay 0.1 (default) | scalar"
   },
   {
    "name": "Pilot lead constant",
-   "default": "1"
+   "default": "1",
+   "values": "Pilot lead constant 1 (default) | scalar"
   },
   {
    "name": "Pilot lag constant",
-   "default": "5"
+   "default": "5",
+   "values": "Pilot lag constant 5 (default) | scalar"
   }
  ]
 }

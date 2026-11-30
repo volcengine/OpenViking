@@ -28,71 +28,88 @@
  "params": [
   {
    "name": "Enable signal enabling input",
-   "default": "0"
+   "default": "0",
+   "values": "Enablng signal input false 0 (default) | true 1"
   },
   {
    "name": "Add noise to input signal",
-   "default": "off"
+   "default": "off",
+   "values": "Add noise to input signal off (default) | on"
   },
   {
    "name": "Input noise temperature (K)",
-   "default": "290"
+   "default": "290",
+   "values": "Input noise temperature 290 (default) | positive scalar | length- N vector of positive values"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sample rate 1e6 (default) | positive scalar"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample rate from upstream blocks on (default) | off"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   },
   {
    "name": "Noise method",
-   "default": ""
+   "default": "",
+   "values": "Noise method None | Noise figure | Noise factor | Noise temperature"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "3"
+   "default": "3",
+   "values": "Noise figure 3 (default) | real scalar | length- N vector or real values"
   },
   {
    "name": "Noise factor",
-   "default": "2"
+   "default": "2",
+   "values": "Noise factor 2 (default) | positive scalar | length- N vector of positive values"
   },
   {
    "name": "Reference temperature (K)",
-   "default": "290"
+   "default": "290",
+   "values": "Reference temperature 290 (default) | positive scalar | length- N vector of positive values"
   },
   {
    "name": "Gain method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Gain method Linear (default) | Cubic polynomial | Lookup table"
   },
   {
    "name": "Gain (dB)",
-   "default": "20"
+   "default": "20",
+   "values": "Linear receiver gain 20 (default) | real scalar | length- N vector of real values"
   },
   {
    "name": "Output IP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output IP3 Inf (default) | scalar | length- N vector of real values"
   },
   {
    "name": "Lookup table",
-   "default": "12]"
+   "default": "12]",
+   "values": "Lookup table [-25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12] (default) | M -by- N real-valued matrix | M -by- N real-valued matrix"
   },
   {
    "name": "Phased offset (degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "Phase offset 0 (default) | scalar | length- N vector of real values"
   },
   {
    "name": "Source of seed for random number generator",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of seed for random number generator Auto (default) | Property"
   },
   {
    "name": "Seed for random number generator",
-   "default": "0"
+   "default": "0",
+   "values": "Seed for random number generator 0 (default) | positive integer"
   }
  ]
 }

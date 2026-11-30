@@ -153,111 +153,138 @@
  "params": [
   {
    "name": "Nonlinear MPC Controller",
-   "default": ""
+   "default": "",
+   "values": "控制器对象 nlmpc object name"
   },
   {
    "name": "Use prediction model sample time",
-   "default": "on"
+   "default": "on",
+   "values": "使用预测模型采样时间的标志 on (default) | off"
   },
   {
    "name": "Make block run at a different sample time",
-   "default": ""
+   "default": "",
+   "values": "控制器采样时间 positive finite scalar | -1"
   },
   {
    "name": "Use MEX to speed up simulation",
-   "default": "off"
+   "default": "off",
+   "values": "使用 MEX 函数仿真控制器的标志 off (default) | on"
   },
   {
    "name": "Specify MEX function name",
-   "default": ""
+   "default": "",
+   "values": "控制器 MEX 函数名称 string"
   },
   {
    "name": "Measured disturbances",
-   "default": "off"
+   "default": "off",
+   "values": "添加可测扰动输入端口 off (default) | on"
   },
   {
    "name": "Targets for manipulated variables",
-   "default": "off"
+   "default": "off",
+   "values": "添加操纵变量目标输入端口 off (default) | on"
   },
   {
    "name": "Model parameters",
-   "default": "off"
+   "default": "off",
+   "values": "添加模型参数输入端口 off (default) | on"
   },
   {
    "name": "Optimal cost",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优代价输出端口 off (default) | on"
   },
   {
    "name": "Optimal control sequence",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优控制序列输出端口 off (default) | on"
   },
   {
    "name": "Optimal state sequence",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优状态序列输出端口 off (default) | on"
   },
   {
    "name": "Optimal output sequence",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优输出序列输出端口 off (default) | on"
   },
   {
    "name": "Slack variable",
-   "default": "off"
+   "default": "off",
+   "values": "添加松弛变量输出端口 off (default) | on"
   },
   {
    "name": "Optimization status",
-   "default": "off"
+   "default": "off",
+   "values": "添加优化状态输出端口 off (default) | on"
   },
   {
    "name": "Lower OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最小 OV 约束输入端口 off (default) | on"
   },
   {
    "name": "Upper OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最大 OV 约束输入端口 off (default) | on"
   },
   {
    "name": "Lower MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最小 MV 约束输入端口 off (default) | on"
   },
   {
    "name": "Upper MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最大 MV 约束输入端口 off (default) | on"
   },
   {
    "name": "Lower MVRate limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最小 MV 变化率约束输入端口 off (default) | on"
   },
   {
    "name": "Upper MVRate limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最大 MV 变化率约束输入端口 off (default) | on"
   },
   {
    "name": "Lower state limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最小状态约束输入端口 off (default) | on"
   },
   {
    "name": "Upper state limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最大状态约束输入端口 off (default) | on"
   },
   {
    "name": "OV weights",
-   "default": "off"
+   "default": "off",
+   "values": "添加 OV 调节权重输入端口 off (default) | on"
   },
   {
    "name": "MV weights",
-   "default": "off"
+   "default": "off",
+   "values": "添加 MV 调节权重输入端口 off (default) | on"
   },
   {
    "name": "MVRate weights",
-   "default": "off"
+   "default": "off",
+   "values": "添加 MV 速率调节权重输入端口 off (default) | on"
   },
   {
    "name": "ECR weight",
-   "default": "off"
+   "default": "off",
+   "values": "添加 ECR 调节权重输入端口 off (default) | on"
   },
   {
    "name": "Initial guess",
-   "default": "off"
+   "default": "off",
+   "values": "添加初始猜测输入端口 off (default) | on"
   }
  ]
 }

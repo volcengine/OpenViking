@@ -47,51 +47,63 @@
  "params": [
   {
    "name": "模块",
-   "default": "I2C_A"
+   "default": "I2C_A",
+   "values": "通信模块 I2C_A (默认) | I2C_B"
   },
   {
    "name": "寻址格式",
-   "default": "位寻址"
+   "default": "位寻址",
+   "values": "通信地址格式 7 位寻址 (默认) | 10 位寻址 | 自由数据格式"
   },
   {
    "name": "外设地址源",
-   "default": "通过对话框指定"
+   "default": "通过对话框指定",
+   "values": "I2C 外设的外设地址源 通过对话框指定 (默认) | 输入端口"
   },
   {
    "name": "外设地址寄存器",
-   "default": "80"
+   "default": "80",
+   "values": "外设地址寄存器值 80 (默认) | 标量"
   },
   {
    "name": "位计数",
-   "default": "8"
+   "default": "8",
+   "values": "通信比特计数 8 (默认) | [1 8] 范围内的整数"
   },
   {
    "name": "读取的数据长度",
-   "default": "1"
+   "default": "1",
+   "values": "接收的数据长度 1 (默认) | 标量"
   },
   {
    "name": "初始输出",
-   "default": "0"
+   "default": "0",
+   "values": "I2C 节点输出对模型的价值 0 (默认) | 标量 | 向量"
   },
   {
    "name": "设置 NACK 位",
-   "default": "off"
+   "default": "off",
+   "values": "I2C 应答周期中的 NACK 位 off (默认) | on"
   },
   {
    "name": "启用停止条件",
-   "default": "off"
+   "default": "off",
+   "values": "停止消息发送到 I2C Transmit 模块 off (默认) | on"
   },
   {
    "name": "输出接收状态",
-   "default": "off"
+   "default": "off",
+   "values": "指示 I2C Receive 模块何时接收到消息 off (默认) | on"
   },
   {
    "name": "采样时间",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "从 I2C 设备读取数据的频率 0.001 (默认) | –1 | 标量"
   },
   {
    "name": "数据类型",
-   "default": "int8"
+   "default": "int8",
+   "values": "数据向量中的数据类型 int8 (默认) | uint8 | int16 | uint16 | int32 | uint32"
   }
  ]
 }

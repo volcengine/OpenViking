@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Signal",
-   "default": "rand(32,32,3,5)"
+   "default": "rand(32,32,3,5)",
+   "values": "要读取的视频 rand(32,32,3,5) (default) | M -by- N -by- T array | M -by- N -by- C -by- T array | MATLAB workspace variable"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "输出视频的采样周期 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Form output after final value by",
-   "default": "zero"
+   "default": "zero",
+   "values": "最终视频帧之后的模块输出形式 Setting to zero (default) | Holding final value | Cyclic repetition"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "视频信号的输出模式 One multidimensional signal (default) | Separate color signals"
   },
   {
    "name": "Output port labels",
-   "default": "R|G|B"
+   "default": "R|G|B",
+   "values": "输出端口名称 R|G|B (default) | text labels separated by vertical bars"
   }
  ]
 }

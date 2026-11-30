@@ -33,47 +33,58 @@
  "params": [
   {
    "name": "Method",
-   "default": "Stephens)"
+   "default": "Stephens)",
+   "values": "角点检测方法 Harris corner detection (Harris & Stephens) (default) | Minimum eigenvalue (Shi & Tomasi) | Local intensity comparison (Rosten & Drummond)"
   },
   {
    "name": "Sensitivity factor (0<k<0.25)",
-   "default": "0.04"
+   "default": "0.04",
+   "values": "敏感度因子 0.04 (default) | scalar"
   },
   {
    "name": "Coefficients for separable smoothing filter",
-   "default": "1.5)"
+   "default": "1.5)",
+   "values": "滤波器系数 fspecial(’gaussian’, [1 5], 1.5) (default) | vector"
   },
   {
    "name": "Intensity comparison threshold",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "强度阈值 0.1 (default) | scalar"
   },
   {
    "name": "Maximum angle to be considered a corner (in degrees)",
-   "default": "157.5"
+   "default": "157.5",
+   "values": "最大角点角度 157.5 (default) | scalar"
   },
   {
    "name": "Output",
-   "default": "location"
+   "default": "location",
+   "values": "模块输出 Corner location (default) | Corner location and metric matrix | Metric matrix"
   },
   {
    "name": "Maximum number of corners",
-   "default": "200"
+   "default": "200",
+   "values": "最大角点数量 200 (default) | integer"
   },
   {
    "name": "Minimum metric value that indicates a corner",
-   "default": "0.0005"
+   "default": "0.0005",
+   "values": "最小角点度量值 0.0005 (default) | scalar"
   },
   {
    "name": "Neighborhood size",
-   "default": "11]"
+   "default": "11]",
+   "values": "邻域大小 [11 11] (default) | 2-element vector"
   },
   {
    "name": "Output variable size signal",
-   "default": "on"
+   "default": "on",
+   "values": "可变大小信号 on (default) | off"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "数据类型覆盖 off (default) | on"
   }
  ]
 }

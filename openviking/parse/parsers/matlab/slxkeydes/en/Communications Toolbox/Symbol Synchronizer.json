@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Modulation type",
-   "default": "PAM/PSK/QAM"
+   "default": "PAM/PSK/QAM",
+   "values": "Modulation type PAM/PSK/QAM (default) | OQPSK"
   },
   {
    "name": "Timing error detector",
-   "default": "(decision-directed)"
+   "default": "(decision-directed)",
+   "values": "Type of timing error detector Zero-Crossing (decision-directed) (default) | Gardner (non-data-aided) | Early-Late (non-data-aided) | Mueller-Muller (decision-directed)"
   },
   {
    "name": "Samples per symbol",
-   "default": "2"
+   "default": "2",
+   "values": "Samples per symbol 2 (default) | positive integer greater than 1"
   },
   {
    "name": "Damping factor",
-   "default": "1"
+   "default": "1",
+   "values": "Damping factor of the loop filter 1 (default) | positive scalar"
   },
   {
    "name": "Normalized loop bandwidth",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Normalized bandwidth of loop filter 0.01 (default) | positive scalar less than 1"
   },
   {
    "name": "Detector gain",
-   "default": "2.7"
+   "default": "2.7",
+   "values": "Phase detector gain 2.7 (default) | positive scalar"
   },
   {
    "name": "Normalized timing error output port",
-   "default": "on"
+   "default": "on",
+   "values": "Enable normalized timing error output port on (default) | off"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

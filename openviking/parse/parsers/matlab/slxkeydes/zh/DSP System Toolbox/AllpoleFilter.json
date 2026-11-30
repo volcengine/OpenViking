@@ -28,67 +28,83 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "系数来源 Dialog parameters (default) | Input port"
   },
   {
    "name": "Filter structure",
-   "default": "form"
+   "default": "form",
+   "values": "指定滤波器结构 Direct form (default) | Direct form transposed | Lattice AR"
   },
   {
    "name": "Coefficients",
-   "default": "0.1]"
+   "default": "0.1]",
+   "values": "滤波器分母系数 [1 0.1] (default) | scalar | row vector"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "输入处理 Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Initial states",
-   "default": "0"
+   "default": "0",
+   "values": "滤波器状态的初始条件 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Coefficients Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "滤波器系数的最小值 [] (default) | scalar"
   },
   {
    "name": "Coefficients Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "滤波器系数的最大值 [] (default) | scalar"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)"
   },
   {
    "name": "State",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "状态数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "输出数据类型 Inherit: Same as input (default) | Inherit: Same as accumulator | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "输出最小值 [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "输出最大值 [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "整数舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "对整数溢出进行饱和 off (default) | on"
   }
  ]
 }

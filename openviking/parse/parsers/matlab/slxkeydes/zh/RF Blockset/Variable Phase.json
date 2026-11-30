@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Phase shift unit",
-   "default": "rad"
+   "default": "rad",
+   "values": "用于控制电路相位的角度单位 rad (default) | deg"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "移相器的参考阻抗 50 (default) | vector of real positive scalars | real scalar"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   }
  ]
 }

@@ -68,135 +68,168 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal current 1 (default) | real scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive scalar"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive scalar"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0.012"
+   "default": "0.012",
+   "values": "Regulator time constant 0.012 (default) | positive scalar"
   },
   {
    "name": "Voltage regulator proportional gain, K_PA (pu)",
-   "default": "18.038"
+   "default": "18.038",
+   "values": "Regulator proportional gain 18.038 (default) | positive scalar"
   },
   {
    "name": "Voltage regulator integral gain, K_IA (pu/s)",
-   "default": "45.094"
+   "default": "45.094",
+   "values": "Regulator integral gain 45.094 (default) | positive scalar"
   },
   {
    "name": "Pre-control gain constant of the inner loop field voltage regulator, K_FF (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Pre-control gain constant of the inner-loop field voltage regulator 1 (default)"
   },
   {
    "name": "Forward gain of inner loop field regulator, K_M (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Forward gain of inner-loop field regulator 1 (default)"
   },
   {
    "name": "Feedback gain constant of the inner loop field voltage regulator, K_G (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Feedback gain constant of the inner-loop field voltage regulator 1 (default)"
   },
   {
    "name": "Feedback time constant of inner loop field voltage regulator, T_G (s)",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Feedback time constant of the inner-loop field voltage regulator 0.02 (default)"
   },
   {
    "name": "Maximum voltage regulator output, V_Amax (pu)",
-   "default": "4.81"
+   "default": "4.81",
+   "values": "Maximum voltage regulator output 4.81 (default)"
   },
   {
    "name": "Minimum voltage regulator output, V_Amin (pu)",
-   "default": "-3.85"
+   "default": "-3.85",
+   "values": "Minimum voltage regulator output -3.85 (default)"
   },
   {
    "name": "Maximum regulator output limit, V_Rmax (pu)",
-   "default": "4.81"
+   "default": "4.81",
+   "values": "Maximum regulator output 4.81 (default)"
   },
   {
    "name": "Minimum regulator output limit, V_Rmin (pu)",
-   "default": "-3.85"
+   "default": "-3.85",
+   "values": "Minimum regulator output -3.85 (default)"
   },
   {
    "name": "Maximum rectifier output limit, V_Mmax (pu)",
-   "default": "4.81"
+   "default": "4.81",
+   "values": "Maximum rectifier output 4.81 (default)"
   },
   {
    "name": "Minimum rectifier output limit, V_Mmin (pu)",
-   "default": "-3.85"
+   "default": "-3.85",
+   "values": "Minimum rectifier output -3.85 (default)"
   },
   {
    "name": "Thyristor bridge firing control equivalent time constant, T_A (s)",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Equivalent time constant of thyristor bridge firing control 0.02 (default)"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "OEL input location Unused (default) | Summation point at voltage error | Take-over at voltage error | Summation point at AVR input | Take-over at voltage regulator input"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "UEL input location Unused (default) | Summation point at voltage error | Take-over at voltage error | Summation point at AVR input | Take-over at voltage regulator input"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "SCL input location Unused (default) | Summation point at voltage error | Take-over at voltage error | Summation point at AVR input | Take-over at voltage regulator input"
   },
   {
    "name": "Exciter output current limiter gain, K_LR (pu)",
-   "default": "17.33"
+   "default": "17.33",
+   "values": "Exciter output current limiter gain 17.33 (default) | real scalar"
   },
   {
    "name": "Exciter output current limit reference, I_LR (pu)",
-   "default": "4.164"
+   "default": "4.164",
+   "values": "Exciter output current limit reference 4.164 (default) | real scalar"
   },
   {
    "name": "Exciter output current limit adjustment, K_CI (pu)",
-   "default": "1.0577"
+   "default": "1.0577",
+   "values": "Exciter output current limit adjustment 1.0577 (default)"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor 0 (default) | positive scalar"
   },
   {
    "name": "Potential circuit (voltage) gain coefficient, K_P (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Potential circuit gain coefficient 1 (default) | real scalar"
   },
   {
    "name": "Compound circuit (current) gain coefficient, K_I (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit current gain coefficient 0 (default) | real scalar"
   },
   {
    "name": "Reactance associated with potential source, X_L (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Reactance associated with potential source 0 (default) | real scalar"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit phase angle 0 (default) | real scalar"
   },
   {
    "name": "Maximum available exciter voltage, V_Bmax (pu)",
-   "default": "99"
+   "default": "99",
+   "values": "Maximum available exciter field voltage 99 (default) | real scalar"
   },
   {
    "name": "Power source selector",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Power source selector Position A: power source derived from generator terminal voltage (default) | Position B: power source independent of generator terminal conditions"
   }
  ]
 }

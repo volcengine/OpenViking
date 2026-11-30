@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Output sink",
-   "default": "port"
+   "default": "port",
+   "values": "将输出定向到端口或基础工作区 To output port (default) | Base workspace | IP core register"
   },
   {
    "name": "Simulink.Parameter object name",
-   "default": "A"
+   "default": "A",
+   "values": "Simulink.Parameter 对象的名称 A (default) | character vector"
   },
   {
    "name": "Register name",
-   "default": "RegA"
+   "default": "RegA",
+   "values": "IP 核中寄存器的名称 RegA (default) | character vector"
   },
   {
    "name": "Device name",
-   "default": "/dev/mwipcore"
+   "default": "/dev/mwipcore",
+   "values": "IP 核设备的路径和文件名 /dev/mwipcore (default) | character array"
   },
   {
    "name": "Offset address",
-   "default": "hex2dec(’0100’)"
+   "default": "hex2dec(’0100’)",
+   "values": "从 IP 核基地址到寄存器的偏移量 hex2dec(’0100’) (default) | positive integer"
   }
  ]
 }

@@ -49,63 +49,78 @@
  "params": [
   {
    "name": "PWM waveform period (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "PWM 波形的周期 50e-6 (default) | positive scalar"
   },
   {
    "name": "Output mode",
-   "default": "Switching"
+   "default": "Switching",
+   "values": "Output mode Switching (default) | Average"
   },
   {
    "name": "Counter mode",
-   "default": "Up-Down"
+   "default": "Up-Down",
+   "values": "Counter waveform Up-Down (default) | Up | Down"
   },
   {
    "name": "Sampling mode",
-   "default": "period"
+   "default": "period",
+   "values": "Sampling mode End of PWM period (default) | Mid or End of PWM period | Immediate (at compare matches)"
   },
   {
    "name": "Dead time (s)",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Dead band switching delay 1e-6 (default) | positive scalar"
   },
   {
    "name": "At position of period",
-   "default": ""
+   "default": "",
+   "values": "Signal change at position in period High | Low | Change | NoChange"
   },
   {
    "name": "At compare n",
-   "default": ""
+   "default": "",
+   "values": "Signal change at comparator n trigger High | Low | Change | NoChange"
   },
   {
    "name": "At compare n direction count",
-   "default": ""
+   "default": "",
+   "values": "Signal change at comparator n trigger High | Low | Change | NoChange"
   },
   {
    "name": "Phase offset in degree (0-360)",
-   "default": ""
+   "default": "",
+   "values": "PWM waveform offset scalar from 0 to 360"
   },
   {
    "name": "Type",
-   "default": "start"
+   "default": "start",
+   "values": "Type of events to generate ADC start (default) | PWM interrupt | ADC start and PWM interrupt"
   },
   {
    "name": "ADC start condition",
-   "default": "period"
+   "default": "period",
+   "values": "Trigger mode relative to PWM waveform End of PWM period (default) | Mid of PWM period | Mid or End of PWM period | Compare 1 up count | Compare 1 down count | Compare 2 up count | Compare 2 down count"
   },
   {
    "name": "Generate on",
-   "default": "event"
+   "default": "event",
+   "values": "Generate event on multiple of PWM update 1st event (default) | n th event | 16th event"
   },
   {
    "name": "Number of replicas",
-   "default": "1"
+   "default": "1",
+   "values": "Generate replica event ports 1 (default) | integer from 1 to 16"
   },
   {
    "name": "PWM interrupt condition",
-   "default": "period"
+   "default": "period",
+   "values": "Trigger mode relative to PWM waveform End of PWM period (default) | Mid of PWM period | Mid or End of PWM period | Compare 1 up count | Compare 1 down count | Compare 2 up count | Compare 2 down count"
   },
   {
    "name": "Interrupt latency (s)",
-   "default": "0"
+   "default": "0",
+   "values": "中断生成延迟 0 (default) | positive number"
   }
  ]
 }

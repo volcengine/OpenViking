@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "psi"
+   "default": "psi",
+   "values": "Input units psi (default) | Pa | psf | atm"
   },
   {
    "name": "Final unit",
-   "default": "Pa"
+   "default": "Pa",
+   "values": "Output units Pa (default) | psi | psf | atm"
   }
  ]
 }

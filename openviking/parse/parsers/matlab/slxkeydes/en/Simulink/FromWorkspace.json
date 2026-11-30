@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "Data",
-   "default": ""
+   "default": "",
+   "values": "Data to load from workspace timeseries object | timetable object | structure | 2-D array | MATLAB expression"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Loaded workspace data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 |..."
   },
   {
    "name": "Sample time",
-   "default": "0"
+   "default": "0",
+   "values": "Output sample period and optional time offset 0 (default) | scalar | vector"
   },
   {
    "name": "Interpolate data",
-   "default": "on"
+   "default": "on",
+   "values": "Interpolation method on (default) | off"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Zero-crossing detection on (default) | off"
   },
   {
    "name": "Form output after final data value by",
-   "default": "Extrapolation"
+   "default": "Extrapolation",
+   "values": "Method to determine block output after final data point Extrapolation (default) | Setting to zero | Holding final value | Cyclic repetition"
   }
  ]
 }

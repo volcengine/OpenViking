@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Identified model",
-   "default": "idss(-1,1,1,0,’Ts’,1)"
+   "default": "idss(-1,1,1,0,’Ts’,1)",
+   "values": "Linear model to be simulated idss(-1,1,1,0,’Ts’,1) (default) | idss object | idgrey object | idpoly object | idtf object | idproc object"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions 0 (default) | numeric vector | initialCondition object"
   },
   {
    "name": "Add noise",
-   "default": "on"
+   "default": "on",
+   "values": "Add noise to simulated output on (default) | off"
   },
   {
    "name": "Noise seed(s)",
-   "default": "[]"
+   "default": "[]",
+   "values": "Add same noise to output for multiple simulations [] (default) | nonnegative integer | vector"
   }
  ]
 }

@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Extract",
-   "default": "Upper"
+   "default": "Upper",
+   "values": "要提取的矩阵分量 Upper (default) | Lower"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

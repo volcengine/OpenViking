@@ -43,15 +43,18 @@
  "params": [
   {
    "name": "Enable mean output",
-   "default": "on"
+   "default": "on",
+   "values": "计算每个输入帧的均值 on (default) | off"
   },
   {
    "name": "Enable variance output",
-   "default": "on"
+   "default": "on",
+   "values": "计算每个输入帧的方差 on (default) | off"
   },
   {
    "name": "Enable std. deviation",
-   "default": "on"
+   "default": "on",
+   "values": "计算每个输入帧的标准差 on (default) | off"
   }
  ]
 }

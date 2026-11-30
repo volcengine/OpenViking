@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Format",
-   "default": "%f\""
+   "default": "%f\"",
+   "values": "格式化输入数据 \"%d %f\" (default) | format string | character vector"
   },
   {
    "name": "Output data type",
-   "default": "string"
+   "default": "string",
+   "values": "输出数据类型 string (default) |"
   },
   {
    "name": "Mode",
-   "default": "string"
+   "default": "string",
+   "values": "数据类别 string (default) | scalar"
   }
  ]
 }

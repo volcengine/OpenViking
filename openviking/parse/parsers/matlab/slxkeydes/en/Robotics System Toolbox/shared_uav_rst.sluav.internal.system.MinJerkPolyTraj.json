@@ -79,43 +79,53 @@
  "params": [
   {
    "name": "Show boundary conditions input ports",
-   "default": "off"
+   "default": "off",
+   "values": "Accept boundary condition inputs off (default) | on"
   },
   {
    "name": "Show polynomial coefficients output port",
-   "default": "off"
+   "default": "off",
+   "values": "Output polynomial coefficients off (default) | on"
   },
   {
    "name": "Show status output port",
-   "default": "off"
+   "default": "off",
+   "values": "Output status off (default) | on"
   },
   {
    "name": "Time allocation",
-   "default": "off"
+   "default": "off",
+   "values": "Enable time allocation off (default) | on"
   },
   {
    "name": "Time weight",
-   "default": "100"
+   "default": "100",
+   "values": "Weight for time allocation 100 (default) | positive scalar"
   },
   {
    "name": "Minimum segment time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Minimum time segment length 0.1 (default) | positive scalar | ( p – 1 )-element positive row vector"
   },
   {
    "name": "Maximum segment time",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum time segment length 1 (default) | positive scalar | ( p – 1 )-element positive row vector"
   },
   {
    "name": "Maximum iterations",
-   "default": "1500"
+   "default": "1500",
+   "values": "Maximum iterations for solver 1500 (default) | positive integer scalar"
   },
   {
    "name": "Maximum time",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum time for solver 10 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

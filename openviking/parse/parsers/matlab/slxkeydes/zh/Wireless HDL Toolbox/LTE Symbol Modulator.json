@@ -43,19 +43,23 @@
  "params": [
   {
    "name": "Modulation source",
-   "default": "Property"
+   "default": "Property",
+   "values": "调制类型来源 Property (default) | Input port"
   },
   {
    "name": "Modulation",
-   "default": "BPSK"
+   "default": "BPSK",
+   "values": "调制类型 BPSK (default) | QPSK | 16-QAM | 64-QAM | 256-QAM"
   },
   {
    "name": "Output data type",
-   "default": "Custom"
+   "default": "Custom",
+   "values": "输出数据类型选择 Custom (default) | double | single"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "输出字长 16 (default) | integer in the range [3, 32]"
   }
  ]
 }

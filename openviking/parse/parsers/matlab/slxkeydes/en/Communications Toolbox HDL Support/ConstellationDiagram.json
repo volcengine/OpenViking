@@ -19,83 +19,103 @@
  "params": [
   {
    "name": "Settings",
-   "default": ""
+   "default": "",
+   "values": "Constellation diagram settings button"
   },
   {
    "name": "Number of input ports",
-   "default": "1"
+   "default": "1",
+   "values": "Number of input ports on scope block 1 (default) | integer in the range [1, 20]"
   },
   {
    "name": "Samples per symbol",
-   "default": "1"
+   "default": "1",
+   "values": "Number of samples used to represent each symbol 1 (default) | positive integer"
   },
   {
    "name": "Offset",
-   "default": "0"
+   "default": "0",
+   "values": "Number of samples to skip before plotting points 0 (default) | nonnegative integer"
   },
   {
    "name": "Symbols to display",
-   "default": "length"
+   "default": "length",
+   "values": "Maximum number of symbols to display Input frame length (default) | positive integer"
   },
   {
    "name": "AxesLimits",
-   "default": "1.375]"
+   "default": "1.375]",
+   "values": "x and y -axis limits [-1.375 1.375] (default) | two-element row vector"
   },
   {
    "name": "Reference Constellation",
-   "default": ""
+   "default": "",
+   "values": "Reference constellation configuration button"
   },
   {
    "name": "Show reference constellations",
-   "default": "on"
+   "default": "on",
+   "values": "Option to display reference constellations on (default) | off"
   },
   {
    "name": "Input",
-   "default": "1"
+   "default": "1",
+   "values": "Select input port 1 (default) | positive integer"
   },
   {
    "name": "Reference constellation",
-   "default": "Custom"
+   "default": "Custom",
+   "values": "Reference constellation Custom (default) | BPSK | 8-PSK | 16-QAM | 64-QAM | 256-QAM"
   },
   {
    "name": "Custom value",
-   "default": "0.7070-0.7071i]"
+   "default": "0.7070-0.7071i]",
+   "values": "Input reference constellation [0.7071+0.7071i -0.7071+0.7071i -0.7071-0.7071i 0.7070-0.7071i] (default) | vector"
   },
   {
    "name": "Constellation normalization",
-   "default": "power"
+   "default": "power",
+   "values": "Normalization method Average power (default) | Minimum distance | Peak power"
   },
   {
    "name": "Average reference power",
-   "default": "1"
+   "default": "1",
+   "values": "Average power of reference constellation 1 (default) | positive scalar"
   },
   {
    "name": "Reference phase offset (rad)",
-   "default": ""
+   "default": "",
+   "values": "Phase offset of reference constellation scalar"
   },
   {
    "name": "Legend",
-   "default": ""
+   "default": "",
+   "values": "Option to display legend button"
   },
   {
    "name": "Trajectory",
-   "default": ""
+   "default": "",
+   "values": "Option to display signal trajectory button"
   },
   {
    "name": "Channel",
-   "default": "port"
+   "default": "port",
+   "values": "Active input channel name of first channel in first port (default) | list of channels"
   },
   {
    "name": "Measurement Interval",
-   "default": "display"
+   "default": "display",
+   "values": "Duration of EVM and MER measurement Current display (default) | All displays | positive integer"
   },
   {
    "name": "EVM Normalization",
-   "default": "power"
+   "default": "power",
+   "values": "Normalization method Average constellation power (default) | Peak constellation power"
   },
   {
    "name": "EVM/MER",
-   "default": ""
+   "default": "",
+   "values": "Option to display signal quality measurements pane button"
   }
  ]
 }

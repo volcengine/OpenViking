@@ -39,35 +39,43 @@
  "params": [
   {
    "name": "Data format",
-   "default": "data"
+   "default": "data",
+   "values": "数据输出类型 Raw data (default) | CAN Msg"
   },
   {
    "name": "Frame format",
-   "default": "CAN-FD"
+   "default": "CAN-FD",
+   "values": "帧格式类型 CAN-FD (default) | Classic CAN"
   },
   {
    "name": "Identifier Type",
-   "default": "identifier)"
+   "default": "identifier)",
+   "values": "消息标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
   },
   {
    "name": "Identifier",
-   "default": "100"
+   "default": "100",
+   "values": "消息标识符 100 (default) | numeric identifier of length 11 or 29 bits"
   },
   {
    "name": "Length (bytes)",
-   "default": "64"
+   "default": "64",
+   "values": "消息长度 64 (default) | positive integer less than or equal to 64(CAN-FD) | positive integer less than or equal to 8(Classic CAN)"
   },
   {
    "name": "Remote Frame",
-   "default": "off"
+   "default": "off",
+   "values": "启用远程消息 off (default) | on"
   },
   {
    "name": "Enable bit rate switching",
-   "default": "off"
+   "default": "off",
+   "values": "启用比特率切换消息 off (default) | on"
   },
   {
    "name": "Output Status",
-   "default": "off"
+   "default": "off",
+   "values": "启用输出状态 off (default) | on"
   }
  ]
 }

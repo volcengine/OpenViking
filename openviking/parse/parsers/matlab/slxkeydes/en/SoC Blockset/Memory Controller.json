@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Hardware board",
-   "default": ""
+   "default": "",
+   "values": "View or modify current hardware settings Read-only: name of current hardware board"
   },
   {
    "name": "Memory selection",
-   "default": "memory"
+   "default": "memory",
+   "values": "Choose between memory regions PS memory (default) | PL memory"
   },
   {
    "name": "Number of masters",
-   "default": "2"
+   "default": "2",
+   "values": "Number of masters connected to this controller 2 (default) | positive integer from 1 to 12"
   },
   {
    "name": "Interconnect arbitration",
-   "default": "robin"
+   "default": "robin",
+   "values": "Arbitration policy Round robin (default) | Fixed port priority"
   },
   {
    "name": "Use hardware board settings",
-   "default": "off"
+   "default": "off",
+   "values": "Use hardware implementation settings from the configuration parameters off (default) | on"
   },
   {
    "name": "Bandwidth",
-   "default": ""
+   "default": "",
+   "values": "Bandwidth for transactions towards external memory Read-only: scalar"
   },
   {
    "name": "Frequency (MHz)",
-   "default": "200"
+   "default": "200",
+   "values": "Controller clock frequency, in MHz 200 (default) | scalar"
   },
   {
    "name": "Data width (bits)",
-   "default": "64"
+   "default": "64",
+   "values": "Bit width of datapath 64 (default) | positive integer"
   },
   {
    "name": "Bandwidth derating (%)",
-   "default": ""
+   "default": "",
+   "values": "Memory transaction inefficiencies 0-100"
   },
   {
    "name": "Request to first transfer (in clocks)",
-   "default": ""
+   "default": "",
+   "values": "Number of clock cycles between request and start of transfer nonnegative integer"
   },
   {
    "name": "Last transfer to transaction complete (in clocks)",
-   "default": ""
+   "default": "",
+   "values": "Number of clock cycles between the end of transfer and completion of transaction nonnegative integer"
   }
  ]
 }

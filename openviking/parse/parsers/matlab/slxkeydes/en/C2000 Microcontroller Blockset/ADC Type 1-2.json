@@ -19,39 +19,48 @@
  "params": [
   {
    "name": "Module",
-   "default": "A"
+   "default": "A",
+   "values": "Select module to use A (default) | B | A and B"
   },
   {
    "name": "Conversion mode",
-   "default": "Sequential"
+   "default": "Sequential",
+   "values": "Select conversion type Sequential (default) | Simultaneous"
   },
   {
    "name": "Start of conversion",
-   "default": "Software"
+   "default": "Software",
+   "values": "Select start of conversion Software (default) | ePWMxA | ePWMxB | XINT1_ADCSOC"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Interval at which block reads data 0.1 (default)"
   },
   {
    "name": "Data type",
-   "default": "uint16"
+   "default": "uint16",
+   "values": "Select the output data type uint16 (default) | double | single | int8 | uint8 | int16 | int32 | uint32"
   },
   {
    "name": "Post interrupt at end of conversion",
-   "default": "Off"
+   "default": "Off",
+   "values": "Enable to post an asynchronous interrupt Off (default) | on"
   },
   {
    "name": "Use DMA (with C28x3x)",
-   "default": "Off"
+   "default": "Off",
+   "values": "Enable to post an asynchronous interrupt Off (default) | on"
   },
   {
    "name": "Conversions no. #",
-   "default": "ADCINB#"
+   "default": "ADCINB#",
+   "values": "Select ADC channel for each conversion number ADCINA# and ADCINB# (default) | ADCINA# | …"
   },
   {
    "name": "Use multiple output ports",
-   "default": "on"
+   "default": "on",
+   "values": "Enable to output multiple ports on (default) | off"
   }
  ]
 }

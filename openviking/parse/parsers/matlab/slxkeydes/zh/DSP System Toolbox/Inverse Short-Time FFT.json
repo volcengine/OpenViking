@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Analysis window length",
-   "default": "512"
+   "default": "512",
+   "values": "分析窗长度 512 (default) | positive integer greater than 1"
   },
   {
    "name": "Overlap between consecutive windows (in samples)",
-   "default": "384"
+   "default": "384",
+   "values": "重叠长度 384 (default) | nonnegative integer"
   },
   {
    "name": "FFT length",
-   "default": "1024"
+   "default": "1024",
+   "values": "FFT 长度 1024 (default) | positive integer greater than or equal to 2"
   }
  ]
 }

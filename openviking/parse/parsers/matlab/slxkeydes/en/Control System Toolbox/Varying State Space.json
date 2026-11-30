@@ -79,43 +79,53 @@
  "params": [
   {
    "name": "Initial condition source",
-   "default": "internal"
+   "default": "internal",
+   "values": "Option to set initial condition using external signal internal (default) | external"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "System initial conditions 0 (default) | scalar | vector"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Block sample time –1 (default) | positive scalar"
   },
   {
    "name": "Output states",
-   "default": "on"
+   "default": "on",
+   "values": "Provide state output on (default) | off"
   },
   {
    "name": "Output state derivatives",
-   "default": "on"
+   "default": "on",
+   "values": "Provide state updates on (default) | off"
   },
   {
    "name": "Enable feedthrough",
-   "default": "on"
+   "default": "on",
+   "values": "Add input port for feedthrough matrix on (default) | off"
   },
   {
    "name": "Enable state offsets x0",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for state offsets off (default) | on"
   },
   {
    "name": "Enable state derivative offsets dx0",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for state derivative offsets off (default) | on"
   },
   {
    "name": "Enable input offsets u0",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for input offsets off (default) | on"
   },
   {
    "name": "Enable output offsets y0",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for output offsets off (default) | on"
   }
  ]
 }

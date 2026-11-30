@@ -28,39 +28,48 @@
  "params": [
   {
    "name": "Pulse width (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "Time duration of pulse 50e-6 (default) | positive scalar"
   },
   {
    "name": "Specify PRF as",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of PRF value Property (default) | Auto | Input port"
   },
   {
    "name": "Pulse repetition frequency (Hz)",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "Pulse repetition frequency 1e4 (default) | positive scalar"
   },
   {
    "name": "FM sweep slope (Hz/s)",
-   "default": "2e9"
+   "default": "2e9",
+   "values": "Slope of linear FM sweep 2e9 (default) | scalar"
   },
   {
    "name": "FM sweep interval",
-   "default": "Positive"
+   "default": "Positive",
+   "values": "Direction of FM sweep Positive (default) | Symmetric"
   },
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar"
   },
   {
    "name": "Reference range (m)",
-   "default": "5000"
+   "default": "5000",
+   "values": "Center of ranges of interest 5000 (default) | positive scalar"
   },
   {
    "name": "Reference span (m)",
-   "default": "500"
+   "default": "500",
+   "values": "Span of ranges of interest 500 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

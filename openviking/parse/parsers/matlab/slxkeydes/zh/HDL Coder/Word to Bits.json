@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Maximum Word Length",
-   "default": "64"
+   "default": "64",
+   "values": "Maximum output word length 64 (default) | integer in the range [1, 65535]"
   },
   {
    "name": "Output bit order",
-   "default": "first"
+   "default": "first",
+   "values": "输出位顺序 LSB first (default) | MSB first"
   }
  ]
 }

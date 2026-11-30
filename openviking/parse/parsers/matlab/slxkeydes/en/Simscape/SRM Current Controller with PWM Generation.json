@@ -48,31 +48,38 @@
  "params": [
   {
    "name": "Proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Controller proportional gain, K p 1 (default) | positive scalar"
   },
   {
    "name": "Integral gain",
-   "default": "5"
+   "default": "5",
+   "values": "Integral gain, K i 5 (default) | positive scalar"
   },
   {
    "name": "Anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "Anti-windup gain, K aw 1 (default) | positive scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive scalar"
   },
   {
    "name": "Carrier counter",
-   "default": "Up"
+   "default": "Up",
+   "values": "Carrier counter model Up (default) | Down | Up-Down"
   },
   {
    "name": "Timer period (s)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "PWM timer period 0.001 (default) | positive scalar"
   },
   {
    "name": "Fundamental sample time (s)",
-   "default": "0.0001"
+   "default": "0.0001",
+   "values": "Sample time for PWM generation 0.0001 (default) | positive scalar"
   }
  ]
 }

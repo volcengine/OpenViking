@@ -153,143 +153,178 @@
  "params": [
   {
    "name": "MPC Controller",
-   "default": ""
+   "default": "",
+   "values": "Controller object mpc object name"
   },
   {
    "name": "Initial Controller State",
-   "default": ""
+   "default": "",
+   "values": "Initial state mpcstate object name"
   },
   {
    "name": "Design",
-   "default": ""
+   "default": "",
+   "values": "Interactively design controller button"
   },
   {
    "name": "Review",
-   "default": ""
+   "default": "",
+   "values": "Review controller for stability and robustness issues button"
   },
   {
    "name": "Measured disturbance",
-   "default": "on"
+   "default": "on",
+   "values": "Add measured disturbance input port on (default) | off"
   },
   {
    "name": "External manipulated variable",
-   "default": "off"
+   "default": "off",
+   "values": "Add external manipulated variable input port off (default) | on"
   },
   {
    "name": "Targets for manipulated variables",
-   "default": "off"
+   "default": "off",
+   "values": "Add manipulated variable target input port off (default) | on"
   },
   {
    "name": "Optimal cost",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal cost output port off (default) | on"
   },
   {
    "name": "Optimization status",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimization status output port off (default) | on"
   },
   {
    "name": "Estimated controller states",
-   "default": "off"
+   "default": "off",
+   "values": "Add estimated states output port off (default) | on"
   },
   {
    "name": "Optimal control sequence",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal control sequence output port off (default) | on"
   },
   {
    "name": "Optimal state sequence",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal state sequence output port off (default) | on"
   },
   {
    "name": "Optimal output sequence",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal output sequence output port off (default) | on"
   },
   {
    "name": "Use custom state estimation instead of using the built-in Kalman filter",
-   "default": "off"
+   "default": "off",
+   "values": "Use custom state estimate input port off (default) | on"
   },
   {
    "name": "Lower OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add minimum OV constraint input port off (default) | on"
   },
   {
    "name": "Upper OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add maximum OV constraint input port off (default) | on"
   },
   {
    "name": "Lower MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add minimum MV constraint input port off (default) | on"
   },
   {
    "name": "Upper MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add maximum MV constraint input port off (default) | on"
   },
   {
    "name": "Custom constraints",
-   "default": "off"
+   "default": "off",
+   "values": "Add input ports for mixed input/output linear constraints matrices off (default) | on"
   },
   {
    "name": "OV weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add OV tuning weights input port off (default) | on"
   },
   {
    "name": "MV weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add MV tuning weights input port off (default) | on"
   },
   {
    "name": "MVRate weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add MV rate tuning weights input port off (default) | on"
   },
   {
    "name": "Slack variable weight",
-   "default": "off"
+   "default": "off",
+   "values": "Add ECR tuning weight input port off (default) | on"
   },
   {
    "name": "Adjust prediction horizon and control horizon at run time",
-   "default": "off"
+   "default": "off",
+   "values": "Add horizon input ports off (default) | on"
   },
   {
    "name": "Maximum prediction horizon",
-   "default": "10"
+   "default": "10",
+   "values": "Add horizon input ports 10 (default) | positive integer"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Default block sample time 1 (default) | positive scalar"
   },
   {
    "name": "Prediction horizon",
-   "default": "10"
+   "default": "10",
+   "values": "Default prediction horizon 10 (default) | positive integer"
   },
   {
    "name": "Number of manipulated variables",
-   "default": "1"
+   "default": "1",
+   "values": "Default number of manipulated variables 1 (default) | positive integer"
   },
   {
    "name": "Number of measured disturbances",
-   "default": "1"
+   "default": "1",
+   "values": "Default number of measured disturbances 1 (default) | nonnegative integer"
   },
   {
    "name": "Number of unmeasured disturbances",
-   "default": "0"
+   "default": "0",
+   "values": "Default number of unmeasured disturbances 0 (default) | nonnegative integer"
   },
   {
    "name": "Number of measured outputs",
-   "default": "1"
+   "default": "1",
+   "values": "Default number of measured outputs 1 (default) | positive integer"
   },
   {
    "name": "Number of unmeasured outputs",
-   "default": "0"
+   "default": "0",
+   "values": "Default number of unmeasured outputs 0 (default) | nonnegative integer"
   },
   {
    "name": "Block data type",
-   "default": "double"
+   "default": "double",
+   "values": "Specify data type of manipulated variables double (default) | single | data type expression"
   },
   {
    "name": "Inherit sample time",
-   "default": "off"
+   "default": "off",
+   "values": "Inherit block sample time from parent subsystem off (default) | on"
   },
   {
    "name": "Use external signal to enable or disable optimization",
-   "default": "off"
+   "default": "off",
+   "values": "Add switch input port off (default) | on"
   }
  ]
 }

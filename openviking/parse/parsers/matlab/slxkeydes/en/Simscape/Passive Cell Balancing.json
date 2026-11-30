@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Threshold for balancing",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Balancing threshold 0.2 (default) | nonnegative scalar"
   },
   {
    "name": "Hysteresis band for switching balancing off",
-   "default": "0"
+   "default": "0",
+   "values": "Hysteresis band for switching off passive balancing 0 (default) | nonnegative scalar"
   },
   {
    "name": "ON delay time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Time delay before balancing activation 1 (default) | nonnegative scalar"
   },
   {
    "name": "OFF delay time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Time delay after balancing completion 1 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive integer"
   },
   {
    "name": "Command Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of Command output double (default) | single | boolean |"
   }
  ]
 }

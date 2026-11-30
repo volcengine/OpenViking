@@ -59,19 +59,23 @@
  "params": [
   {
    "name": "Select Protection",
-   "default": "Overcurrent"
+   "default": "Overcurrent",
+   "values": "Type of protection relay Overcurrent (default) | Overspeed | Overvoltage | Undervoltage"
   },
   {
    "name": "Maximum count input type",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Input method for maximum count Specify via dialog (default) | Input port"
   },
   {
    "name": "Maximum count",
-   "default": "100"
+   "default": "100",
+   "values": "Counter limit 100 (default) | scalar"
   },
   {
    "name": "Samples for debounce filter",
-   "default": "3"
+   "default": "3",
+   "values": "Number of debounce samples 3 (default) | scalar"
   }
  ]
 }

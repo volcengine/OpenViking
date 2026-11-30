@@ -58,99 +58,123 @@
  "params": [
   {
    "name": "Number of dimensions",
-   "default": "2"
+   "default": "2",
+   "values": "Number of table data dimensions 2 (default) | integer between 1 and 30"
   },
   {
    "name": "Require index and fraction as bus",
-   "default": "off"
+   "default": "off",
+   "values": "Index and fraction inputs can be combined in a bus off (default) | on"
   },
   {
    "name": "Specification",
-   "default": "values"
+   "default": "values",
+   "values": "Choose how to enter table data Explicit values (default) | Lookup table object"
   },
   {
    "name": "Source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of table data Dialog (default) | Input port"
   },
   {
    "name": "Value",
-   "default": "[1:11])"
+   "default": "[1:11])",
+   "values": "Specify table data values sqrt([1:11]’ * [1:11]) (default) | multidimensional array of table data"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "Name of a Simulink.LookupTable object Simulink.LookupTable object"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope"
+   "default": "point-slope",
+   "values": "Select Linear point-slope, Flat, Nearest, or Linear Lagrange Linear point-slope (default) | Nearest | Flat | Linear Lagrange"
   },
   {
    "name": "Extrapolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Method of handling input that falls outside the range of the breakpoint data set Linear (default) | Clip"
   },
   {
    "name": "Valid index input may reach last index",
-   "default": "off"
+   "default": "off",
+   "values": "Allow inputs to access the last elements of table data off (default) | on"
   },
   {
    "name": "Assume index is within range",
-   "default": "off"
+   "default": "off",
+   "values": "Option to check for out-of-range index values off (default) | on"
   },
   {
    "name": "Diagnostic for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "Block action when input is out of range None (default) | Warning | Error"
   },
   {
    "name": "Number of sub-table selection dimensions",
-   "default": "0"
+   "default": "0",
+   "values": "Number of dimensions of the output computation subtable 0 (default) | positive integer, less than or equal to the number of table dimensions"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Table data",
-   "default": "output"
+   "default": "output",
+   "values": "Data type of table values Inherit: Same as output (default) | Inherit: Inherit from ’Table data’ | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Table minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of table data [] (default) | scalar"
   },
   {
    "name": "Table maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of table data [] (default) | scalar"
   },
   {
    "name": "Intermediate results",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of intermediate results Inherit: Inherit via internal rule (default) | Inherit: Same as output | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output",
-   "default": "data’"
+   "default": "data’",
+   "values": "Output data type Inherit: Inherit from ’Table data’ (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value the block can output [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value the block can output [] (default) | scalar"
   },
   {
    "name": "Internal rule priority",
-   "default": "Speed"
+   "default": "Speed",
+   "values": "Internal rule for intermediate calculations Speed (default) | Precision"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Convergent | Ceiling | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   }
  ]
 }

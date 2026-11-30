@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Program counter value, P",
-   "default": "12"
+   "default": "12",
+   "values": "Maximum value of program counter 12 (default) | scalar integer"
   },
   {
    "name": "Prescaler divider value, N",
-   "default": "4"
+   "default": "4",
+   "values": "Prescaler divider value 4 (default) | scalar integer"
   },
   {
    "name": "Swallow counter value, S",
-   "default": "2"
+   "default": "2",
+   "values": "Maximum value of swallow counter 2 (default) | scalar integer"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "Enable increased buffer size off (default) | on"
   },
   {
    "name": "Buffer size",
-   "default": "1"
+   "default": "1",
+   "values": "Number of samples of the input buffering available during simulation 1 (default) | positive integer scalar"
   }
  ]
 }

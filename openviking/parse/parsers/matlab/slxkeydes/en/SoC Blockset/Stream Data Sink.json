@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Save data in workspace",
-   "default": "off"
+   "default": "off",
+   "values": "Save data in workspace off (default) | on"
   },
   {
    "name": "Variable name",
-   "default": "simOut"
+   "default": "simOut",
+   "values": "Workspace variable name simOut (default) | any MATLAB-supported variable name"
   }
  ]
 }

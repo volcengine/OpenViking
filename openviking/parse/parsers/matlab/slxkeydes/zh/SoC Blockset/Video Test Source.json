@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "Frame size",
-   "default": "160x120p"
+   "default": "160x120p",
+   "values": "帧尺寸 160x120p (default) |..."
   },
   {
    "name": "Video source",
-   "default": "file"
+   "default": "file",
+   "values": "选择视频源类型 Video file (default) | Color bar | Ramp"
   },
   {
    "name": "Input file name",
-   "default": "handshake_left.avi"
+   "default": "handshake_left.avi",
+   "values": "选择输入视频文件 handshake_left.avi (default) | any supported video file format"
   },
   {
    "name": "Color space",
-   "default": "YCbCr422"
+   "default": "YCbCr422",
+   "values": "色彩空间 YCbCr422 (default) | RGB | YOnly"
   },
   {
    "name": "Reorder output frame",
-   "default": "off"
+   "default": "off",
+   "values": "输出帧重排序 off (default) | on"
   },
   {
    "name": "Frame sample time",
-   "default": "1/60"
+   "default": "1/60",
+   "values": "帧采样时间 1/60 (default) | positive scalar"
   }
  ]
 }

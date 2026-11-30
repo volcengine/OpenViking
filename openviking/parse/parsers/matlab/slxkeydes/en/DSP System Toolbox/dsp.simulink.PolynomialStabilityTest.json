@@ -6,7 +6,7 @@
  "source_docs": [
   "DSP System Toolbox/Math Functions/Polynomial Functions/Polynomial_Stability_Test.md"
  ],
- "text": "Report whether every root of the input polynomial lies inside the unit circle, decided with the Schur-Cohn algorithm, 1 input, 1 output; {Simulate using} sets the type of simulation to run Interpreted. Values come from the instance.",
+ "text": "Use Schur-Cohn algorithm to determine whether all roots of input polynomial are inside unit circle, 1 input, 1 output; {Simulate using} sets the type of simulation to run Interpreted. Values come from the instance.",
  "variants": [],
  "ports": [
   {
@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

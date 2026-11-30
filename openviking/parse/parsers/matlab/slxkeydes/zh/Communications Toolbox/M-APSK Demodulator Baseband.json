@@ -28,47 +28,58 @@
  "params": [
   {
    "name": "Constellation points per circle",
-   "default": "[4,12]"
+   "default": "[4,12]",
+   "values": "每个 PSK 环的星座点数 [4,12] (default) | vector"
   },
   {
    "name": "Radius of each circle",
-   "default": "[0.5,1]"
+   "default": "[0.5,1]",
+   "values": "每个 PSK 环的半径 [0.5,1] (default) | vector"
   },
   {
    "name": "Phase offset of each circle (rad)",
-   "default": "[pi/4,pi/12]"
+   "default": "[pi/4,pi/12]",
+   "values": "每个 PSK 环的相位偏移 [pi/4,pi/12] (default) | scalar | vector"
   },
   {
    "name": "Symbol mapping",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "符号映射 Auto (default) | Contourwise-gray | Gray | User-defined"
   },
   {
    "name": "Custom symbol mapping",
-   "default": "[0,4,12,8,1,3,2,6,7,5,13,15,14,10,11,9]"
+   "default": "[0,4,12,8,1,3,2,6,7,5,13,15,14,10,11,9]",
+   "values": "Custom symbol mapping [0,4,12,8,1,3,2,6,7,5,13,15,14,10,11,9] (default) | integer vector"
   },
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "输出类型 Integer (default) | Bit"
   },
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "解调判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Property"
+   "default": "Property",
+   "values": "噪声方差源 Property (default) | Input port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "噪声方差 1 (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) |..."
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

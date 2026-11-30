@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Operation",
-   "default": "Gamma"
+   "default": "Gamma",
+   "values": "Block operation Gamma (default) | De-gamma"
   },
   {
    "name": "Gamma",
-   "default": "2.2"
+   "default": "2.2",
+   "values": "Gamma value 2.2 (default) | scalar"
   },
   {
    "name": "Linear segment",
-   "default": "on"
+   "default": "on",
+   "values": "Linear segment on (default) | off"
   },
   {
    "name": "Break point",
-   "default": "0.018"
+   "default": "0.018",
+   "values": "Break point value 0.018 (default) | scalar"
   }
  ]
 }

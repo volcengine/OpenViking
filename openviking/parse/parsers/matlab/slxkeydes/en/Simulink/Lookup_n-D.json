@@ -57,151 +57,188 @@
  "params": [
   {
    "name": "Number of table dimensions",
-   "default": "3"
+   "default": "3",
+   "values": "Number of lookup table dimensions 3 (default) | 1 | 2 | 4 |... | 30"
   },
   {
    "name": "Data specification",
-   "default": "breakpoints"
+   "default": "breakpoints",
+   "values": "Method of table and breakpoint specification Table and breakpoints (default) | Lookup table object"
   },
   {
    "name": "Name",
-   "default": "[]"
+   "default": "[]",
+   "values": "Name of the lookup table object [] (default) | Simulink.LookupTable object"
   },
   {
    "name": "Breakpoints specification",
-   "default": "values"
+   "default": "values",
+   "values": "Method of breakpoint specification Explicit values (default) | Even spacing"
   },
   {
    "name": "Support tunable size",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable tunable table size off (default) | on"
   },
   {
    "name": "Source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of table and breakpoint data Dialog (default) | Input port"
   },
   {
    "name": "Tunable size",
-   "default": "-1"
+   "default": "-1",
+   "values": "Maximum number of elements for each array -1 (default) | real integer scalar"
   },
   {
    "name": "Table data",
-   "default": "23],1,2),[3,3,2])"
+   "default": "23],1,2),[3,3,2])",
+   "values": "Define the table of output values reshape(repmat([4 5 6;16 19 20;10 18 23],1,2),[3,3,2]) (default) | matrix of values with dimensions that match the Number of table dimensions"
   },
   {
    "name": "Breakpoints",
-   "default": "[10,22,31]"
+   "default": "[10,22,31]",
+   "values": "Explicit breakpoint values or first point and spacing of breakpoints [10,22,31] (default) | 1-by-n or n-by-1 vector of monotonically increasing values"
   },
   {
    "name": "First point",
-   "default": "1"
+   "default": "1",
+   "values": "First point in evenly spaced breakpoint data 1 (default) | scalar"
   },
   {
    "name": "Spacing",
-   "default": "1"
+   "default": "1",
+   "values": "Spacing between evenly spaced breakpoints 1 (default) | scalar"
   },
   {
    "name": "Edit table and breakpoints",
-   "default": ""
+   "default": "",
+   "values": "Open Lookup Table Editor dialog box button"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope"
+   "default": "point-slope",
+   "values": "Method of interpolation between breakpoint values Linear point-slope (default) | Flat | Nearest | Linear Lagrange | Cubic spline | Akima spline"
   },
   {
    "name": "Extrapolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Method of handling input values that fall outside the range of a breakpoint vector Linear (default) | Clip | Cubic spline | Akima spline"
   },
   {
    "name": "Index search method",
-   "default": "search"
+   "default": "search",
+   "values": "Method of calculating table indices Binary search (default) | Linear search | Evenly spaced points"
   },
   {
    "name": "Apply more accurate and efficient rounding when possible",
-   "default": "off"
+   "default": "off",
+   "values": "More accurate fixed-point table lookup using efficient round to nearest off (default) | on"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "off"
+   "default": "off",
+   "values": "Start using the index from the previous time step off (default) | on"
   },
   {
    "name": "Assume input is within range",
-   "default": "off"
+   "default": "off",
+   "values": "Option to check for out-of-range input values off (default) | on"
   },
   {
    "name": "Diagnostic for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "Block action when input is out of range None (default) | Warning | Error"
   },
   {
    "name": "Apply full precision fixed-point algorithm when possible",
-   "default": "off"
+   "default": "off",
+   "values": "More accurate fixed-point table lookup off (default) | on"
   },
   {
    "name": "Use last table value for inputs at or above last breakpoint",
-   "default": "off"
+   "default": "off",
+   "values": "Method for computing output for inputs at or above last breakpoint off (default) | on"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Use one input port for all input data",
-   "default": "off"
+   "default": "off",
+   "values": "Use only one input port off (default) | on"
   },
   {
    "name": "Table data Minimum",
-   "default": ""
+   "default": "",
+   "values": "Minimum value of the table data [] | scalar"
   },
   {
    "name": "Table data Maximum",
-   "default": ""
+   "default": "",
+   "values": "Maximum value of the table data [] | scalar"
   },
   {
    "name": "Breakpoints Minimum",
-   "default": ""
+   "default": "",
+   "values": "Minimum value breakpoint data can have [] | scalar"
   },
   {
    "name": "Breakpoints Maximum",
-   "default": ""
+   "default": "",
+   "values": "Maximum value breakpoint data can have [] | scalar"
   },
   {
    "name": "Fraction",
-   "default": "rule"
+   "default": "rule",
+   "values": "Fraction data type Inherit: Inherit via internal rule (default) | double | single | fixdt(1,16,0) |"
   },
   {
    "name": "Intermediate results",
-   "default": "output"
+   "default": "output",
+   "values": "Intermediate results data type Inherit: Same as output (default) | Inherit: Inherit via internal rule | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Output data type Inherit: Same as input (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output Minimum",
-   "default": ""
+   "default": "",
+   "values": "Minimum value for range checking [] | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": ""
+   "default": "",
+   "values": "Maximum value for range checking [] | scalar"
   },
   {
    "name": "Internal rule priority",
-   "default": "Speed"
+   "default": "Speed",
+   "values": "Internal rule for intermediate calculations Speed (default) | Precision"
   },
   {
    "name": "Require all inputs to have the same data type",
-   "default": "on"
+   "default": "on",
+   "values": "Require all inputs to have the same data type on (default) | off"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Simplest"
+   "default": "Simplest",
+   "values": "Rounding mode for fixed-point operations Simplest (default) | Ceiling | Convergent | Floor | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   }
  ]
 }

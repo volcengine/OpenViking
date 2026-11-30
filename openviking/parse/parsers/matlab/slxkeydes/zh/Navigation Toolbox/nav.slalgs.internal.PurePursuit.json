@@ -49,31 +49,38 @@
  "params": [
   {
    "name": "Specify desired linear velocity from input port",
-   "default": "off"
+   "default": "off",
+   "values": "启用期望线速度输入端口 off (default) | on"
   },
   {
    "name": "Desired linear velocity (m/s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "线速度 0.1 (default) | scalar"
   },
   {
    "name": "Maximum angular velocity (rad/s)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "角速度 1.0 (default) | scalar"
   },
   {
    "name": "Specify lookahead distance from input port",
-   "default": "off"
+   "default": "off",
+   "values": "启用前视距离输入端口 off (default) | on"
   },
   {
    "name": "Lookahead distance (m)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "前视距离 1.0 (default) | scalar"
   },
   {
    "name": "Show Target Direction output port",
-   "default": "off"
+   "default": "off",
+   "values": "目标方向指示 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

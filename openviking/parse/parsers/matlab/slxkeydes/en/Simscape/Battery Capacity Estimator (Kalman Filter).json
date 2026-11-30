@@ -33,43 +33,53 @@
  "params": [
   {
    "name": "Specify Current input as cell current(s)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify current input port as vector off (default) | on"
   },
   {
    "name": "Filter type",
-   "default": "filter"
+   "default": "filter",
+   "values": "Kalman filter type Extended Kalman filter (default) | Extended Kalman-Bucy filter | Unscented Kalman filter | Unscented Kalman-Bucy filter"
   },
   {
    "name": "Alpha",
-   "default": "1"
+   "default": "1",
+   "values": "Alpha coefficient 1 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Beta",
-   "default": "2"
+   "default": "2",
+   "values": "Beta coefficient 2 (default) | nonnegative scalar"
   },
   {
    "name": "Kappa",
-   "default": "0"
+   "default": "0",
+   "values": "Kappa coefficient 0 (default) | scalar in the range [0, 3]"
   },
   {
    "name": "Covariance of the process noise, Q",
-   "default": "3e-4"
+   "default": "3e-4",
+   "values": "Covariance of process noise 3e-4 (default) | scalar"
   },
   {
    "name": "Covariance of the measurement noise, R",
-   "default": "5e-7"
+   "default": "5e-7",
+   "values": "Covariance of measurement noise 5e-7 (default) | scalar"
   },
   {
    "name": "Initial state error covariance, P0",
-   "default": "1e-8"
+   "default": "1e-8",
+   "values": "Initial state error covariance 1e-8 (default) | scalar | matrix"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "Block sample time 1 (default) | 0 | -1 | integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

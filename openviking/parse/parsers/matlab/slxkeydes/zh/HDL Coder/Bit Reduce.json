@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Reduction Mode",
-   "default": "AND"
+   "default": "AND",
+   "values": "对输入执行的缩减运算 AND (default) | OR | XOR"
   }
  ]
 }

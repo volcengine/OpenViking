@@ -23,115 +23,143 @@
  "params": [
   {
    "name": "Model",
-   "default": "cubic"
+   "default": "cubic",
+   "values": "Amplifier nonlinearity model cubic (default) | ampm | modified-rapp | saleh"
   },
   {
    "name": "Linear power gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Linear gain of amplifier 0 (default) | real scalar"
   },
   {
    "name": "Type of Non-Linearity",
-   "default": "OIP3"
+   "default": "OIP3",
+   "values": "Third - order nonlinearity type OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat"
   },
   {
    "name": "IIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input third-order intercept point Inf (default) | real positive number"
   },
   {
    "name": "OIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output third-order intercept point Inf (default) | real positive number"
   },
   {
    "name": "IP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input 1 dB compression point Inf (default) | real positive number"
   },
   {
    "name": "OP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output 1 dB compression point Inf (default) | real positive number"
   },
   {
    "name": "IPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input saturation point Inf (default) | real positive number"
   },
   {
    "name": "OPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output saturation point Inf (default) | real positive number"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
   },
   {
    "name": "Plot power characteristics",
-   "default": "button"
+   "default": "button",
+   "values": "Plot power characteristics button (default)"
   },
   {
    "name": "Lookup table (Pin(dBm), Pout(dBm), deg)",
-   "default": "]"
+   "default": "]",
+   "values": "Lookup table [ -25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12 ] (default) | M -by-3 real matrix"
   },
   {
    "name": "Output saturation level (V)",
-   "default": "1"
+   "default": "1",
+   "values": "Output saturation level 1 (default) | real positive number"
   },
   {
    "name": "Magnitude smoothness factor",
-   "default": "2"
+   "default": "2",
+   "values": "Magnitude smoothness factor 2 (default) | real positive number"
   },
   {
    "name": "Phase gain (rad)",
-   "default": "-0.45"
+   "default": "-0.45",
+   "values": "Phase gain -0.45 (default) | real scalar"
   },
   {
    "name": "Phase saturation",
-   "default": "0.88"
+   "default": "0.88",
+   "values": "Phase saturation 0.88 (default) | real positive number"
   },
   {
    "name": "Phase smoothness factor",
-   "default": "3.43]"
+   "default": "3.43]",
+   "values": "Phase smoothness factor [3.43, 3.43] (default) | real positive number | two-tuple vector"
   },
   {
    "name": "Input scaling (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Scaling factor for input signal level 0 (default) | nonnegative real number"
   },
   {
    "name": "AM / AM parameters [alpha beta]",
-   "default": "]"
+   "default": "]",
+   "values": "AM/AM conversion parameters [ 2.1587, 1.1517 ] (default) | two-element vector"
   },
   {
    "name": "AM / PM parameters [alpha beta]",
-   "default": "]"
+   "default": "]",
+   "values": "AM/PM conversion parameters [ 4.0033, 9.1040 ] (default) | two-element vector"
   },
   {
    "name": "Output scaling (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Scaling factor for output signal level 0 (default) | nonnegative real number"
   },
   {
    "name": "Include Noise",
-   "default": "off"
+   "default": "off",
+   "values": "Add noise to system off (default) | on"
   },
   {
    "name": "Specify noise type",
-   "default": "NF"
+   "default": "NF",
+   "values": "Noise representation NF (default) | noise-temperature | noise-factor"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "290"
+   "default": "290",
+   "values": "Noise temperature to model noises in amplifier 290 (default) | nonnegative real number"
   },
   {
    "name": "Noise figure (dB)",
-   "default": ")"
+   "default": ")",
+   "values": "Noise figure to model noise in amplifier 10 * log10( 2 ) (default) | nonnegative real number"
   },
   {
    "name": "Noise factor",
-   "default": "2"
+   "default": "2",
+   "values": "Noise factor to model noise in amplifier 2 (default) | positive integer scalar greater than or equal to 1"
   },
   {
    "name": "Seed source",
-   "default": "auto"
+   "default": "auto",
+   "values": "Source of initial seed auto (default) | user"
   },
   {
    "name": "Seed",
-   "default": "67987"
+   "default": "67987",
+   "values": "Seed for random number generator 67987 (default) | nonnegative integer"
   }
  ]
 }

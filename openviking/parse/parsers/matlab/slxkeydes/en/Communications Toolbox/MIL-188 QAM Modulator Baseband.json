@@ -24,27 +24,33 @@
  "params": [
   {
    "name": "Modulation order",
-   "default": "16"
+   "default": "16",
+   "values": "Modulation order 16 (default) | 32 | 64 | 256"
   },
   {
    "name": "Constellation scaling",
-   "default": "standard"
+   "default": "standard",
+   "values": "Constellation scaling As specified in standard (default) | Unit average power"
   },
   {
    "name": "Input type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Input type Integer (default) | Bit"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single"
   },
   {
    "name": "View Constellation",
-   "default": ""
+   "default": "",
+   "values": "Plot reference constellation button"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Source Frame",
-   "default": "’ENU’"
+   "default": "’ENU’",
+   "values": "Source frame ’ENU’ (default) | ’NED’ | string from UAV Scenario"
   },
   {
    "name": "Target Frame",
-   "default": "’NED’"
+   "default": "’NED’",
+   "values": "Target frame ’NED’ (default) | ’ENU’ | string from UAV Scenario"
   }
  ]
 }

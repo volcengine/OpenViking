@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Input",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of simulated video data From dialog (default) | From input port | From timeseries object"
   },
   {
    "name": "Value",
-   "default": "uint8(floor(rand(1,3*160*120)*255))"
+   "default": "uint8(floor(rand(1,3*160*120)*255))",
+   "values": "Image to be imported uint8(floor(rand(1,3*160*120)*255)) (default) | 3 M N -element vector"
   },
   {
    "name": "Object name",
-   "default": "[]"
+   "default": "[]",
+   "values": "Timeseries object name [] (default) | MATLAB workspace variable"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time in seconds -1 (default) | positive scalar"
   },
   {
    "name": "Show event port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable task event ports off (default) | on"
   }
  ]
 }

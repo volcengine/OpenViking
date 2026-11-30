@@ -28,103 +28,128 @@
  "params": [
   {
    "name": "Operation",
-   "default": "input"
+   "default": "input",
+   "values": "Modes of operation Apply window to input (default) | Generate window | Generate and apply window"
   },
   {
    "name": "Window type",
-   "default": "Hamming"
+   "default": "Hamming",
+   "values": "Type of window Hamming (default) | Bartlett | Blackman |..."
   },
   {
    "name": "Sampling",
-   "default": "Symmetric"
+   "default": "Symmetric",
+   "values": "Type of sampling Symmetric (default) | Periodic"
   },
   {
    "name": "Sample mode",
-   "default": "Continuous"
+   "default": "Continuous",
+   "values": "Sample mode Continuous (default) | Discrete"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time 1 (default) | real scalar"
   },
   {
    "name": "Window length",
-   "default": "64"
+   "default": "64",
+   "values": "Length of window 64 (default) | positive integer"
   },
   {
    "name": "Stopband attenuation in dB",
-   "default": "50"
+   "default": "50",
+   "values": "Stopband attenuation in dB 50 (default) | nonnegative scalar"
   },
   {
    "name": "Beta",
-   "default": "10"
+   "default": "10",
+   "values": "Kaiser window β parameter 10 (default) | real scalar"
   },
   {
    "name": "Number of sidelobes",
-   "default": "4"
+   "default": "4",
+   "values": "Number of sidelobes 4 (default) | positive integer"
   },
   {
    "name": "Maximum sidelobe level relative to mainlobe (dB)",
-   "default": "-30"
+   "default": "-30",
+   "values": "Maximum sidelobe level relative to mainlobe -30 (default) | scalar less than or equal to zero"
   },
   {
    "name": "Window function name",
-   "default": "hamming"
+   "default": "hamming",
+   "values": "Window function name hamming (default) | character vector"
   },
   {
    "name": "Specify additional arguments to the hamming function",
-   "default": "off"
+   "default": "off",
+   "values": "Specify additional arguments to the window function off (default) | on"
   },
   {
    "name": "Cell array of additional arguments",
-   "default": "{’symmetric’}"
+   "default": "{’symmetric’}",
+   "values": "Additional arguments {’symmetric’} (default) | cell array"
   },
   {
    "name": "Window data type",
-   "default": "double"
+   "default": "double",
+   "values": "Window data type double (default) | single | Fixed-point | User-defined | Inherit via back propagation"
   },
   {
    "name": "Signed",
-   "default": "on"
+   "default": "on",
+   "values": "Window output is signed on (default) | off"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Word length 16 (default) | positive integer in the range [2 128]"
   },
   {
    "name": "User-defined data type (e.g. sfix(16), float(’single))",
-   "default": "sfix(16)"
+   "default": "sfix(16)",
+   "values": "user-defined data type sfix(16) (default) | built-in data type | fixed-point data type"
   },
   {
    "name": "Set fraction length in output to",
-   "default": "precision"
+   "default": "precision",
+   "values": "Scaling of fixed-point window data type Best precision (default) | User-defined"
   },
   {
    "name": "Fraction length",
-   "default": "15"
+   "default": "15",
+   "values": "User-defined fraction length 15 (default) | integer"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Overflow mode",
-   "default": "Wrap"
+   "default": "Wrap",
+   "values": "Overflow mode Wrap (default) | Saturate"
   },
   {
    "name": "Window",
-   "default": "input"
+   "default": "input",
+   "values": "Window data type Same word length as input (default) | Specify word length | Binary point scaling | Slope and bias scaling"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit via internal rule (default) | Same as input | Binary point scaling | Slope and bias scaling"
   },
   {
    "name": "Output",
-   "default": "output"
+   "default": "output",
+   "values": "Output data type Same as product output (default) | Same as input | Binary point scaling | Slope and bias scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

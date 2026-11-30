@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Show ErrorCode output port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable error code output port off (default) | on"
   }
  ]
 }

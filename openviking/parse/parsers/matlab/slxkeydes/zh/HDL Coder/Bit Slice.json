@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "MSB 位置",
-   "default": "7"
+   "default": "7",
+   "values": "最高有效位的位置 7 (默认)"
   },
   {
    "name": "LSB 位置",
-   "default": "0"
+   "default": "0",
+   "values": "最低有效位的位置 0 (默认)"
   }
  ]
 }

@@ -28,51 +28,63 @@
  "params": [
   {
    "name": "Filter order",
-   "default": "6"
+   "default": "6",
+   "values": "倍频程滤波器的阶数 6 (default) | even integer"
   },
   {
    "name": "Center frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "倍频程滤波器的中心频率 1000 (default) | scalar in the range 3 to 22,000 inclusive"
   },
   {
    "name": "Bandwidth",
-   "default": "octave"
+   "default": "octave",
+   "values": "滤波器带宽（倍频程） 1 octave (default) | 2/3 octave | 1/2 octave | 1/3 octave | 1/6 octave | 1/12 octave | 1/24 octave | 1/48 octave"
   },
   {
    "name": "Oversample the input by 2 for this filter",
-   "default": "off"
+   "default": "off",
+   "values": "过采样切换 off (default) | on"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "指定输入采样率的来源 off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "输入的采样率 44100 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
   },
   {
    "name": "Mask for attenuation limits",
-   "default": "mask"
+   "default": "mask",
+   "values": "创建用于滤波器响应可视化的封装 No mask (default) | Class 0 | Class 1 | Class 2"
   },
   {
    "name": "Visualize filter response",
-   "default": ""
+   "default": "",
+   "values": "打开绘图以可视化幅值响应和符合性掩模 button"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "导出滤波器的变量名 myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "如果变量已存在则覆盖 on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "将滤波器导出到工作区 button"
   }
  ]
 }

@@ -33,55 +33,68 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "注册板卡 < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "删除当前板卡 (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "设置板卡 (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "模块的采样时间 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’"
   },
   {
    "name": "Input port sizes",
-   "default": "1"
+   "default": "1",
+   "values": "指定端口的数量和宽度 1 (default) | vector"
   },
   {
    "name": "Format string",
-   "default": "’%g’"
+   "default": "’%g’",
+   "values": "要写入流的数据项的格式 ’%g’ (default) | character vector"
   },
   {
    "name": "Show “Data Ready” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "添加端口 Data Ready，在模块可以接受新数据时信号为 1 ’off’ (default) | ’on’"
   },
   {
    "name": "Show “Data Error” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "添加端口 Data Error，在发生错误时信号为 1 ’off’ (default) | ’on’"
   },
   {
    "name": "Initial string",
-   "default": ""
+   "default": "",
+   "values": "仿真开始时发送的数据 character vector"
   },
   {
    "name": "Final string",
-   "default": ""
+   "default": "",
+   "values": "仿真结束时发送的数据 character vector"
   }
  ]
 }

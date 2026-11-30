@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Lidar Sensors",
-   "default": ""
+   "default": "",
+   "values": "List of lidar sensors and their visualization table"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time 0.1 (default)"
   }
  ]
 }

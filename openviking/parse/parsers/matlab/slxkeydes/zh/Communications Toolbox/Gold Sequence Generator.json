@@ -33,55 +33,68 @@
  "params": [
   {
    "name": "Preferred polynomial (1)",
-   "default": "1’"
+   "default": "1’",
+   "values": "第一个序列多项式 ’z^6 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
   },
   {
    "name": "Initial states (1)",
-   "default": "1]"
+   "default": "1]",
+   "values": "第一个序列多项式的初始状态 [0 0 0 0 0 1] (default) | binary vector"
   },
   {
    "name": "Preferred polynomial (2)",
-   "default": "1’"
+   "default": "1’",
+   "values": "第二序列多项式 ’z^6 + z^5 + z^2 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
   },
   {
    "name": "Initial states (2)",
-   "default": "1]"
+   "default": "1]",
+   "values": "第二序列多项式的初始状态 [0 0 0 0 0 1] (default) | binary vector"
   },
   {
    "name": "Sequence index",
-   "default": "0"
+   "default": "0",
+   "values": "序列索引 0 (default) | integer scalar in the range [–2, 2 n –2]"
   },
   {
    "name": "Shift",
-   "default": "0"
+   "default": "0",
+   "values": "Gold 序列的偏移 0 (default) | integer scalar"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "输出可变长度信号的选项 off (default) | on"
   },
   {
    "name": "Maximum output size source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "最大输出大小来源 Dialog parameter (default) | Inherit from reference port"
   },
   {
    "name": "Maximum output size",
-   "default": "1]"
+   "default": "1]",
+   "values": "最大输出大小 [10 1] (default) | vector of the form [ n 1]"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "输出采样时间 1 (default)"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame 1 (default) | positive integer"
   },
   {
    "name": "Reset on nonzero input",
-   "default": "off"
+   "default": "off",
+   "values": "重置输出信号 off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | boolean | Smallest unsigned integer"
   }
  ]
 }

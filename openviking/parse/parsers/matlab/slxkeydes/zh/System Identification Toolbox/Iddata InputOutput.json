@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "IDDATA object",
-   "default": "iddata(1,1)"
+   "default": "iddata(1,1)",
+   "values": "要导入的时域数据 iddata(1,1) (default) | iddata object"
   },
   {
    "name": "Start time",
-   "default": "-1"
+   "default": "-1",
+   "values": "iddata 对象中信号的起始时间 -1 (default) | non-negative real scalar"
   }
  ]
 }

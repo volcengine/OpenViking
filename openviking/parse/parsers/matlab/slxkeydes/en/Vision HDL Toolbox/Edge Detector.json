@@ -49,43 +49,53 @@
  "params": [
   {
    "name": "Method",
-   "default": "Sobel"
+   "default": "Sobel",
+   "values": "Edge detection algorithm Sobel (default) | Prewitt | Roberts"
   },
   {
    "name": "Output the binary image",
-   "default": "on"
+   "default": "on",
+   "values": "Enable edge output port on (default) | off"
   },
   {
    "name": "Output the gradient components",
-   "default": "off"
+   "default": "off",
+   "values": "Enable gradient output ports off (default) | on"
   },
   {
    "name": "Source of threshold value",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for gradient threshold that indicates an edge Property (default) | Input port"
   },
   {
    "name": "Threshold value",
-   "default": "20"
+   "default": "20",
+   "values": "Gradient threshold value that indicates an edge 20 (default) | scalar"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "Size of the line memory buffer 2048 (default) | integer"
   },
   {
    "name": "Padding method",
-   "default": "Symmetric"
+   "default": "Symmetric",
+   "values": "Method for padding Symmetric (default) | None"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow action for internal fixed-point calculations off (default) | on"
   },
   {
    "name": "Gradient Data Type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type for gradient output ports Inherit via internal rule (default) | data type expression"
   }
  ]
 }

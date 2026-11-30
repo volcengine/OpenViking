@@ -108,135 +108,168 @@
  "params": [
   {
    "name": "Time domain",
-   "default": "Discrete-Time"
+   "default": "Discrete-Time",
+   "values": "Specify whether to estimate continuous-time or discrete-time states Discrete-Time (default) | Continuous-Time"
   },
   {
    "name": "Use the current measurement y[n] to improve xhat[n]",
-   "default": "on"
+   "default": "on",
+   "values": "Update output state estimates using the measure outputs on (default) | off"
   },
   {
    "name": "Sample Time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | non-negative scalar"
   },
   {
    "name": "Model source",
-   "default": "Variable"
+   "default": "Variable",
+   "values": "Specify how the A, B, C, D matrices are provided to the block LTI State-Space Variable (default) | Individual A, B, C, D matrices | Input port"
   },
   {
    "name": "A",
-   "default": "0.95"
+   "default": "0.95",
+   "values": "State Matrix 0.95 (default)"
   },
   {
    "name": "B",
-   "default": "1"
+   "default": "1",
+   "values": "Input Matrix 1 (default)"
   },
   {
    "name": "C",
-   "default": "1"
+   "default": "1",
+   "values": "Output Matrix 1 (default)"
   },
   {
    "name": "D",
-   "default": "0"
+   "default": "0",
+   "values": "Feedthrough Matrix 0 (default)"
   },
   {
    "name": "Number of states",
-   "default": "1"
+   "default": "1",
+   "values": "Number of states to be estimated 1 (default) | non-negative scalar"
   },
   {
    "name": "Number of inputs",
-   "default": "1"
+   "default": "1",
+   "values": "Number of known inputs 1 (default) | non-negative scalar"
   },
   {
    "name": "Number of outputs",
-   "default": "1"
+   "default": "1",
+   "values": "Number of measured output 1 (default) | non-negative scalar"
   },
   {
    "name": "Source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Specify how to enter the initial state estimates and initial state estimation error covariance Dialog (default) | Input port"
   },
   {
    "name": "Initial states x[0]",
-   "default": "0"
+   "default": "0",
+   "values": "Specify the initial state estimate 0 (default) | scalar | vector"
   },
   {
    "name": "State estimation error covariance P[0]",
-   "default": "10"
+   "default": "10",
+   "values": "Specify the initial state estimation error covariance 10 (default) | scalar | vector | matrix"
   },
   {
    "name": "Use the Kalman Gain K from the model variable",
-   "default": "off"
+   "default": "off",
+   "values": "Specify whether to use pre-identified Kalman Gain contained in state-space plant model off (default) | on"
   },
   {
    "name": "Use G and H matrices (default G=I and H=0)",
-   "default": "off"
+   "default": "off",
+   "values": "Specify whether to use non-default values for G and H matrices off (default) | on"
   },
   {
    "name": "G",
-   "default": "1"
+   "default": "1",
+   "values": "Specify the G matrix 1 (default) | non-negative scalar | vector | matrix"
   },
   {
    "name": "Time-invariant G",
-   "default": "on"
+   "default": "on",
+   "values": "Specify the G matrix is time invariant on (default) | off"
   },
   {
    "name": "H",
-   "default": "0"
+   "default": "0",
+   "values": "Specify the H matrix 0 (default) | non-negative scalar | vector | matrix"
   },
   {
    "name": "Time-invariant H",
-   "default": "on"
+   "default": "on",
+   "values": "Specify the H matrix is time invariant on (default) | off"
   },
   {
    "name": "Number of process noise inputs",
-   "default": "1"
+   "default": "1",
+   "values": "Process noise inputs 1 (default) | non-negative scalar"
   },
   {
    "name": "Q",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "Process noise covariance matrix 0.05 (default) | non-negative scalar | vector | matrix"
   },
   {
    "name": "Time-invariant Q",
-   "default": "on"
+   "default": "on",
+   "values": "Specify if Q matrix is time invariant on (default) | off"
   },
   {
    "name": "R",
-   "default": "1"
+   "default": "1",
+   "values": "Measurement noise covariance matrix 1 (default) | non-negative scalar | vector | matrix"
   },
   {
    "name": "Time-invariant R",
-   "default": "on"
+   "default": "on",
+   "values": "Specify if R matrix is time invariant on (default) | off"
   },
   {
    "name": "N",
-   "default": "0"
+   "default": "0",
+   "values": "Process and measurement noise cross-covariance matrix 0 (default) | non-negative scalar | vector | matrix"
   },
   {
    "name": "Time-invariant N",
-   "default": "on"
+   "default": "on",
+   "values": "Specify if N matrix is time invariant on (default) | off"
   },
   {
    "name": "Add input port u",
-   "default": "on"
+   "default": "on",
+   "values": "Specify if model contains known inputs on (default) | off"
   },
   {
    "name": "Add input port Enable to control measurement updates",
-   "default": "off"
+   "default": "off",
+   "values": "Control the measurement updates off (default) | on"
   },
   {
    "name": "External Reset",
-   "default": "None"
+   "default": "None",
+   "values": "Option to reset estimated states and parameter covariance matrix using specified initial values None (default) | Rising | Falling | Either | Level | Level hold"
   },
   {
    "name": "Output estimated model output y",
-   "default": "off"
+   "default": "off",
+   "values": "Include estimated model outputs off (default) | on"
   },
   {
    "name": "Output state estimation error covariance Z",
-   "default": "off"
+   "default": "off",
+   "values": "Add Z output port to the block off (default) | on"
   },
   {
    "name": "Output state estimation error covariance P",
-   "default": "off"
+   "default": "off",
+   "values": "Add P output port to the block off (default) | on"
   }
  ]
 }

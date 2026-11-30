@@ -25,15 +25,18 @@
  "params": [
   {
    "name": "Elements in the bus",
-   "default": ""
+   "default": "",
+   "values": "Input bus hierarchy Read-only: list of element names"
   },
   {
    "name": "Output elements",
-   "default": ""
+   "default": "",
+   "values": "Selected output elements list of element names"
   },
   {
    "name": "Output as virtual bus",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output selected elements as virtual bus off (default) | on"
   }
  ]
 }

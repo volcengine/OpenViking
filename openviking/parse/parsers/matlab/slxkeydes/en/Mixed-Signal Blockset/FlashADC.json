@@ -33,75 +33,93 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "10"
+   "default": "10",
+   "values": "Number of physical output bits 10 (default) | positive real integer in the range [1, 26]"
   },
   {
    "name": "Input range (V)",
-   "default": "1]"
+   "default": "1]",
+   "values": "ADC dynamic range [-1 1] (default) | 2-element row vector"
   },
   {
    "name": "Use external start clock",
-   "default": "on"
+   "default": "on",
+   "values": "Connect to external start conversion clock on (default) | off"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar"
   },
   {
    "name": "RMS aperture jitter (s)",
-   "default": "1e-12"
+   "default": "1e-12",
+   "values": "RMS aperture jitter added to the start conversion clock 1e-12 (default) | real nonnegative scalar"
   },
   {
    "name": "Edge trigger type",
-   "default": "edge"
+   "default": "edge",
+   "values": "Clock edge type that triggers the output update Rising edge (default) | Falling edge | Either edge"
   },
   {
    "name": "Match input scale",
-   "default": "off"
+   "default": "off",
+   "values": "Inherit output polarity and data type from input off (default) | on"
   },
   {
    "name": "Output polarity",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Defines ADC output polarity Auto (default) | Bipolar | Unipolar"
   },
   {
    "name": "Output data type",
-   "default": "fixdt(1,Nbits)"
+   "default": "fixdt(1,Nbits)",
+   "values": "Defines ADC output data type fixdt(1,Nbits) (default) | fixdt(0,Nbits) | double | single | int8 | int16 | int32 | uint8 | uint16 | uint32 | Inherit: Inherit via back propagation"
   },
   {
    "name": "Simulate using",
-   "default": "blocks"
+   "default": "blocks",
+   "values": "Define how to simulate ADC Simulink blocks (default) | System object (interpreted) | System object (code generation)"
   },
   {
    "name": "Enable Linearity Impairments",
-   "default": "off"
+   "default": "off",
+   "values": "Enable linearity impairments in ADC simulation off (default) | on"
   },
   {
    "name": "Offset error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Shifts quantization steps by specific value 3 LSB (default) | real scalar"
   },
   {
    "name": "Gain error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Error on slope of ADC transfer curve 2 LSB (default) | real scalar"
   },
   {
    "name": "Missing codes",
-   "default": "[]"
+   "default": "[]",
+   "values": "Position of the failed comparators [] (default) | row vector with positive real values"
   },
   {
    "name": "Enable Timing Impairments",
-   "default": "off"
+   "default": "off",
+   "values": "Enable timing impairments in ADC simulation off (default) | on"
   },
   {
    "name": "Conversion delay (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Latency of ADC 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "Enable increased buffer size off (default) | on"
   },
   {
    "name": "Buffer size",
-   "default": "100"
+   "default": "100",
+   "values": "Number of extra buffer filters 100 (default) | positive real scalar"
   }
  ]
 }

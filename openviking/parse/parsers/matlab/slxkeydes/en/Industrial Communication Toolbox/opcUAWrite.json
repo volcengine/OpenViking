@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Server",
-   "default": ""
+   "default": "",
+   "values": "Define OPC UA server for block drop-down list"
   },
   {
    "name": "Nodes",
-   "default": ""
+   "default": "",
+   "values": "List of OPC UA server nodes table"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time for write operation -1 (default) | nonnegative scalar"
   }
  ]
 }

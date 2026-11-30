@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Network Device Index",
-   "default": "0"
+   "default": "0",
+   "values": "EtherCAT 网络标识符 0 (default) | 0-11"
   },
   {
    "name": "SubDevice Name",
-   "default": ""
+   "default": "",
+   "values": "EtherCAT 从站设备的名称 character vector"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块的采样时间 -1 (default) | numeric"
   }
  ]
 }

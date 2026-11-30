@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Fixed"
+   "default": "Fixed",
+   "values": "FFE operating mode Fixed (default) | Off"
   },
   {
    "name": "Tap Spacing",
-   "default": "T-spaced"
+   "default": "T-spaced",
+   "values": "Fractional taps for sub-symbol equalization control T-spaced (default) | T/2-spaced | T/4-spaced"
   },
   {
    "name": "Tap weights",
-   "default": "[0,1,0,0,0]"
+   "default": "[0,1,0,0,0]",
+   "values": "FFE tap weights [0,1,0,0,0] (default) | row vector"
   },
   {
    "name": "Normalize",
-   "default": "on"
+   "default": "on",
+   "values": "Normalize tap weights on (default) | fff"
   },
   {
    "name": "Visualize Response",
-   "default": ""
+   "default": "",
+   "values": "Plot FFE FIR filter response button"
   }
  ]
 }

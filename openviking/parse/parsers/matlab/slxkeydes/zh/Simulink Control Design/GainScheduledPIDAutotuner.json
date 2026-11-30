@@ -83,171 +83,213 @@
  "params": [
   {
    "name": "Controller type",
-   "default": "PIDN"
+   "default": "PIDN",
+   "values": "PID 控制器作用 PIDN (default) | P | I | PI | PD | PDN | PID |..."
   },
   {
    "name": "Form",
-   "default": "Parallel"
+   "default": "Parallel",
+   "values": "PID 控制器形式 Parallel (default) | Ideal"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "PID 控制器的采样时间 0.1 (default) | positive scalar | –1"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "浮点精度 double (default) | single"
   },
   {
    "name": "Tune at different sample time",
-   "default": "off"
+   "default": "off",
+   "values": "启用与 PID 控制器和实验不同的采样时间进行整定 off (default) | on"
   },
   {
    "name": "Tuning sample time (sec)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "整定算法的采样时间 0.2 (default) | positive scalar"
   },
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "积分项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Filter method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "微分滤波项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Target bandwidth (rad/sec)",
-   "default": "1"
+   "default": "1",
+   "values": "整定后响应的目标穿越频率 1 (default) | positive scalar"
   },
   {
    "name": "Target phase margin (degrees)",
-   "default": "60"
+   "default": "60",
+   "values": "开环响应的目标最小相位裕度 60 (default) | scalar in range 0–90"
   },
   {
    "name": "Experiment Mode",
-   "default": "Superposition"
+   "default": "Superposition",
+   "values": "扰动信号类型 Superposition (default) | Sinestream | PRBS"
   },
   {
    "name": "Plant Type",
-   "default": "Stable"
+   "default": "Stable",
+   "values": "被控对象稳定性 Stable (default) | Integrating"
   },
   {
    "name": "Plant Sign",
-   "default": "Positive"
+   "default": "Positive",
+   "values": "被控对象符号 Positive (default) | Negative"
   },
   {
    "name": "Signal Amplitudes",
-   "default": "1"
+   "default": "1",
+   "values": "扰动幅值 1 (default) | scalar | vector of length 5"
   },
   {
    "name": "Breakpoints",
-   "default": "3]"
+   "default": "3]",
+   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector"
   },
   {
    "name": "Use external signal",
-   "default": "off"
+   "default": "off",
+   "values": "Specify breakpoints from input port off (default) | on"
   },
   {
    "name": "Number of breakpoints",
-   "default": "3"
+   "default": "3",
+   "values": "断点数 3 (default) | positive scalar"
   },
   {
    "name": "Gain index tolerance",
-   "default": "1e-3"
+   "default": "1e-3",
+   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar"
   },
   {
    "name": "Use y as scheduling variable",
-   "default": "on"
+   "default": "on",
+   "values": "Schedule breakpoints using plant output on (default) | off"
   },
   {
    "name": "Method of storing gains",
-   "default": "block"
+   "default": "block",
+   "values": "Method of storing gains Internal to block (default) | Data store memory"
   },
   {
    "name": "P Gain initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Proportional gain initial value 0 (default) | scalar | vector"
   },
   {
    "name": "P Gain Parameter Name",
-   "default": "PGain"
+   "default": "PGain",
+   "values": "比例增益数据名称 PGain (default) | string"
   },
   {
    "name": "I Gain initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "积分增益初始值 0 (default) | scalar | vector"
   },
   {
    "name": "I Gain Parameter Name",
-   "default": "IGain"
+   "default": "IGain",
+   "values": "积分增益数据名称 IGain (default) | string"
   },
   {
    "name": "D Gain initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "微分增益初始值 0 (default) | scalar | vector"
   },
   {
    "name": "D Gain Parameter Name",
-   "default": "DGain"
+   "default": "DGain",
+   "values": "微分增益数据名称 DGain (default) | string"
   },
   {
    "name": "N Gain initial conditions",
-   "default": "100"
+   "default": "100",
+   "values": "滤波器增益初始值 100 (default) | scalar | vector"
   },
   {
    "name": "N Gain Parameter Name",
-   "default": "NGain"
+   "default": "NGain",
+   "values": "滤波器增益数据名称 NGain (default) | string"
   },
   {
    "name": "Save breakpoints in gain array",
-   "default": "off"
+   "default": "off",
+   "values": "将断点与 PID 增益一起保存 off (default) | on"
   },
   {
    "name": "Method to trigger gain update",
-   "default": "gains"
+   "default": "gains",
+   "values": "更新触发方法 Detect change in PID gains (default) | External trigger"
   },
   {
    "name": "Number of samples to delay update",
-   "default": "1"
+   "default": "1",
+   "values": "延迟更新的采样点数 1 (default) | nonnegative scalar"
   },
   {
    "name": "P gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "比例增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "I gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "积分增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "D gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "微分增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "N gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "微分滤波器增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "用于防止定点工具覆盖输出数据类型的选项 off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Output Signal Configuration",
-   "default": "perturbation"
+   "default": "perturbation",
+   "values": "提供控制信号加扰动或仅提供扰动 control action + perturbation (default) | perturbation only"
   },
   {
    "name": "Display Bode plot",
-   "default": "off"
+   "default": "off",
+   "values": "绘制估计频率响应 off (default) | on"
   },
   {
    "name": "Baseline plant model",
-   "default": "[]"
+   "default": "[]",
+   "values": "Bode 图基线模型 [] (default) | LTI model"
   },
   {
    "name": "Display gain surface plot",
-   "default": "off"
+   "default": "off",
+   "values": "显示增益曲面图 off (default) | on"
   }
  ]
 }

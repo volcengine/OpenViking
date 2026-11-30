@@ -58,31 +58,38 @@
  "params": [
   {
    "name": "Probability of false alarm",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Probability of false alarm 0.1 (default) | nonnegative scalar"
   },
   {
    "name": "Output format",
-   "default": "result"
+   "default": "result",
+   "values": "Format of output data Detection result (default) | Detection index"
   },
   {
    "name": "Output detection statistics and threshold",
-   "default": "0"
+   "default": "0",
+   "values": "Output detection statistics and threshold 0 (default) | 1"
   },
   {
    "name": "Enable known noise power input",
-   "default": "1"
+   "default": "1",
+   "values": "Enable known noise power input 1 (default) | 1"
   },
   {
    "name": "Output MLEs of unknown signal parameters",
-   "default": "0"
+   "default": "0",
+   "values": "Output MLEs of unknown signal parameters 0 (default) | 1"
   },
   {
    "name": "Output estimated noise power",
-   "default": "0"
+   "default": "0",
+   "values": "Output estimated noise power 0 (default) | 1"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

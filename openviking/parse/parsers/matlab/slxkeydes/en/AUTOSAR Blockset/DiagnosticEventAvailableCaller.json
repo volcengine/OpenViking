@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "EventAvailable"
+   "default": "EventAvailable",
+   "values": "Name of client port AUTOSAR component uses to call Dem service interface EventAvailable EventAvailable (default) | character vector"
   },
   {
    "name": "Operation",
-   "default": "SetEventAvailable"
+   "default": "SetEventAvailable",
+   "values": "Specify operation defined in Dem service interface EventAvailable SetEventAvailable (default)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | scalar"
   }
  ]
 }

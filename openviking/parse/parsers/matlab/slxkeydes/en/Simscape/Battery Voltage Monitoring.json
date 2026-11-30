@@ -38,47 +38,58 @@
  "params": [
   {
    "name": "Undervoltage limit (V)",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "Undervoltage limit 2.5 (default) | positive scalar"
   },
   {
    "name": "Overvoltage limit (V)",
-   "default": "4.5"
+   "default": "4.5",
+   "values": "Overvoltage limit 4.5 (default) | positive scalar"
   },
   {
    "name": "Voltage sensor fault threshold (V)",
-   "default": "0.25"
+   "default": "0.25",
+   "values": "Threshold for voltage sensor fault 0.25 (default) | positive scalar"
   },
   {
    "name": "Qualification time undervoltage (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Undervoltage qualification time 2 (default) | positive scalar"
   },
   {
    "name": "Disqualification time undervoltage (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Undervoltage disqualification time 0 (default) | nonnegative scalar"
   },
   {
    "name": "Qualification time overvoltage (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Overvoltage qualification time 2 (default) | positive scalar"
   },
   {
    "name": "Disqualification time overvoltage (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Overvoltage disqualification time 0 (default) | nonnegative scalar"
   },
   {
    "name": "Qualification time faulty sensor (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Faulty sensor qualification time 2 (default) | positive scalar"
   },
   {
    "name": "Disqualification time faulty sensor (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Faulty sensor disqualification time 0 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

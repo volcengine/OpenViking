@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Time constant for voltage change smoothing (s)",
-   "default": "10"
+   "default": "10",
+   "values": "电压变化平滑的时间常数 10 (default) | positive scalar"
   },
   {
    "name": "Threshold for voltage change detection (dV/dt)",
-   "default": "5e-4"
+   "default": "5e-4",
+   "values": "电压变化检测阈值 5e-4 (default) | positive scalar"
   },
   {
    "name": "Allowed voltage change peak-to-average ratio",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "允许的电压变化峰值与平均值之比 0.02 (default) | positive scalar"
   },
   {
    "name": "Cumulative error threshold",
-   "default": "1e-4"
+   "default": "1e-4",
+   "values": "接触损失症状的累积误差阈值 1e-4 (default) | positive scalar"
   },
   {
    "name": "Qualification time (s)",
-   "default": "20"
+   "default": "20",
+   "values": "确认接触损失错误的时间 20 (default) | positive scalar"
   },
   {
    "name": "Disqualification time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "取消接触损失错误确认的时间 0 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "模块采样时间 1 (default) | 0 | -1 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
   }
  ]
 }

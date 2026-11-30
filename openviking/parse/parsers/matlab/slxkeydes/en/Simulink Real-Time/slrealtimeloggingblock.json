@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Decimation",
-   "default": "1"
+   "default": "1",
+   "values": "Applies decimation to file log data 1 (default) | integer"
   },
   {
    "name": "Input Processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Selects processing mode for file log data Elements as channels (sample based) (default) | Columns as channels (frame based)"
   }
  ]
 }

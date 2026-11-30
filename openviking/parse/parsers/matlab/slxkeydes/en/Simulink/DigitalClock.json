@@ -18,7 +18,8 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Sampling interval 1 (default) | scalar | vector"
   }
  ]
 }

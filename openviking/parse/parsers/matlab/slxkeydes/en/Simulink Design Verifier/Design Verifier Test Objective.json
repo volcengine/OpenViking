@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Enable",
-   "default": "on"
+   "default": "on",
+   "values": "Specify whether the block is enabled on (default) | off"
   },
   {
    "name": "Values",
-   "default": ""
+   "default": "",
+   "values": "Specify the test objective scalar | cell array"
   },
   {
    "name": "Display values",
-   "default": "on"
+   "default": "on",
+   "values": "Display the contents of values parameter on (default) | off"
   },
   {
    "name": "Pass through style",
-   "default": "on"
+   "default": "on",
+   "values": "Specify whether the block displays an output port in the Simulink Editor on (default) | off"
   }
  ]
 }

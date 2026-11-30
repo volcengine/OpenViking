@@ -28,43 +28,53 @@
  "params": [
   {
    "name": "Output size",
-   "default": "image"
+   "default": "image",
+   "values": "Size of rotated image Expanded to fit rotated input image (default) | Same as input image"
   },
   {
    "name": "Rotation angle source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Rotation angle source Specify via dialog (default) | Input port"
   },
   {
    "name": "Angle (radians)",
-   "default": "pi/6"
+   "default": "pi/6",
+   "values": "Rotation angle pi/6 (default) | numeric scalar"
   },
   {
    "name": "Maximum angle (enter pi radians to accommodate all positive and negative angles)",
-   "default": "pi"
+   "default": "pi",
+   "values": "Maximum angle of rotation pi (default) | nonnegative scalar less than or equal to pi"
   },
   {
    "name": "Display rotated image in",
-   "default": "corner"
+   "default": "corner",
+   "values": "Position of output image Top-left corner (default) | Center"
   },
   {
    "name": "Sine value computation method",
-   "default": "lookup"
+   "default": "lookup",
+   "values": "Sine value computation method Table lookup (default) | Trigonometric function"
   },
   {
    "name": "Background fill value",
-   "default": ""
+   "default": "",
+   "values": "Background fill value numeric scalar | three-element numeric vector"
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear"
+   "default": "Bilinear",
+   "values": "Interpolation method Bilinear (default) | Nearest neighbor | Bicubic"
   },
   {
    "name": "Angle values",
-   "default": "input"
+   "default": "input",
+   "values": "Fixed-point parameter for angle values Same word length as input (default) | Specify word length | Binary point scaling"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

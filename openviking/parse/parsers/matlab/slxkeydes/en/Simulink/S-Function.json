@@ -26,15 +26,18 @@
  "params": [
   {
    "name": "S-function name",
-   "default": "system"
+   "default": "system",
+   "values": "Name of the S-function system (default) | S-function name"
   },
   {
    "name": "S-function parameters",
-   "default": ""
+   "default": "",
+   "values": "Additional S-function parameters MATLAB expressions | comma-separated variables"
   },
   {
    "name": "S-function modules",
-   "default": "’’"
+   "default": "’’",
+   "values": "Additional files for code generation ’’ (default) | filenames"
   }
  ]
 }

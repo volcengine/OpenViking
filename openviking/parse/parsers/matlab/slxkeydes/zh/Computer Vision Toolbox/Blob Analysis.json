@@ -33,91 +33,113 @@
  "params": [
   {
    "name": "Area",
-   "default": ""
+   "default": "",
+   "values": "标记区域中的像素数 vector"
   },
   {
    "name": "Centroid",
-   "default": ""
+   "default": "",
+   "values": "质心坐标 M -by-2 matrix"
   },
   {
    "name": "BBox",
-   "default": ""
+   "default": "",
+   "values": "边界框坐标 M -by-4 matrix"
   },
   {
    "name": "Major axis length",
-   "default": "off"
+   "default": "off",
+   "values": "椭圆的长轴长度 off (default) | on"
   },
   {
    "name": "Minor axis length",
-   "default": "off"
+   "default": "off",
+   "values": "椭圆的短轴长度 off (default) | on"
   },
   {
    "name": "Orientation",
-   "default": "off"
+   "default": "off",
+   "values": "方向 off (default) | on"
   },
   {
    "name": "Eccentricity",
-   "default": "off"
+   "default": "off",
+   "values": "离心率 off (default) | on"
   },
   {
    "name": "Equivalent diameter squared",
-   "default": "off"
+   "default": "off",
+   "values": "等效直径的平方 off (default) | on"
   },
   {
    "name": "Extent",
-   "default": "off"
+   "default": "off",
+   "values": "范围 off (default) | on"
   },
   {
    "name": "Perimeter",
-   "default": "off"
+   "default": "off",
+   "values": "周长 off (default) | on"
   },
   {
    "name": "Statistics output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | single | specify via Data Types tab"
   },
   {
    "name": "Connectivity",
-   "default": "8"
+   "default": "8",
+   "values": "标记区域的数量 8 (default) | 4"
   },
   {
    "name": "Output label matrix",
-   "default": "off"
+   "default": "off",
+   "values": "输出标签矩阵 off (default) | on"
   },
   {
    "name": "Maximum number of blobs",
-   "default": ""
+   "default": "",
+   "values": "斑点最大数量 scalar"
   },
   {
    "name": "Warn if maximum number of blobs is exceeded",
-   "default": "on"
+   "default": "on",
+   "values": "超过最大斑点数量时发出警告 on (default) | off"
   },
   {
    "name": "Output actual number of blobs",
-   "default": "off"
+   "default": "off",
+   "values": "斑点数量 off (default) | on"
   },
   {
    "name": "Specify minimum blob area in pixels",
-   "default": "0"
+   "default": "0",
+   "values": "斑点最小面积（像素） 0 (default) | scalar"
   },
   {
    "name": "Specify maximum blob area in pixels",
-   "default": "intmax(’uint32’)"
+   "default": "intmax(’uint32’)",
+   "values": "斑点最大面积（像素） intmax(’uint32’) (default) | scalar"
   },
   {
    "name": "Exclude blobs touching image border",
-   "default": "off"
+   "default": "off",
+   "values": "排除接触图像边界的斑点 off (default) | on"
   },
   {
    "name": "Output blob statistics as a variable size signal",
-   "default": "off"
+   "default": "off",
+   "values": "将斑点统计量输出为可变大小信号 off (default) | on"
   },
   {
    "name": "Fill empty spaces in output",
-   "default": "off"
+   "default": "off",
+   "values": "填充输出中的空位 off (default) | on"
   },
   {
    "name": "Fill values",
-   "default": "-1"
+   "default": "-1",
+   "values": "用于填充输出中空位的标量 -1 (default) | scalar | vector"
   }
  ]
 }

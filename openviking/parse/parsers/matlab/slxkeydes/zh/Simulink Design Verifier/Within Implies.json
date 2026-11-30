@@ -12,7 +12,8 @@
  "params": [
   {
    "name": "外部重置",
-   "default": "off"
+   "default": "off",
+   "values": "指定是否可以重置模块 off (默认) | on"
   }
  ]
 }

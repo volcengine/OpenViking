@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "Output size after translation",
-   "default": "Full"
+   "default": "Full",
+   "values": "Translated image size Full (default) | Same as input image"
   },
   {
    "name": "Offset source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of translation value Specify via dialog (default) | Input port"
   },
   {
    "name": "Offset",
-   "default": "2.3]"
+   "default": "2.3]",
+   "values": "Translation value [1.5 2.3] (default) | two-element vector"
   },
   {
    "name": "Maximum offset",
-   "default": "10]"
+   "default": "10]",
+   "values": "Translation value limits [8 10] (default) | two-element vector"
   },
   {
    "name": "Background fill value",
-   "default": "0"
+   "default": "0",
+   "values": "Intensity or color of background in translated image 0 (default) | scalar | RGB triplet"
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear"
+   "default": "Bilinear",
+   "values": "Method for interpolating translated pixel values Bilinear (default) | Nearest neighbor | Bicubic"
   }
  ]
 }

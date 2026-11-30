@@ -28,51 +28,63 @@
  "params": [
   {
    "name": "Running variance",
-   "default": "off"
+   "default": "off",
+   "values": "Option to select running variance off (default) | on"
   },
   {
    "name": "Find the variance value over",
-   "default": "column"
+   "default": "column",
+   "values": "Dimension over which variance is computed Each column (default) | Entire input | Each row | Specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Custom dimension 1 (default) | scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process the input in running mode Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Input-squared product output",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of the input-squared term Same as input (default) | Binary point scaling"
   },
   {
    "name": "Input-sum-squared product",
-   "default": "product"
+   "default": "product",
+   "values": "Data type of the input-sum-squared term Same as input-squared product (default) | Binary point scaling"
   },
   {
    "name": "Accumulator",
-   "default": "product"
+   "default": "product",
+   "values": "Accumulator data type Same as input-squared product (default) | Same as input | Binary point scaling"
   },
   {
    "name": "Output",
-   "default": "product"
+   "default": "product",
+   "values": "Output data type Same as input-squared product (default) | Same as accumulator | Same as input | Binary point scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

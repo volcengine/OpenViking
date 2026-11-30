@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "LTI system variable",
-   "default": ""
+   "default": "",
+   "values": "Linear system dynamic system model"
   },
   {
    "name": "Initial states (state-space only)",
-   "default": "[]"
+   "default": "[]",
+   "values": "Initial state values for state-space model [] (default) | vector | scalar"
   },
   {
    "name": "Pade order (for linearization)",
-   "default": "0"
+   "default": "0",
+   "values": "Order of Pade approximation 0 (default) | positive integer | vector"
   }
  ]
 }

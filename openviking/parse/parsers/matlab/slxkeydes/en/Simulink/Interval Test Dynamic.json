@@ -34,15 +34,18 @@
  "params": [
   {
    "name": "Interval closed on right",
-   "default": "on"
+   "default": "on",
+   "values": "Include upper limit value on (default) | off"
   },
   {
    "name": "Interval closed on left",
-   "default": "on"
+   "default": "on",
+   "values": "Include lower limit value on (default) | off"
   },
   {
    "name": "Output data type",
-   "default": "boolean"
+   "default": "boolean",
+   "values": "Output data type boolean (default) | uint8"
   }
  ]
 }

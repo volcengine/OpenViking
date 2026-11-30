@@ -28,43 +28,53 @@
  "params": [
   {
    "name": "Subtract along dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Dimension along which to subtract 1 (default) | positive integer"
   },
   {
    "name": "Vector (V) source",
-   "default": "port"
+   "default": "port",
+   "values": "Source of vector V Input port (default) | Dialog parameter"
   },
   {
    "name": "Vector (V)",
-   "default": "0.25]"
+   "default": "0.25]",
+   "values": "Vector to subtract [0.5 0.25] (default) | vector"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Saturate on integer overflow off (default) | on"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as first input | fixdt([],16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Output minimum [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Output maximum [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

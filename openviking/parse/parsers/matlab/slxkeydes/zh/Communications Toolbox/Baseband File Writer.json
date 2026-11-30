@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Baseband file name",
-   "default": "untitled.bb"
+   "default": "untitled.bb",
+   "values": "要写入的基带文件名 untitled.bb (default) | character vector"
   },
   {
    "name": "Center frequency (Hz)",
-   "default": "1e8"
+   "default": "1e8",
+   "values": "基带信号的中心频率 1e8 (default) | nonnegative scalar"
   },
   {
    "name": "Metadata (structure or object)",
-   "default": ")"
+   "default": ")",
+   "values": "描述基带信号的数据 empty structure ( struct() ) (default) | structure | object"
   },
   {
    "name": "Number of latest samples to write",
-   "default": "inf"
+   "default": "inf",
+   "values": "要写入的样本数 inf (default) | positive integer"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "选择仿真模式 Code generation (default) | Interpreted execution"
   }
  ]
 }

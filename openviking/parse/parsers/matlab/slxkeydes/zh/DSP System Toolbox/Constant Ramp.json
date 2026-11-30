@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Ramp length equals number of",
-   "default": "Rows"
+   "default": "Rows",
+   "values": "用于确定斜坡长度的维度 Rows (default) | Columns | Elements in specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "确定输出斜坡长度的维度 1 (default) | positive integer"
   },
   {
    "name": "Slope",
-   "default": "1"
+   "default": "1",
+   "values": "斜坡的斜率 1 (default) | scalar"
   },
   {
    "name": "Offset",
-   "default": "0"
+   "default": "0",
+   "values": "斜坡的 y 轴截距 0 (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "input"
+   "default": "input",
+   "values": "输出数据类型 Inherit: Same as input (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) |"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "数据类型模式 Inherit (default) | Built in | Fixed point | Expression"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "定点数据的有符号性 Signed (default) | Unsigned"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "存放量化整数的字的位数 16 (default) | integer from 2 to 128"
   },
   {
    "name": "Scaling",
-   "default": "precision"
+   "default": "precision",
+   "values": "定点数据的定标方法 Best precision (default) | Binary point"
   },
   {
    "name": "Data type override",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "数据类型覆盖模式 Inherit (default) | Off"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "定点数据类型的小数长度 0 (default) | integer scalar"
   }
  ]
 }

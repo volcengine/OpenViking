@@ -73,67 +73,83 @@
  "params": [
   {
    "name": "Function",
-   "default": "sin"
+   "default": "sin",
+   "values": "Trigonometric function sin (default) | cos | tan | asin | acos | atan | atan2 | sinh | cosh | tanh | asinh | acosh | atanh | sincos | cos + jsin"
   },
   {
    "name": "Approximation method",
-   "default": "None"
+   "default": "None",
+   "values": "CORDIC, Lookup, or none None (default) | CORDIC | Lookup"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope"
+   "default": "point-slope",
+   "values": "Method of interpolation between breakpoint values Linear point-slope (default) | Flat"
   },
   {
    "name": "Number of iterations",
-   "default": "11"
+   "default": "11",
+   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input"
   },
   {
    "name": "Angle unit",
-   "default": "radian"
+   "default": "radian",
+   "values": "Angle unit radian (default) | revolution"
   },
   {
    "name": "Number of data points",
-   "default": "16"
+   "default": "16",
+   "values": "Number of data points for lookup table 16 (default) | scalar"
   },
   {
    "name": "Output signal type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Complexity of output signal auto (default) | real | complex"
   },
   {
    "name": "Remove protection against out-of-range input",
-   "default": "off"
+   "default": "off",
+   "values": "Remove protection against out-of-range input off (default) | on"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Table data type",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of table Inherit: Inherit via input (default) | double | single | fixdt(1,16,0) |"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Category of data to specify Inherit (default) | Built in | Fixed point | Expression"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "Specify signed or unsigned Signed (default) | Unsigned"
   },
   {
    "name": "Scaling",
-   "default": "point"
+   "default": "point",
+   "values": "Method for scaling fixed-point data Binary point (default)"
   },
   {
    "name": "Data type override",
-   "default": ""
+   "default": "",
+   "values": "Specify data type override mode for this signal Inherit | Off"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer"
   }
  ]
 }

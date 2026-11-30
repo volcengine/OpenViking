@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Send using",
-   "default": ""
+   "default": "",
+   "values": "IP 地址与端口对列表 只读: x.x.x.x:y"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (默认) | 数值"
   }
  ]
 }

@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "300"
+   "default": "300",
+   "values": "载波频率，以 Hz 为单位 300 (default) | positive scalar"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "初始相位偏移，以弧度为单位 0 (default) | scalar"
   },
   {
    "name": "Lowpass filter design method",
-   "default": "Butterworth"
+   "default": "Butterworth",
+   "values": "低通滤波器的设计方法 Butterworth (default) | Chebyshev type I | Chebyshev type II | Elliptic"
   },
   {
    "name": "Filter order",
-   "default": "4"
+   "default": "4",
+   "values": "低通滤波器的阶数 4 (default) | positive scalar"
   },
   {
    "name": "Cutoff frequency",
-   "default": "300"
+   "default": "300",
+   "values": "截止频率，以 Hz 为单位 300 (default) | positive scalar"
   },
   {
    "name": "Passband ripple (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "通带峰峰值纹波，以 dB 为单位 0.1 (default) | positive scalar"
   },
   {
    "name": "Stopband ripple (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "阻带峰峰值纹波，以 dB 为单位 0.1 (default) | positive scalar"
   }
  ]
 }

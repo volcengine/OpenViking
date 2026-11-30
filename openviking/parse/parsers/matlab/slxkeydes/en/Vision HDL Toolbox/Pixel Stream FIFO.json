@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "Size of line memory buffer 2048 (default) | positive integer"
   }
  ]
 }

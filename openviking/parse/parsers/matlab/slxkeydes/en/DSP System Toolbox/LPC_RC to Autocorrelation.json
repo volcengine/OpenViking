@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Type of conversion",
-   "default": "autocorrelation"
+   "default": "autocorrelation",
+   "values": "Type of conversion LPC to autocorrelation (default) | RC to autocorrelation"
   },
   {
    "name": "Specify P",
-   "default": "1"
+   "default": "1",
+   "values": "Method of specifying prediction error power P Assume P = 1 (default) | Via input port"
   },
   {
    "name": "If first input value is not 1",
-   "default": "1"
+   "default": "1",
+   "values": "Action to take if first input value is not 1 Replace it with 1 (default) | Normalize | Normalize and warn | Error"
   }
  ]
 }

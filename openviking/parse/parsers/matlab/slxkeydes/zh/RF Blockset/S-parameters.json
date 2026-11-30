@@ -12,123 +12,153 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file"
+   "default": "file",
+   "values": "数据源 Data file (default) | Network-parameters | Rational model"
   },
   {
    "name": "Data file",
-   "default": "simrfV2_unitygain.s2p"
+   "default": "simrfV2_unitygain.s2p",
+   "values": "网络参数数据文件的名称 simrfV2_unitygain.s2p (default) | character vector"
   },
   {
    "name": "Network-parameter object",
-   "default": "off"
+   "default": "off",
+   "values": "网络参数对象作为数据源 off (default) | on"
   },
   {
    "name": "Network parameter type",
-   "default": "S-parameters"
+   "default": "S-parameters",
+   "values": "网络参数类型 S-parameters (default) | Y-parameters | Z-parameters"
   },
   {
    "name": "Network-parameters",
-   "default": "0]"
+   "default": "0]",
+   "values": "网络参数值 [0 0;1 0] (default) | multidimensional array | scalar"
   },
   {
    "name": "Frequency (dB)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "网络参数的频率 1e9 Hz (default) | scalar | vector | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Reference Impedance(Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "网络参数的参考阻抗 50 (default) | positive scalar | vector of positive scalars"
   },
   {
    "name": "Use rational object",
-   "default": "off"
+   "default": "off",
+   "values": "有理对象作为数据源 off (default) | on"
   },
   {
    "name": "Residues",
-   "default": "0"
+   "default": "0",
+   "values": "按有理模型顺序排列的留数 0 (default) | vector"
   },
   {
    "name": "Poles",
-   "default": "0"
+   "default": "0",
+   "values": "按有理模型顺序排列的留数 0 (default) | vector"
   },
   {
    "name": "Direct feedthrough",
-   "default": "0}"
+   "default": "0}",
+   "values": "直接馈通 {0 0:1 0} (default) | array of vectors"
   },
   {
    "name": "Simulate noise",
-   "default": "off"
+   "default": "off",
+   "values": "仿真热噪声波 off (default) | on"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   },
   {
    "name": "Modeling options",
-   "default": "domain"
+   "default": "domain",
+   "values": "对 S 参数建模 Time domain (default) | Frequency domain"
   },
   {
    "name": "Fitting options",
-   "default": "individually"
+   "default": "individually",
+   "values": "Rational fit 拟合选项 Fit individually (default) | Share poles by column | Share all poles"
   },
   {
    "name": "Relative error desired (dB)",
-   "default": "-40"
+   "default": "-40",
+   "values": "有理拟合可接受的相对误差 -40 (default) | scalar"
   },
   {
    "name": "Maximum number of poles",
-   "default": "48"
+   "default": "48",
+   "values": "最大极点数 48 (default) | positive scalar"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": ""
+   "default": "",
+   "values": "自动计算冲激响应 on | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "1e-10"
+   "default": "1e-10",
+   "values": "冲激响应持续时间 1e-10 (default) | scalar"
   },
   {
    "name": "Use only S-parameter magnitude with appropriate delay",
-   "default": "off"
+   "default": "off",
+   "values": "仅使用具有适当延迟的 S 参数幅值 off (default) | on"
   },
   {
    "name": "Source of frequency data",
-   "default": "source"
+   "default": "source",
+   "values": "频率数据源 Extracted from data source (default) | User-defined"
   },
   {
    "name": "Frequency data",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "频率数据范围 [1e9:1e6:3e9] Hz (default) | vector | scalar"
   },
   {
    "name": "Plot type",
-   "default": "plane"
+   "default": "plane",
+   "values": "数据绘图类型 X-Y plane (default) | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
   },
   {
    "name": "Parameter 1",
-   "default": "S11"
+   "default": "S11",
+   "values": "要绘制的 S 参数类型 S11 (default) | SNN"
   },
   {
    "name": "Parameter 2",
-   "default": "None"
+   "default": "None",
+   "values": "要绘制的 S 参数类型 None (default) | SNN"
   },
   {
    "name": "Format1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "绘图格式 Magnitude (decibels) (default) | Angle(degrees) | Real | Imaginary"
   },
   {
    "name": "Format2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "绘图格式 Magnitude (decibels) (default) | Angle(degrees) | Real | Imaginary"
   },
   {
    "name": "Y-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y 轴刻度 Linear (default) | Logarithmic"
   },
   {
    "name": "X-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X 轴刻度 Linear (default) | Logarithmic"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "绘制指定数据 button"
   }
  ]
 }

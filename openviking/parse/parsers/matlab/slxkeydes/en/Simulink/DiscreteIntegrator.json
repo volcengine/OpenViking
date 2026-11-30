@@ -47,119 +47,148 @@
  "params": [
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "Accumulation method Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal"
   },
   {
    "name": "Gain value",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Value to multiply with integrator input 1.0 (default) | scalar | vector"
   },
   {
    "name": "External reset",
-   "default": "none"
+   "default": "none",
+   "values": "Select when to reset states to initial conditions none (default) | rising | falling | either | level | sampled level"
   },
   {
    "name": "Initial condition source",
-   "default": "internal"
+   "default": "internal",
+   "values": "Option to set initial condition using external signal internal (default) | external"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial condition of states 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Initial condition setting",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Select where to apply the initial condition Auto (default) | Output | Compatibility"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Limit output",
-   "default": "off"
+   "default": "off",
+   "values": "Limit block output values to specified range off (default) | on"
   },
   {
    "name": "Upper saturation limit",
-   "default": "inf"
+   "default": "inf",
+   "values": "Upper limit for the integral inf (default) | scalar | vector | matrix"
   },
   {
    "name": "Lower saturation limit",
-   "default": "-inf"
+   "default": "-inf",
+   "values": "Lower limit for the integral -inf (default) | scalar | vector | matrix"
   },
   {
    "name": "Show saturation port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable saturation output port off (default) | on"
   },
   {
    "name": "Show state port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable state output port off (default) | on"
   },
   {
    "name": "Ignore limit and reset when linearizing",
-   "default": "off"
+   "default": "off",
+   "values": "Treat block as not resettable off (default) | on"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Select data type mode Inherit (default) | Built in | Fixed Point"
   },
   {
    "name": "Data type override",
-   "default": ""
+   "default": "",
+   "values": "Specify data type override mode for this signal Inherit | Off"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "Signedness of fixed-point data Signed (default) | Unsigned"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
   },
   {
    "name": "Scaling",
-   "default": "precision"
+   "default": "precision",
+   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer"
   },
   {
    "name": "Slope",
-   "default": "2^0"
+   "default": "2^0",
+   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar"
   },
   {
    "name": "Bias",
-   "default": "0"
+   "default": "0",
+   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar"
   },
   {
    "name": "State name",
-   "default": "’’"
+   "default": "’’",
+   "values": "Unique name for block state ’’ (default) | alphanumeric string"
   },
   {
    "name": "State name must resolve to Simulink signal object",
-   "default": "off"
+   "default": "off",
+   "values": "Option to require that state names resolve to signal object off (default) | on"
   }
  ]
 }

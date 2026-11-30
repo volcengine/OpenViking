@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Interpolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Interpolation method Linear (default) | Nearest | Flat"
   },
   {
    "name": "Extrapolation method",
-   "default": "Clip"
+   "default": "Clip",
+   "values": "Extrapolation method Clip (default) | Linear"
   },
   {
    "name": "Interpolate Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Number of lookup table dimensions 1 (default) | 2 | 3"
   },
   {
    "name": "Table data",
-   "default": "1:1:10"
+   "default": "1:1:10",
+   "values": "Table of output values 1:1:10 (default) | vector | matrix | N-D array"
   },
   {
    "name": "Simulate using",
-   "default": ""
+   "default": "",
+   "values": "Simulation mode Code generation | Interpreted execution"
   }
  ]
 }

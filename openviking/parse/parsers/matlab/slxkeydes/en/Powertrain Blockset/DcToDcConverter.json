@@ -43,51 +43,63 @@
  "params": [
   {
    "name": "Converter response time constant, Tc",
-   "default": "1/1000"
+   "default": "1/1000",
+   "values": "Constant 1/1000 (default) | scalar"
   },
   {
    "name": "Converter response initial voltage, Vinit",
-   "default": "0"
+   "default": "0",
+   "values": "Voltage 0 (default) | scalar"
   },
   {
    "name": "Converter power limit, Plimit",
-   "default": "100000"
+   "default": "100000",
+   "values": "Power 100000 (default) | scalar"
   },
   {
    "name": "Parameterize losses by",
-   "default": "measurement"
+   "default": "measurement",
+   "values": "Loss calculation Single efficiency measurement (default) | Tabulated loss data | Tabulated efficiency data"
   },
   {
    "name": "Overall DC to DC converter efficiency, eff",
-   "default": "98"
+   "default": "98",
+   "values": "Constant 98 (default) | scalar"
   },
   {
    "name": "Vector of voltages (v) for tabulated loss, v_loss_bp",
-   "default": "1000]"
+   "default": "1000]",
+   "values": "Breakpoints [0 200 400 600 800 1000] (default) | 1 -by- M vector"
   },
   {
    "name": "Vector of currents (i) for tabulated loss, i_loss_bp",
-   "default": "100]"
+   "default": "100]",
+   "values": "Breakpoints [0 25 50 75 100] (default) | 1 -by- N vector"
   },
   {
    "name": "Corresponding losses, losses_table",
-   "default": ""
+   "default": "",
+   "values": "2-D lookup table N -by- M matrix"
   },
   {
    "name": "Vector of voltages (v) for tabulated efficiency, v_eff_bp",
-   "default": "1000]"
+   "default": "1000]",
+   "values": "Breakpoints [200 400 600 800 1000] (default) | 1 -by- M vector"
   },
   {
    "name": "Vector of currents (i) for tabulated efficiency, i_eff_bp",
-   "default": "100]"
+   "default": "100]",
+   "values": "Breakpoints [25 50 75 100] (default) | 1 -by- N vector"
   },
   {
    "name": "Corresponding efficiency, efficiency_table",
-   "default": ""
+   "default": "",
+   "values": "2-D lookup table N -by- M matrix"
   },
   {
    "name": "Calibrate Maps",
-   "default": ""
+   "default": "",
+   "values": "Calibrate tables with measured data selection"
   }
  ]
 }

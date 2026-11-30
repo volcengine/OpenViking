@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Rise slope",
-   "default": ""
+   "default": "",
+   "values": "输出值的增加 Dialog | Input port"
   },
   {
    "name": "Fall slope",
-   "default": ""
+   "default": "",
+   "values": "输出值的减小 scalar"
   },
   {
    "name": "Show reset port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "添加 R 输入端口的选项 ’off’ (default) | ’on’"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "输出信号的初始值 0 (default) | double"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样周期 -1 (default) | [-1, 0] | vector"
   }
  ]
 }

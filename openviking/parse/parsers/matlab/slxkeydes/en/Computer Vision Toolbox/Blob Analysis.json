@@ -33,91 +33,113 @@
  "params": [
   {
    "name": "Area",
-   "default": ""
+   "default": "",
+   "values": "Number of pixels in labeled regions vector"
   },
   {
    "name": "Centroid",
-   "default": ""
+   "default": "",
+   "values": "Centroid coordinates M -by-2 matrix"
   },
   {
    "name": "BBox",
-   "default": ""
+   "default": "",
+   "values": "Bounding box coordinates M -by-4 matrix"
   },
   {
    "name": "Major axis length",
-   "default": "off"
+   "default": "off",
+   "values": "Length of major axis of ellipses off (default) | on"
   },
   {
    "name": "Minor axis length",
-   "default": "off"
+   "default": "off",
+   "values": "Length of minor axis of ellipses off (default) | on"
   },
   {
    "name": "Orientation",
-   "default": "off"
+   "default": "off",
+   "values": "Orientation off (default) | on"
   },
   {
    "name": "Eccentricity",
-   "default": "off"
+   "default": "off",
+   "values": "Eccentricity off (default) | on"
   },
   {
    "name": "Equivalent diameter squared",
-   "default": "off"
+   "default": "off",
+   "values": "Equivalent diameter squared off (default) | on"
   },
   {
    "name": "Extent",
-   "default": "off"
+   "default": "off",
+   "values": "Extent off (default) | on"
   },
   {
    "name": "Perimeter",
-   "default": "off"
+   "default": "off",
+   "values": "Perimeter length off (default) | on"
   },
   {
    "name": "Statistics output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single | specify via Data Types tab"
   },
   {
    "name": "Connectivity",
-   "default": "8"
+   "default": "8",
+   "values": "Number of labeled regions 8 (default) | 4"
   },
   {
    "name": "Output label matrix",
-   "default": "off"
+   "default": "off",
+   "values": "Output label matrix off (default) | on"
   },
   {
    "name": "Maximum number of blobs",
-   "default": ""
+   "default": "",
+   "values": "Maximum number of blobs scalar"
   },
   {
    "name": "Warn if maximum number of blobs is exceeded",
-   "default": "on"
+   "default": "on",
+   "values": "Warn if maximum number of blobs is exceeded on (default) | off"
   },
   {
    "name": "Output actual number of blobs",
-   "default": "off"
+   "default": "off",
+   "values": "Number of blobs off (default) | on"
   },
   {
    "name": "Specify minimum blob area in pixels",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum blob area in pixels 0 (default) | scalar"
   },
   {
    "name": "Specify maximum blob area in pixels",
-   "default": "intmax(’uint32’)"
+   "default": "intmax(’uint32’)",
+   "values": "Maximum blob area in pixels intmax(’uint32’) (default) | scalar"
   },
   {
    "name": "Exclude blobs touching image border",
-   "default": "off"
+   "default": "off",
+   "values": "Exclude blobs touching image border off (default) | on"
   },
   {
    "name": "Output blob statistics as a variable size signal",
-   "default": "off"
+   "default": "off",
+   "values": "Output blob statistics as a variable size signal off (default) | on"
   },
   {
    "name": "Fill empty spaces in output",
-   "default": "off"
+   "default": "off",
+   "values": "Fill empty spaces in output off (default) | on"
   },
   {
    "name": "Fill values",
-   "default": "-1"
+   "default": "-1",
+   "values": "Scalar used to fill empty spaces in output -1 (default) | scalar | vector"
   }
  ]
 }

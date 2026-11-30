@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "Device from which you want to acquire data"
   },
   {
    "name": "Acquisition Mode",
-   "default": ""
+   "default": "",
+   "values": "Synchronous setting Asynchronous | Synchronous"
   },
   {
    "name": "Channels",
-   "default": ""
+   "default": "",
+   "values": "Device channel selection and configuration options depend on device"
   },
   {
    "name": "Number of ports",
-   "default": ""
+   "default": "",
+   "values": "Number of output data ports 1 for all channels | 1 per channel"
   },
   {
    "name": "Input sample rate",
-   "default": ""
+   "default": "",
+   "values": "Device sampling rate numeric value"
   },
   {
    "name": "Block size",
-   "default": ""
+   "default": "",
+   "values": "Number of scans per time step integer value"
   },
   {
    "name": "Output relative timestamps",
-   "default": ""
+   "default": "",
+   "values": "Add timestamp output port"
   }
  ]
 }

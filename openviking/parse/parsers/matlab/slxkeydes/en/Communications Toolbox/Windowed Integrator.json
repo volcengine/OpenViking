@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Algorithm for estimating DC offset",
-   "default": "IIR"
+   "default": "IIR",
+   "values": "Algorithm for estimating DC offset IIR (default) | FIR | CIC | Subtract mean"
   },
   {
    "name": "Normalized bandwidth of lowpass IIR or CIC filter",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Normalized bandwidth 0.001 (default) | real scalar in the range (0 1)"
   },
   {
    "name": "Order of lowpass IIR elliptic filter",
-   "default": "6"
+   "default": "6",
+   "values": "Order of lowpass IIR elliptic filter 6 (default) | integer greater than 3"
   },
   {
    "name": "Number of past input samples for FIR algorithm",
-   "default": "50"
+   "default": "50",
+   "values": "Number of past input samples for FIR algorithm 50 (default) | positive integer"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "Visualize frequency response button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

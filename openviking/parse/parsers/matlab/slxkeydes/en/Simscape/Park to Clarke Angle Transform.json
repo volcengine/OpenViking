@@ -60,27 +60,33 @@
  "params": [
   {
    "name": "Alpha-axis alignment",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "dq0 reference frame alignment Q-axis (default) | D-axis"
   },
   {
    "name": "Use block for embedded implementation (requires Motor Control Blockset™)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to use block for embedded implementation off (default) | on"
   },
   {
    "name": "Number of inputs",
-   "default": "inputs"
+   "default": "inputs",
+   "values": "Number of block inputs Two inputs (default) | Three inputs"
   },
   {
    "name": "Theta input",
-   "default": "position"
+   "default": "position",
+   "values": "Type of position input Sine and Cosine electrical position (default) | Electrical position"
   },
   {
    "name": "Theta units",
-   "default": "Per-unit"
+   "default": "Per-unit",
+   "values": "Unit of electrical position input Per-unit (default) | Radians | Degrees"
   },
   {
    "name": "Number of data points for lookup table",
-   "default": "1024"
+   "default": "1024",
+   "values": "Size of lookup table array 1024 (default) | scalar"
   }
  ]
 }

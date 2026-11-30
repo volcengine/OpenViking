@@ -12,31 +12,38 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "要连接的模块参数值 parameter value connection options"
   },
   {
    "name": "Enumerated Data Type",
-   "default": "off"
+   "default": "off",
+   "values": "使用枚举数据类型指定状态值和标签 off (default) | on"
   },
   {
    "name": "Label",
-   "default": "Hide"
+   "default": "Hide",
+   "values": "模块标签位置 Hide (default) | Bottom | Top"
   },
   {
    "name": "States",
-   "default": ""
+   "default": "",
+   "values": "为已连接参数选择的状态集 scalar and character vector"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "模块背景不透明度 1 (default) | scalar"
   },
   {
    "name": "Foreground Color",
-   "default": ""
+   "default": "",
+   "values": "模块前景色 [r g b] vector"
   },
   {
    "name": "Background Color",
-   "default": ""
+   "default": "",
+   "values": "模块背景色 [r g b] vector"
   }
  ]
 }

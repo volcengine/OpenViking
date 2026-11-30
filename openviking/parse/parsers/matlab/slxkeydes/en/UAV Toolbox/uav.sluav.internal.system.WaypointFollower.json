@@ -58,43 +58,53 @@
  "params": [
   {
    "name": "UAV type",
-   "default": "fixed-wing"
+   "default": "fixed-wing",
+   "values": "Type of UAV fixed-wing (default) | multirotor"
   },
   {
    "name": "StartFrom",
-   "default": "first"
+   "default": "first",
+   "values": "Waypoint start behavior first (default) | closest"
   },
   {
    "name": "Transition radius source",
-   "default": "internal"
+   "default": "internal",
+   "values": "Source of transition radius internal (default) | external"
   },
   {
    "name": "Transition radius (r)",
-   "default": "10"
+   "default": "10",
+   "values": "Transition radius for waypoints 10 (default) | positive numeric scalar"
   },
   {
    "name": "Minimum lookahead distance (m)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Minimum lookahead distance 0.1 (default) | positive numeric scalar"
   },
   {
    "name": "Hover at last waypoint",
-   "default": "off"
+   "default": "off",
+   "values": "Lookahead point location at last waypoint off (default) | on"
   },
   {
    "name": "Show Yaw input variable",
-   "default": "off"
+   "default": "off",
+   "values": "Accept yaw input for waypoints off (default) | on"
   },
   {
    "name": "Show CrossTrackError output port",
-   "default": "off"
+   "default": "off",
+   "values": "Output cross track error off (default) | on"
   },
   {
    "name": "Show UAV Status output port",
-   "default": "off"
+   "default": "off",
+   "values": "Output UAV waypoint status off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

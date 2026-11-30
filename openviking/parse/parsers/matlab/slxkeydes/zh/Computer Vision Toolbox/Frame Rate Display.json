@@ -18,7 +18,8 @@
  "params": [
   {
    "name": "Update rate",
-   "default": "10"
+   "default": "10",
+   "values": "更新频率 10 (default) | positive scalar"
   }
  ]
 }

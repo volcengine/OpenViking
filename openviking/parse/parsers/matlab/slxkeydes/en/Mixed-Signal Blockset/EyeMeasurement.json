@@ -30,155 +30,193 @@
  "params": [
   {
    "name": "Enable threshold input port",
-   "default": "on"
+   "default": "on",
+   "values": "Enable threshold input port on (default) | off"
   },
   {
    "name": "Modulation",
-   "default": "2"
+   "default": "2",
+   "values": "Number of symbol levels in eye diagram 2 (default) | nonnegative integer scalar"
   },
   {
    "name": "Symbol thresholds",
-   "default": "auto"
+   "default": "auto",
+   "values": "Symbol thresholds auto (default) | real valued vector"
   },
   {
    "name": "Enable clock input port",
-   "default": "on"
+   "default": "on",
+   "values": "Enable clock input port on (default) | off"
   },
   {
    "name": "Clock type",
-   "default": "Rising"
+   "default": "Rising",
+   "values": "Determine how to sample waveform clock signal Rising (default) | Falling | Both | Times"
   },
   {
    "name": "Clock threshold",
-   "default": "0"
+   "default": "0",
+   "values": "Edge detection threshold for waveform clocks 0 (default) | real scalar"
   },
   {
    "name": "Clock mode",
-   "default": "Clocked"
+   "default": "Clocked",
+   "values": "Represent how data is captured by recovered clock Clocked (default) | Ideal | Convolved"
   },
   {
    "name": "Clock phase offset",
-   "default": "0"
+   "default": "0",
+   "values": "Phase delay for moving clock PDF 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Window phase offset",
-   "default": "0"
+   "default": "0",
+   "values": "Delay between ideal clock edge and timing origin 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Symbols per diagram",
-   "default": "2"
+   "default": "2",
+   "values": "Width of eye diagram in symbols 2 (default) | scalar"
   },
   {
    "name": "Amplitude range",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum and maximum eye amplitudes in eye diagram [] (default) | two-element vector"
   },
   {
    "name": "Amplitude bins",
-   "default": "257"
+   "default": "257",
+   "values": "Number of amplitude bins in eye diagram 257 (default) | positive integer scalar"
   },
   {
    "name": "Time bins",
-   "default": "256"
+   "default": "256",
+   "values": "Number of time bins in eye diagram 256 (default) | positive integer scalar"
   },
   {
    "name": "Hold off time",
-   "default": "0"
+   "default": "0",
+   "values": "Delay before measurement analysis 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Symbol time",
-   "default": "16e-9"
+   "default": "16e-9",
+   "values": "Time for one symbol 16e-9 (default) | positive real scalar"
   },
   {
    "name": "Sample time",
-   "default": "0]"
+   "default": "0]",
+   "values": "Time for one sample [1e-9, 0] (default) | two-element vector | scalar"
   },
   {
    "name": "Add Metric",
-   "default": ""
+   "default": "",
+   "values": "Add new metric to calculate button"
   },
   {
    "name": "Remove Selected Metrics",
-   "default": ""
+   "default": "",
+   "values": "Remove selected metrics button"
   },
   {
    "name": "Store results in base workspace",
-   "default": "off"
+   "default": "off",
+   "values": "Store metric results to base workspace off (default) | on"
   },
   {
    "name": "Metrics variable name",
-   "default": "ans"
+   "default": "ans",
+   "values": "Name of metrics variable that stores measurement results ans (default) | string"
   },
   {
    "name": "Export to file",
-   "default": ""
+   "default": "",
+   "values": "Export simulation results to file button"
   },
   {
    "name": "Export to base workspace",
-   "default": ""
+   "default": "",
+   "values": "Export simulation results to base workspace button"
   },
   {
    "name": "Eye mask type",
-   "default": "Off"
+   "default": "Off",
+   "values": "Shape of eye mask Off (default) | Rectangle | Diamond | Hexagon | Custom"
   },
   {
    "name": "W1 (UI)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Width of rectangle, diamond, and center of hexagon eye masks 0.2 (default) | positive real scalar"
   },
   {
    "name": "W2 (UI)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Width of top and bottom of hexagon eye mask 0.1 (default) | positive real scalar"
   },
   {
    "name": "H",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Height of rectangle, diamond, or hexagon eye masks 0.1 (default) | positive real scalar"
   },
   {
    "name": "Position mask in eye",
-   "default": "clock"
+   "default": "clock",
+   "values": "Position of origin of shape of mask in eye diagram At clock (default) | For best height margin | For best width margin"
   },
   {
    "name": "Custom eye mask",
-   "default": "[]"
+   "default": "[]",
+   "values": "Define custom eye mask from eye mask object [] (default) | object"
   },
   {
    "name": "Margin SER",
-   "default": ""
+   "default": "",
+   "values": "Symbol error rate to measure eye mask margin 1e-5 | nonnegative real scalar in the range [0,1]"
   },
   {
    "name": "Margin extrapolation",
-   "default": "none"
+   "default": "none",
+   "values": "Extrapolation method to generate eye contours none (default) | dualdirac | gaussian | linear | spline | pchip | makima"
   },
   {
    "name": "Mask variable name",
-   "default": "ans"
+   "default": "ans",
+   "values": "Name of mask variable to export mask ans (default) | string"
   },
   {
    "name": "Export mask to file",
-   "default": ""
+   "default": "",
+   "values": "Export mask to file button"
   },
   {
    "name": "Export mask to base workspace",
-   "default": ""
+   "default": "",
+   "values": "Export mask to base workspace button"
   },
   {
    "name": "Show plots at end of simulation",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically show plots at end of simulation on (default) | off"
   },
   {
    "name": "Plot grouping",
-   "default": "figure"
+   "default": "figure",
+   "values": "define how plots are grouped together Subplot on same figure (default) | One figure per plot"
   },
   {
    "name": "Add Plot",
-   "default": ""
+   "default": "",
+   "values": "Add new plot to show button"
   },
   {
    "name": "Remove Selected Plots",
-   "default": ""
+   "default": "",
+   "values": "Remove selected plots button"
   },
   {
    "name": "Show Plots",
-   "default": ""
+   "default": "",
+   "values": "Show plots button"
   }
  ]
 }

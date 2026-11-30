@@ -23,55 +23,68 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "nnetMdl"
+   "default": "nnetMdl",
+   "values": "神经网络回归模型 nnetMdl (default) | RegressionNeuralNetwork | CompactRegressionNeuralNetwork"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "yfit 输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 yfit 输出最小值 [] (default) | scalar"
   },
   {
    "name": "Output data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 yfit 输出最大值 [] (default) | scalar"
   },
   {
    "name": "Output layer data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "最终全连接层的数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output layer data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "最终全连接层的最小值 [] (default) | scalar"
   },
   {
    "name": "Output layer data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "最终全连接层的最大值 [] (default) | scalar"
   },
   {
    "name": "Layer 1 data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "第一个全连接层的数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Layer 1 data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "第一个全连接层的最小值 [] (default) | scalar"
   },
   {
    "name": "Layer 1 data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "第一个全连接层的最大值 [] (default) | scalar"
   }
  ]
 }

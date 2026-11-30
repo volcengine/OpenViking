@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "Option to specify integration or accumulation method Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal"
   },
   {
    "name": "External reset",
-   "default": "level"
+   "default": "level",
+   "values": "Reset strategy level (default) | rising | falling | either"
   },
   {
    "name": "Limit type",
-   "default": "Anti-windup"
+   "default": "Anti-windup",
+   "values": "Saturation strategy Anti-windup (default) | Windup"
   },
   {
    "name": "Upper saturation limit",
-   "default": "inf"
+   "default": "inf",
+   "values": "State upper limit inf (default) | real number"
   },
   {
    "name": "Lower saturation limit",
-   "default": "-inf"
+   "default": "-inf",
+   "values": "State lower limit -inf (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   }
  ]
 }

@@ -28,39 +28,48 @@
  "params": [
   {
    "name": "Specify input as [Min,Max]",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify input as minimum and maximum values off (default) | on"
   },
   {
    "name": "Undertemperature limit",
-   "default": "270"
+   "default": "270",
+   "values": "Undertemperature limit 270 (default) | nonnegative scalar"
   },
   {
    "name": "Overtemperature limit",
-   "default": "320"
+   "default": "320",
+   "values": "Overtemperature limit 320 (default) | nonnegative scalar"
   },
   {
    "name": "Qualification time undertemperature (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Undertemperature qualification time 2 (default) | positive scalar"
   },
   {
    "name": "Disqualification time undertemperature (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Undertemperature disqualification time 0 (default) | nonnegative scalar"
   },
   {
    "name": "Qualification time overtemperature (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Overtemperature qualification time 2 (default) | positive scalar"
   },
   {
    "name": "Disqualification time overtemperature (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Overtemperature disqualification time 0 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

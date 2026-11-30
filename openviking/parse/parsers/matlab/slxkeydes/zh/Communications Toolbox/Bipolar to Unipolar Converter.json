@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "4"
+   "default": "4",
+   "values": "符号数 4 (default) | positive integer"
   },
   {
    "name": "Polarity",
-   "default": "Positive"
+   "default": "Positive",
+   "values": "符号的相对顺序 Positive (default) | Negative"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "单极性信号的输出数据类型 Inherit via internal rule (default) | Same as input | double | int8 | int16 | int32 | uint8 | uint16 | uint32 | boolean"
   }
  ]
 }

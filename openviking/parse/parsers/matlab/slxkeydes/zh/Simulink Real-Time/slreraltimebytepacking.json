@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Output port (unpacked) data types (cell array)",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "未封装输出信号的数据类型 uint8 (默认) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Output port (unpacked) dimensions (cell array)",
-   "default": "{[1]}"
+   "default": "{[1]}",
+   "values": "每个输出端口的尺寸（未打包） {[1]} (默认) | {[ N ], [ M ],...}"
   },
   {
    "name": "Byte Alignment",
-   "default": "1"
+   "default": "1",
+   "values": "解包前输出信号数据类型的对齐 1 (默认) | 2 | 4 | 8"
   }
  ]
 }

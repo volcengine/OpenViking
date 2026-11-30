@@ -53,39 +53,48 @@
  "params": [
   {
    "name": "Stack depth",
-   "default": "8"
+   "default": "8",
+   "values": "栈可容纳的条目数 8 (default) | positive integer"
   },
   {
    "name": "Trigger type",
-   "default": "edge"
+   "default": "edge",
+   "values": "触发类型 Rising edge (default) | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Push full stack",
-   "default": "reallocation"
+   "default": "reallocation",
+   "values": "Push 满栈 Dynamic reallocation (default) | Ignore | Warning | Error"
   },
   {
    "name": "Pop empty stack",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Pop 空栈 Warning (default) | Ignore | Error"
   },
   {
    "name": "Show empty stack indicator port (Empty)",
-   "default": "off"
+   "default": "off",
+   "values": "启用空栈指示端口 off (default) | on"
   },
   {
    "name": "Show full stack indicator port (Full)",
-   "default": "off"
+   "default": "off",
+   "values": "启用满栈指示端口 off (default) | on"
   },
   {
    "name": "Show number of stack entries port (Num)",
-   "default": "off"
+   "default": "off",
+   "values": "启用栈条目数端口 off (default) | on"
   },
   {
    "name": "Show reset port (Rst) to clear internal stack buffer",
-   "default": "off"
+   "default": "off",
+   "values": "启用复位端口 off (default) | on"
   },
   {
    "name": "Clear output port on reset",
-   "default": "off"
+   "default": "off",
+   "values": "复位时清除输出端口 off (default) | on"
   }
  ]
 }

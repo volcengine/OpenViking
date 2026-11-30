@@ -28,43 +28,53 @@
  "params": [
   {
    "name": "Input L is unit-lower triangular",
-   "default": "off"
+   "default": "off",
+   "values": "Diagonal elements of input matrix have a value of 1 off (default) | on"
   },
   {
    "name": "Diagonal of complex input L is real",
-   "default": "off"
+   "default": "off",
+   "values": "Diagonal elements of complex input are real off (default) | on"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as product output | Inherit: Same as first input | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Output data type Inherit: Same as first input (default) | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value the block can output [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value block can output [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

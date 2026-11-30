@@ -18,43 +18,53 @@
  "params": [
   {
    "name": "Angle offset (degree)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "角度偏移 0.0 (default) | scalar"
   },
   {
    "name": "Angle resolution (degree)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "样本之间的角度差 1.0 (default) | positive scalar"
   },
   {
    "name": "Time span (s)",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "显示的时间跨度 Auto (default)"
   },
   {
    "name": "Time resolution (s)",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "行之间的时间差 Auto (default)"
   },
   {
    "name": "Grid",
-   "default": "on"
+   "default": "on",
+   "values": "显示笛卡尔网格叠加 on (default) | off"
   },
   {
    "name": "Ticks",
-   "default": "on"
+   "default": "on",
+   "values": "显示刻度值标签 on (default) | off"
   },
   {
    "name": "Angle label",
-   "default": "(degree)’"
+   "default": "(degree)’",
+   "values": "角度轴标签 ’Angle (degree)’ (default) | character vector | string"
   },
   {
    "name": "Time label",
-   "default": "(s)’"
+   "default": "(s)’",
+   "values": "时间轴标签 ’Time History (s)’ (default) | string"
   },
   {
    "name": "Title",
-   "default": "Time’"
+   "default": "Time’",
+   "values": "窗口标题 Angle vs. Time’ (default) | string"
   },
   {
    "name": "Colorbar label",
-   "default": "’dB’"
+   "default": "’dB’",
+   "values": "颜色栏标签 ’dB’ (default) | string"
   }
  ]
 }

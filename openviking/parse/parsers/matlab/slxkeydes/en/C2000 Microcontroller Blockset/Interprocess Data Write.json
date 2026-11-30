@@ -24,23 +24,28 @@
  "params": [
   {
    "name": "Enable simulation port",
-   "default": "on"
+   "default": "on",
+   "values": "Enable peripheral simulation port to block on (default) | off"
   },
   {
    "name": "Channels number",
-   "default": "0"
+   "default": "0",
+   "values": "Select the channel number 0 (default) | 1 | 2 |..."
   },
   {
    "name": "Circular FIFO depth",
-   "default": "1"
+   "default": "1",
+   "values": "Number of storage buffers 1 (default) | positive integer"
   },
   {
    "name": "Trigger interrupt on receiving core",
-   "default": "off"
+   "default": "off",
+   "values": "Select to trigger interrupt off (default) | on"
   },
   {
    "name": "Participating cores",
-   "default": ""
+   "default": "",
+   "values": "Select the participating cores of the processor The options vary based on the hardware board you select"
   }
  ]
 }

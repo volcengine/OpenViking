@@ -53,51 +53,63 @@
  "params": [
   {
    "name": "Shape",
-   "default": "Rectangles"
+   "default": "Rectangles",
+   "values": "Shape to draw Rectangles (default) | Lines | Polygons | Circles"
   },
   {
    "name": "Fill shapes",
-   "default": "off"
+   "default": "off",
+   "values": "Fill shapes with color off (default) | on"
   },
   {
    "name": "Line width",
-   "default": "1"
+   "default": "1",
+   "values": "Line width for the shapes 1 (default) | positive scalar"
   },
   {
    "name": "Fill color source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Input source to specify fill color Specify via dialog (default) | Input port"
   },
   {
    "name": "Fill color",
-   "default": "Black"
+   "default": "Black",
+   "values": "Color to fill the shapes Black (default) | White | User-specified value"
   },
   {
    "name": "Border color source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Input source to specify border color Specify via dialog (default) | Input port"
   },
   {
    "name": "Border color",
-   "default": "Black"
+   "default": "Black",
+   "values": "Outline color of the shape Black (default) | White | User-specified value"
   },
   {
    "name": "Color value(s)",
-   "default": ""
+   "default": "",
+   "values": "Color value to draw the border or fill the shape scalar | 3-element vector"
   },
   {
    "name": "Opacity factor (between 0 and 1)",
-   "default": ""
+   "default": "",
+   "values": "Opacity of the color value in the range [0,1] | R -element vector"
   },
   {
    "name": "Use antialiasing",
-   "default": ""
+   "default": "",
+   "values": "Smoothing algorithm off | on"
   },
   {
    "name": "Draw shapes in",
-   "default": "image"
+   "default": "image",
+   "values": "Region to draw the shape Entire image (default) | Specify region of interest via port"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "Number of input ports for the image signal One multidimensional signal (default) | Separate color signals"
   }
  ]
 }

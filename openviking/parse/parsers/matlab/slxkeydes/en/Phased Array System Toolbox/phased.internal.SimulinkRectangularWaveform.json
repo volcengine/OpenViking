@@ -18,39 +18,48 @@
  "params": [
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar"
   },
   {
    "name": "Sweep time (s)",
-   "default": "1e-4"
+   "default": "1e-4",
+   "values": "Duration of each linear FM sweep 1e-4 (default)"
   },
   {
    "name": "Sweep bandwidth (Hz)",
-   "default": "1e5"
+   "default": "1e5",
+   "values": "FM sweep bandwidth 1e5 (default)"
   },
   {
    "name": "Sweep direction",
-   "default": "Up"
+   "default": "Up",
+   "values": "FM sweep direction Up (default) | Down | Triangle"
   },
   {
    "name": "Sweep interval",
-   "default": "Positive"
+   "default": "Positive",
+   "values": "Location of FM sweep interval Positive (default) | Symmetric"
   },
   {
    "name": "Output signal format",
-   "default": "Sweeps"
+   "default": "Sweeps",
+   "values": "Output signal format Sweeps (default) | Samples"
   },
   {
    "name": "Number of samples in output",
-   "default": "100"
+   "default": "100",
+   "values": "Number of samples in output 100 (default) | positive integer"
   },
   {
    "name": "Number of sweeps in output",
-   "default": "1"
+   "default": "1",
+   "values": "Number of sweeps in output 1 (default)"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

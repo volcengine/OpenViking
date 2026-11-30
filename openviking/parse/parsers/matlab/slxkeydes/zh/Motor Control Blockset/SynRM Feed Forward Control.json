@@ -58,87 +58,108 @@
  "params": [
   {
    "name": "Motor topology",
-   "default": "motor"
+   "default": "motor",
+   "values": "同步磁阻电机拓扑 Synchronous reluctance motor (default) | PM-assisted synchronous reluctance motor"
   },
   {
    "name": "Definition of d-axis and q-axis",
-   "default": "PMSM)"
+   "default": "PMSM)",
+   "values": "d 轴和 q 轴的对齐 Ld > Lq (different from PMSM) (default) | Lq > Ld (same as PMSM)"
   },
   {
    "name": "Number of pole pairs",
-   "default": "4"
+   "default": "4",
+   "values": "电机中可用的极对数 4 (default) | scalar"
   },
   {
    "name": "Motor parameter input method",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "电机参数的类型 Linear model with lumped parameters (default) | Non-linear model with D,Q-flux linkage LUTs | Non-linear model with Ld and Lq LUTs | Non-linear model with Ld, Lq and FluxPM LUTs | Input port based Ld and Lq | Input port based Ld, Lq, and FluxPM"
   },
   {
    "name": "Vsat input method",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Vsat 输入方法 Specify via dialog (default) | Input port"
   },
   {
    "name": "Output saturation (V)",
-   "default": "24/sqrt(3)"
+   "default": "24/sqrt(3)",
+   "values": "输出值的饱和限值 24/sqrt(3) (default) | scalar"
   },
   {
    "name": "D-axis current breakpoint vector (A)",
-   "default": "[0,10,20,30]"
+   "default": "[0,10,20,30]",
+   "values": "d 轴电流查找向量 [0,10,20,30] (default) | vector"
   },
   {
    "name": "Q-axis current breakpoint vector (A)",
-   "default": "[0,10,20,30,40]"
+   "default": "[0,10,20,30,40]",
+   "values": "Q 轴电流查找向量 [0,10,20,30,40] (default) | vector"
   },
   {
    "name": "Stator d-axis inductance (H)",
-   "default": "0.9e-3"
+   "default": "0.9e-3",
+   "values": "D 轴定子绕组电感 0.9e-3 (default) | scalar"
   },
   {
    "name": "Stator q-axis inductance (H)",
-   "default": "0.15e-3"
+   "default": "0.15e-3",
+   "values": "Q 轴定子绕组电感 0.15e-3 (default) | scalar"
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
-   "default": "6.4e-3"
+   "default": "6.4e-3",
+   "values": "PM 磁链 6.4e-3 (default) | scalar"
   },
   {
    "name": "D-axis flux linkage LUT, FluxD(id,iq) (Wb)",
-   "default": "[0,0,0,0,0;0,0,0,0,0.0090;0,0,0,0,0.0180;0,0,0,0,0.0270]"
+   "default": "[0,0,0,0,0;0,0,0,0,0.0090;0,0,0,0,0.0180;0,0,0,0,0.0270]",
+   "values": "D 轴磁链查找表数据 [0,0,0,0,0;0,0,0,0,0.0090;0,0,0,0,0.0180;0,0,0,0,0.0270] (default) | matrix"
   },
   {
    "name": "Q-axis flux linkage LUT, FluxQ(id,iq) (Wb)",
-   "default": "[0,0,0,0,0.0060;0,0,0,0,0.0060;0,0,0,0,0.0060;0,0,0,0,0.0060]"
+   "default": "[0,0,0,0,0.0060;0,0,0,0,0.0060;0,0,0,0,0.0060;0,0,0,0,0.0060]",
+   "values": "Q 轴磁链查找表数据 [0,0,0,0,0.0060;0,0,0,0,0.0060;0,0,0,0,0.0060;0,0,0,0,0.0060] (default) | matrix"
   },
   {
    "name": "Ld LUT, Ld(id,iq) (H)",
-   "default": "5)"
+   "default": "5)",
+   "values": "D 轴电感查找表数据 0.9e-3 * ones(4, 5) (default) | matrix"
   },
   {
    "name": "Lq LUT, Lq(id,iq) (H)",
-   "default": "5)"
+   "default": "5)",
+   "values": "Q 轴电感查找表数据 0.15e-3 * ones(4, 5) (default) | matrix"
   },
   {
    "name": "PM flux linkage LUT, FluxPM(id,iq) (Wb)",
-   "default": "5)"
+   "default": "5)",
+   "values": "PM 磁链查找表数据 6.4e-3 * ones(4, 5) (default) | matrix"
   },
   {
    "name": "Input units",
-   "default": "(PU)"
+   "default": "(PU)",
+   "values": "输入值的单位 Per-Unit (PU) (default) | SI Units"
   },
   {
    "name": "Base voltage (V)",
-   "default": "24/sqrt(3)"
+   "default": "24/sqrt(3)",
+   "values": "额定电压限值 24/sqrt(3) (default) | scalar"
   },
   {
    "name": "Base current (A)",
-   "default": "19.3"
+   "default": "19.3",
+   "values": "额定电流限值 19.3 (default) | scalar"
   },
   {
    "name": "Base speed (rpm)",
-   "default": "4107"
+   "default": "4107",
+   "values": "额定转速限值 4107 (default) | scalar"
   },
   {
    "name": "Allow scaled-down motor parameters with CodeGen (higher precision with Fixed-Point data type)",
-   "default": "on"
+   "default": "on",
+   "values": "按比例缩小内部参数以匹配标幺比例 on (default) | off"
   }
  ]
 }

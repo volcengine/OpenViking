@@ -23,67 +23,83 @@
  "params": [
   {
    "name": "Window length",
-   "default": "64"
+   "default": "64",
+   "values": "每帧样本数 64 (default) | positive integer"
   },
   {
    "name": "Specify",
-   "default": "length"
+   "default": "length",
+   "values": "缓冲方法 Overlap length (default) | Hop size"
   },
   {
    "name": "Overlap length",
-   "default": "0"
+   "default": "0",
+   "values": "连续帧之间的重叠样本数 0 (default) | positive integer"
   },
   {
    "name": "Hop size",
-   "default": "64"
+   "default": "64",
+   "values": "帧起始之间的样本数 64 (default) | positive integer"
   },
   {
    "name": "Mean",
-   "default": "on"
+   "default": "on",
+   "values": "提取均值的选项 on (default) | off"
   },
   {
    "name": "RMS",
-   "default": "off"
+   "default": "off",
+   "values": "提取均方根的选项 off (default) | on"
   },
   {
    "name": "Standard deviation",
-   "default": "off"
+   "default": "off",
+   "values": "提取标准差的选项 off (default) | on"
   },
   {
    "name": "Shape factor",
-   "default": "off"
+   "default": "off",
+   "values": "提取波形因子的选项 off (default) | on"
   },
   {
    "name": "SNR",
-   "default": "off"
+   "default": "off",
+   "values": "提取信噪比的选项 off (default) | on"
   },
   {
    "name": "THD",
-   "default": "off"
+   "default": "off",
+   "values": "提取总谐波失真的选项 off (default) | on"
   },
   {
    "name": "SINAD",
-   "default": "off"
+   "default": "off",
+   "values": "提取信噪失真比的选项 off (default) | on"
   },
   {
    "name": "Peak value",
-   "default": "off"
+   "default": "off",
+   "values": "提取峰值的选项 off (default) | on"
   },
   {
    "name": "Crest factor",
-   "default": "off"
+   "default": "off",
+   "values": "提取峰值因子的选项 off (default) | on"
   },
   {
    "name": "Clearance factor",
-   "default": "off"
+   "default": "off",
+   "values": "提取裕度因子的选项 off (default) | on"
   },
   {
    "name": "Impulse factor",
-   "default": "off"
+   "default": "off",
+   "values": "用于提取脉冲因子的选项 off (default) | on"
   },
   {
    "name": "Feature to output mapping",
-   "default": ""
+   "default": "",
+   "values": "显示输出中各特征的列索引 section"
   }
  ]
 }

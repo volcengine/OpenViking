@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Measurement mode",
-   "default": "(ERAD)"
+   "default": "(ERAD)",
+   "values": "Select hardware profiling technique Embedded Real-time Analysis & Diagnostic (ERAD) (default) | General Purpose Input Output (GPIO) | Timer"
   },
   {
    "name": "ERAD module",
-   "default": "1"
+   "default": "1",
+   "values": "Specify ERAD module 1 (default) | 2 | 3 | 4"
   },
   {
    "name": "GPIO number",
-   "default": "0"
+   "default": "0",
+   "values": "Specify GPIO number 0 (default)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time at which block reads data from hardware profiler -1 (default)"
   }
  ]
 }

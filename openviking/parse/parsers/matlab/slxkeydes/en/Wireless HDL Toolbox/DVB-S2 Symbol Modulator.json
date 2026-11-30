@@ -48,27 +48,33 @@
  "params": [
   {
    "name": "Modulation source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for modulation type Property (default) | Input port"
   },
   {
    "name": "Modulation",
-   "default": "QPSK"
+   "default": "QPSK",
+   "values": "Modulation type QPSK (default) | 8-PSK | 16-APSK | 32-APSK | pi/2-BPSK"
   },
   {
    "name": "Code rate",
-   "default": "3/4"
+   "default": "3/4",
+   "values": "Code rate 3/4 (default) | 2/3 | 4/5 | 5/6 | 8/9 | 9/10"
   },
   {
    "name": "Unit average power",
-   "default": "off"
+   "default": "off",
+   "values": "Spectral growth reduction off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "Custom"
+   "default": "Custom",
+   "values": "Output data type Custom (default) | double | single"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Word length 16 (default) | integer in the range [3, 32]"
   }
  ]
 }

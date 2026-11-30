@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Client",
-   "default": ""
+   "default": "",
+   "values": "Select MQTT client drop-down list"
   },
   {
    "name": "Topics to subscribe",
-   "default": ""
+   "default": "",
+   "values": "List of MQTT topics table"
   },
   {
    "name": "Block sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time for read operation -1 (default) | nonnegative scalar"
   }
  ]
 }

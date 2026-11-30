@@ -55,51 +55,63 @@
  "params": [
   {
    "name": "Delay length",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Delay length Dialog (default) | Input port"
   },
   {
    "name": "Initial condition",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Initial condition Dialog (default) | Input port"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)"
   },
   {
    "name": "Use circular buffer for state",
-   "default": "off"
+   "default": "off",
+   "values": "Circular buffer for storing state off (default) | on"
   },
   {
    "name": "Prevent direct feedthrough",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent direct feedthrough off (default) | on"
   },
   {
    "name": "Remove delay length check in generated code",
-   "default": "off"
+   "default": "off",
+   "values": "Remove delay length out-of-range check off (default) | on"
   },
   {
    "name": "Diagnostic for delay length",
-   "default": "None"
+   "default": "None",
+   "values": "Diagnostic checks for delay length None (default) | Warning | Error"
   },
   {
    "name": "Show enable port",
-   "default": "off"
+   "default": "off",
+   "values": "Create enable port off (default) | on"
   },
   {
    "name": "External reset",
-   "default": "None"
+   "default": "None",
+   "values": "External state reset None (default) | Rising | Falling | Either | Level | Level hold"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Discrete interval between sample time hits -1 (default) | scalar"
   },
   {
    "name": "State name",
-   "default": "’’"
+   "default": "’’",
+   "values": "Unique name for block state ’’ (default) | alphanumeric string"
   },
   {
    "name": "State name must resolve to Simulink signal object",
-   "default": "off"
+   "default": "off",
+   "values": "Require state name resolve to a signal object off (default) | on"
   }
  ]
 }

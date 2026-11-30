@@ -38,43 +38,53 @@
  "params": [
   {
    "name": "Number of UAVs",
-   "default": "1"
+   "default": "1",
+   "values": "要显示的 UAV 数量 1 (default) | positive integer"
   },
   {
    "name": "Enable dynamic UAV mesh configuration",
-   "default": "off"
+   "default": "off",
+   "values": "动态 UAV 网格配置 off (default) | on"
   },
   {
    "name": "UAV Type",
-   "default": "Multirotor"
+   "default": "Multirotor",
+   "values": "要显示的 UAV 网格类型 Multirotor (default) | FixedWing"
   },
   {
    "name": "UAV size",
-   "default": "1"
+   "default": "1",
+   "values": "框架和附加网格的大小 1 (default) | positive numeric scalar"
   },
   {
    "name": "UAV mesh color",
-   "default": "0]"
+   "default": "0]",
+   "values": "UAV 网格颜色 [1 0 0] (default) | RGB triplet"
   },
   {
    "name": "UAV mesh and trajectory alpha",
-   "default": "1"
+   "default": "1",
+   "values": "UAV 网格和轨迹的透明度 1 (default) | positive numeric scalar"
   },
   {
    "name": "Inertial frame z-axis direction",
-   "default": "Down"
+   "default": "Down",
+   "values": "惯性坐标系 z 轴正方向 Down (default) | Up"
   },
   {
    "name": "Rotation format",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "旋转输入的格式 Quaternion (default) | Euler ZYX"
   },
   {
    "name": "Draw marker",
-   "default": "off"
+   "default": "off",
+   "values": "启用标记 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "输出之间的间隔 –1 (default) | scalar"
   }
  ]
 }

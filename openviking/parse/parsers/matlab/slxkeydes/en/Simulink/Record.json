@@ -20,71 +20,88 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "1"
+   "default": "1",
+   "values": "Number of input ports 1 (default) | integer in the range [ 1,100 ]"
   },
   {
    "name": "Decimation",
-   "default": "1"
+   "default": "1",
+   "values": "Decimation factor 1 (default) | positive integer"
   },
   {
    "name": "Limit data points to last",
-   "default": "inf"
+   "default": "inf",
+   "values": "Number of samples to log inf (default) | scalar | vector"
   },
   {
    "name": "Select port",
-   "default": "1"
+   "default": "1",
+   "values": "Port for which to specify input processing mode 1 (default) | integer"
   },
   {
    "name": "Input processing",
-   "default": "(sample-based)"
+   "default": "(sample-based)",
+   "values": "Input processing mode for selected port Elements as channels (sample-based) (default) | Columns as channels (frame-based)"
   },
   {
    "name": "Record to workspace",
-   "default": "off"
+   "default": "off",
+   "values": "Workspace logging option off (default) | on"
   },
   {
    "name": "Workspace variable name",
-   "default": "recordout"
+   "default": "recordout",
+   "values": "Name for workspace variable that contains logged block data recordout (default) | character vector | string"
   },
   {
    "name": "Record to file",
-   "default": "off"
+   "default": "off",
+   "values": "Log to file option off (default) | on"
   },
   {
    "name": "File name",
-   "default": "recording.mldatx"
+   "default": "recording.mldatx",
+   "values": "Name of file with logged data recording.mldatx (default) | character vector | string"
   },
   {
    "name": "File type",
-   "default": "*.mldatx"
+   "default": "*.mldatx",
+   "values": "Type of file for logged data *.mldatx (default) | *.mat | *.xslx | *.parquet"
   },
   {
    "name": "File location",
-   "default": "directory"
+   "default": "directory",
+   "values": "Path to file with logged data working directory (default) | character vector | string"
   },
   {
    "name": "Time",
-   "default": "Columns"
+   "default": "Columns",
+   "values": "Options for exporting time data to Excel or Parquet file Shared Time Columns (default) | Individual Time Columns"
   },
   {
    "name": "Signal Attributes",
-   "default": ""
+   "default": "",
+   "values": "Signal attributes to export to Excel file Data Type | Units | Port Index | Block Path | Interpolation"
   },
   {
    "name": "Compression Type",
-   "default": "(snappy)"
+   "default": "(snappy)",
+   "values": "Compression options Fastest (snappy) (default) | Balanced for Size and Speed (gzip) | Compact (brotli) | None (uncompressed)"
   },
   {
    "name": "Generate Sidecar",
-   "default": "on"
+   "default": "on",
+   "values": "Option to generate JSON sidecar on (default) | off"
   },
   {
    "name": "Row Group Policy",
-   "default": "Height"
+   "default": "Height",
+   "values": "Options for grouping rows in Parquet file Row Group Height (default) | Row Group Size (MB)"
   },
   {
    "name": "Row Group Policy Value",
-   "default": ""
+   "default": "",
+   "values": "Height or size of row group auto (default when Row Group Policy is Row Group Height ) | 512 (default when Row Group Policy is Row Group Size (MB) | number of rows | size of row group"
   }
  ]
 }

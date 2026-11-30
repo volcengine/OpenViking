@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Rise slope",
-   "default": ""
+   "default": "",
+   "values": "Increase value of output Dialog | Input port"
   },
   {
    "name": "Fall slope",
-   "default": ""
+   "default": "",
+   "values": "Decrease value of output scalar"
   },
   {
    "name": "Show reset port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Option to add R input port ’off’ (default) | ’on’"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial value of output signal 0 (default) | double"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample period -1 (default) | [-1, 0] | vector"
   }
  ]
 }

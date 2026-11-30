@@ -173,119 +173,148 @@
  "params": [
   {
    "name": "Engine translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Engine1_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Engine rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Engine1_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Rudder translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Rudder_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Elevator translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Elevator_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left aileron translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Aileron_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right aileron translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Aileron_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Flaps translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Flaps_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left spoiler translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Spoiler_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right spoiler translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Spoiler_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Rudder rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Rudder_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Elevator rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Elevator_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left aileron rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Aileron_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right aileron rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Aileron_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Flaps rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Flaps_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left spoiler rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Spoiler_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right spoiler rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Spoiler_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Nose gear translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Nose_Gear_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Nose wheel translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Nose_Wheel_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left gear translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Gear_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left wheel translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Wheel_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right gear translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Gear_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right wheel translation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Wheel_T 输入端口的选项 off (default) | on"
   },
   {
    "name": "Nose gear rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Nose_Gear_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Nose wheel rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Nose_Wheel_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left gear rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Gear_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left wheel rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Wheel_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right gear rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Gear_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right wheel rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Wheel_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Select input coordinate frame",
-   "default": "NED"
+   "default": "NED",
+   "values": "输入坐标系 NED (default) | Fixed-frame | ICRF"
   }
  ]
 }

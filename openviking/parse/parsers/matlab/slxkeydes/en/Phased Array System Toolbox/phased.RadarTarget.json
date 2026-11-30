@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Source of mean radar cross section",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of mean radar cross section Property (default) | Input port"
   },
   {
    "name": "Mean radar cross section (m^2)",
-   "default": ""
+   "default": "",
+   "values": "Mean radar cross section 1"
   },
   {
    "name": "Fluctuation model",
-   "default": "Nonfluctuating"
+   "default": "Nonfluctuating",
+   "values": "Fluctuation model Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar"
   },
   {
    "name": "Operating frequency (Hz)",
-   "default": "3e8"
+   "default": "3e8",
+   "values": "Operating frequency 3e8 (default) | positive real scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

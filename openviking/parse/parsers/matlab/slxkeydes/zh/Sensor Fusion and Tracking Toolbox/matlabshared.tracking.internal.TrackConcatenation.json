@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Number of input tracks to combine",
-   "default": "2"
+   "default": "2",
+   "values": "输入航迹端口数 2 (default) | positive integer"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "输出总线名称的来源 Auto (default) | Property"
   },
   {
    "name": "Specify an output bus name",
-   "default": ""
+   "default": "",
+   "values": "输出总线名称 BusTrackConcatenation"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

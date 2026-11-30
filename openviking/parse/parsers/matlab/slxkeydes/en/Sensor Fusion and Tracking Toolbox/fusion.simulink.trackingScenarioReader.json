@@ -58,171 +58,213 @@
  "params": [
   {
    "name": "Source of scenario",
-   "default": "trackingScenario"
+   "default": "trackingScenario",
+   "values": "Source of tracking scenario trackingScenario (default) | Tracking Scenario Designer session file"
   },
   {
    "name": "Workspace variable name",
-   "default": ""
+   "default": "",
+   "values": "Workspace variable name trackingScenario variable name"
   },
   {
    "name": "Session file",
-   "default": ""
+   "default": "",
+   "values": "Session file Tracking Scenario Designer session file name"
   },
   {
    "name": "Source of platform pose",
-   "default": "Scenario"
+   "default": "Scenario",
+   "values": "Source of platform pose Scenario (default) | Input port"
   },
   {
    "name": "Sample time (s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of simulation 0.1 (default) | positive real scalar"
   },
   {
    "name": "Coordinate system to report platform poses",
-   "default": "Cartesian"
+   "default": "Cartesian",
+   "values": "Coordinate system to report platform poses Cartesian (default) | Geodetic"
   },
   {
    "name": "Include profiles information with platforms",
-   "default": "off"
+   "default": "off",
+   "values": "Include profiles information with platforms off (default) | on"
   },
   {
    "name": "Detections",
-   "default": "off"
+   "default": "off",
+   "values": "Enable detections output port off (default) | on"
   },
   {
    "name": "Point clouds",
-   "default": "off"
+   "default": "off",
+   "values": "Enable port clouds output port off (default) | on"
   },
   {
    "name": "Emissions",
-   "default": "off"
+   "default": "off",
+   "values": "Enable emission output port off (default) | on"
   },
   {
    "name": "Enable occlusion in emission propagation",
-   "default": "on"
+   "default": "on",
+   "values": "Enable occlusion in emission propagation on (default) | off"
   },
   {
    "name": "Coverage",
-   "default": "off"
+   "default": "off",
+   "values": "Enable coverage configurations output port off (default) | on"
   },
   {
    "name": "Sensor",
-   "default": "off"
+   "default": "off",
+   "values": "Enable sensor configurations output port off (default) | on"
   },
   {
    "name": "Emitter",
-   "default": "off"
+   "default": "off",
+   "values": "Enable emitter configurations output port off (default) | on"
   },
   {
    "name": "Random number generation",
-   "default": "Repeatable"
+   "default": "Repeatable",
+   "values": "Method to generate random number seed Repeatable (default) | Not repeatable | Specify seed"
   },
   {
    "name": "Initial seed",
-   "default": "0"
+   "default": "0",
+   "values": "Initial seed for randomization 0 (default) | nonnegative integer"
   },
   {
    "name": "Source of platform bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for platform poses bus Auto (default) | Property"
   },
   {
    "name": "Specify platform bus name",
-   "default": "BusPlatforms"
+   "default": "BusPlatforms",
+   "values": "Specify platform bus name BusPlatforms (default) | valid bus name"
   },
   {
    "name": "Source of maximum number of platforms",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of maximum number of platforms Auto (default) | Property"
   },
   {
    "name": "Maximum number of platforms",
-   "default": "50"
+   "default": "50",
+   "values": "Maximum number of platforms 50 (default) | positive integer"
   },
   {
    "name": "Source of detection bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for detection bus Auto (default) | Property"
   },
   {
    "name": "Specify detection bus name",
-   "default": "BusDetection"
+   "default": "BusDetection",
+   "values": "Specify detection bus name BusDetection (default) | valid bus name"
   },
   {
    "name": "Source of maximum number of detections",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of maximum number of platforms Auto (default) | Property"
   },
   {
    "name": "Maximum number of detections",
-   "default": "50"
+   "default": "50",
+   "values": "Maximum number of detections 50 (default) | positive integer"
   },
   {
    "name": "Source of point cloud bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for point cloud bus Auto (default) | Property"
   },
   {
    "name": "Specify point cloud bus name",
-   "default": "BusPointCloud"
+   "default": "BusPointCloud",
+   "values": "Specify point cloud bus name BusPointCloud (default) | valid bus name"
   },
   {
    "name": "Maximum number of lidar sensors",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum number of lidar sensors 10 (default) | positive integer"
   },
   {
    "name": "Source of maximum number of lidar sensors",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of maximum number of lidar sensors Auto (default) | Property"
   },
   {
    "name": "Source of emission bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for emission bus Auto (default) | Property"
   },
   {
    "name": "Specify emission bus name",
-   "default": "BusEmission"
+   "default": "BusEmission",
+   "values": "Specify emission bus name BusEmission (default) | valid bus name"
   },
   {
    "name": "Source of maximum number of emissions",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of maximum number of emissions Auto (default) | Property"
   },
   {
    "name": "Maximum number of emissions",
-   "default": "50"
+   "default": "50",
+   "values": "Maximum number of emissions 50 (default) | positive integer"
   },
   {
    "name": "Source of coverage configuration bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for coverage configuration bus Auto (default) | Property"
   },
   {
    "name": "Specify coverage configuration bus name",
-   "default": "BusCovConf"
+   "default": "BusCovConf",
+   "values": "Specify coverage configuration bus name BusCovConf (default) | valid bus name"
   },
   {
    "name": "Source of sensor configuration bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for sensor configuration bus Auto (default) | Property"
   },
   {
    "name": "Specify sensor configuration bus name",
-   "default": "BusSensorConf"
+   "default": "BusSensorConf",
+   "values": "Specify sensor configuration bus name BusSensorConf (default) | valid bus name"
   },
   {
    "name": "Source of emitter configuration bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of name for emitter configuration bus Auto (default) | Property"
   },
   {
    "name": "Specify emitter configuration bus name",
-   "default": "BusEmitterConf"
+   "default": "BusEmitterConf",
+   "values": "Specify emitter configuration bus name BusEmitterConf (default) | valid bus name"
   },
   {
    "name": "Source of maximum number of sensors",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of maximum number of sensors Auto (default) | Property"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum number of sensors 10 (default) | positive integer"
   },
   {
    "name": "Source of maximum number of emitters",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of maximum number of emitters Auto (default) | Property"
   },
   {
    "name": "Maximum number of emitters",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum number of emitters 10 (default) | positive integer"
   }
  ]
 }

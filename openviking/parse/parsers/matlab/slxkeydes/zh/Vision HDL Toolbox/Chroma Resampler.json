@@ -33,31 +33,38 @@
  "params": [
   {
    "name": "Resampling",
-   "default": "4:2:2"
+   "default": "4:2:2",
+   "values": "重采样类型 4:4:4 to 4:2:2 (default) | 4:2:2 to 4:4:4"
   },
   {
    "name": "Antialiasing filter",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "下采样操作后使用的低通滤波器 Auto (default) | Property | None"
   },
   {
    "name": "Horizontal filter coefficients",
-   "default": "0.2]"
+   "default": "0.2]",
+   "values": "抗混叠滤波器的系数 [0.2 0.6 0.2] (default) | vector"
   },
   {
    "name": "Interpolation",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "上采样操作的插值方法 Linear (default) | Pixel replication"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点计算的舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "内部定点计算的溢出操作 off (default) | on"
   },
   {
    "name": "Filter coefficients",
-   "default": "fixdt(1,16,15)"
+   "default": "fixdt(1,16,15)",
+   "values": "抗混叠滤波器系数的数据类型 fixdt(1,16,15) (default) | data type expression"
   }
  ]
 }

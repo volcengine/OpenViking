@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Server",
-   "default": ""
+   "default": "",
+   "values": "为模块定义 OPC UA 服务器 drop-down list"
   },
   {
    "name": "Nodes",
-   "default": ""
+   "default": "",
+   "values": "OPC UA 服务器节点列表 table"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "写操作的采样时间 -1 (default) | nonnegative scalar"
   }
  ]
 }

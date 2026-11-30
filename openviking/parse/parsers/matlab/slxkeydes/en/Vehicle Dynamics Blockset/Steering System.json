@@ -78,231 +78,288 @@
  "params": [
   {
    "name": "Type",
-   "default": "pinion"
+   "default": "pinion",
+   "values": "Steering type Rack and pinion (default)"
   },
   {
    "name": "Intermediate shaft type",
-   "default": "joint"
+   "default": "joint",
+   "values": "Intermediate shaft type Single Cardan joint (default) | Double Cardan joints"
   },
   {
    "name": "Power assist",
-   "default": "on"
+   "default": "on",
+   "values": "Option to model power assist on (default) | off"
   },
   {
    "name": "Ackerman steering",
-   "default": "on"
+   "default": "on",
+   "values": "Option to use Ackermann steering on (default) | off"
   },
   {
    "name": "Kingpin moment",
-   "default": "off"
+   "default": "off",
+   "values": "Left and right kingpin moments off (default) | on"
   },
   {
    "name": "Steered axle",
-   "default": "Front"
+   "default": "Front",
+   "values": "Location of steering system Front (default) | Rear"
   },
   {
    "name": "Steering inputs",
-   "default": "Angle"
+   "default": "Angle",
+   "values": "Steering wheel angle or torque Angle (default) | Torque"
   },
   {
    "name": "Track width, TrckWdth",
-   "default": "1"
+   "default": "1",
+   "values": "Track width 1 (default) | scalar"
   },
   {
    "name": "Steering angle input range, StrRng",
-   "default": "1.25*pi"
+   "default": "1.25*pi",
+   "values": "Steering wheel range 1.25*pi (default) | scalar"
   },
   {
    "name": "Steering angle input deadband width, DbWdth",
-   "default": "0"
+   "default": "0",
+   "values": "Steering angle input deadband width 0 (default) | scalar"
   },
   {
    "name": "Steering wheel inertia, StrWhlInert",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Steering wheel inertia 0.1 (default) | scalar"
   },
   {
    "name": "Steering shaft inertia, StrColInert",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Inertia of steering shaft 0.01 (default) | scalar"
   },
   {
    "name": "Kingpin offset, KngpnOfst",
-   "default": "0.075"
+   "default": "0.075",
+   "values": "Kingpin offset 0.075 (default) | scalar"
   },
   {
    "name": "Kingpin inclination angle, Lambda",
-   "default": "0.2094"
+   "default": "0.2094",
+   "values": "Kingpin inclination angle 0.2094 (default) | scalar"
   },
   {
    "name": "Hub lead, HbLead",
-   "default": "4.00E-05"
+   "default": "4.00E-05",
+   "values": "Hub lead 4.00E-05 (default) | scalar"
   },
   {
    "name": "Static loaded radius, StcLdRadius",
-   "default": "0.4"
+   "default": "0.4",
+   "values": "Static loaded radius 0.4 (default) | scalar"
   },
   {
    "name": "Overall steering ratio, OvrlStrRatio",
-   "default": "17.42"
+   "default": "17.42",
+   "values": "Overall steering ratio 17.42 (default) | scalar"
   },
   {
    "name": "Steering angle breakpoints, StrgAngBpts",
-   "default": "6.2832]"
+   "default": "6.2832]",
+   "values": "Steering wheel angle breakpoints [-6.2832 -5.0265 -3.7699 -2.5133 -1.2566 0 1.2566 2.5133 3.7699 5.0265 6.2832] (default) | 1-by-11 vector"
   },
   {
    "name": "CstrAng",
-   "default": "0"
+   "default": "0",
+   "values": "Caster angle 0 (default) | scalar"
   },
   {
    "name": "Rack gain parameterized by",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Rack gain parameterization Constant (default) | Lookup table"
   },
   {
    "name": "Rack gain, RckGn",
-   "default": "0.062"
+   "default": "0.062",
+   "values": "Rack gain 0.062 (default) | scalar"
   },
   {
    "name": "Rack gain table, RckGnTbl",
-   "default": "ones(1,11)*0.0057*2*pi"
+   "default": "ones(1,11)*0.0057*2*pi",
+   "values": "Rack gain table ones(1,11)*0.0057*2*pi (default) | 1-by-11 vector"
   },
   {
    "name": "Steering arm length, StrgArmLngth",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Steering arm length 0.1 (default) | scalar"
   },
   {
    "name": "Rack casing length, RckCsLngth",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Rack length 0.5 (default) | scalar"
   },
   {
    "name": "Tie rod length, TieRodLngth",
-   "default": "0.248"
+   "default": "0.248",
+   "values": "Tie rod length 0.248 (default) | scalar"
   },
   {
    "name": "Distance between axis and rack, Dst",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Distance between axle and rack 0.2 (default) | scalar"
   },
   {
    "name": "Efficiency of gears, Epsilon",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Efficiency of gears 0.9 (default) | scalar"
   },
   {
    "name": "Pinion inertia, PnInert",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Pinion inertia 0.1 (default) | scalar"
   },
   {
    "name": "Spatial angle for the single Cardan joint, SptlAng",
-   "default": "2.6178"
+   "default": "2.6178",
+   "values": "Spatial angle for the single Cardan joint 2.6178 (default) | scalar"
   },
   {
    "name": "Spatial angle for the upper Cardan joint, Alpha_b",
-   "default": "2.6178"
+   "default": "2.6178",
+   "values": "Spatial angle for upper Cardan joint 2.6178 (default) | scalar"
   },
   {
    "name": "Spatial angle for the lower Cardan joint, Alpha_c",
-   "default": "2.7051"
+   "default": "2.7051",
+   "values": "Spatial angle for lower Cardan joint 2.7051 (default) | scalar"
   },
   {
    "name": "Edge view angle between the planes of the two joints, Sigma_bc",
-   "default": "0.2618"
+   "default": "0.2618",
+   "values": "Edge view angle between planes of the two joints 0.2618 (default) | scalar"
   },
   {
    "name": "Phase angle, Gamma",
-   "default": "0.2618"
+   "default": "0.2618",
+   "values": "Phase angle 0.2618 (default) | scalar"
   },
   {
    "name": "Steering wheel torque breakpoints, TrqBpts",
-   "default": "100]"
+   "default": "100]",
+   "values": "Steering wheel torque breakpoints [-100 0 100] (default) | 1-by- M vector"
   },
   {
    "name": "Vehicle speed breakpoints, VehSpdBpts",
-   "default": "20]"
+   "default": "20]",
+   "values": "Vehicle speed breakpoints [0 20] (default) | 1-by- N vector"
   },
   {
    "name": "Assisting torque table, TrqTbl",
-   "default": "100]"
+   "default": "100]",
+   "values": "Torque assist table [0 -100;0 0;0 100] (default) | M -by- N matrix"
   },
   {
    "name": "Assisting torque limit, TrqLmt",
-   "default": "100"
+   "default": "100",
+   "values": "Torque assist limit 100 (default) | scalar"
   },
   {
    "name": "Assisting power limit, PwrLmt",
-   "default": "1000"
+   "default": "1000",
+   "values": "Assist power limit 1000 (default) | scalar"
   },
   {
    "name": "Assisting torque efficiency, Eta",
-   "default": "1"
+   "default": "1",
+   "values": "Torque assist efficiency 1 (default) | scalar"
   },
   {
    "name": "Cutoff frequency, CutOmege [rad/s]",
-   "default": "200"
+   "default": "200",
+   "values": "Cutoff frequency 200 (default) | scalar"
   },
   {
    "name": "Percent Ackerman parameterized by",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Ackermann parameterization Constant (default) | Lookup table"
   },
   {
    "name": "Percent Ackerman, PctAck",
-   "default": "100"
+   "default": "100",
+   "values": "Percent Ackermann 100 (default) | scalar"
   },
   {
    "name": "Percent Ackerman table, PctAckTbl",
-   "default": "ones(1,11)*100"
+   "default": "ones(1,11)*100",
+   "values": "Percent Ackermann table ones(1,11)*100 (default) | 1-by-11 vector"
   },
   {
    "name": "Sealing stiffness, SlgStf",
-   "default": "1.5e4"
+   "default": "1.5e4",
+   "values": "Sealing stiffness 1.5e4 (default) | scalar"
   },
   {
    "name": "Upper boundary friction, UpprFric",
-   "default": "1"
+   "default": "1",
+   "values": "Upper boundary friction 1 (default) | scalar"
   },
   {
    "name": "Pressure change due to friction boundary increase, PrsFric",
-   "default": "1e-5"
+   "default": "1e-5",
+   "values": "Pressure change due to friction boundary increase 1e-5 (default) | scalar"
   },
   {
    "name": "Maxwell element stiffness, MaxStf",
-   "default": "10000"
+   "default": "10000",
+   "values": "Maxwell element stiffness 10000 (default) | scalar"
   },
   {
    "name": "Maxwell element upper boundary friction, MaxUpprFric",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Maxwell element upper boundary friction 0.2 (default) | scalar"
   },
   {
    "name": "Maxwell linear damping coefficient, MaxDamp",
-   "default": "1"
+   "default": "1",
+   "values": "Maxwell linear damping coefficient 1 (default) | scalar"
   },
   {
    "name": "Torsion bar stiffness coefficient, TorStf",
-   "default": "30"
+   "default": "30",
+   "values": "Torsional stiffness of steering shaft 30 (default) | scalar"
   },
   {
    "name": "Torsion bar damping coefficient, TorDamp",
-   "default": "1"
+   "default": "1",
+   "values": "Torsional viscous damping in steering shaft 1 (default) | scalar"
   },
   {
    "name": "Integral anti-windup gain, A []",
-   "default": "0"
+   "default": "0",
+   "values": "Integral anti-windup gain 0 (default) | scalar"
   },
   {
    "name": "Derivative gain, D []",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Derivative gain 0.1 (default) | scalar"
   },
   {
    "name": "Integral gain, I []",
-   "default": "5"
+   "default": "5",
+   "values": "Integral gain 5 (default) | scalar"
   },
   {
    "name": "Steering torque output saturation lower limit, OutSatLowLmt [Nm]",
-   "default": "-500"
+   "default": "-500",
+   "values": "Output saturation lower limit -500 (default) | scalar"
   },
   {
    "name": "Steering torque output saturation upper limit, OutSatUpLmt [Nm]",
-   "default": "500"
+   "default": "500",
+   "values": "Steering torque output saturation upper limit 500 (default) | scalar"
   },
   {
    "name": "Proportional gain, P []",
-   "default": "150"
+   "default": "150",
+   "values": "Proportional gain 150 (default) | scalar"
   }
  ]
 }

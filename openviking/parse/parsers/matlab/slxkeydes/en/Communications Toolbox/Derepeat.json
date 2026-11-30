@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Derepeat factor, N",
-   "default": "5"
+   "default": "5",
+   "values": "Derepeat factor 5 (default) | integer"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Block processing rate Allow multirate processing (default) | Enforce single-rate processing"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial condition 0 (default) | scalar | vector | matrix"
   }
  ]
 }

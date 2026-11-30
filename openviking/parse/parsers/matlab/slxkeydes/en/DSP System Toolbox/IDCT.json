@@ -23,43 +23,53 @@
  "params": [
   {
    "name": "Sine and cosine computation",
-   "default": "lookup"
+   "default": "lookup",
+   "values": "Sine and cosine computation Table lookup (default) | Trigonometric fcn"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Saturate on integer overflow off (default) | on"
   },
   {
    "name": "Sine table",
-   "default": "input"
+   "default": "input",
+   "values": "Sine table Inherit: Same word length as input (default) | fixdt(1,16)"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Output minimum [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Output Maximum [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

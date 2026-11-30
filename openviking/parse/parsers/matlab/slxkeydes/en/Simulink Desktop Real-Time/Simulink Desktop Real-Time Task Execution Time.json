@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Measure task execution times",
-   "default": "‘off’"
+   "default": "‘off’",
+   "values": "Show task execution times for individual tasks ‘off’ (default) | ‘on’"
   }
  ]
 }

@@ -38,19 +38,23 @@
  "params": [
   {
    "name": "Complex multiplication",
-   "default": "adders"
+   "default": "adders",
+   "values": "HDL implementation Use 3 multipliers and 5 adders (default) | Use 4 multipliers and 2 adders"
   },
   {
    "name": "Rounding method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Normalize butterfly output",
-   "default": "off"
+   "default": "off",
+   "values": "Output normalization off (default) | on"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Optional reset signal off (default) | on"
   }
  ]
 }

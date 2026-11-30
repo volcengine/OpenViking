@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Flattened output size",
-   "default": "1]"
+   "default": "1]",
+   "values": "Size of flattened output matrix [1 1 1] (default) | array of positive scalars"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Option to specify sample time -1 (default) | scalar"
   }
  ]
 }

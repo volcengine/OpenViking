@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "PWM mode",
-   "default": "(CPWM)"
+   "default": "(CPWM)",
+   "values": "Pulse width modulation method Continuous PWM (CPWM) (default) | Discontinuous PWM (DPWM)"
   },
   {
    "name": "Continuous PWM",
-   "default": "modulation"
+   "default": "modulation",
+   "values": "Continuous pulse width modulation method SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
   },
   {
    "name": "Discontinuous PWM (DPWM)",
-   "default": "PWM"
+   "default": "PWM",
+   "values": "Clamping method 60 DPWM: 60 degree discontinuous PWM (default) |..."
   },
   {
    "name": "Sampling mode",
-   "default": "Natural"
+   "default": "Natural",
+   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1e3"
+   "default": "1e3",
+   "values": "Switching rate 1e3 (default) | positive scalar"
   }
  ]
 }

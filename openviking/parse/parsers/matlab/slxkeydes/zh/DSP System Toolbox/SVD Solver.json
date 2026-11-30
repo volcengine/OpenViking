@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Show error status port (E)",
-   "default": "off"
+   "default": "off",
+   "values": "选择此项以报告未能收敛 off (default) | on"
   }
  ]
 }

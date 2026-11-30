@@ -12,215 +12,268 @@
  "params": [
   {
    "name": "Source of amplifier gain",
-   "default": "gain"
+   "default": "gain",
+   "values": "Amplifier gain source Available power gain (default) | Open circuit voltage gain | Data source | Polynomial coefficients | AM/AM-AM/PM table"
   },
   {
    "name": "Available power gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "Available power gain 0 dB (default) | scalar"
   },
   {
    "name": "Open circuit voltage gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "Open circuit voltage gain 0 dB (default) | scalar"
   },
   {
    "name": "Data source",
-   "default": "File"
+   "default": "File",
+   "values": "Data source Data File (default) | Network-parameters | Rational Model"
   },
   {
    "name": "Polynomial coefficients",
-   "default": "1]"
+   "default": "1]",
+   "values": "Polynomial coefficients [0 1] (default) | vector"
   },
   {
    "name": "AM/AM-AM/PM table",
-   "default": "]"
+   "default": "]",
+   "values": "Lookup table [ -25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12 ] (default) | M -by-3 real matrix"
   },
   {
    "name": "Network-parameter object",
-   "default": "off"
+   "default": "off",
+   "values": "Network parameter objects as data source off (default) | on"
   },
   {
    "name": "Network parameter type",
-   "default": "S-parameters"
+   "default": "S-parameters",
+   "values": "Network parameter type S-parameters (default) | Y-parameters | Z-parameters"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Input impedance 50 (default) | positive scalar"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Output impedance 50 (default) | positive scalar"
   },
   {
    "name": "Data file",
-   "default": "unitygain.s2p"
+   "default": "unitygain.s2p",
+   "values": "Name of network parameter data file unitygain.s2p (default) | character vector"
   },
   {
    "name": "Frequency (dB)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Frequency of network parameters 1e9 Hz (default) | scalar | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Reference Impedance(Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Reference impedance of network parameters 50 (default) | positive scalar | vector of positive scalars"
   },
   {
    "name": "Use rational object",
-   "default": "off"
+   "default": "off",
+   "values": "Rational object as data source off (default) | on"
   },
   {
    "name": "Residues",
-   "default": "0"
+   "default": "0",
+   "values": "Residues in order of rational model 0 (default) | vector"
   },
   {
    "name": "Poles",
-   "default": "0"
+   "default": "0",
+   "values": "Residues in order of rational model 0 (default) | vector"
   },
   {
    "name": "Direct feedthrough",
-   "default": "0}"
+   "default": "0}",
+   "values": "Direct feedthrough {0 0:1 0} (default) | array of vectors"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   },
   {
    "name": "Nonlinear polynomial type",
-   "default": "order"
+   "default": "order",
+   "values": "Type of nonlinearity Even and odd order (default) | Odd order"
   },
   {
    "name": "Intercept points convention",
-   "default": "Output"
+   "default": "Output",
+   "values": "Intercept points convention Output (default) | Input"
   },
   {
    "name": "IP2",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Second-order intercept point inf dBm (default) | scalar | W | mW | dBW | dBm"
   },
   {
    "name": "IP3",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Third-order intercept point inf dBm (default) | scalar | W | mW | dBW | dBm"
   },
   {
    "name": "1-dB gain compression power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "1-dB gain compression power inf dBm (default) | scalar | W | mW | dBW | dBm"
   },
   {
    "name": "Output saturation power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Output saturation power inf dBm (default) | scalar | W | mW | dBW | dBm"
   },
   {
    "name": "Gain compression at saturation",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Gain compression at saturation inf dBm (default) | scalar | W | mW | dBW | dBm"
   },
   {
    "name": "Use operation frequency at maximum S21 magnitude",
-   "default": "off"
+   "default": "off",
+   "values": "Specify operation frequency off (default) | on"
   },
   {
    "name": "Operation frequency",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Operation frequency 1 GHz (default) | scalar | finite vector | Hz | KHz | MHz | GHz"
   },
   {
    "name": "Use constant S21 and nonlinearity",
-   "default": "off"
+   "default": "off",
+   "values": "Operation frequency off (default) | on"
   },
   {
    "name": "Plot Power Characteristics",
-   "default": "button"
+   "default": "button",
+   "values": "Amplifier nonlinear power curve visualization button (default)"
   },
   {
    "name": "Simulate noise",
-   "default": "on"
+   "default": "on",
+   "values": "Simulate thermal noise on (default) | off"
   },
   {
    "name": "Noise type",
-   "default": "figure"
+   "default": "figure",
+   "values": "Noise type Noise figure (default) | Spot noise data"
   },
   {
    "name": "Noise distribution",
-   "default": "White"
+   "default": "White",
+   "values": "Noise distribution White (default) | Piece-wise linear | Colored"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Noise figure 0 (default) | scalar"
   },
   {
    "name": "Frequencies",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Frequency data 0 Hz (default) | real scalar | finite vector"
   },
   {
    "name": "Minimum noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum noise figure 0 (default) | scalar | finite vector"
   },
   {
    "name": "Optimal reflection coefficient",
-   "default": "0"
+   "default": "0",
+   "values": "Optimal reflection coefficient 0 (default) | scalar | finite vector"
   },
   {
    "name": "Equivalent normalized noise resistance",
-   "default": "0"
+   "default": "0",
+   "values": "Equivalent normalized noise resistance 0 (default) | scalar | finite vector"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically estimate impulse response duration on (default) | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "Impulse response duration 1e-10 s (default) | scalar"
   },
   {
    "name": "Modeling options",
-   "default": "domain"
+   "default": "domain",
+   "values": "Model S-parameters Time domain (default) | Frequency domain"
   },
   {
    "name": "Fitting options",
-   "default": "individually"
+   "default": "individually",
+   "values": "Rationalfit fitting options Fit individually (default) | Share poles by column | Share all poles"
   },
   {
    "name": "Relative error desired (dB)",
-   "default": "-40"
+   "default": "-40",
+   "values": "Relative error acceptable for the rational fit -40 (default) | scalar"
   },
   {
    "name": "Use only S-parameter magnitude with appropriate delay",
-   "default": "off"
+   "default": "off",
+   "values": "Use only S-parameter magnitude with appropriate delay off (default) | on"
   },
   {
    "name": "Source of frequency data",
-   "default": "source"
+   "default": "source",
+   "values": "Frequency data source Extracted from data source (default) | User-defined"
   },
   {
    "name": "Frequency data",
-   "default": "[1e9:1e6:3e9]"
+   "default": "[1e9:1e6:3e9]",
+   "values": "Frequency data range [1e9:1e6:3e9] (default) | finite vector | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Plot type",
-   "default": "plane"
+   "default": "plane",
+   "values": "Type of data plot X-Y plane (default) | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
   },
   {
    "name": "Parameter 1",
-   "default": "S11"
+   "default": "S11",
+   "values": "Type of S-Parameters to plot S11 (default) | S12 | S21 | S22 | NF"
   },
   {
    "name": "Parameter 2",
-   "default": "None"
+   "default": "None",
+   "values": "Type of S-Parameters to plot None (default) | S11 | S12 | S21 | S22 | NF"
   },
   {
    "name": "Format1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Magnitude (linear) | Angle(degrees) | Real | Imaginary"
   },
   {
    "name": "Format2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Plot format Magnitude (decibels) (default) | Magnitude (linear) | Angle(degrees) | Real | Imaginary"
   },
   {
    "name": "Y-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y-axis scale Linear (default) | Logarithmic"
   },
   {
    "name": "X-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X-axis scale Linear (default) | Logarithmic"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "Plot specified data button"
   }
  ]
 }

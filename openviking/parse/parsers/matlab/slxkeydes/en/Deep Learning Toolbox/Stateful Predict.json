@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Network",
-   "default": "MAT-file"
+   "default": "MAT-file",
+   "values": "Source for trained recurrent neural network Network from MAT-file (default) | Network from MATLAB function"
   },
   {
    "name": "File path",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "MAT file containing trained recurrent neural network untitled.mat (default) | MAT file name"
   },
   {
    "name": "MATLAB function",
-   "default": "untitled"
+   "default": "untitled",
+   "values": "MATLAB function name untitled (default) | MATLAB function name"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Output sample period and optional time offset -1 (default) | scalar | vector"
   },
   {
    "name": "Input data formats",
-   "default": ""
+   "default": "",
+   "values": "Input data format of dlnetwork character vector | string"
   }
  ]
 }

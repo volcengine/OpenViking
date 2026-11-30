@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "Weighting method",
-   "default": "A-weighting"
+   "default": "A-weighting",
+   "values": "Type of frequency weighting A-weighting (default) | C-weighting | K-weighting"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "Specify source of input sample rate off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
   },
   {
    "name": "Mask for attenuation limits",
-   "default": "mask"
+   "default": "mask",
+   "values": "Creates a mask for filter response visualization No mask (default) | Class 1 | Class 2"
   },
   {
    "name": "Visualize filter response",
-   "default": ""
+   "default": "",
+   "values": "Open plot to visualize magnitude response and compliance mask button"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "Variable name of exported filter myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "Overwrite variable if it already exists on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "Export filter to workspace button"
   }
  ]
 }

@@ -23,107 +23,133 @@
  "params": [
   {
    "name": "Block Info",
-   "default": ""
+   "default": "",
+   "values": "Vivado 联合仿真的模块信息 Read-only: block generation settings"
   },
   {
    "name": "Enable direct feedthrough",
-   "default": "true"
+   "default": "true",
+   "values": "规避代数环警告 true (default) | false"
   },
   {
    "name": "Full HDL Name",
-   "default": ""
+   "default": "",
+   "values": "信号路径名称 string"
   },
   {
    "name": "I/O Mode",
-   "default": ""
+   "default": "",
+   "values": "端口方向 Input | Output"
   },
   {
    "name": "HDL Type",
-   "default": "Logic"
+   "default": "Logic",
+   "values": "HDL 端口信号的类型 Read-only: Logic (default) | Vector"
   },
   {
    "name": "HDL Dims",
-   "default": ""
+   "default": "",
+   "values": "HDL 端口信号的维度 Read-only: scalar | vector"
   },
   {
    "name": "Sample Time",
-   "default": "1"
+   "default": "1",
+   "values": "输出端口上读取样本之间的时间 1 (default) | integer"
   },
   {
    "name": "Data Type",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "输出信号的 Simulink 数据类型 Inherit (default) | Fixedpoint | Double | Single | Half"
   },
   {
    "name": "Sign",
-   "default": "Unsigned"
+   "default": "Unsigned",
+   "values": "输出数据类型的符号分量 Unsigned (default) | Signed"
   },
   {
    "name": "Fraction Length",
-   "default": ""
+   "default": "",
+   "values": "输出数据类型中的小数位数 integer"
   },
   {
    "name": "Simulink Word Length",
-   "default": ""
+   "default": "",
+   "values": "Simulink 端口的位宽 integer <129 | inherit"
   },
   {
    "name": "HDL Word Length",
-   "default": ""
+   "default": "",
+   "values": "HDL 端口的位宽 Read-only: integer"
   },
   {
    "name": "Time to run HDL simulator before cosimulation starts",
-   "default": "0"
+   "default": "0",
+   "values": "协同仿真开始前 HDL 仿真所需的运行时间 0 (default) | nonnegative integer"
   },
   {
    "name": "Active Clock Edge",
-   "default": "Rising"
+   "default": "Rising",
+   "values": "用于采样信号的 HDL 时钟边沿 Rising (default) | Falling"
   },
   {
    "name": "Waveform Type",
-   "default": "Rising"
+   "default": "Rising",
+   "values": "生成用于驱动 HDL 设计的时钟、复位或使能信号的波形 Rising (default) | Falling | Step 1 to 0 | Step 0 to 1"
   },
   {
    "name": "Period/Duration",
-   "default": "2"
+   "default": "2",
+   "values": "时钟周期 2 (default) | integer"
   },
   {
    "name": "Automatically determine timescale at start of simulation",
-   "default": "true"
+   "default": "true",
+   "values": "自动时间尺度的计算时机 true (default) | false"
   },
   {
    "name": "1 second in Simulink corresponds to {} in the HDL simulator",
-   "default": ""
+   "default": "",
+   "values": "Simulink 与 HDL 仿真器之间的时序关系 integer and time units"
   },
   {
    "name": "Connection mode",
-   "default": "Simulation"
+   "default": "Simulation",
+   "values": "Simulink 与 HDL 仿真器之间的连接 Full Simulation (default) | Confirm Interface Only | No Connection"
   },
   {
    "name": "HDL simulator is running on this computer",
-   "default": "true"
+   "default": "true",
+   "values": "HDL 仿真器与 Simulink 位于同一主机 true (default) | false"
   },
   {
    "name": "Connection method",
-   "default": "Socket"
+   "default": "Socket",
+   "values": "HDL 仿真器与 Simulink 之间的连接 Socket (default) | Shared memory"
   },
   {
    "name": "Host name",
-   "default": ""
+   "default": "",
+   "values": "HDL 仿真器主机 string"
   },
   {
    "name": "Port number or service",
-   "default": ""
+   "default": "",
+   "values": "套接字端口号 string"
   },
   {
    "name": "Show connection info on icon",
-   "default": "true"
+   "default": "true",
+   "values": "在模块图标上添加连接参数 true (default) | false"
   },
   {
    "name": "Pre-simulation Tcl commands",
-   "default": ""
+   "default": "",
+   "values": "协同仿真前在 HDL 仿真器中运行的命令 string"
   },
   {
    "name": "Post-simulation Tcl commands",
-   "default": ""
+   "default": "",
+   "values": "协同仿真后在 HDL 仿真器中运行的命令 string"
   }
  ]
 }

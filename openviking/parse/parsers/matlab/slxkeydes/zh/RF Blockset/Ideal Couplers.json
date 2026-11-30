@@ -12,35 +12,43 @@
  "params": [
   {
    "name": "Select component",
-   "default": "coupler"
+   "default": "coupler",
+   "values": "耦合器类型 Directional coupler (default) | Coupler symmetrical | Coupler antisymmetrical | Hybrid quadrature (90 deg) | Hybrid rat-race | Magic tee"
   },
   {
    "name": "Coupling (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "耦合到输出端口的输入信号功率占比 0 (default) | nonnegative and real scalar"
   },
   {
    "name": "Directivity (dB)",
-   "default": "inf"
+   "default": "inf",
+   "values": "耦合端口功率与隔离端口功率之比 inf (default) | nonnegative and real scalar"
   },
   {
    "name": "Insertion loss (dB)",
-   "default": "inf"
+   "default": "inf",
+   "values": "输入端口和输出端口之间的信号功率损耗 inf (default) | nonnegative and real scalar"
   },
   {
    "name": "Return loss (dB)",
-   "default": "inf"
+   "default": "inf",
+   "values": "因阻抗失配造成的信号功率损耗 inf (default) | nonnegative and real scalar"
   },
   {
    "name": "Power transmission coefficient",
-   "default": "0"
+   "default": "0",
+   "values": "传输信号功率 0 (default) | real scalar"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "耦合器的参考阻抗 50 (default) | positive scalar | positive three-tuple vector"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   }
  ]
 }

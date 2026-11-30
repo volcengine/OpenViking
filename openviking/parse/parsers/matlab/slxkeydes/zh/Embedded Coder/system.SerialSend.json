@@ -31,55 +31,68 @@
  "params": [
   {
    "name": "Data input as",
-   "default": "data"
+   "default": "data",
+   "values": "选择数据信号 raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals"
   },
   {
    "name": "Database file",
-   "default": ""
+   "default": "",
+   "values": "ARXML 或 CAN 数据库文件 character vector"
   },
   {
    "name": "Message list",
-   "default": ""
+   "default": "",
+   "values": "CAN 消息列表 array of character vectors"
   },
   {
    "name": "Name",
-   "default": "Msg"
+   "default": "Msg",
+   "values": "CAN 消息名称 CAN Msg (default) | character vector"
   },
   {
    "name": "Identifier type",
-   "default": "identifier)"
+   "default": "identifier)",
+   "values": "CAN 标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
   },
   {
    "name": "CAN Identifier",
-   "default": "0"
+   "default": "0",
+   "values": "CAN 消息 ID 0 (default) | 0 to 536870911"
   },
   {
    "name": "Specify CAN identifier from input port",
-   "default": "off"
+   "default": "off",
+   "values": "CAN 消息 ID 值 off (default) | on"
   },
   {
    "name": "Length (bytes)",
-   "default": "8"
+   "default": "8",
+   "values": "CAN 消息长度 8 (default) | 0 to 8"
   },
   {
    "name": "Remote frame",
-   "default": "off"
+   "default": "off",
+   "values": "CAN 消息作为远程帧 off (default) | on"
   },
   {
    "name": "Output as bus",
-   "default": "off"
+   "default": "off",
+   "values": "CAN 消息作为总线 off (default) | on"
   },
   {
    "name": "Add signal",
-   "default": ""
+   "default": "",
+   "values": "添加 CAN 信号"
   },
   {
    "name": "Delete signal",
-   "default": ""
+   "default": "",
+   "values": "移除 CAN 信号"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "Signals 表 table"
   }
  ]
 }

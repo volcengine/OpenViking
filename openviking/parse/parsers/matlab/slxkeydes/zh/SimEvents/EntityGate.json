@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Operating mode",
-   "default": "gate"
+   "default": "gate",
+   "values": "选择操作模式 Enable gate (default) | Release gate | Selection gate"
   },
   {
    "name": "Matching attribute",
-   "default": "Attribute1"
+   "default": "Attribute1",
+   "values": "指定与控制端口值匹配的属性名称 Attribute1 (default) | character vector"
   },
   {
    "name": "Initial value from the control port",
-   "default": "NaN"
+   "default": "NaN",
+   "values": "指定来自控制端口的初始值，以与要匹配的属性匹配 NaN (default) | scalar"
   },
   {
    "name": "Open gate at simulation start",
-   "default": "off"
+   "default": "off",
+   "values": "在开始时打开门 off (default) | on"
   }
  ]
 }

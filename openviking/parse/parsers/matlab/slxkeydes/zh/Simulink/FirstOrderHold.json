@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "初始输出",
-   "default": "0"
+   "default": "0",
+   "values": "初始输出 0 (默认) | 标量 | 向量"
   },
   {
    "name": "输出算法",
-   "default": "缓慢(避免过冲)"
+   "default": "缓慢(避免过冲)",
+   "values": "输出信号逼近方法 缓慢(避免过冲) (默认) | 快速（最小化误差）"
   },
   {
    "name": "相对外插误差超过以下值时重置",
-   "default": "inf"
+   "default": "inf",
+   "values": "求解器重置的误差容限 inf (默认) | 非负实数标量"
   },
   {
    "name": "允许连续输入",
-   "default": "off"
+   "default": "off",
+   "values": "对连续信号应用保持 off (默认) | on"
   }
  ]
 }

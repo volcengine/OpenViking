@@ -24,27 +24,33 @@
  "params": [
   {
    "name": "Start of dead zone",
-   "default": "’-0.5’"
+   "default": "’-0.5’",
+   "values": "Specify the lower bound of the dead zone ’-0.5’ (default) | scalar | vector"
   },
   {
    "name": "End of dead zone",
-   "default": "’0.5’"
+   "default": "’0.5’",
+   "values": "Specify the upper limit of the dead zone ’0.5’ (default) | scalar | vector"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "on"
+   "default": "on",
+   "values": "Method of overflow action on (default) | off"
   },
   {
    "name": "Treat as gain when linearizing",
-   "default": "on"
+   "default": "on",
+   "values": "Specify the gain value on (default) | off"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Enable zero-crossing detection on (default) | off"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   }
  ]
 }

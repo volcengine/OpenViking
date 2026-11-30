@@ -18,51 +18,63 @@
  "params": [
   {
    "name": "Doppler Output",
-   "default": "’Frequency’"
+   "default": "’Frequency’",
+   "values": "多普勒输出域 ’Frequency’ (default) | ’Speed’"
   },
   {
    "name": "Propagation Speed (m/s)",
-   "default": "physconst(\"LightSpeed\")"
+   "default": "physconst(\"LightSpeed\")",
+   "values": "信号传播速度 physconst(\"LightSpeed\") (default) | positive scalar"
   },
   {
    "name": "Doppler Offset (Hz)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "多普勒轴偏移 0.0 (default) | scalar"
   },
   {
    "name": "Time Span (s)",
-   "default": "0.100"
+   "default": "0.100",
+   "values": "显示的时间跨度 0.100 (default) | positive scalar"
   },
   {
    "name": "Operating Frequency (Hz)",
-   "default": "300e6"
+   "default": "300e6",
+   "values": "工作频率 300e6 (default) | positive scalar"
   },
   {
    "name": "Doppler Resolution (Hz)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "样本之间的多普勒间隔 1.0 (default) | positive scalar"
   },
   {
    "name": "Time Resolution (s)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "行之间的时间差 0.001 (default) | positive scalar"
   },
   {
    "name": "Show Grid",
-   "default": "on"
+   "default": "on",
+   "values": "显示笛卡尔网格叠加 on (default) | off"
   },
   {
    "name": "Show Ticks",
-   "default": "on"
+   "default": "on",
+   "values": "显示刻度值标签 on (default) | off"
   },
   {
    "name": "Time Label",
-   "default": "(s)’"
+   "default": "(s)’",
+   "values": "时间轴标签 ’Time (s)’ (default) | string"
   },
   {
    "name": "Colorbar Label",
-   "default": "’dB’"
+   "default": "’dB’",
+   "values": "颜色栏标签 ’dB’ (default) | string"
   },
   {
    "name": "Title",
-   "default": "Time’"
+   "default": "Time’",
+   "values": "窗口标题 ’Doppler vs. Time’ (default) | string"
   }
  ]
 }

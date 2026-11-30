@@ -13,27 +13,33 @@
  "params": [
   {
    "name": "Config name",
-   "default": ""
+   "default": "",
+   "values": "Specify XCP UDP session name select from list"
   },
   {
    "name": "Event name",
-   "default": ""
+   "default": "",
+   "values": "Select an event select from list"
   },
   {
    "name": "All Measurements",
-   "default": ""
+   "default": "",
+   "values": "List all measurements available for event measurements list"
   },
   {
    "name": "Selected Measurements",
-   "default": ""
+   "default": "",
+   "values": "List selected measurements measurement names"
   },
   {
    "name": "Block Input Settings",
-   "default": "conversion)"
+   "default": "conversion)",
+   "values": "Set the port input as Compu method conversion values or raw values Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)"
   },
   {
    "name": "Enable Timestamp",
-   "default": "off"
+   "default": "off",
+   "values": "Enable sending Simulink timestamp in STIM DTO packets off (default) | on"
   }
  ]
 }

@@ -17,135 +17,168 @@
  "params": [
   {
    "name": "Scene source",
-   "default": "Scenes"
+   "default": "Scenes",
+   "values": "场景来源 Default Scenes (default) | RoadRunner | Unreal Executable | Unreal Editor"
   },
   {
    "name": "Scene name",
-   "default": ""
+   "default": "",
+   "values": "预构建 3D 场景的名称 Empty Grass | Straight road | Curved road | US city block | Large parking lot | installed scene name"
   },
   {
    "name": "Project name",
-   "default": "VehicleSimulation.exe"
+   "default": "VehicleSimulation.exe",
+   "values": "Unreal Engine 可执行文件的名称 VehicleSimulation.exe (default) | valid executable file name"
   },
   {
    "name": "Select ASAM OpenDRIVE file",
-   "default": "off"
+   "default": "off",
+   "values": "指定 ASAM OpenDRIVE® 文件 off (default) | on"
   },
   {
    "name": "Scene",
-   "default": "/Game/Maps/HwStrght"
+   "default": "/Game/Maps/HwStrght",
+   "values": "可执行文件中的场景名称 /Game/Maps/HwStrght (default) | path to valid scene name"
   },
   {
    "name": "Project",
-   "default": ""
+   "default": "",
+   "values": "Unreal Engine 项目文件或 RoadRunner 文件的名称 valid project file name"
   },
   {
    "name": "Scene view",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "显示场景的虚拟相机的位置 Scene Origin (default) | Custom | vehicle name | sim3d actor name | viewpoint name"
   },
   {
    "name": "Name",
-   "default": "custom"
+   "default": "custom",
+   "values": "自定义视点的名称 custom (default) | character array | string scalar"
   },
   {
    "name": "Translation",
-   "default": "0]"
+   "default": "0]",
+   "values": "视点平移 [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "视点旋转 [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Viewer relative translation [X, Y, Z] (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "相对于 actor 的视点平移 [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Viewer relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]"
+   "default": "0]",
+   "values": "相对于 actor 的视点旋转 [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Sample time",
-   "default": "1/60"
+   "default": "1/60",
+   "values": "可视化引擎的采样时间 1/60 (default) | real positive scalar"
   },
   {
    "name": "Display 3D simulation window",
-   "default": "on"
+   "default": "on",
+   "values": "Unreal Engine 可视化 on (default) | off"
   },
   {
    "name": "Override scene weather",
-   "default": "off"
+   "default": "off",
+   "values": "用于控制场景天气和太阳位置的选项 off (default) | on"
   },
   {
    "name": "Sun azimuth",
-   "default": "90"
+   "default": "90",
+   "values": "从正南到太阳光线水平投影的方位角 90 (default) | any value between 0 and 360"
   },
   {
    "name": "Sun altitude",
-   "default": "40"
+   "default": "40",
+   "values": "太阳与地平线之间的高度角 40 (default) | any value between -90 and 90"
   },
   {
    "name": "Enable geospatial sun",
-   "default": "off"
+   "default": "off",
+   "values": "启用地理空间太阳的选项 off (default) | on"
   },
   {
    "name": "Latitude",
-   "default": "0"
+   "default": "0",
+   "values": "地球地理位置的纬度 0 (default) | scalar"
   },
   {
    "name": "Longitude",
-   "default": "0"
+   "default": "0",
+   "values": "地球地理位置的经度 0 (default) | scalar"
   },
   {
    "name": "Date (YYYY-MM-DD)",
-   "default": "2023-01-01"
+   "default": "2023-01-01",
+   "values": "日期 2023-01-01 (default) | integer"
   },
   {
    "name": "Time (HH:MM:SS)",
-   "default": "10:30:00"
+   "default": "10:30:00",
+   "values": "时间 10:30:00 (default) | integer"
   },
   {
    "name": "Time zone",
-   "default": "-5.0"
+   "default": "-5.0",
+   "values": "时区 -5.0 (default) | any value between -12.0 and 12.0"
   },
   {
    "name": "Daylight saving time",
-   "default": "off"
+   "default": "off",
+   "values": "启用夏令时的选项 off (default) | on"
   },
   {
    "name": "Cloud speed",
-   "default": "1"
+   "default": "1",
+   "values": "Unreal Editor Cloud Speed 全局 actor 目标值 1 (default) | any value between -100 and 100"
   },
   {
    "name": "Cloud opacity",
-   "default": "10"
+   "default": "10",
+   "values": "Unreal Editor Cloud Opacity 全局 actor 目标值 10 (default) | any value between 0 and 100"
   },
   {
    "name": "Enable volumetric clouds",
-   "default": "off"
+   "default": "off",
+   "values": "启用体积云的选项 off (default) | on"
   },
   {
    "name": "Cloud coverage",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Unreal Editor Cloud Density 全局目标值 1.0 (default) | any value between 0 and 100"
   },
   {
    "name": "Cloud layer altitude",
-   "default": "6"
+   "default": "6",
+   "values": "Unreal Editor Layer Bottom Altitude 全局 actor 目标值 6 (default) | any value between 5 and 20"
   },
   {
    "name": "Fog density",
-   "default": "0"
+   "default": "0",
+   "values": "Unreal Editor Set Fog Density 和 Set Start Distance 目标值 0 (default) | any value between 0 and 100"
   },
   {
    "name": "Rain density",
-   "default": "0"
+   "default": "0",
+   "values": "控制雨密度、湿度、雨坑和涟漪的 Unreal Editor 局部 actor 0 (default) | any value between 0 and 100"
   },
   {
    "name": "Enable raindrops on camera lens",
-   "default": "off"
+   "default": "off",
+   "values": "启用相机镜头上的雨滴的选项 off (default) | on"
   },
   {
    "name": "Snow density",
-   "default": "0"
+   "default": "0",
+   "values": "控制雪密度的 Unreal Editor 全局 actor 0 (default) | any value between 0 and 100"
   }
  ]
 }

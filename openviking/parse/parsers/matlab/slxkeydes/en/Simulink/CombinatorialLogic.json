@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Truth table",
-   "default": ""
+   "default": "",
+   "values": "Matrix of outputs matrix"
   }
  ]
 }

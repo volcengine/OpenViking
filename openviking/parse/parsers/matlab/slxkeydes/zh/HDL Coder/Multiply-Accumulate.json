@@ -68,39 +68,48 @@
  "params": [
   {
    "name": "Operation Mode",
-   "default": "’Vector’"
+   "default": "’Vector’",
+   "values": "输入的累加模式 ’Vector’ (default) | ’Streaming - using Start and End Ports’ | ’Streaming - using Number of Samples’"
   },
   {
    "name": "Bias",
-   "default": "{’0.0’}"
+   "default": "{’0.0’}",
+   "values": "要加到输入点积上的偏移量 {’0.0’} (default)"
   },
   {
    "name": "Number of Samples",
-   "default": "{’2’}"
+   "default": "{’2’}",
+   "values": "有效累加输出信号的样本数 {’2’} (default)"
   },
   {
    "name": "Output data type",
-   "default": "propagation"
+   "default": "propagation",
+   "values": "模块输出的数据类型 Inherit: Inherit via back propagation (default)"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Valid output port",
-   "default": "off"
+   "default": "off",
+   "values": "控制 validOut 输出端口的生成 off (default) | on"
   },
   {
    "name": "End input and output ports",
-   "default": "off"
+   "default": "off",
+   "values": "控制 endIn 输入端口和 endOut 输出端口的生成 off (default) | on"
   },
   {
    "name": "Start output port",
-   "default": "off"
+   "default": "off",
+   "values": "控制 startOut 输出端口的生成 off (default) | on"
   },
   {
    "name": "Count output port",
-   "default": "off"
+   "default": "off",
+   "values": "控制 countOut 输出端口的生成 off (default) | on"
   }
  ]
 }

@@ -23,63 +23,78 @@
  "params": [
   {
    "name": "Pad over",
-   "default": "Columns"
+   "default": "Columns",
+   "values": "Dimension over which to pad or truncate Columns (default) | Rows | Columns and rows | None | Specified dimensions"
   },
   {
    "name": "Dimensions to pad",
-   "default": "1"
+   "default": "1",
+   "values": "Specify dimension over which to pad or truncate 1 (default) | scalar | vector"
   },
   {
    "name": "Pad value source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of pad value Specify via dialog (default) | Input port"
   },
   {
    "name": "Pad value",
-   "default": "0"
+   "default": "0",
+   "values": "Pad value 0 (default) | scalar"
   },
   {
    "name": "Output column mode",
-   "default": ""
+   "default": "",
+   "values": "Mode of specifying column length User-specified | Next power of two"
   },
   {
    "name": "Column size",
-   "default": ""
+   "default": "",
+   "values": "Column length of output 1 | scalar"
   },
   {
    "name": "Output row mode",
-   "default": "User-specified"
+   "default": "User-specified",
+   "values": "Mode of specifying row length User-specified (default) | Next power of two"
   },
   {
    "name": "Row size",
-   "default": ""
+   "default": "",
+   "values": "Row length of output 1 | scalar"
   },
   {
    "name": "Specify",
-   "default": "size"
+   "default": "size",
+   "values": "Specify output size or pad size Output size (default) | Pad size"
   },
   {
    "name": "Output size mode",
-   "default": ""
+   "default": "",
+   "values": "Mode of specifying output length User-specified | Next power of two"
   },
   {
    "name": "Output size",
-   "default": ""
+   "default": "",
+   "values": "Output length along specified dimension 1 | scalar | vector"
   },
   {
    "name": "Pad size at beginning",
-   "default": ""
+   "default": "",
+   "values": "Specify number of values to add to beginning of input signal 0 | scalar | vector"
   },
   {
    "name": "Pad size at end",
-   "default": ""
+   "default": "",
+   "values": "Specify number of values to add to end of input signal 0 | scalar | vector"
   },
   {
    "name": "Pad signal at",
-   "default": "End"
+   "default": "End",
+   "values": "Specify where to pad or truncate signal End (default) | Beginning | Beginning and end"
   },
   {
    "name": "Action when truncation occurs",
-   "default": ""
+   "default": "",
+   "values": "Action to take when truncation occurs None | Warning | Error"
   }
  ]
 }

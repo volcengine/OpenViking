@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Number of motor phases",
-   "default": "3"
+   "default": "3",
+   "values": "SRM 中的相数 3 (default) | 4 | 5 | 6"
   },
   {
    "name": "Input position units",
-   "default": "Radians"
+   "default": "Radians",
+   "values": "位置输入的单位 Radians (default) | Per unit | Degrees"
   }
  ]
 }

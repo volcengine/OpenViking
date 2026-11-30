@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Reduction Mode",
-   "default": "AND"
+   "default": "AND",
+   "values": "Reduction operation on input AND (default) | OR | XOR"
   }
  ]
 }

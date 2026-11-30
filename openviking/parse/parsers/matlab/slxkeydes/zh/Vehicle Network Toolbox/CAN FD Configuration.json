@@ -12,43 +12,53 @@
  "params": [
   {
    "name": "设备",
-   "default": ""
+   "default": "",
+   "values": "CAN 设备和通道 列表选项"
   },
   {
    "name": "仲裁总线速度",
-   "default": ""
+   "default": "",
+   "values": "仲裁比特率 数值"
   },
   {
    "name": "数据总线速度",
-   "default": ""
+   "default": "",
+   "values": "数据比特率 数值"
   },
   {
    "name": "总线频率",
-   "default": ""
+   "default": "",
+   "values": "PEAK-System 总线速率 数值"
   },
   {
    "name": "仲裁/数据比特率预分频器",
-   "default": ""
+   "default": "",
+   "values": "比特率预分频器 整数"
   },
   {
    "name": "同步跳转宽度",
-   "default": ""
+   "default": "",
+   "values": "允许的最大时间调整量 整数"
   },
   {
    "name": "时间段 1",
-   "default": ""
+   "default": "",
+   "values": "采样前的时间量子数量 整数"
   },
   {
    "name": "时间段 2",
-   "default": ""
+   "default": "",
+   "values": "采样后的时间量子数量 整数"
   },
   {
    "name": "验证位参数设置的有效性",
-   "default": ""
+   "default": "",
+   "values": "检查设置的有效性"
   },
   {
    "name": "确认模式",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "控制 CAN 总线上的通道活动 Normal (默认) | Silent"
   }
  ]
 }

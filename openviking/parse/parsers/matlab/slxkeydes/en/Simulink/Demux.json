@@ -26,11 +26,13 @@
  "params": [
   {
    "name": "Number of outputs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of outputs 2 (default) | scalar | vector"
   },
   {
    "name": "Display option",
-   "default": "bar"
+   "default": "bar",
+   "values": "Displayed block icon bar (default) | none"
   }
  ]
 }

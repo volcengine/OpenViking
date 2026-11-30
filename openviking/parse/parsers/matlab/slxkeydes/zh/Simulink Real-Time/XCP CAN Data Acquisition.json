@@ -19,35 +19,43 @@
  "params": [
   {
    "name": "Config name",
-   "default": ""
+   "default": "",
+   "values": "指定 XCP CAN 会话名称 select from list"
   },
   {
    "name": "Event name",
-   "default": ""
+   "default": "",
+   "values": "选择事件 select from list"
   },
   {
    "name": "All Measurements",
-   "default": ""
+   "default": "",
+   "values": "列出事件可用的所有测量值 measurements list"
   },
   {
    "name": "Selected Measurements",
-   "default": ""
+   "default": "",
+   "values": "列出选定的测量值 measurement names"
   },
   {
    "name": "Block Output Settings",
-   "default": "conversion)"
+   "default": "conversion)",
+   "values": "将端口输出设置为 Compu 方法转换值或原始值 Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)"
   },
   {
    "name": "DAQ List Priority",
-   "default": ""
+   "default": "",
+   "values": "为服务器设备驱动程序指定优先级值 priority value"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "指定模块的采样时间 -1 (default)"
   },
   {
    "name": "Enable Timestamp",
-   "default": "off"
+   "default": "off",
+   "values": "启用从传入 DTO 数据包读取时间戳 off (default) | on"
   }
  ]
 }

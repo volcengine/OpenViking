@@ -44,71 +44,88 @@
  "params": [
   {
    "name": "Smooth tuned filter parameters",
-   "default": "off"
+   "default": "off",
+   "values": "平滑可调滤波器参数 off (default) | on"
   },
   {
    "name": "Smoothing factor",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "平滑因子 0.6 (default) | nonnegative scalar less than 1"
   },
   {
    "name": "Specify filter order from input port",
-   "default": "off"
+   "default": "off",
+   "values": "用于从输入端口指定滤波器阶数的标志 off (default) | on"
   },
   {
    "name": "Filter order (must be even)",
-   "default": "100"
+   "default": "100",
+   "values": "滤波器阶数 100 (default) | even positive integer"
   },
   {
    "name": "Filter maximum order (must be even)",
-   "default": "100"
+   "default": "100",
+   "values": "滤波器最大阶数 100 (default) | even positive integer"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "用于从输入端口指定中心频率的标志 off (default) | on"
   },
   {
    "name": "Center frequency",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "中心频率 0.5 (default) | positive scalar ≤ 1"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off"
+   "default": "off",
+   "values": "用于从输入端口指定带宽的标志 off (default) | on"
   },
   {
    "name": "Bandwidth",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "滤波器带宽 0.1 (default) | positive scalar ≤ 1"
   },
   {
    "name": "Window function",
-   "default": "Hann"
+   "default": "Hann",
+   "values": "窗函数 Hann (default) | Hamming | Blackman | Blackman-Harris | Chebyshev | Kaiser"
   },
   {
    "name": "Specify sidelobe attenuation from input port",
-   "default": "off"
+   "default": "off",
+   "values": "用于从输入端口指定旁瓣衰减的标志 off (default) | on"
   },
   {
    "name": "Sidelobe attenuation (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "旁瓣衰减（dB） 60 (default) | positive scalar"
   },
   {
    "name": "Specify kaiser window parameter from input port",
-   "default": "off"
+   "default": "off",
+   "values": "用于从输入端口指定 Kaiser 窗参数的标志 off (default) | on"
   },
   {
    "name": "Kaiser window parameter",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Kaiser 窗参数 0.5 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (−1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间，单位为秒 -1 (default) | positive scalar | Inf"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "滤波器系数的数据类型 double (default) | single"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

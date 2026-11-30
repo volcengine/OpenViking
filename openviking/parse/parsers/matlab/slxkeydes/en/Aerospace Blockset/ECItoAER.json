@@ -48,71 +48,88 @@
  "params": [
   {
    "name": "Reduction",
-   "default": "IAU-76/FK5"
+   "default": "IAU-76/FK5",
+   "values": "Reduction method IAU-76/FK5 (default) | IAU-2000/2006"
   },
   {
    "name": "Year",
-   "default": "2014"
+   "default": "2014",
+   "values": "Year 2014 (default) | double, whole number, greater than 1"
   },
   {
    "name": "Month",
-   "default": "January"
+   "default": "January",
+   "values": "Month January (default) | February | March | April | May | June | July | August | September | October | November | December"
   },
   {
    "name": "Day",
-   "default": "1"
+   "default": "1",
+   "values": "Day 1 (default) | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31"
   },
   {
    "name": "Hour",
-   "default": "0"
+   "default": "0",
+   "values": "Hour 0 (default) | double, whole number, 0 to 24"
   },
   {
    "name": "Minutes",
-   "default": "0"
+   "default": "0",
+   "values": "Minutes 0 (default) | double, whole number, 0 to 60"
   },
   {
    "name": "Seconds",
-   "default": "0"
+   "default": "0",
+   "values": "Seconds 0 (default)"
   },
   {
    "name": "Time increment",
-   "default": "None"
+   "default": "None",
+   "values": "Time increment None (default) | Day | Hour | Min | Sec"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "Out-of-range block behavior None (default) | Warning | Error"
   },
   {
    "name": "Higher accuracy parameters",
-   "default": "on"
+   "default": "on",
+   "values": "Enable higher accuracy parameters on (default) | off"
   },
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Units Metric (MKS) (default) | English"
   },
   {
    "name": "Earth model",
-   "default": "Custom"
+   "default": "Custom",
+   "values": "Earth model Custom (default) | WGS84"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563"
+   "default": "1/298.257223563",
+   "values": "Flattening of planet 1/298.257223563 (default) | scalar"
   },
   {
    "name": "Equatorial radius",
-   "default": "6378137"
+   "default": "6378137",
+   "values": "Radius of planet at equator 6378137 (default) | double scalar"
   },
   {
    "name": "Initial geodetic latitude and longitude [deg]",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial geodetic latitude and longitude [0 0] (default) | 2-by-1 vector"
   },
   {
    "name": "Angular direction of the local reference system (degrees clockwise from north)",
-   "default": "0"
+   "default": "0",
+   "values": "Angular direction 0 (default) | scalar"
   },
   {
    "name": "Reference height",
-   "default": "0"
+   "default": "0",
+   "values": "Reference height 0 (default) | scalar"
   }
  ]
 }

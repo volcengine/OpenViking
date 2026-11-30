@@ -57,51 +57,63 @@
  "params": [
   {
    "name": "Function",
-   "default": "exp"
+   "default": "exp",
+   "values": "Math function exp (default) | log | 2^u | 10^u | log10 | magnitude^2 | square | pow | conj | reciprocal | hypot | rem | mod | transpose | hermitian"
   },
   {
    "name": "Algorithm method",
-   "default": "Exact"
+   "default": "Exact",
+   "values": "Algorithm method for reciprocal function Exact (default) | Newton-Raphson"
   },
   {
    "name": "Signed power",
-   "default": "on"
+   "default": "on",
+   "values": "Power signedness on (default) | off"
   },
   {
    "name": "Output signal type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Complexity of output signal auto (default) | real | complex"
   },
   {
    "name": "Number of iterations",
-   "default": "3"
+   "default": "3",
+   "values": "Number of Newton-Raphson iterations 3 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "input"
+   "default": "input",
+   "values": "Specify the output data type Inherit: Same as first input (default) | Inherit: Inherit via internal rule | Inherit: Inherit via back propagation | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "on"
+   "default": "on",
+   "values": "Choose the behavior when integer overflow occurs on (default) | boolean"
   }
  ]
 }

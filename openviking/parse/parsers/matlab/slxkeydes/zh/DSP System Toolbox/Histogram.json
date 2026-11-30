@@ -29,51 +29,63 @@
  "params": [
   {
    "name": "Lower limit of histogram",
-   "default": ""
+   "default": "",
+   "values": "最低值 bin 的下边界 scalar"
   },
   {
    "name": "Upper limit of histogram",
-   "default": ""
+   "default": "",
+   "values": "最高值 bin 的上边界 scalar"
   },
   {
    "name": "Number of bins",
-   "default": ""
+   "default": "",
+   "values": "直方图 bin 数 positive integer"
   },
   {
    "name": "Find the histogram over",
-   "default": "column"
+   "default": "column",
+   "values": "计算每列或整个输入的直方图 Each column (default) | Entire input"
   },
   {
    "name": "Normalized",
-   "default": "off"
+   "default": "off",
+   "values": "归一化输出 off (default) | on"
   },
   {
    "name": "Running histogram",
-   "default": "off"
+   "default": "off",
+   "values": "随时间跟踪频率分布 off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "sample"
+   "default": "sample",
+   "values": "重置事件 Non-zero sample (default) | None | Rising edge | Falling edge | Either edge"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "input"
+   "default": "input",
+   "values": "累加器数据类型 Inherit: Same as input (default) | Inherit: Same as product output | fixdt([],16,0)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

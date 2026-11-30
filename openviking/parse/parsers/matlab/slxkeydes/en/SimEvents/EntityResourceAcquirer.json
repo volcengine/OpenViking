@@ -43,27 +43,33 @@
  "params": [
   {
    "name": "Maximum number of waiting entities",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum number of entities that can wait for a resource 1 (default) | scalar"
   },
   {
    "name": "Event actions",
-   "default": "Entry"
+   "default": "Entry",
+   "values": "Specify the behavior of the entity on certain events Entry (default) | Exit | Blocked"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have departed the block off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities present in the block, which have yet to depart off (default) | on"
   },
   {
    "name": "Average wait, w",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the average wait time off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "Number of entities extracted from this block off (default) | on"
   }
  ]
 }

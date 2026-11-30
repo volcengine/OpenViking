@@ -38,39 +38,48 @@
  "params": [
   {
    "name": "Detector MAT-file path",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "检测器 MAT 文件的路径 untitled.mat (default) | MAT-file name"
   },
   {
    "name": "Parameters for post-processing",
-   "default": "MAT-file"
+   "default": "MAT-file",
+   "values": "后处理参数的来源 Read from MAT-file (default) | Specify on dialog"
   },
   {
    "name": "Window length",
-   "default": "1"
+   "default": "1",
+   "values": "窗口长度 1 (default) | positive integer"
   },
   {
    "name": "Overlap length",
-   "default": "0"
+   "default": "0",
+   "values": "相邻窗口之间的重叠长度 0 (default) | nonnegative integer"
   },
   {
    "name": "Threshold source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "检测阈值来源 Dialog (default) | Input port"
   },
   {
    "name": "Threshold",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "检测阈值 0.01 (default) | nonnegative scalar"
   },
   {
    "name": "Window loss aggregation",
-   "default": "Mean"
+   "default": "Mean",
+   "values": "聚合窗口损失的统计方法 Mean (default) | Max | Min | Median"
   },
   {
    "name": "Parameter values from MAT-file",
-   "default": ""
+   "default": "",
+   "values": "显示来自 MAT 文件的后处理参数值 Read-only: text box"
   },
   {
    "name": "Enable delay port",
-   "default": "off"
+   "default": "off",
+   "values": "输出估计延迟 off (default) | on"
   }
  ]
 }

@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Window length",
-   "default": "11"
+   "default": "11",
+   "values": "滑动窗口的长度 11 (default) | positive odd scalar integer"
   },
   {
    "name": "Specify threshold from input port",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定阈值的标志 off (default) | on"
   },
   {
    "name": "Threshold for outlier detection (standard deviations)",
-   "default": "3"
+   "default": "3",
+   "values": "阈值 3 (default) | real scalar greater than or equal to 0"
   },
   {
    "name": "Output outlier status",
-   "default": "off"
+   "default": "off",
+   "values": "用于输出离群值状态的标志 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

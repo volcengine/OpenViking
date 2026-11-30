@@ -38,27 +38,33 @@
  "params": [
   {
    "name": "Vehicles",
-   "default": "1"
+   "default": "1",
+   "values": "Vehicle to animate 1 (default) | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10"
   },
   {
    "name": "Geometries (use ’quotes’ on filenames)",
-   "default": "’astredwedge.mat’"
+   "default": "’astredwedge.mat’",
+   "values": "Vehicle geometries ’astredwedge.mat’ (default) | MAT-file"
   },
   {
    "name": "Bounding box coordinates",
-   "default": "[-50,50,-50,50,-50,50]"
+   "default": "[-50,50,-50,50,-50,50]",
+   "values": "Boundary coordinates [-50,50,-50,50,-50,50] (default) | six-element vector"
   },
   {
    "name": "Camera offset",
-   "default": "[-150,-50,0]"
+   "default": "[-150,-50,0]",
+   "values": "Distance from camera aim point to camera [-150,-50,0] (default) | three-element vector"
   },
   {
    "name": "Camera view angle",
-   "default": "3"
+   "default": "3",
+   "values": "Camera view angle 3 (default) | scalar"
   },
   {
    "name": "Sample time",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Sample time 0.2 (default) | scalar"
   }
  ]
 }

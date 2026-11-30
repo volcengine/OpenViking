@@ -18,31 +18,38 @@
  "params": [
   {
    "name": "Poisson parameter(Lambda)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Poisson parameter λ 0.1 (default) | positive scalar | vector of positive scalars"
   },
   {
    "name": "Source of initial seed",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of initial seed for random number generator Auto (default) | Parameter"
   },
   {
    "name": "Initial seed",
-   "default": ""
+   "default": "",
+   "values": "Initial seed for random number generator nonnegative integer"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time of output signal 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame of output signal 1 (default) | positive scalar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of output signal double (default) | uint8 | uint16 | uint32 | boolean"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

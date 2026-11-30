@@ -29,31 +29,38 @@
  "params": [
   {
    "name": "Upsample factor source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "Mode of specifying upsample factor Dialog parameter (default) | Input port"
   },
   {
    "name": "Upsample factor, L",
-   "default": "3"
+   "default": "3",
+   "values": "Upsample factor 3 (default) | positive integer"
   },
   {
    "name": "Sample offset (0 to L−1)",
-   "default": "0"
+   "default": "0",
+   "values": "Sample offset 0 (default) | integer in the range [0, L −1]"
   },
   {
    "name": "Maximum upsample factor, Lmax",
-   "default": "16"
+   "default": "16",
+   "values": "Maximum upsample factor 16 (default) | positive integer ≥ 1"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Method to upsample input Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions 0 (default) | scalar | vector | matrix"
   }
  ]
 }

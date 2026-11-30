@@ -13,95 +13,118 @@
  "params": [
   {
    "name": "Automatically select fundamental tones and harmonic order",
-   "default": "on"
+   "default": "on",
+   "values": "自动选择基频音调和谐波阶数 on (default) | off"
   },
   {
    "name": "Fundamental tones",
-   "default": ""
+   "default": "",
+   "values": "一组仿真频率的基频 vector of positive integers in Hz"
   },
   {
    "name": "Harmonic order",
-   "default": ""
+   "default": "",
+   "values": "每个基频的谐波阶数 vector of positive integers"
   },
   {
    "name": "Total simulation frequencies: Computed at simulation time",
-   "default": ""
+   "default": "",
+   "values": "显示仿真频率的数量 button"
   },
   {
    "name": "Step size",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "固定步长求解器配置的时间步长 1e-6 (default) | scalar in seconds"
   },
   {
    "name": "Envelope bandwidth",
-   "default": "MHz"
+   "default": "MHz",
+   "values": "最大仿真包络带宽 1 MHz (default) | scalar in Hz"
   },
   {
    "name": "Simulate noise",
-   "default": "on"
+   "default": "on",
+   "values": "全局启用或禁用噪声建模 on (default) | off"
   },
   {
    "name": "Use default random number generator",
-   "default": "on"
+   "default": "on",
+   "values": "RF Blockset 源的默认伪随机噪声流 on (default) | off"
   },
   {
    "name": "Noise seed",
-   "default": "0"
+   "default": "0",
+   "values": "独立伪随机数流的种子 0 (default) | scalar positive integer"
   },
   {
    "name": "Temperature",
-   "default": ""
+   "default": "",
+   "values": "全局噪声温度 290.0 K | scalar integer in kelvin"
   },
   {
    "name": "Samples per frame",
-   "default": ""
+   "default": "",
+   "values": "Inport 模块输入信号每个通道中的样本数 1 | positive scalar integer"
   },
   {
    "name": "Normalize Carrier Power",
-   "default": "on"
+   "default": "on",
+   "values": "归一化载波信号功率 on (default) | off"
   },
   {
    "name": "Enable input interpolation filter",
-   "default": "on"
+   "default": "on",
+   "values": "自动将较低速率的基带信号插值为较高速率的 RF 信号 on (default) | off"
   },
   {
    "name": "Transient analysis",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "RF Blockset 环境的定步长求解器 Auto (default) | NDF2 | Trapezoidal Rule | Backward Euler"
   },
   {
    "name": "Approximate transient as small signal",
-   "default": "off"
+   "default": "off",
+   "values": "为瞬态小信号分析选择小频率子集 off (default) | on"
   },
   {
    "name": "Use all steady-state simulation frequencies for small signal analysis",
-   "default": "on"
+   "default": "on",
+   "values": "选择所有稳态仿真频率 on (default) | off"
   },
   {
    "name": "Small signal frequencies",
-   "default": ""
+   "default": "",
+   "values": "小信号瞬态仿真的频率 scalar | vector"
   },
   {
    "name": "Populate Frequencies",
-   "default": ""
+   "default": "",
+   "values": "用于选择小信号瞬态频率的工具 button"
   },
   {
    "name": "Relative tolerance",
-   "default": "1e-3"
+   "default": "1e-3",
+   "values": "系统变量的相对 Newton 容差 1e-3 (default) | real positive finite scalar"
   },
   {
    "name": "Absolute tolerance",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "系统变量的绝对 Newton 容差 1e-6 (default) | real positive finite scalar"
   },
   {
    "name": "Maximum iterations",
-   "default": "10"
+   "default": "10",
+   "values": "收敛所需的迭代次数 10 (default) | real positive integer scalar"
   },
   {
    "name": "Error estimation",
-   "default": "variables"
+   "default": "variables",
+   "values": "检查系统变量的收敛误差 2-norm over all variables (default) | Each variable separately"
   },
   {
    "name": "Restore Default Settings",
-   "default": ""
+   "default": "",
+   "values": "将 Newton 求解器恢复为默认值 button"
   }
  ]
 }

@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Data Dictionary",
-   "default": ""
+   "default": "",
+   "values": "关联数据字典 string | char"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "选择主题名称 string scalar | char vector"
   },
   {
    "name": "Writer XML Path",
-   "default": "string"
+   "default": "string",
+   "values": "数据写入器 XML 路径 string (default)"
   },
   {
    "name": "Writer QoS",
-   "default": "string"
+   "default": "string",
+   "values": "服务质量 string (default)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | numeric"
   }
  ]
 }

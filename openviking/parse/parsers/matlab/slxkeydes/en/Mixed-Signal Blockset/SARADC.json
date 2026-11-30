@@ -33,51 +33,63 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "8"
+   "default": "8",
+   "values": "Number of physical output bits 8 (default) | positive real integer in the range [1, 26]"
   },
   {
    "name": "Input range (V)",
-   "default": "1]"
+   "default": "1]",
+   "values": "ADC dynamic range [-1 1] (default) | 2-element row vector"
   },
   {
    "name": "Use external start clock",
-   "default": "on"
+   "default": "on",
+   "values": "Connect to external start conversion clock on (default) | off"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "10e3"
+   "default": "10e3",
+   "values": "Frequency of internal start conversion clock 10e3 (default) | positive real scalar"
   },
   {
    "name": "RMS aperture jitter (s)",
-   "default": "0"
+   "default": "0",
+   "values": "RMS aperture jitter added to the start conversion clock 0 (default) | real nonnegative scalar"
   },
   {
    "name": "SAR Frequency (Hz)",
-   "default": "2e7"
+   "default": "2e7",
+   "values": "Frequency of SAR clock 2e7 (default) | real scalar"
   },
   {
    "name": "Match input scale",
-   "default": "off"
+   "default": "off",
+   "values": "Inherit output polarity and data type from input off (default) | on"
   },
   {
    "name": "Output polarity",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Defines ADC output polarity Auto (default) | Bipolar | Unipolar"
   },
   {
    "name": "Output data type",
-   "default": "fixdt(1,Nbits)"
+   "default": "fixdt(1,Nbits)",
+   "values": "Defines ADC output data type fixdt(1,Nbits) (default) | fixdt(0,Nbits) | double | single | int8 | int16 | int32 | uint8 | uint16 | uint32 | Inherit: Inherit via back propagation"
   },
   {
    "name": "Enable Linearity Impairments",
-   "default": "off"
+   "default": "off",
+   "values": "Enable linearity impairments in ADC simulation off (default) | on"
   },
   {
    "name": "Offset error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Shifts quantization steps by specific value 1 LSB (default) | real scalar"
   },
   {
    "name": "Gain error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Error on slope of ADC transfer curve 2 LSB (default) | real scalar"
   }
  ]
 }

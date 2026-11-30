@@ -43,63 +43,78 @@
  "params": [
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar"
   },
   {
    "name": "Signal carrier frequency (Hz)",
-   "default": "300e6"
+   "default": "300e6",
+   "values": "Signal carrier frequency 300e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Number of subbands",
-   "default": "64"
+   "default": "64",
+   "values": "Number of processing subbands 64 (default) | positive integer"
   },
   {
    "name": "Specify atmospheric parameters",
-   "default": "off"
+   "default": "off",
+   "values": "Enable atmospheric attenuation model off (default) | on"
   },
   {
    "name": "Temperature (degrees Celsius)",
-   "default": "15"
+   "default": "15",
+   "values": "Ambient temperature 15 (default) | real-valued scalar"
   },
   {
    "name": "Dry air pressure (Pa)",
-   "default": "101.325e3"
+   "default": "101.325e3",
+   "values": "Atmospheric dry air pressure 101.325e3 (default) | positive real-valued scalar"
   },
   {
    "name": "Water vapour density (g/m^3)",
-   "default": "7.5"
+   "default": "7.5",
+   "values": "Atmospheric water vapor density 7.5 (default) | positive real-valued scalar"
   },
   {
    "name": "Liquid water density (g/m^3)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Liquid water density 0.0 (default) | nonnegative real-valued scalar"
   },
   {
    "name": "Rain rate (mm/hr)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Rainfall rate 0.0 (default) | non-negative real-valued scalar"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample rate from upstream blocks on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Ground reflection coefficient",
-   "default": "-1"
+   "default": "-1",
+   "values": "Ground reflection coefficient -1 (default) | complex-valued scalar | complex-valued 1-by- N row vector"
   },
   {
    "name": "Combine two rays at output",
-   "default": "on"
+   "default": "on",
+   "values": "Option to combine two rays at output on (default) | off"
   },
   {
    "name": "Maximum one-way propagation distance (m)",
-   "default": "10.0e3"
+   "default": "10.0e3",
+   "values": "Maximum one-way propagation distance 10.0e3 (default) | positive real-valued scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

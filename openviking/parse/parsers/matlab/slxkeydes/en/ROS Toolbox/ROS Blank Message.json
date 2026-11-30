@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Class",
-   "default": "Message"
+   "default": "Message",
+   "values": "Class of ROS message Message (default) | Service Request | Service Response"
   },
   {
    "name": "Type",
-   "default": "’geometry_msgs/Point’"
+   "default": "’geometry_msgs/Point’",
+   "values": "ROS message type ’geometry_msgs/Point’ (default) | character vector | dialog box selection"
   },
   {
    "name": "Sample time",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Interval between outputs Inf (default) | numeric scalar"
   }
  ]
 }

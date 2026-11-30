@@ -38,19 +38,23 @@
  "params": [
   {
    "name": "输出公式",
-   "default": ""
+   "default": "",
+   "values": "选择要输出的信号 cos(2*pi*u) | sin(2*pi*u) | exp(j*2*pi*u) | sin(2*pi*u) and cos(2*pi*u)"
   },
   {
    "name": "查找表的数据点数",
-   "default": "(2^5)+1"
+   "default": "(2^5)+1",
+   "values": "指定要从查找表中检索的数据点数量 (2^5)+1 (默认) | 整数，大于或等于 2"
   },
   {
    "name": "输出字长",
-   "default": "16"
+   "default": "16",
+   "values": "指定输出信号的定点数据类型的字长 16 (默认) | 从 2 到 53 的整数"
   },
   {
    "name": "查找表的内部规则优先级",
-   "default": "速度"
+   "default": "速度",
+   "values": "指定进行中间计算的内部规则 速度 (默认) | 精度"
   }
  ]
 }

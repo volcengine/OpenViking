@@ -59,95 +59,118 @@
  "params": [
   {
    "name": "电机选择",
-   "default": "PMSM"
+   "default": "PMSM",
+   "values": "电机类型 PMSM (默认) | ACIM"
   },
   {
    "name": "支持 16 位定点数据类型",
-   "default": "off"
+   "default": "off",
+   "values": "支持 16 位定点数据类型 off (默认) | on"
   },
   {
    "name": "输入单位",
-   "default": "单位"
+   "default": "单位",
+   "values": "电压和电流输入的单位 SI 单位 (默认) | 标幺"
   },
   {
    "name": "基电压(V)",
-   "default": "13.86"
+   "default": "13.86",
+   "values": "对应于一个标幺的标称电压 13.86 (默认) | 标量"
   },
   {
    "name": "基电流(A)",
-   "default": "19.3"
+   "default": "19.3",
+   "values": "对应于一个标幺的标称电流 19.3 (默认) | 标量"
   },
   {
    "name": "模块输出",
-   "default": ""
+   "default": "",
+   "values": "模块输出选项 位置 | 磁通 | 转矩"
   },
   {
    "name": "极对",
-   "default": "4"
+   "default": "4",
+   "values": "电机中可用的极对数 4 (默认) | 标量"
   },
   {
    "name": "定子电阻(欧姆)",
-   "default": "0.36"
+   "default": "0.36",
+   "values": "定子绕组电阻 0.36 (默认) | 标量"
   },
   {
    "name": "定子 d 轴电感(H)",
-   "default": "0.2e-3"
+   "default": "0.2e-3",
+   "values": "沿 d 轴的定子绕组电感 0.2e-3 (默认) | 标量"
   },
   {
    "name": "定子泄漏电感(H)",
-   "default": "0.0068"
+   "default": "0.0068",
+   "values": "定子绕组的泄漏电感 0.0068 (默认) | 标量"
   },
   {
    "name": "转子泄漏电感(H)",
-   "default": "0.0068"
+   "default": "0.0068",
+   "values": "转子绕组的漏感 0.0068 (默认) | 标量"
   },
   {
    "name": "磁化电感(H)",
-   "default": "0.0300"
+   "default": "0.0300",
+   "values": "感应电机的磁化电感 0.0300 (默认) | 标量"
   },
   {
    "name": "截止频率(Hz)",
-   "default": "3.1863"
+   "default": "3.1863",
+   "values": "内部高通滤波器的截止频率 3.1863 (默认) | 标量"
   },
   {
    "name": "离散步长(秒)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "连续模块执行之间的间隔 50e-6 (默认) | 标量"
   },
   {
    "name": "使用输入端口提供计算参数(运行时电机更换)",
-   "default": "off"
+   "default": "off",
+   "values": "启用输入端口以接受计算参数的选项 off (默认) | 打开"
   },
   {
    "name": "位置单位",
-   "default": "弧度"
+   "default": "弧度",
+   "values": "电气位置输出的单位 弧度 (默认) | 度 | 标幺"
   },
   {
    "name": "位置数据类型",
-   "default": "单精度"
+   "default": "单精度",
+   "values": "电气位置输出的数据类型 单精度 (默认) | 双精度 | 定点"
   },
   {
    "name": "通量单位",
-   "default": "韦伯"
+   "default": "韦伯",
+   "values": "磁通量输出的单位 韦伯 (默认) | 标幺"
   },
   {
    "name": "标幺通量(Wb)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "对应于一个标幺的通量 0.1 (默认) | 标量"
   },
   {
    "name": "通量数据类型",
-   "default": "单精度"
+   "default": "单精度",
+   "values": "磁通量输出的数据类型 单精度 (默认) | 双精度 | 定点"
   },
   {
    "name": "转矩单位",
-   "default": "Nm"
+   "default": "Nm",
+   "values": "电转矩输出的单位 Nm (默认) | 标幺"
   },
   {
    "name": "标幺转矩(Nm)",
-   "default": "100"
+   "default": "100",
+   "values": "对应于一个标幺的转矩 100 (默认) | 标量"
   },
   {
    "name": "转矩数据类型",
-   "default": "单精度"
+   "default": "单精度",
+   "values": "电转矩输出的数据类型 单精度 (默认) | 双精度 | 定点"
   }
  ]
 }

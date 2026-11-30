@@ -68,115 +68,143 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive number"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive number"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator time constant 0 (default) | positive number"
   },
   {
    "name": "Regulator output gain, K_A (pu)",
-   "default": "400"
+   "default": "400",
+   "values": "Regulator gain 400 (default) | positive number"
   },
   {
    "name": "Regulator output time constant, T_A (s)",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Regulator time constant 0.02 (default) | positive number"
   },
   {
    "name": "Regulator denominator (lag) time constant, T_B (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator lag time constant 0 (default) | positive number"
   },
   {
    "name": "Regulator numerator (lead) time constant, T_C (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Regulator lead time constant 0 (default) | positive number"
   },
   {
    "name": "Rate feedback excitation system stabilizer gain, K_F (pu)",
-   "default": "0.03"
+   "default": "0.03",
+   "values": "Rate feedback gain 0.03 (default) | positive number"
   },
   {
    "name": "Rate feedback time constant, T_F (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Rate feedback time constant 1 (default) | positive number"
   },
   {
    "name": "Maximum regulator output, V_Amax (pu)",
-   "default": "14.5"
+   "default": "14.5",
+   "values": "Upper limit of the regulator output 14.5 (default) | real number"
   },
   {
    "name": "Minimum regulator output, V_Amin (pu)",
-   "default": "-14.5"
+   "default": "-14.5",
+   "values": "Lower limit of the regulator output -14.5 (default) | real number"
   },
   {
    "name": "Maximum exciter field voltage, E_FEmax (pu)",
-   "default": "6.03"
+   "default": "6.03",
+   "values": "Upper limit of the exciter voltage 6.03 (default) | real number"
   },
   {
    "name": "Minimum exciter field voltage, E_FEmin (pu)",
-   "default": "-5.43"
+   "default": "-5.43",
+   "values": "Lower limit of the exciter voltage -5.43 (default) | real number"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "OEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "UEL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "SCL input location Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Exciter field gain 1 (default) | positive number"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
-   "default": "0.8"
+   "default": "0.8",
+   "values": "Exciter field time constant 0.8 (default) | positive number"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Rectifier loading factor 0.2 (default) | positive number"
   },
   {
    "name": "Demagnetizing factor, function of exciter alternator reactances, K_D (pu)",
-   "default": "0.38"
+   "default": "0.38",
+   "values": "Demagnetization factor 0.38 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
-   "default": "4.18"
+   "default": "4.18",
+   "values": "First saturation output voltage 4.18 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "First saturation lookup voltage 0.1 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
-   "default": "3.14"
+   "default": "3.14",
+   "values": "Second saturation output voltage 3.14 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
-   "default": "0.03"
+   "default": "0.03",
+   "values": "Second saturation lookup voltage 0.03 (default) | positive number"
   },
   {
    "name": "Maximum exciter field current limit reference, V_FEmax (pu)",
-   "default": "99"
+   "default": "99",
+   "values": "Exciter upper limit 99 (default) | real number"
   },
   {
    "name": "Minimum exciter voltage output, V_Emin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Exciter lower limit 0 (default) | real number"
   }
  ]
 }

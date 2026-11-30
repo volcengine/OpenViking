@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "R"
+   "default": "R",
+   "values": "输入单位 R (default) | F | C | K"
   },
   {
    "name": "Final unit",
-   "default": "K"
+   "default": "K",
+   "values": "输出单位 K (default) | F | C | R"
   }
  ]
 }

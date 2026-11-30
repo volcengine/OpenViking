@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "单位 Metric (MKS) (default) | English"
   },
   {
    "name": "Planet model",
-   "default": "(WGS84)"
+   "default": "(WGS84)",
+   "values": "行星模型 Earth (WGS84) (default) | Custom"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563"
+   "default": "1/298.257223563",
+   "values": "扁率 1/298.257223563 (default) | scalar"
   },
   {
    "name": "Equatorial radius of planet",
-   "default": "6378137.0"
+   "default": "6378137.0",
+   "values": "半径 6378137.0 (default) | scalar"
   },
   {
    "name": "Output altitude",
-   "default": "off"
+   "default": "off",
+   "values": "启用椭球高度 off (default) | on"
   }
  ]
 }

@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Input size",
-   "default": "1"
+   "default": "1",
+   "values": "表示每个样本的值的数量 1 (default) | positive integer"
   },
   {
    "name": "Frame search window",
-   "default": "1"
+   "default": "1",
+   "values": "要缓冲的输入周期数 1 (default) | positive integer"
   },
   {
    "name": "Output size",
-   "default": "1024"
+   "default": "1024",
+   "values": "每帧最大样本数 1024 (default) | positive integer"
   },
   {
    "name": "Compose output from interleaved input samples",
-   "default": "off"
+   "default": "off",
+   "values": "输出样本相对于输入顺序的顺序 off (default) | on"
   },
   {
    "name": "Enable frame length output port",
-   "default": "off"
+   "default": "off",
+   "values": "输出有效样本数 off (default) | on"
   }
  ]
 }

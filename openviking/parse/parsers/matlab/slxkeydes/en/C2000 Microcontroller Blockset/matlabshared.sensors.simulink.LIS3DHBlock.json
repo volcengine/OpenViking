@@ -83,155 +83,193 @@
  "params": [
   {
    "name": "I2C Module",
-   "default": "I2C_A"
+   "default": "I2C_A",
+   "values": "Specific module used for I2C communication I2C_A (default)"
   },
   {
    "name": "I2C address",
-   "default": "0x18"
+   "default": "0x18",
+   "values": "I2C addresses to communicate with sensor peripherals 0x18 (default) | 0x19"
   },
   {
    "name": "Acceleration (m/s 2 )",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for reading acceleration on (default) | off"
   },
   {
    "name": "ADC3 input",
-   "default": "None"
+   "default": "None",
+   "values": "Select output port for reading temperature or voltage None (default) | Temperature | Voltage (external input)"
   },
   {
    "name": "Voltage (external input at ADC1)",
-   "default": "off"
+   "default": "off",
+   "values": "Select output port for reading voltage off (default) | on"
   },
   {
    "name": "Voltage (external input at ADC2)",
-   "default": "off"
+   "default": "off",
+   "values": "Select output port for reading voltage off (default) | on"
   },
   {
    "name": "Acceleration data ready status",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for obtaining acceleration status on (default) | off"
   },
   {
    "name": "Accelerometer resolution",
-   "default": "12bit"
+   "default": "12bit",
+   "values": "Data register bit resolution 12bit (default) | 10bit | 8bit"
   },
   {
    "name": "Accelerometer output data rate (Hz)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Rate at which accelerometer data is sampled 400 Hz (default) | 1 Hz | 10 Hz | 25 Hz | 50 Hz | 100 Hz | 200 Hz | 1344 Hz"
   },
   {
    "name": "Accelerometer range",
-   "default": "±2g"
+   "default": "±2g",
+   "values": "Full scale for measuring linear acceleration ±2g (default) | ±4g | ±8g | ±16g"
   },
   {
    "name": "Enable FIFO",
-   "default": "off"
+   "default": "off",
+   "values": "Enable number of samples to read off (default) | on"
   },
   {
    "name": "Number of samples to read from FIFO (1-32)",
-   "default": "2"
+   "default": "2",
+   "values": "Number of samples to read 2 (default)"
   },
   {
    "name": "Generate FIFO overrun interrupt on INT1 pin",
-   "default": "off"
+   "default": "off",
+   "values": "Generate interrupt when FIFO buffer is full off (default) | on"
   },
   {
    "name": "Enable high pass filter",
-   "default": "off"
+   "default": "off",
+   "values": "Enable high pass filter for accelerometer data off (default) | on"
   },
   {
    "name": "HPF cutoff frequency (Hz)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Bandwidth of high pass filter 100 Hz (default) | 12 Hz | 25 Hz | 50 Hz"
   },
   {
    "name": "Generate data ready interrupt on INT1 pin",
-   "default": "off"
+   "default": "off",
+   "values": "Generate interrupt when data is ready off (default) | on"
   },
   {
    "name": "Data type",
-   "default": "single"
+   "default": "single",
+   "values": "Output data type for values from lis3dh sensor single (default) | double | int16"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Time interval to read data -1 (default) | positive integer"
   },
   {
    "name": "Enable click detection",
-   "default": "off"
+   "default": "off",
+   "values": "Option for enabling click detection off (default) | on"
   },
   {
    "name": "Type",
-   "default": "click"
+   "default": "click",
+   "values": "Select type of click to be detected Single click (default) | Double click"
   },
   {
    "name": "Threshold (m/s 2 )",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Threshold for detecting single or double click 1.5 (default)"
   },
   {
    "name": "Time limit (s)",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Time limit duration 0.3 (default) | positive integer"
   },
   {
    "name": "Time latency (s)",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Time latency duration 0.3 (default) | positive integer"
   },
   {
    "name": "Time window (s)",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Time window duration 0.3 (default) | positive integer"
   },
   {
    "name": "X axis",
-   "default": "on"
+   "default": "on",
+   "values": "Click detection in X axis on (default) | off"
   },
   {
    "name": "Y axis",
-   "default": "on"
+   "default": "on",
+   "values": "Click detection in Y axis on (default) | off"
   },
   {
    "name": "Z axis",
-   "default": "off"
+   "default": "off",
+   "values": "Click detection in Z axis off (default) | on"
   },
   {
    "name": "Generate click interrupt",
-   "default": "off"
+   "default": "off",
+   "values": "Generate interrupt when click is detected off (default) | on"
   },
   {
    "name": "Interrupt pin",
-   "default": "INT1"
+   "default": "INT1",
+   "values": "Pin to generate click interrupt INT1 (default) | INT2"
   },
   {
    "name": "Click status",
-   "default": "off"
+   "default": "off",
+   "values": "Set output port for obtaining click detection status off (default) | on"
   },
   {
    "name": "Configurable detections",
-   "default": "0"
+   "default": "0",
+   "values": "Set number of configurable detections 0 (default) | 1 | 2"
   },
   {
    "name": "Detect",
-   "default": "wake-up"
+   "default": "wake-up",
+   "values": "Select interrupt Inertial wake-up (default) | Free-fall | 6D position | 6D movement | 4D position | 4D movement"
   },
   {
    "name": "-X axis",
-   "default": "off"
+   "default": "off",
+   "values": "Interrupt detection in -X axis off (default) | on"
   },
   {
    "name": "-Y axis",
-   "default": "off"
+   "default": "off",
+   "values": "Interrupt detection in -Y axis off (default) | on"
   },
   {
    "name": "-Z axis",
-   "default": "off"
+   "default": "off",
+   "values": "Interrupt detection in -Z axis off (default) | on"
   },
   {
    "name": "Threshold (m/s 2",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Acceleration threshold for detecting the selected configurable detection 1.5 (default)"
   },
   {
    "name": "Duration (s)",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Time limit duration 0.3 (default) | positive integer"
   },
   {
    "name": "Generate interrupt",
-   "default": "off"
+   "default": "off",
+   "values": "Generate interrupt off (default) | on"
   }
  ]
 }

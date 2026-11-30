@@ -28,39 +28,48 @@
  "params": [
   {
    "name": "Decimation factor",
-   "default": "2"
+   "default": "2",
+   "values": "Decimation factor 2 (default) | positive integer"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Flag to specify center frequency from input port ’off’ (default) | ’on’"
   },
   {
    "name": "Center frequency",
-   "default": "0"
+   "default": "0",
+   "values": "Center frequency 0 (default) | real scalar"
   },
   {
    "name": "Inherit FFT Length from input dimensions",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "Flag to inherit FFT length from input dimensions ’on’ (default) | ’off’"
   },
   {
    "name": "FFT length",
-   "default": "64"
+   "default": "64",
+   "values": "FFT length 64 (default) | positive scalar"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)"
+   "default": "1)",
+   "values": "Mode to specify input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Input sample rate 44100 (default) | positive real scalar"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off"
+   "default": "off",
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Hardware board",
-   "default": "None"
+   "default": "None",
+   "values": "View selected hardware None (default) | Supported Xilinx ® or Intel ® boards | Custom boards"
   },
   {
    "name": "View push buttons location",
-   "default": ""
+   "default": "",
+   "values": "View push buttons button"
   },
   {
    "name": "IO logic",
-   "default": "None"
+   "default": "None",
+   "values": "IO logic indicator None (default) | Active High | Active Low"
   },
   {
    "name": "Specify push buttons via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Push-button source Dialog (default) | InputPort"
   },
   {
    "name": "Number of push buttons",
-   "default": "1"
+   "default": "1",
+   "values": "Push-button selection 1 (default) | list of integers in the range [1, n]"
   },
   {
    "name": "PB n",
-   "default": "Off"
+   "default": "Off",
+   "values": "Selected push buttons Off (default) | On"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sampling interval -1 (default) | positive scalar"
   }
  ]
 }

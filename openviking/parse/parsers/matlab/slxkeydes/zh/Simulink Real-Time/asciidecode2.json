@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Format",
-   "default": "’%f\\n’"
+   "default": "’%f\\n’",
+   "values": "用于解析输入向量的格式指定符 ’%f\\n’ (默认) | %c | %d | %i | %o | %u | %x | %e | %g"
   }
  ]
 }

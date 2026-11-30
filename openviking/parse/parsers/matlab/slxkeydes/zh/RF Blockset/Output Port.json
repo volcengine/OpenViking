@@ -12,59 +12,73 @@
  "params": [
   {
    "name": "Load impedance(ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "RF 网络的负载阻抗 50 (default) | scalar"
   },
   {
    "name": "Source of frequency data",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "频率数据源 Derived from Input Port parameter (default) | User-specified"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "1e9:1e8:3e9"
+   "default": "1e9:1e8:3e9",
+   "values": "频率数据范围 1e9:1e8:3e9 (default) | vector"
   },
   {
    "name": "Reference impedance (ohms)",
-   "default": "50"
+   "default": "50",
+   "values": "参考阻抗 50 (default) | scalar"
   },
   {
    "name": "Plot type",
-   "default": "plane"
+   "default": "plane",
+   "values": "数据绘图类型 X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
   },
   {
    "name": "Y parameter1",
-   "default": "S11"
+   "default": "S11",
+   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
   },
   {
    "name": "Y parameter2",
-   "default": "S11"
+   "default": "S11",
+   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
   },
   {
    "name": "Y format1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "Y format2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "X parameter",
-   "default": "Freq"
+   "default": "Freq",
+   "values": "X 参数 Freq (default)"
   },
   {
    "name": "X format",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "绘图格式 Hz (default) | Auto | KHz | MHz | GHz | THz"
   },
   {
    "name": "Y scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y 轴刻度 Linear (default) | Log"
   },
   {
    "name": "X scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X 轴刻度 Linear (default) | Log"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "绘制指定数据 button"
   }
  ]
 }

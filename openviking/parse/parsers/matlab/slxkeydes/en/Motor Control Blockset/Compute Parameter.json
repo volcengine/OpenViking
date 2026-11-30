@@ -173,15 +173,18 @@
  "params": [
   {
    "name": "Relative path of compatible block that needs functional extension",
-   "default": "blank"
+   "default": "blank",
+   "values": "Relative path of compatible block blank (default) | string"
   },
   {
    "name": "Get a list of supported block paths in the model",
-   "default": ""
+   "default": "",
+   "values": "Obtain list of compatible block paths button"
   },
   {
    "name": "Supported block paths",
-   "default": ""
+   "default": "",
+   "values": "List of compatible block paths display cell"
   }
  ]
 }

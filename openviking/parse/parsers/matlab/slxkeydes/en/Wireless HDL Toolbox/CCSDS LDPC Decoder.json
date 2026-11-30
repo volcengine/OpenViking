@@ -63,27 +63,33 @@
  "params": [
   {
    "name": "Configuration type",
-   "default": "LDPC"
+   "default": "LDPC",
+   "values": "Type of configuration (8160,7136) LDPC (default) | AR4JA LDPC"
   },
   {
    "name": "Decoding termination criteria",
-   "default": "Max"
+   "default": "Max",
+   "values": "Termination criteria Max (default) | Early"
   },
   {
    "name": "Source for number of iterations",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source selection for number of iterations Property (default) | Input port"
   },
   {
    "name": "Number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Number of decoding iterations 8 (default) | integer in the range [1, 63]"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Maximum number of decoding iterations 8 (default) | integer in the range [1, 63]"
   },
   {
    "name": "Enable parity check output port",
-   "default": "off"
+   "default": "off",
+   "values": "Parity check status off (default) | on"
   }
  ]
 }

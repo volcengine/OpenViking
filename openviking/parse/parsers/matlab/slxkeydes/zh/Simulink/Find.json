@@ -28,47 +28,58 @@
  "params": [
   {
    "name": "索引输出格式",
-   "default": "线性索引"
+   "default": "线性索引",
+   "values": "非零元素索引的格式 线性索引 (默认) | 下标"
   },
   {
    "name": "输入维数",
-   "default": "1"
+   "default": "1",
+   "values": "输入信号的维数 1 (默认) | 标量"
   },
   {
    "name": "索引模式",
-   "default": "开始"
+   "default": "开始",
+   "values": "指定从 0 或 1 开始的索引 从 0 开始 (默认) | 从 1 开始"
   },
   {
    "name": "显示非零输入值的输出端口",
-   "default": "off"
+   "default": "off",
+   "values": "为非零值启用输出端口 off (默认) | on"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   },
   {
    "name": "输出数据类型",
-   "default": "rule"
+   "default": "rule",
+   "values": "输出数据类型 Inherit: Inherit via internal rule (默认) | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) |"
   },
   {
    "name": "模式",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "选择数据类型模式 Inherit (默认) | Built in | Fixed Point"
   },
   {
    "name": "数据类型覆盖",
-   "default": ""
+   "default": "",
+   "values": "为此信号指定数据类型覆盖模式 Inherit | Off"
   },
   {
    "name": "符号性",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "指定有符号或无符号 Signed (默认) | Unsigned"
   },
   {
    "name": "字长",
-   "default": "16"
+   "default": "16",
+   "values": "存储量化整数的字的位大小 16 (默认) | 从 0 到 32 的整数"
   },
   {
    "name": "定标",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "定点数据的定标方法 Integer (默认)"
   }
  ]
 }

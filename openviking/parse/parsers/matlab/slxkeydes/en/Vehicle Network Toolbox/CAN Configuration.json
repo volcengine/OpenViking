@@ -12,39 +12,48 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "CAN device and channel list option"
   },
   {
    "name": "Bus speed",
-   "default": ""
+   "default": "",
+   "values": "CAN bus bit rate integer"
   },
   {
    "name": "Manually configure bit parameters",
-   "default": "off"
+   "default": "off",
+   "values": "Allow specifying individual bit parameters off (default) | on"
   },
   {
    "name": "Synchronization jump width",
-   "default": ""
+   "default": "",
+   "values": "Maximum allowed time adjustment integer"
   },
   {
    "name": "Time segment 1",
-   "default": ""
+   "default": "",
+   "values": "Number of time quanta before sample integer"
   },
   {
    "name": "Time segment 2",
-   "default": ""
+   "default": "",
+   "values": "Number of time quanta after sample integer"
   },
   {
    "name": "Number of samples",
-   "default": ""
+   "default": "",
+   "values": "Samples per bit integer"
   },
   {
    "name": "Verify bit parameter settings validity",
-   "default": ""
+   "default": "",
+   "values": "Check validity of settings"
   },
   {
    "name": "Acknowledge mode",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "Control channel activity on CAN bus Normal (default) | Silent"
   }
  ]
 }

@@ -29,11 +29,13 @@
  "params": [
   {
    "name": "Elements in the bus",
-   "default": ""
+   "default": "",
+   "values": "Elements of input bus Read-only: list of element names"
   },
   {
    "name": "Elements that are being assigned",
-   "default": ""
+   "default": "",
+   "values": "Bus elements to be assigned new values list of element names"
   }
  ]
 }

@@ -83,95 +83,118 @@
  "params": [
   {
    "name": "Hardware board",
-   "default": ""
+   "default": "",
+   "values": "查看或修改当前硬件设置 Read-only: name of selected hardware board"
   },
   {
    "name": "Show implementation info",
-   "default": ""
+   "default": "",
+   "values": "查看通道信息 Read-only: text window"
   },
   {
    "name": "Enable memory simulation",
-   "default": "on"
+   "default": "on",
+   "values": "控制内存仿真精度 on (default) | off"
   },
   {
    "name": "Channel type",
-   "default": "FIFO"
+   "default": "FIFO",
+   "values": "选择通道协议 AXI4-Stream FIFO (default) | AXI4-Stream to Software via DMA | Software to AXI4-Stream via DMA | AXI4-Stream Video FIFO | AXI4-Stream Video Frame Buffer | AXI4 Random Access"
   },
   {
    "name": "Region size (bytes)",
-   "default": ""
+   "default": "",
+   "values": "为区域分配的内存大小，以字节为单位 Read-only: calculated"
   },
   {
    "name": "Buffer size (bytes)",
-   "default": "1024"
+   "default": "1024",
+   "values": "缓冲区大小，以字节为单位 1024 (default) | scalar"
   },
   {
    "name": "Number of buffers",
-   "default": "8"
+   "default": "8",
+   "values": "区域中的缓冲区数量 8 (default) | integer"
   },
   {
    "name": "Burst length",
-   "default": "1"
+   "default": "1",
+   "values": "存储器事务的突发长度 1 (default) | scalar"
   },
   {
    "name": "Use hardware board settings",
-   "default": "on"
+   "default": "on",
+   "values": "使用配置参数中的 Hardware Implementation 设置 on (default) | off"
   },
   {
    "name": "Reader/Writer use same values",
-   "default": "on"
+   "default": "on",
+   "values": "读取器和写入器使用相同的值 on (default) | off"
   },
   {
    "name": "FIFO depth (number of bursts)",
-   "default": "12"
+   "default": "12",
+   "values": "数据 FIFO 的深度 12 (default) | scalar"
   },
   {
    "name": "Almost full depth",
-   "default": "8"
+   "default": "8",
+   "values": "断言背压时的 FIFO 深度 8 (default) | scalar"
   },
   {
    "name": "Clock frequency (MHz)",
-   "default": "100"
+   "default": "100",
+   "values": "主数据通路的互连频率 100 (default)"
   },
   {
    "name": "Data width (bits)",
-   "default": "64"
+   "default": "64",
+   "values": "主数据通路的数据宽度 64 (default) | scalar"
   },
   {
    "name": "Dimensions",
-   "default": ""
+   "default": "",
+   "values": "输入数据信号的维度 scalar | array"
   },
   {
    "name": "Data type",
-   "default": ""
+   "default": "",
+   "values": "写入器数据的数据类型 double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64 | boolean | fixed point"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "采样时间间隔 1 (default) | positive scalar | vector"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off"
+   "default": "off",
+   "values": "在信号的最后一维打包数据 off (default) | on"
   },
   {
    "name": "Output data signal matches input",
-   "default": "on"
+   "default": "on",
+   "values": "读取器和写入器使用相同的值 on (default) | off"
   },
   {
    "name": "Inherit sample time offset",
-   "default": "on"
+   "default": "on",
+   "values": "使读取端继承写入端的采样时间 on (default) | off"
   },
   {
    "name": "Use pixel clock sample times",
-   "default": "on"
+   "default": "on",
+   "values": "使用像素时钟采样时间 on (default) | off"
   },
   {
    "name": "Frame size",
-   "default": "(720x480p)"
+   "default": "(720x480p)",
+   "values": "帧尺寸 480p SDTV (720x480p) (default) |..."
   },
   {
    "name": "Launch performance plots",
-   "default": ""
+   "default": "",
+   "values": "显示性能指标 button"
   }
  ]
 }

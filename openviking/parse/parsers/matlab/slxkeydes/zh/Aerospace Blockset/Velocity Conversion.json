@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "ft/s"
+   "default": "ft/s",
+   "values": "输入单位 ft/s (default) | m/s | km/s | in/s | km/h | mph | kts | ft/min"
   },
   {
    "name": "Final unit",
-   "default": "m/s"
+   "default": "m/s",
+   "values": "输出单位 m/s (default) | ft/s | km/s | in/s | km/h | mph | kts | ft/min"
   }
  ]
 }

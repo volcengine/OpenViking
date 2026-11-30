@@ -28,67 +28,83 @@
  "params": [
   {
    "name": "Time Domain",
-   "default": "time"
+   "default": "time",
+   "values": "Filter and integrator time domain Continuous time (default) | Discrete time"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Discrete-time filter and integrator sample time 0.1 (default) | finite positive scalar"
   },
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "Discrete-time integration method Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Number of parameters",
-   "default": "1"
+   "default": "1",
+   "values": "Number of parameters 1 (default) | positive integer less than or equal to 5"
   },
   {
    "name": "Initial condition x0",
-   "default": "0"
+   "default": "0",
+   "values": "Initial parameter values 0 (default) | finite scalar | vector"
   },
   {
    "name": "Forcing frequency omega (rad/s)",
-   "default": "1"
+   "default": "1",
+   "values": "Forcing frequency 1 (default) | positive finite scalar | vector"
   },
   {
    "name": "Learning rate k",
-   "default": "1"
+   "default": "1",
+   "values": "Parameter update rate 1 (default) | positive finite scalar | vector"
   },
   {
    "name": "Demodulation amplitude a",
-   "default": "1"
+   "default": "1",
+   "values": "Demodulation signal amplitude 1 (default) | positive finite scalar | vector"
   },
   {
    "name": "Demodulation phase phi_1 (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Demodulation signal phase 0 (default) | positive finite scalar | vector"
   },
   {
    "name": "Modulation amplitude b",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Modulation signal amplitude 0.1 (default) | positive finite scalar | vector"
   },
   {
    "name": "Modulation phase phi_2 (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Modulation signal phase 0 (default) | positive finite scalar | vector"
   },
   {
    "name": "Enable HPF",
-   "default": "off"
+   "default": "off",
+   "values": "Enable high-pass filtering of objective function signal off (default) | on"
   },
   {
    "name": "HPF frequency omega_h (rad/s)",
-   "default": "1"
+   "default": "1",
+   "values": "High-pass filter cutoff frequency 1 (default) | positive finite scalar | vector"
   },
   {
    "name": "Enable LPF",
-   "default": "off"
+   "default": "off",
+   "values": "Enable low-pass filtering of demodulated signal off (default) | on"
   },
   {
    "name": "LPF frequency omega_l (rad/s)",
-   "default": "1"
+   "default": "1",
+   "values": "Low-pass filter cutoff frequency ω l 1 (default) | positive finite scalar | vector"
   },
   {
    "name": "Output estimated parameters",
-   "default": "off"
+   "default": "off",
+   "values": "Add estimated parameters output port off (default) | on"
   }
  ]
 }

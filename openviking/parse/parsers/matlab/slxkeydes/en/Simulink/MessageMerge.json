@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "2"
+   "default": "2",
+   "values": "Specify the number message lines to combine 2 (default) | scalar"
   }
  ]
 }

@@ -12,107 +12,133 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "1e9"
+   "default": "1e9",
+   "values": "Carrier frequency 1e9 (default) | scalar"
   },
   {
    "name": "Local oscillator frequency (Hz)",
-   "default": "0.9e9"
+   "default": "0.9e9",
+   "values": "Local oscillator (LO) frequency 0.9e9 (default) | scalar"
   },
   {
    "name": "Reference input power (dBm)",
-   "default": "-10"
+   "default": "-10",
+   "values": "Reference input power -10 (default) | scalar"
   },
   {
    "name": "Nominal output power (dbm)",
-   "default": "-20"
+   "default": "-20",
+   "values": "Nominal LO power -20 (default) | scalar"
   },
   {
    "name": "Use data file",
-   "default": "off"
+   "default": "off",
+   "values": "Specify data file to use off (default) | on"
   },
   {
    "name": "Data file",
-   "default": "samplespur1.s2d"
+   "default": "samplespur1.s2d",
+   "values": "Data file samplespur1.s2d (default)"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Input impedance of mixer 50 (default) | real scalar | vector of positive real scalars"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Output impedance of mixer 50 (default) | real scalar | vector of positive real scalars"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF negative circuit terminals on (default) | off"
   },
   {
    "name": "IMT table",
-   "default": "99]"
+   "default": "99]",
+   "values": "IMT spur visualization [99 99 99; 99 0 99; 99 99 99] (default) | square matrix"
   },
   {
    "name": "Output signal power (dBm)",
-   "default": "0"
+   "default": "0",
+   "values": "Signal power of desired output tone 0 (default) | scalar"
   },
   {
    "name": "Mixer type",
-   "default": "Upconverter"
+   "default": "Upconverter",
+   "values": "Mixer type Upconverter (default) | Downconverter"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "Visualize IMT table values using specified signal power and mixer type button"
   },
   {
    "name": "Simulate noise",
-   "default": "on"
+   "default": "on",
+   "values": "Simulate device or phase noise on (default) | off"
   },
   {
    "name": "Noise type",
-   "default": "figure"
+   "default": "figure",
+   "values": "Noise type Noise figure (default) | Spot noise data"
   },
   {
    "name": "Noise distribution",
-   "default": "White"
+   "default": "White",
+   "values": "Noise distribution White (default) | Piece-wise linear | Colored"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Noise figure 0 (default) | scalar"
   },
   {
    "name": "Frequencies (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "Frequency data 0 (default) | scalar | vector"
   },
   {
    "name": "Minimum noise figure (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum noise figure 0 (default) | scalar | vector"
   },
   {
    "name": "Optimal reflection coefficient",
-   "default": "0"
+   "default": "0",
+   "values": "Optimal reflection coefficient 0 (default) | scalar | vector"
   },
   {
    "name": "Equivalent normalized noise resistance",
-   "default": "0"
+   "default": "0",
+   "values": "Equivalent normalized noise resistance 0 (default) | scalar | vector"
   },
   {
    "name": "Add LO phase noise",
-   "default": "off"
+   "default": "off",
+   "values": "Add phase noise off (default) | on"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "1"
+   "default": "1",
+   "values": "Phase noise frequency offset 1 (default) | scalar | vector"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-Inf"
+   "default": "-Inf",
+   "values": "Phase noise level -Inf (default) | scalar | vector | matrix"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically estimate impulse response duration on (default) | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "Impulse response duration 1e-10 s (default) | scalar"
   }
  ]
 }

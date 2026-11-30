@@ -12,7 +12,8 @@
  "params": [
   {
    "name": "Observer Model name",
-   "default": "’’"
+   "default": "’’",
+   "values": "Filename of Observer model ’’ (default) | character vector"
   }
  ]
 }

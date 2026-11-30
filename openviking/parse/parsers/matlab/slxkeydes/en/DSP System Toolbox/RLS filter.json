@@ -6,7 +6,7 @@
  "source_docs": [
   "DSP System Toolbox/Filtering/Adaptive Filters/RLS_Filter.md"
  ],
- "text": "Take an input and a desired signal and return the filtered output, the filter error and the adapted weights, updating with the RLS adaptive filter algorithm, 5 inputs, 3 outputs, {Reset port} sets Enable Reset port; {Filter length} sets the length of FIR filter coefficients vector, {Specify forgetting factor via} sets the forgetting factor, {Forgetting factor (0 to 1)} sets the rLS forgetting factor, {Initial value of filter weights} sets the initial value of FIR filter weights, {Initial input variance estimate} sets the initial input covariance estimate, {Adapt port} and {Output filter weights}. Values come from the instance.",
+ "text": "Compute filtered output, filter error, and filter weights for given input and desired signal using RLS adaptive filter algorithm, 5 inputs, 3 outputs, {Reset port} sets Enable Reset port; {Filter length} sets the length of FIR filter coefficients vector, {Specify forgetting factor via} sets the forgetting factor, {Forgetting factor (0 to 1)} sets the rLS forgetting factor, {Initial value of filter weights} sets the initial value of FIR filter weights, {Initial input variance estimate} sets the initial input covariance estimate, {Adapt port} and {Output filter weights}. Values come from the instance.",
  "variants": [],
  "ports": [
   {
@@ -53,35 +53,43 @@
  "params": [
   {
    "name": "Filter length",
-   "default": "32"
+   "default": "32",
+   "values": "Length of FIR filter coefficients vector 32 (default) | positive integer"
   },
   {
    "name": "Specify forgetting factor via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Specify forgetting factor Dialog (default) | Input port"
   },
   {
    "name": "Forgetting factor (0 to 1)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "RLS forgetting factor 1.0 (default) | scalar in the range [0,1]"
   },
   {
    "name": "Initial value of filter weights",
-   "default": "0"
+   "default": "0",
+   "values": "Initial value of FIR filter weights 0 (default) | vector"
   },
   {
    "name": "Initial input variance estimate",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Initial input covariance estimate 0.1 (default) | scalar | square matrix"
   },
   {
    "name": "Adapt port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable Adapt port off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Enable Reset port None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Output filter weights",
-   "default": "on"
+   "default": "on",
+   "values": "Output filter weights on (default) | off"
   }
  ]
 }

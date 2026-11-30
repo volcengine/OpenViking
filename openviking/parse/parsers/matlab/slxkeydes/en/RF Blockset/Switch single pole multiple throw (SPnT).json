@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "Insertion loss (dB)",
-   "default": "1"
+   "default": "1",
+   "values": "Insertion loss of switch 1 (default) | scalar"
   },
   {
    "name": "Isolation (dB)",
-   "default": "70"
+   "default": "70",
+   "values": "Isolation value of switch 70 (default) | scalar"
   },
   {
    "name": "Loading type",
-   "default": "Absorptive"
+   "default": "Absorptive",
+   "values": "Switch type Absorptive (default) | Reflective"
   },
   {
    "name": "Number of outputs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of outputs for switch 2 (default) | scalar"
   },
   {
    "name": "Port terminations (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Port terminations 50 (default) | scalar"
   },
   {
    "name": "Ground and hide reference terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   }
  ]
 }

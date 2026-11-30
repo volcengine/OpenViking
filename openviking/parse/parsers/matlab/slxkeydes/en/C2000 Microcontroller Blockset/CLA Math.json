@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Function",
-   "default": "CLAsin"
+   "default": "CLAsin",
+   "values": "Select CLA Math function CLAsin (default) | CLAcos | CLAasin | CLAacos | CLAatan | CLAatan2 | CLAsinPU | CLAcosPU | CLAatan2PU | CLAexp | CLAexp2 | CLAexp10 | CLAexpN | CLALn | CLALog10 | CLALogN | CLAdiv | CLAsqrt | CLAisqrt"
   }
  ]
 }

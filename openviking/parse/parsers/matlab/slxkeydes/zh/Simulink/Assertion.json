@@ -19,19 +19,23 @@
  "params": [
   {
    "name": "启用断言",
-   "default": "on"
+   "default": "on",
+   "values": "启用或禁用检查 on (默认) | off"
   },
   {
    "name": "断言失败时的仿真回调",
-   "default": "\"\""
+   "default": "\"\"",
+   "values": "断言失败时要计算的表达式 \"\" (默认) | MATLAB 表达式"
   },
   {
    "name": "断言失败时停止仿真",
-   "default": "on"
+   "default": "on",
+   "values": "检查失败时是否停止仿真 on (默认) | off"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   }
  ]
 }

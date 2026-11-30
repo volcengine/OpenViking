@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Time (s)",
-   "default": "3.5]"
+   "default": "3.5]",
+   "values": "转换时间 [0.5 1 3 3.5] (default) | row vector of nonnegative values"
   },
   {
    "name": "Amplitude",
-   "default": "0]"
+   "default": "0]",
+   "values": "阶梯信号值的幅值 [1 -1 2.5 0] (default) | row vector"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Repeat stair pattern indefinitely",
-   "default": "off"
+   "default": "off",
+   "values": "阶梯模式重复 off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "指定输出数据类型 double (default) | Inherit: auto | Inherit: Inherit via internal rule | Inherit: Inherit via back propagation | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 |"
   }
  ]
 }

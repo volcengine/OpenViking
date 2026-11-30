@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Change detection",
-   "default": "edge"
+   "default": "edge",
+   "values": "Change criteria Rising edge (default) | Falling edge | Either edge"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial Boolean value 0 (default) | 1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   }
  ]
 }

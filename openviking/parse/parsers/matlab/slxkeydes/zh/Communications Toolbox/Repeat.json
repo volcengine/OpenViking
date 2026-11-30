@@ -30,27 +30,33 @@
  "params": [
   {
    "name": "Repetition count source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "指定重复计数的方式 Dialog parameter (default) | Input port"
   },
   {
    "name": "Repetition count, L",
-   "default": "5"
+   "default": "5",
+   "values": "重复计数 5 (default) | positive integer"
   },
   {
    "name": "Maximum repetition factor, Lmax",
-   "default": "16"
+   "default": "16",
+   "values": "最大重复计数 16 (default) | positive integer ≥ 1"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "处理输入信号的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "模块对输入进行上采样的方法 Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "初始条件 0 (default) | scalar | matrix"
   }
  ]
 }

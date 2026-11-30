@@ -23,55 +23,68 @@
  "params": [
   {
    "name": "信号长度(采样)",
-   "default": "1024"
+   "default": "1024",
+   "values": "信号长度（以采样为单位） 1024 (默认) | ≥ 16 的正整数"
   },
   {
    "name": "重叠长度(采样)",
-   "default": "0"
+   "default": "0",
+   "values": "重叠长度（以采样为单位） 0 (默认) | 正整数"
   },
   {
    "name": "指定采样率",
-   "default": "off"
+   "default": "off",
+   "values": "指定采样率 off (默认) | on"
   },
   {
    "name": "采样率(Hz)",
-   "default": "16e3"
+   "default": "16e3",
+   "values": "采样率 16e3 (默认) | 正标量"
   },
   {
    "name": "不变性尺度(采样)",
-   "default": "512"
+   "default": "512",
+   "values": "散射变换不变性尺度（以采样为单位） 512 (默认) | 正整数"
   },
   {
    "name": "不变性尺度(秒)",
-   "default": "0.032"
+   "default": "0.032",
+   "values": "散射变换不变性尺度（以秒为单位） 0.032 (默认) | 正标量"
   },
   {
    "name": "质量因子",
-   "default": "]"
+   "default": "]",
+   "values": "散射滤波器组的质量因子 [ 8, 1 ] (默认) | 正整数 | 由单调递减的正整数组成的向量"
   },
   {
    "name": "减少散射路径的数量",
-   "default": "off"
+   "default": "off",
+   "values": "优化散射变换 off (默认) | on"
   },
   {
    "name": "过采样因子",
-   "default": "0"
+   "default": "0",
+   "values": "过采样因子 0 (默认) | 非负整数 | Inf"
   },
   {
    "name": "边界信号扩展",
-   "default": "周期性"
+   "default": "周期性",
+   "values": "信号扩展方法 周期性 (默认) | 翻转"
   },
   {
    "name": "包括零阶系数",
-   "default": "off"
+   "default": "off",
+   "values": "包括零阶系数 off (默认) | on"
   },
   {
    "name": "归一化",
-   "default": "无"
+   "default": "无",
+   "values": "系数归一化 无 (默认) | 父级"
   },
   {
    "name": "变换",
-   "default": "无"
+   "default": "无",
+   "values": "系数变换 无 (默认) | 对数"
   }
  ]
 }

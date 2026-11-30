@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Output units Metric (MKS) (default) | English"
   },
   {
    "name": "Planet model",
-   "default": "(WGS84)"
+   "default": "(WGS84)",
+   "values": "Planet model Earth (WGS84) (default) | Custom"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563"
+   "default": "1/298.257223563",
+   "values": "Flattening of planet 1/298.257223563 (default) | scalar"
   },
   {
    "name": "Equatorial radius of planet",
-   "default": "6378137"
+   "default": "6378137",
+   "values": "Radius of planet at equator 6378137 (default) | scalar"
   }
  ]
 }

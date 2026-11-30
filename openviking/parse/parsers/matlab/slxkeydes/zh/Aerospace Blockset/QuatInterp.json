@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Methods",
-   "default": "SLERP"
+   "default": "SLERP",
+   "values": "四元数插值方法 SLERP (default) | LERP | NLERP"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "超出范围时的模块行为 None (default) | Warning | Error"
   }
  ]
 }

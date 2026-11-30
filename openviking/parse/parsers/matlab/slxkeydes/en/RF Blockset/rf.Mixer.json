@@ -23,131 +23,163 @@
  "params": [
   {
    "name": "Mixer type",
-   "default": "mod"
+   "default": "mod",
+   "values": "Type of mixer mod (default) | demod | iqmod | iqdemod"
   },
   {
    "name": "Sideband",
-   "default": "upper"
+   "default": "upper",
+   "values": "Sidebands of mixer upper (default) | lower"
   },
   {
    "name": "RF (Hz)",
-   "default": "1e9"
+   "default": "1e9",
+   "values": "RF carrier frequency 1e9 (default) | real number"
   },
   {
    "name": "LO (Hz)",
-   "default": "1e8"
+   "default": "1e8",
+   "values": "Local oscillator frequency 1e8 (default) | real number"
   },
   {
    "name": "Gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Conversion gain for mixer 0 (default) | real number"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   },
   {
    "name": "LO phase offset (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "LO phase offset 0 (default) | real number"
   },
   {
    "name": "I/Q gain imbalance (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "IQ gain imbalance 0 (default) | nonnegative real numbers"
   },
   {
    "name": "I/Q phase imbalance (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "IQ phase imbalance 0 (default) | real numbers"
   },
   {
    "name": "Non-Linearity",
-   "default": "OIP3"
+   "default": "OIP3",
+   "values": "Third-order nonlinearity type OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat"
   },
   {
    "name": "IIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input third-order intercept point Inf (default) | real positive number"
   },
   {
    "name": "OIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output third-order intercept point Inf (default) | real positive number"
   },
   {
    "name": "IP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input 1 dB compression point Inf (default) | real positive number"
   },
   {
    "name": "OP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output 1 dB compression point Inf (default) | real positive number"
   },
   {
    "name": "IPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input saturation point Inf (default) | real positive number"
   },
   {
    "name": "OPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output saturation point Inf (default) | real positive number"
   },
   {
    "name": "Plot power characteristics",
-   "default": ""
+   "default": "",
+   "values": "Plot power characteristics button"
   },
   {
    "name": "Include mixer noise",
-   "default": "off"
+   "default": "off",
+   "values": "Add mixer noise to system off (default) | on"
   },
   {
    "name": "Mixer noise type",
-   "default": "NF"
+   "default": "NF",
+   "values": "Noise representation NF (default) | noise-temperature | noise-factor"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "290"
+   "default": "290",
+   "values": "Noise temperature to model mixer noise 290 (default) | nonnegative real number"
   },
   {
    "name": "Noise figure (dB)",
-   "default": ")"
+   "default": ")",
+   "values": "Noise figure to model mixer noise 10 * log10( 2 ) (default) | nonnegative real number"
   },
   {
    "name": "Noise factor",
-   "default": "2"
+   "default": "2",
+   "values": "Noise factor to model mixer noise 2 (default) | positive integer scalar greater than or equal to 1"
   },
   {
    "name": "Seed source, mixer noise",
-   "default": "auto"
+   "default": "auto",
+   "values": "Source of initial seed auto (default) | user"
   },
   {
    "name": "Seed for mixer noise",
-   "default": "67987"
+   "default": "67987",
+   "values": "Seed for random number generator 67987 (default) | nonnegative integer less than 2 32"
   },
   {
    "name": "Include phase noise",
-   "default": "off"
+   "default": "off",
+   "values": "Add LO phase noise to LO signal off (default) | on"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-150]"
+   "default": "-150]",
+   "values": "Phase noise level relative to carrier [-145 -150] (default) | negative real scalar | negative real vector"
   },
   {
    "name": "Frequency offset (Hz)",
-   "default": "20000]"
+   "default": "20000]",
+   "values": "Phase frequency offset [2000 20000] (default) | positive real scalar | vector of positive increasing real values"
   },
   {
    "name": "Automatic frequency resolution",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically determine number of frequency bins on (default) | off"
   },
   {
    "name": "Number of signal samples",
-   "default": "0"
+   "default": "0",
+   "values": "Number of samples in time-domain signal 0 (default) | real nonnegative integer less than or equaled to 65536"
   },
   {
    "name": "Seed source, phase noise",
-   "default": "auto"
+   "default": "auto",
+   "values": "Source of initial seed auto (default) | user"
   },
   {
    "name": "Seed for phase noise",
-   "default": "67987"
+   "default": "67987",
+   "values": "Seed for random number generator 67987 (default) | nonnegative integer less than 2 32"
   },
   {
    "name": "Plot phase characteristics",
-   "default": ""
+   "default": "",
+   "values": "Plot phase characteristics button"
   }
  ]
 }

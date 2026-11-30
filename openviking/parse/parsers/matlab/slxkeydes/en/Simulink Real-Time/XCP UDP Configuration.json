@@ -13,47 +13,58 @@
  "params": [
   {
    "name": "Config name",
-   "default": "’UDP_Config1’"
+   "default": "’UDP_Config1’",
+   "values": "Specify XCP UDP session name ’UDP_Config1’ (default)"
   },
   {
    "name": "A2L File",
-   "default": ""
+   "default": "",
+   "values": "Select an A2L file file name"
   },
   {
    "name": "Enable seed/key security",
-   "default": "off"
+   "default": "off",
+   "values": "Select that key required to establish connection off (default) | on"
   },
   {
    "name": "File (*.DLL)",
-   "default": ""
+   "default": "",
+   "values": "Select file for seed and key security file name"
   },
   {
    "name": "User-defined connect mode",
-   "default": "off"
+   "default": "off",
+   "values": "Allow special connect mode off (default) | on"
   },
   {
    "name": "Output connection status",
-   "default": "off"
+   "default": "off",
+   "values": "Display connection status off (default) | on"
   },
   {
    "name": "Disable CTR error detection",
-   "default": "on"
+   "default": "on",
+   "values": "Disable CTR error detection scheme on (default) | off"
   },
   {
    "name": "Error detection scheme",
-   "default": "DTOs"
+   "default": "DTOs",
+   "values": "Select CTR error detection scheme One counter for all CTOs and DTOs (default) | Separate counters for (RES,ERR,EV,SERV) and (DAQ) | Separate counters for (RES,ERR), (EV,SERV) and (DAQ)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | numeric"
   },
   {
    "name": "Local IP Address",
-   "default": ""
+   "default": "",
+   "values": "Client IP address x.x.x.x"
   },
   {
    "name": "Local Port",
-   "default": ""
+   "default": "",
+   "values": "Client IP port 1–65535"
   }
  ]
 }

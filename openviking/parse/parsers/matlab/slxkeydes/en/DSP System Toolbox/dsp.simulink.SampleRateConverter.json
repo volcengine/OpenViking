@@ -24,39 +24,48 @@
  "params": [
   {
    "name": "Sample rate of input signal (Hz)",
-   "default": "48e3"
+   "default": "48e3",
+   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar"
   },
   {
    "name": "Sample rate of output signal (Hz)",
-   "default": "96e3"
+   "default": "96e3",
+   "values": "Sample rate of output signal in Hz 96e3 (default) | positive scalar"
   },
   {
    "name": "Tolerance for output sample rate",
-   "default": "0"
+   "default": "0",
+   "values": "Maximum tolerance for output sample rate 0 (default) | positive scalar in the range [ 0, 0.5 ]"
   },
   {
    "name": "Two-sided bandwidth of interest (Hz)",
-   "default": "40e3"
+   "default": "40e3",
+   "values": "Two-sided bandwidth of interest in Hz 40e3 (default) | positive scalar"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80"
+   "default": "80",
+   "values": "Minimum attenuation for aliased components in dB 80 (default) | positive scalar"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off"
+   "default": "off",
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View Filter Response button"
   },
   {
    "name": "View Info",
-   "default": ""
+   "default": "",
+   "values": "Display information about filter button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

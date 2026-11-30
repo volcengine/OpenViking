@@ -58,75 +58,93 @@
  "params": [
   {
    "name": "Cutoff distance",
-   "default": "30"
+   "default": "30",
+   "values": "航迹与真值之间截断距离的阈值 30 (default) | real positive scalar"
   },
   {
    "name": "Order",
-   "default": "2"
+   "default": "2",
+   "values": "GOSPA 指标的阶数 2 (default) | positive integer"
   },
   {
    "name": "Alpha",
-   "default": "2"
+   "default": "2",
+   "values": "GOSPA 指标的 Alpha 参数 2 (default) | positive scalar in range [0, 2]"
   },
   {
    "name": "Distance type",
-   "default": "posnees"
+   "default": "posnees",
+   "values": "距离类型 posnees (default) | velnees | posabserr | velabserr | custom"
   },
   {
    "name": "Custom distance function",
-   "default": ""
+   "default": "",
+   "values": "自定义距离函数 function handle"
   },
   {
    "name": "Motion model",
-   "default": "constvel"
+   "default": "constvel",
+   "values": "期望的平台运动模型 constvel (default) | constacc | constturn | singer"
   },
   {
    "name": "Switching penalty",
-   "default": "0"
+   "default": "0",
+   "values": "分配切换惩罚 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation"
   },
   {
    "name": "Assignments",
-   "default": "off"
+   "default": "off",
+   "values": "启用分配输入 off (default) | on"
   },
   {
    "name": "GOSPA metric without switching error",
-   "default": "off"
+   "default": "off",
+   "values": "启用不含切换误差输出的 GOSPA 指标 off (default) | on"
   },
   {
    "name": "Switching error",
-   "default": "off"
+   "default": "off",
+   "values": "启用切换误差分量输出 off (default) | on"
   },
   {
    "name": "Localization error",
-   "default": "off"
+   "default": "off",
+   "values": "启用定位误差分量输出 off (default) | on"
   },
   {
    "name": "Missed target error",
-   "default": "off"
+   "default": "off",
+   "values": "启用漏检目标误差分量输出 off (default) | on"
   },
   {
    "name": "False track error",
-   "default": "off"
+   "default": "off",
+   "values": "启用虚假航迹误差分量输出 off (default) | on"
   },
   {
    "name": "Track bus",
-   "default": "objectTrack"
+   "default": "objectTrack",
+   "values": "航迹总线选择 objectTrack (default) | custom"
   },
   {
    "name": "Truth bus",
-   "default": "Platform"
+   "default": "Platform",
+   "values": "真值总线选择 Platform (default) | Actor | custom"
   },
   {
    "name": "Track extractor function",
-   "default": ""
+   "default": "",
+   "values": "航迹提取函数 function handle"
   },
   {
    "name": "Truth extractor function",
-   "default": ""
+   "default": "",
+   "values": "真值提取函数 function handle"
   }
  ]
 }

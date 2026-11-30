@@ -49,59 +49,73 @@
  "params": [
   {
    "name": "Measurement",
-   "default": "power"
+   "default": "power",
+   "values": "Desired power measurement Average power (default) | Peak power | Peak-to-average power ratio | All"
   },
   {
    "name": "Reference load (ohms)",
-   "default": "1"
+   "default": "1",
+   "values": "Reference load in ohms 1 (default) | positive scalar in ohms"
   },
   {
    "name": "Output power units",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Units of measured power values dBm (default) | dBW | Watts"
   },
   {
    "name": "Compute CCDF",
-   "default": "off"
+   "default": "off",
+   "values": "Enable CCDF computations off (default) | on"
   },
   {
    "name": "Window length",
-   "default": "256"
+   "default": "256",
+   "values": "Window length 256 (default) | positive integer"
   },
   {
    "name": "Overlap length",
-   "default": "255"
+   "default": "255",
+   "values": "Overlap length between windows 255 (default) | nonnegative integer"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off"
+   "default": "off",
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
   },
   {
    "name": "Power range (dB)",
-   "default": "50"
+   "default": "50",
+   "values": "Power range in dB 50 (default) | positive scalar"
   },
   {
    "name": "Power resolution (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Power Resolution in dB 0.1 (default) | positive scalar"
   },
   {
    "name": "CCDF output",
-   "default": "power)"
+   "default": "power)",
+   "values": "CCDF output Relative power (dB above average power) (default) | Probability (%) | Relative power and probability (whole CCDF curve)"
   },
   {
    "name": "Specify probability (%) for relative power output",
-   "default": "]"
+   "default": "]",
+   "values": "Specify probability for relative power output [ 10; 1; 0.1; 0.01; 0.001; 0.0001 ] (default) | column vector"
   },
   {
    "name": "Specify relative power (dB) for probability output",
-   "default": "]"
+   "default": "]",
+   "values": "Specify relative power for probability output [ 0; 3; 6; 9; 12 ] (default) | column vector"
   },
   {
    "name": "Reset port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable reset port off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

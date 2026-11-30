@@ -58,23 +58,28 @@
  "params": [
   {
    "name": "Number of rows in matrix A",
-   "default": "8"
+   "default": "8",
+   "values": "m × n 矩阵 A 的行数 8 (default) | integer-valued scalar where m > 2 and m > n"
   },
   {
    "name": "Number of columns in matrix A",
-   "default": "4"
+   "default": "4",
+   "values": "m × n 矩阵 A 的列数 4 (default) | integer-valued scalar where n ≥ 2 and m > n"
   },
   {
    "name": "Number of Jacobi iterations",
-   "default": "10"
+   "default": "10",
+   "values": "Jacobi 算法的迭代次数 10 (default) | positive integer"
   },
   {
    "name": "Select outputs",
-   "default": "UsV"
+   "default": "UsV",
+   "values": "模块输出 UsV (default) | Us | sV | s"
   },
   {
    "name": "Signal type",
-   "default": "real"
+   "default": "real",
+   "values": "输入矩阵 A 的复杂度 real (default) | complex"
   }
  ]
 }

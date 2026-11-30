@@ -43,19 +43,23 @@
  "params": [
   {
    "name": "Modulation source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for modulation type Property (default) | Input port"
   },
   {
    "name": "Modulation",
-   "default": "BPSK"
+   "default": "BPSK",
+   "values": "Modulation type BPSK (default) | QPSK | 16-QAM | 64-QAM | 256-QAM | pi/2-BPSK"
   },
   {
    "name": "Output data type",
-   "default": "Custom"
+   "default": "Custom",
+   "values": "Output data type selection Custom (default) | double | single"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Output word length 16 (default) | integer in the range [3, 32]"
   }
  ]
 }

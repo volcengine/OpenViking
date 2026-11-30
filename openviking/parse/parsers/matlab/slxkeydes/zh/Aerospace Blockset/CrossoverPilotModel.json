@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Type of control",
-   "default": "Proportional"
+   "default": "Proportional",
+   "values": "动力学控制 Proportional (default) | Rate or velocity | Spiral divergence | Second order - Short period | Acceleration(*) | Roll attitude(*) | Unstable short period(*) | Second order - Phugoid(*)"
   },
   {
    "name": "Calculated value",
-   "default": "frequency"
+   "default": "frequency",
+   "values": "穿越频率或飞行员增益 Crossover frequency (default) | Pilot gain"
   },
   {
    "name": "Controlled element gain",
-   "default": "1"
+   "default": "1",
+   "values": "受控对象增益 1 (default) | scalar"
   },
   {
    "name": "Pilot gain",
-   "default": "3"
+   "default": "3",
+   "values": "飞行员增益 3 (default) | scalar"
   },
   {
    "name": "Crossover frequency (rad/s)",
-   "default": "3"
+   "default": "3",
+   "values": "穿越频率 3 (default) | scalar in the range of 1 and 10"
   },
   {
    "name": "Pilot time delay(s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "飞行员时间延迟 0.1 (default) | scalar"
   },
   {
    "name": "Pilot lead constant",
-   "default": "1"
+   "default": "1",
+   "values": "飞行员超前常数 1 (default) | scalar"
   },
   {
    "name": "Pilot lag constant",
-   "default": "5"
+   "default": "5",
+   "values": "飞行员滞后常数 5 (default) | scalar"
   }
  ]
 }

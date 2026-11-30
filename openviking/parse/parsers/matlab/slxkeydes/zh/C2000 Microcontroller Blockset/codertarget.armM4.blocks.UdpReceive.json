@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Local IP Port",
-   "default": "25000"
+   "default": "25000",
+   "values": "接收 UDP 主机上的 IP 端口 25000 (default) | positive integer in the range [1,65535]"
   },
   {
    "name": "Remote IP address (0.0.0.0 for accepting all)",
-   "default": "192.1.168.10"
+   "default": "192.1.168.10",
+   "values": "模块从其接收 UDP 数据包的 IP 地址 192.1.168.10 (default) | 0.0.0.0"
   },
   {
    "name": "Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "UDP 数据包中元素的数据类型 uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Data size (N)",
-   "default": "1"
+   "default": "1",
+   "values": "每个 UDP 数据包中的数据元素数量 1 (default)"
   },
   {
    "name": "Enable variable length",
-   "default": "off"
+   "default": "off",
+   "values": "可变长度 off (default) | on"
   },
   {
    "name": "Maximum data size (N)",
-   "default": "1"
+   "default": "1",
+   "values": "数据最大长度 1 (default) | positive integer"
   },
   {
    "name": "Wait until data received",
-   "default": "on"
+   "default": "on",
+   "values": "等待请求的数据可用 on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "此模块从发送 UDP 主机读取数据包的频率 0.1 (default)"
   }
  ]
 }

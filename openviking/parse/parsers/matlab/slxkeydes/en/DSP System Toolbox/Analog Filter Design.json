@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Design method",
-   "default": "Butterworth"
+   "default": "Butterworth",
+   "values": "Filter design Butterworth (default) | Chebyshev I | Chebyshev II | Elliptic | Bessel"
   },
   {
    "name": "Filter type",
-   "default": "Lowpass"
+   "default": "Lowpass",
+   "values": "Filter type Lowpass (default) | Highpass | Bandpass | Bandstop"
   },
   {
    "name": "Filter order",
-   "default": "8"
+   "default": "8",
+   "values": "Filter order 8 (default) | scalar value"
   },
   {
    "name": "Passband edge frequency (rad/s)",
-   "default": "30"
+   "default": "30",
+   "values": "Passband edge frequency 30 (default) | scalar value"
   },
   {
    "name": "Lower passband edge frequency (rad/s)",
-   "default": "30"
+   "default": "30",
+   "values": "Lower passband edge frequency 30 (default) | scalar value"
   },
   {
    "name": "Upper passband edge frequency (rad/s)",
-   "default": "80"
+   "default": "80",
+   "values": "Upper passband edge frequency 80 (default) | scalar value"
   },
   {
    "name": "Stopband edge frequency (rad/s)",
-   "default": "30"
+   "default": "30",
+   "values": "Stopband edge frequency 30 (default) | scalar value"
   },
   {
    "name": "Lower stopband edge frequency (rad/s)",
-   "default": "30"
+   "default": "30",
+   "values": "Lower stopband edge frequency 30 (default) | scalar value"
   },
   {
    "name": "Upper stopband edge frequency (rad/s)",
-   "default": "80"
+   "default": "80",
+   "values": "Upper stopband edge frequency 80 (default) | scalar value"
   },
   {
    "name": "Passband ripple in dB",
-   "default": "2"
+   "default": "2",
+   "values": "Passband ripple 2 (default) | scalar value"
   },
   {
    "name": "Stopband attenuation in dB",
-   "default": "40"
+   "default": "40",
+   "values": "Stopband attenuation 40 (default) | scalar value"
   }
  ]
 }

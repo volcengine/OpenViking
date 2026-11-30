@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Input size",
-   "default": "1"
+   "default": "1",
+   "values": "Number of values representing each sample 1 (default) | positive integer"
   },
   {
    "name": "Frame search window",
-   "default": "1"
+   "default": "1",
+   "values": "Number of input cycles to buffer 1 (default) | positive integer"
   },
   {
    "name": "Output size",
-   "default": "1024"
+   "default": "1024",
+   "values": "Maximum samples per frame 1024 (default) | positive integer"
   },
   {
    "name": "Compose output from interleaved input samples",
-   "default": "off"
+   "default": "off",
+   "values": "Order of output samples relative to input order off (default) | on"
   },
   {
    "name": "Enable frame length output port",
-   "default": "off"
+   "default": "off",
+   "values": "Output number of valid samples off (default) | on"
   }
  ]
 }

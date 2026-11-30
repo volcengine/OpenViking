@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Type",
-   "default": "tractor"
+   "default": "tractor",
+   "values": "拖拉机类型 Conventional tractor (default) | Cab-over tractor"
   },
   {
    "name": "Color",
-   "default": "Red"
+   "default": "Red",
+   "values": "车辆颜色 Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver | Dazzle camouflage"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1"
+   "default": "SimulinkVehicle1",
+   "values": "车辆名称 SimulinkVehicle1 (default) | character vector"
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
-   "default": ")"
+   "default": ")",
+   "values": "车辆初始平移 zeros( 7, 3 ) (default) | 7 -by- 3 array"
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
-   "default": ")"
+   "default": ")",
+   "values": "车辆初始旋转 zeros( 7, 3 ) (default) | 7 -by- 3 array"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | scalar"
   }
  ]
 }

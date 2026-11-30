@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "lbf"
+   "default": "lbf",
+   "values": "输入单位 lbf (default) | N"
   },
   {
    "name": "Final unit",
-   "default": "N"
+   "default": "N",
+   "values": "输出单位 N (default) | lbf"
   }
  ]
 }

@@ -30,79 +30,98 @@
  "params": [
   {
    "name": "Enable task simulation",
-   "default": "on"
+   "default": "on",
+   "values": "启用任务持续时间仿真 on (default) | off"
   },
   {
    "name": "List of tasks",
-   "default": "Task1"
+   "default": "Task1",
+   "values": "任务列表 Task1 (default)"
   },
   {
    "name": "Add",
-   "default": ""
+   "default": "",
+   "values": "添加任务 button"
   },
   {
    "name": "Delete",
-   "default": ""
+   "default": "",
+   "values": "删除现有任务 button"
   },
   {
    "name": "Use Schedule Editor ordering",
-   "default": "off"
+   "default": "off",
+   "values": "使用 Schedule Editor 工具指定任务优先级 off (default) | on"
   },
   {
    "name": "Name",
-   "default": "Task1"
+   "default": "Task1",
+   "values": "任务名称 Task1 (default) | character vector"
   },
   {
    "name": "Type",
-   "default": "Timer-driven"
+   "default": "Timer-driven",
+   "values": "任务的触发类型 Timer-driven (default) | Event-driven"
   },
   {
    "name": "Period",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "定时器周期 0.1 (default) | positive scalar"
   },
   {
    "name": "Core",
-   "default": "0"
+   "default": "0",
+   "values": "执行任务的处理器核 0 (default) | non-negative integer | -1"
   },
   {
    "name": "Priority",
-   "default": "10"
+   "default": "10",
+   "values": "任务在调度器中的优先级 10 (default) | positive integer"
   },
   {
    "name": "Drop tasks that overrun",
-   "default": "off"
+   "default": "off",
+   "values": "丢弃超限运行的任务 off (default) | on"
   },
   {
    "name": "Play recorded task execution sequence",
-   "default": "off"
+   "default": "off",
+   "values": "启用从文件回放 off (default) | on"
   },
   {
    "name": "Specify task duration via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "任务执行时间的来源 Dialog (default) | Input port | Record task execution statistics"
   },
   {
    "name": "Percent",
-   "default": "100"
+   "default": "100",
+   "values": "分布的可能性 100 (default) | positive scalar"
   },
   {
    "name": "Mean",
-   "default": "1e-06"
+   "default": "1e-06",
+   "values": "仿真中的平均任务持续时间 1e-06 (default) | positive scalar"
   },
   {
    "name": "SD",
-   "default": "0"
+   "default": "0",
+   "values": "仿真中任务持续时间的标准差 0 (default) | positive scalar"
   },
   {
    "name": "Min",
-   "default": "1e-06"
+   "default": "1e-06",
+   "values": "任务持续时间的下限 1e-06 (default) | positive scalar"
   },
   {
    "name": "Max",
-   "default": "1e-06"
+   "default": "1e-06",
+   "values": "任务持续时间的上限 1e-06 (default) | positive scalar"
   },
   {
    "name": "File name",
-   "default": ""
+   "default": "",
+   "values": "包含诊断调度数据的文件 filepath"
   }
  ]
 }

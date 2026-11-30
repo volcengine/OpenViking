@@ -34,47 +34,58 @@
  "params": [
   {
    "name": "Number of table dimensions",
-   "default": "2"
+   "default": "2",
+   "values": "Number of dimensions of table data 2 (default) | 1 | 3 | 4 |..."
   },
   {
    "name": "Make table an input",
-   "default": "off"
+   "default": "off",
+   "values": "Provide table data as a block input off (default) | on"
   },
   {
    "name": "Table data",
-   "default": "23]"
+   "default": "23]",
+   "values": "Table of output values [4 5 6; 16 19 20; 10 18 23] (default) | scalar | vector | matrix | N-D array"
   },
   {
    "name": "Inputs select this object from table",
-   "default": "Element"
+   "default": "Element",
+   "values": "Specify whether output is an element, vector, or 2-D matrix Element (default) | Vector | 2-D Matrix"
   },
   {
    "name": "Diagnostic for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Block action when input is out of range Warning (default) | None | Error"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Remove protection against out-of-range input in generated code",
-   "default": "off"
+   "default": "off",
+   "values": "Remove code that checks for out-of-range input values off (default) | on"
   },
   {
    "name": "Table minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value table data can have [] (default) | finite, real, double, scalar"
   },
   {
    "name": "Table maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value table data can have [] (default) | finite, real, double, scalar"
   },
   {
    "name": "Table data type",
-   "default": "data’"
+   "default": "data’",
+   "values": "Data type of table data Inherit: Inherit from ’Table data’ (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

@@ -29,31 +29,38 @@
  "params": [
   {
    "name": "Downsample factor source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "下采样因子来源 Dialog parameter (default) | Input port"
   },
   {
    "name": "Downsample factor, M",
-   "default": "2"
+   "default": "2",
+   "values": "降采样因子 2 (default) | positive integer"
   },
   {
    "name": "Sample offset (0 to M−1)",
-   "default": "0"
+   "default": "0",
+   "values": "采样偏移 0 (default) | integer"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "强制单速率或允许多速率处理 Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "on"
+   "default": "on",
+   "values": "允许固定大小输入信号的任意帧长度 on (default) | off"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "初始值 0 (default) | real scalar | array"
   }
  ]
 }

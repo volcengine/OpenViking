@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "风切变单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Flight phase",
-   "default": "Phase"
+   "default": "Phase",
+   "values": "飞行阶段 Category C - Terminal Flight Phase (default) | Other"
   },
   {
    "name": "Wind speed at 20 ft altitude (kts)",
-   "default": "15"
+   "default": "15",
+   "values": "风速 15 (default) | scalar"
   },
   {
    "name": "Wind direction at 20 ft altitude (degrees clockwise from north)",
-   "default": "0"
+   "default": "0",
+   "values": "风向 0 (default) | scalar"
   }
  ]
 }

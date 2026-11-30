@@ -24,51 +24,63 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": ""
+   "default": "",
+   "values": "Open plot window button"
   },
   {
    "name": "Show plot on block open",
-   "default": "off"
+   "default": "off",
+   "values": "Double-click block to open plot off (default) | on"
   },
   {
    "name": "Response Optimization",
-   "default": ""
+   "default": "",
+   "values": "Open Response Optimizer button"
   },
   {
    "name": "Include upper bound in assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Check that signal satisfies upper bound on (default) | off"
   },
   {
    "name": "Times",
-   "default": "10]"
+   "default": "10]",
+   "values": "Upper bound time vector [0 5; 5 10] (default) | two-element vector | two-column matrix | cell array"
   },
   {
    "name": "Amplitudes",
-   "default": "1.01]"
+   "default": "1.01]",
+   "values": "Upper bound amplitude values [1.1 1.1; 1.01 1.01] (default) | two-element vector | two-column matrix | cell array"
   },
   {
    "name": "Include lower bound in assertion",
-   "default": "off"
+   "default": "off",
+   "values": "Check that signal satisfies lower bound off (default) | on"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Evaluate model at bound edges on (default) | off"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Enable or disable check on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "’’"
+   "default": "’’",
+   "values": "Expression to evaluate when assertion fails ’’ (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "Halt simulation when assertion fails off (default) | on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "Create output signal off (default) | on"
   }
  ]
 }

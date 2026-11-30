@@ -43,55 +43,68 @@
  "params": [
   {
    "name": "CFAR algorithm",
-   "default": "CA"
+   "default": "CA",
+   "values": "CFAR 算法 CA (default) | GOCA | SOCA | OS"
   },
   {
    "name": "Number of guard cells",
-   "default": "2"
+   "default": "2",
+   "values": "保护单元数 2 (default)"
   },
   {
    "name": "Number of training cells",
-   "default": "2"
+   "default": "2",
+   "values": "训练单元数 2 (default)"
   },
   {
    "name": "Rank of order statistic",
-   "default": "1"
+   "default": "1",
+   "values": "顺序统计量的秩 1 (default)"
   },
   {
    "name": "Threshold factor method",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "获取阈值因子的方法 Auto (default) | Input port | Custom"
   },
   {
    "name": "Probability of false alarm",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "期望虚警概率 0.1 (default)"
   },
   {
    "name": "Custom threshold factor",
-   "default": "1"
+   "default": "1",
+   "values": "自定义阈值因子 1 (default)"
   },
   {
    "name": "Output format",
-   "default": "result"
+   "default": "result",
+   "values": "检测结果的格式 CUT result (default) | Detection index"
   },
   {
    "name": "Output detection threshold",
-   "default": "off"
+   "default": "off",
+   "values": "输出检测阈值 off (default) | on"
   },
   {
    "name": "Output estimated noise power",
-   "default": "off"
+   "default": "off",
+   "values": "输出估计噪声功率 off (default) | on"
   },
   {
    "name": "Source of the number of detections",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "检测数来源 Auto (default) | Property"
   },
   {
    "name": "Maximum number of detections",
-   "default": "1"
+   "default": "1",
+   "values": "要报告的最大检测数 1 (default)"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

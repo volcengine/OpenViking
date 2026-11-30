@@ -12,91 +12,113 @@
  "params": [
   {
    "name": "Design method",
-   "default": "Butterworth"
+   "default": "Butterworth",
+   "values": "Simulation type Butterworth (default) | Chebyshev | Inverse Chebyshev | Ideal"
   },
   {
    "name": "Filter type",
-   "default": "Lowpass"
+   "default": "Lowpass",
+   "values": "Filter type Lowpass (default) | Highpass | Bandpass | Bandstop"
   },
   {
    "name": "Implementation",
-   "default": ""
+   "default": "",
+   "values": "Implementation LC Tee | LC Pi | Transfer function | Constant per carrier | Frequency Domain"
   },
   {
    "name": "Passband edge frequency",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Passband edge frequency 1 GHz (default) | scalar"
   },
   {
    "name": "Implement using filter order",
-   "default": "off"
+   "default": "off",
+   "values": "Implement using filter order off (default) | on"
   },
   {
    "name": "Filter order",
-   "default": "3"
+   "default": "3",
+   "values": "Filter order 3 (default) | scalar"
   },
   {
    "name": "Passband frequency",
-   "default": ""
+   "default": "",
+   "values": "Passband frequency for lowpass and highpass filters scalar"
   },
   {
    "name": "Passband frequencies",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Passband frequencies for bandpass filters [2 3] GHz (default) | 2-tuple vector"
   },
   {
    "name": "Passband attenuation (dB)",
-   "default": "10*log10(2)"
+   "default": "10*log10(2)",
+   "values": "Passband attenuation 10*log10(2) (default) | scalar"
   },
   {
    "name": "Stopband frequencies",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Stopband frequencies for bandstop filters [2.1 2.9] GHz (default) | 2-tuple vector"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "40"
+   "default": "40",
+   "values": "Stopband attenuation 40 (default) | scalar"
   },
   {
    "name": "Source impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Input source resistance 50 (default) | scalar"
   },
   {
    "name": "Load impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Output load resistance 50 (default) | scalar"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   },
   {
    "name": "Export",
-   "default": ""
+   "default": "",
+   "values": "Save filter design to a file button"
   },
   {
    "name": "Parameter 1",
-   "default": "transfer"
+   "default": "transfer",
+   "values": "Type of plots on y-axis Voltage transfer (default) | Phase delay | Group delay"
   },
   {
    "name": "Parameter 2",
-   "default": "None"
+   "default": "None",
+   "values": "Type of plots None (default) | Voltage transfer | Phase delay | Group delay"
   },
   {
    "name": "Format 1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Scaling of y-axis Magnitude (decibels) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
   },
   {
    "name": "Format 2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "Scaling of y-axis Magnitude (decibels) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
   },
   {
    "name": "Frequency points",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Frequency points to plot on x-axis logspace(0,10,101) Hz (default) | vector"
   },
   {
    "name": "X-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X-axis scale Linear (default) | Logarithmic"
   },
   {
    "name": "Y-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y-axis scale Linear (default) | Logarithmic"
   }
  ]
 }

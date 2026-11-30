@@ -24,31 +24,38 @@
  "params": [
   {
    "name": "Config name",
-   "default": "ConfigX"
+   "default": "ConfigX",
+   "values": "Name of the J1939 network configuration to associate ConfigX (default) | character vector"
   },
   {
    "name": "Node name",
-   "default": "NodeX"
+   "default": "NodeX",
+   "values": "Name of the J1939 node NodeX (default) | character vector"
   },
   {
    "name": "Parameter Group",
-   "default": ""
+   "default": "",
+   "values": "Group number (PGN) and name int8"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "Signals defined in parameter group array of character vectors"
   },
   {
    "name": "PG Priority",
-   "default": ""
+   "default": "",
+   "values": "Priority of the parameter group int8"
   },
   {
    "name": "Destination Address",
-   "default": ""
+   "default": "",
+   "values": "Name of the destination node int8"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Simulation transmit rate -1 (default) | double"
   }
  ]
 }

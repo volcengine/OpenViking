@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "仿真的初始输出 0.0 (default) | Scalar | Vector | Matrix | Array | Bus"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (default) | Scalar | Vector"
   }
  ]
 }

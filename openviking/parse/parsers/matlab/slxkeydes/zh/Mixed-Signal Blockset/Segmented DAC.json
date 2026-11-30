@@ -28,79 +28,98 @@
  "params": [
   {
    "name": "Input polarity",
-   "default": "Unipolar"
+   "default": "Unipolar",
+   "values": "定义 DAC 输入数据极性 Unipolar (default) | Bipolar"
   },
   {
    "name": "Use external start clock",
-   "default": "on"
+   "default": "on",
+   "values": "连接到外部启动转换时钟 on (default) | off"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "内部启动转换时钟的频率 1e6 (default) | real scalar"
   },
   {
    "name": "Reference (V)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "DAC 输出参考幅度 0.5 (default) | real scalar"
   },
   {
    "name": "Bias (V)",
-   "default": "0"
+   "default": "0",
+   "values": "代码零的模拟输出与模拟零之间的差 0 (default) | real scalar"
   },
   {
    "name": "Settling time (s)",
-   "default": "2e-7"
+   "default": "2e-7",
+   "values": "输出稳定所需的时间 2e-7 (default) | nonnegative real scalar"
   },
   {
    "name": "Settling time tolerance (LSB)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "计算稳定时间的容差 0.5 (default) | positive real scalar"
   },
   {
    "name": "Bit width",
-   "default": ""
+   "default": "",
+   "values": "DAC 段的物理输入位数 integer scalar greater than or equal to 2"
   },
   {
    "name": "Bits",
-   "default": ""
+   "default": "",
+   "values": "每个段的位范围 vector"
   },
   {
    "name": "Topology",
-   "default": "Weighted"
+   "default": "Weighted",
+   "values": "基础 DAC 段的拓扑 Binary Weighted (default)"
   },
   {
    "name": "Offset error",
-   "default": "0"
+   "default": "0",
+   "values": "偏移量化步长 0 (default) | real scalar"
   },
   {
    "name": "Offset error unit",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Offset error 的单位 LSB (default) | FS | %FS"
   },
   {
    "name": "Gain error",
-   "default": "0"
+   "default": "0",
+   "values": "DAC 传输曲线斜率的误差 0 (default) | real scalar"
   },
   {
    "name": "Gain error unit",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "增益误差的单位 LSB (default) | FS | %FS"
   },
   {
    "name": "Move selected segment up",
-   "default": ""
+   "default": "",
+   "values": "将所选段上移一行 button"
   },
   {
    "name": "Move selected segment down",
-   "default": ""
+   "default": "",
+   "values": "将所选段下移一行 button"
   },
   {
    "name": "New Segment",
-   "default": ""
+   "default": "",
+   "values": "添加新 DAC 段 button"
   },
   {
    "name": "Duplicate Selected",
-   "default": ""
+   "default": "",
+   "values": "复制所选段 button"
   },
   {
    "name": "Delete Selected",
-   "default": ""
+   "default": "",
+   "values": "删除所选段 button"
   }
  ]
 }

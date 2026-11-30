@@ -48,47 +48,58 @@
  "params": [
   {
    "name": "Orifice area model",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Select model Constant (default) | External input | Throttle body geometry"
   },
   {
    "name": "Image type",
-   "default": "Cold"
+   "default": "Cold",
+   "values": "Icon color Cold (default) | Hot"
   },
   {
    "name": "Ratio of specific heats, gamma",
-   "default": "1.3998"
+   "default": "1.3998",
+   "values": "Ratio 1.3998 (default) | scalar"
   },
   {
    "name": "Ideal gas constant, R",
-   "default": "287.05"
+   "default": "287.05",
+   "values": "Constant 287.05 (default) | scalar"
   },
   {
    "name": "Pressure ratio linearize limit, Plim",
-   "default": "0.95"
+   "default": "0.95",
+   "values": "Limit 0.95 (default) | scalar"
   },
   {
    "name": "Constant area value, Aorf_cnst",
-   "default": ".1"
+   "default": ".1",
+   "values": "Area .1 (default) | scalar"
   },
   {
    "name": "Discharge coefficient, Cd_cnst",
-   "default": "1"
+   "default": "1",
+   "values": "Coefficient 1 (default) | scalar"
   },
   {
    "name": "Discharge coefficient, Cd_ext",
-   "default": "1"
+   "default": "1",
+   "values": "Coefficient 1 (default) | scalar"
   },
   {
    "name": "Throttle diameter, Dthr",
-   "default": "50"
+   "default": "50",
+   "values": "Diameter 50 (default) | scalar"
   },
   {
    "name": "Discharge coefficient table, ThrCd",
-   "default": "0.735]"
+   "default": "0.735]",
+   "values": "Coefficient [0.001; 0.735] (default) | vector"
   },
   {
    "name": "Angle breakpoints, ThrAngBpts",
-   "default": "90]"
+   "default": "90]",
+   "values": "Angle [0; 90] (default) | vector"
   }
  ]
 }

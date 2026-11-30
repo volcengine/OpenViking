@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Estimate motion between",
-   "default": "back"
+   "default": "back",
+   "values": "Estimate motion between images or frames Current frame and N-th frame back (default) | Two images"
   },
   {
    "name": "N",
-   "default": "1"
+   "default": "1",
+   "values": "Number of frames 1 (default) | scalar"
   },
   {
    "name": "Search method",
-   "default": "Exhaustive"
+   "default": "Exhaustive",
+   "values": "Block match search method Exhaustive (default) | Three-step"
   },
   {
    "name": "Block matching criteria",
-   "default": "(MSE)"
+   "default": "(MSE)",
+   "values": "Block matching criteria Mean square error (MSE) (default) | Mean absolute difference (MAD)"
   },
   {
    "name": "Block size [height width]",
-   "default": "17]"
+   "default": "17]",
+   "values": "Block size [17 17] (default) | two-element vector"
   },
   {
    "name": "Overlap size [r c]",
-   "default": "0]"
+   "default": "0]",
+   "values": "Block overlap [0 0] (default) | two-element vector"
   },
   {
    "name": "Maximum displacement [r c]",
-   "default": "7]"
+   "default": "7]",
+   "values": "Maximum displacement [7 7] (default) | two-element vector"
   },
   {
    "name": "Velocity output",
-   "default": "Magnitude-squared"
+   "default": "Magnitude-squared",
+   "values": "Velocity output Magnitude-squared (default) | Horizontal and vertical components in complex form"
   }
  ]
 }

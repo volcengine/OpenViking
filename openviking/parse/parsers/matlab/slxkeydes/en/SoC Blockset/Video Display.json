@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Pixel format",
-   "default": "RGB"
+   "default": "RGB",
+   "values": "Format of pixel data RGB (default) | YCbCr 4:2:2"
   }
  ]
 }

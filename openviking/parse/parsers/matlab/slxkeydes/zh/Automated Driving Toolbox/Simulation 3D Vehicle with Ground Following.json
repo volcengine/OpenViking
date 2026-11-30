@@ -45,99 +45,123 @@
  "params": [
   {
    "name": "Type",
-   "default": "car"
+   "default": "car",
+   "values": "车辆类型 Muscle car (default) | Sedan | Sport utility vehicle | Small pickup truck | Hatchback | Box truck | Custom"
   },
   {
    "name": "Path to custom mesh",
-   "default": "/MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar"
+   "default": "/MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar",
+   "values": "Path to custom mesh /MathWorksSimulation/Vehicles/Muscle/Meshes/SK_MuscleCar.SK_MuscleCar (default) | valid path"
   },
   {
    "name": "Track width in custom mesh (m)",
-   "default": "1.9"
+   "default": "1.9",
+   "values": "轮距 1.9 (default) | scalar"
   },
   {
    "name": "Wheel base in custom mesh (m)",
-   "default": "3"
+   "default": "3",
+   "values": "轴距 3 (default) | scalar"
   },
   {
    "name": "Wheel radius in custom mesh (m)",
-   "default": "0.35"
+   "default": "0.35",
+   "values": "车轮半径 0.35 (default) | scalar"
   },
   {
    "name": "Color",
-   "default": "Red"
+   "default": "Red",
+   "values": "车辆颜色 Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver"
   },
   {
    "name": "Initial position [X, Y, Z] (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "初始车辆位置 [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Initial rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]"
+   "default": "0]",
+   "values": "车辆初始旋转角度 [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1"
+   "default": "SimulinkVehicle1",
+   "values": "车辆名称 SimulinkVehicle1 (default) | vehicle name"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | positive scalar"
   },
   {
    "name": "Enable light controls",
-   "default": "off"
+   "default": "off",
+   "values": "控制车辆灯光 off (default) | on"
   },
   {
    "name": "Headlight color [R,G,B]",
-   "default": "[1,1,1]"
+   "default": "[1,1,1]",
+   "values": "前照灯颜色 [1,1,1] (default) | 1-by-3 array of RGB triplet values"
   },
   {
    "name": "High beam intensity (cd)",
-   "default": "100000"
+   "default": "100000",
+   "values": "远光强度 100000 (default) | positive scalar"
   },
   {
    "name": "Low beam intensity (cd)",
-   "default": "60000"
+   "default": "60000",
+   "values": "近光强度 60000 (default) | positive scalar"
   },
   {
    "name": "High beam cone half angle (deg)",
-   "default": "70"
+   "default": "70",
+   "values": "远光锥半角 70 (default) | positive scalar less than or equal to 90"
   },
   {
    "name": "Low beam cone half angle (deg)",
-   "default": "70"
+   "default": "70",
+   "values": "近光锥半角 70 (default) | positive scalar less than or equal to 90"
   },
   {
    "name": "Left headlight beam orientation [Pitch, Yaw] (deg)",
-   "default": "[0,0]"
+   "default": "[0,0]",
+   "values": "左前照灯光束方向 [Pitch, Yaw] (deg) [0,0] (default) | 1-by-2 array with values between -180 and 180"
   },
   {
    "name": "Right headlight beam orientation [Pitch, Yaw] (deg)",
-   "default": "[0,0]"
+   "default": "[0,0]",
+   "values": "右前照灯光束方向 [0,0] (default) | 1-by-2 array with values between -180 and 180"
   },
   {
    "name": "Brake light intensity (cd/m^2)",
-   "default": "500"
+   "default": "500",
+   "values": "强度 500 (default) | positive scalar"
   },
   {
    "name": "Reverse light intensity (cd/m^2)",
-   "default": "500"
+   "default": "500",
+   "values": "强度 500 (default) | positive scalar"
   },
   {
    "name": "Turn signal light intensity (cd/m^2)",
-   "default": "500"
+   "default": "500",
+   "values": "强度 500 (default) | positive scalar"
   },
   {
    "name": "Period (s)",
-   "default": "1"
+   "default": "1",
+   "values": "转向信号灯周期 1 (default) | positive scalar"
   },
   {
    "name": "Pulse width (% of period)",
-   "default": "50"
+   "default": "50",
+   "values": "脉冲宽度 50 (default) | positive scalar less than 100"
   },
   {
    "name": "Output location (m) and orientation (rad)",
-   "default": "off"
+   "default": "off",
+   "values": "输出车辆的位置和方向 off (default) | on"
   }
  ]
 }

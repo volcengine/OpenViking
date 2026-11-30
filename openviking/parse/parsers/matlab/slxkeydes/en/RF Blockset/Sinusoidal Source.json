@@ -12,39 +12,48 @@
  "params": [
   {
    "name": "Source type",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Wave type Ideal voltage (default) | Ideal current"
   },
   {
    "name": "Offset in-phase",
-   "default": "V"
+   "default": "V",
+   "values": "In-phase offset 0 V (default) | 0 A | vector of real or complex numbers | V | mV | kV | A | mA | uA | kA"
   },
   {
    "name": "Offset quadrature",
-   "default": "V"
+   "default": "V",
+   "values": "Quadrature offset 0 V (default) | 0 A | vector of real or complex numbers | V | mV | kV | A | mA | uA | kA"
   },
   {
    "name": "Sinusoidal amplitude in-phase",
-   "default": "0"
+   "default": "0",
+   "values": "In-phase amplitude 0 (default) | vector of real or complex numbers | V | mV | kV | A | mA | uA | kA"
   },
   {
    "name": "Sinusoidal amplitude quadrature",
-   "default": "0"
+   "default": "0",
+   "values": "Quadrature amplitude 0 (default) | vector of real or complex numbers | V | mV | kV | A | mA | uA | kA"
   },
   {
    "name": "Sinusoidal modulation frequency",
-   "default": "0"
+   "default": "0",
+   "values": "Modulation frequency 0 (default) | vector of real or complex numbers | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Time delay",
-   "default": "0"
+   "default": "0",
+   "values": "Time delay of modulation 0 (default) | vector of real | s | ms | us | ns"
   },
   {
    "name": "Carrier frequencies",
-   "default": "0"
+   "default": "0",
+   "values": "Carrier frequencies 0 (default) | vector of real positive numbers | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground RF circuit terminals on (default) | off"
   }
  ]
 }

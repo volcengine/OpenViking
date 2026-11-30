@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Driver",
-   "default": "DirectSound"
+   "default": "DirectSound",
+   "values": "Driver used to access your audio device DirectSound (default) | ASIO | WASAPI"
   },
   {
    "name": "Device",
-   "default": "device"
+   "default": "device",
+   "values": "Device used to acquire audio samples default audio device (default)"
   },
   {
    "name": "Info",
-   "default": ""
+   "default": "",
+   "values": "View information about your audio input configuration button"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate your device uses to acquire audio data 44100 (default) | integer"
   },
   {
    "name": "Number of channels",
-   "default": "1"
+   "default": "1",
+   "values": "Number of channels acquired by your audio device 1 (default) | integer"
   },
   {
    "name": "Samples per frame",
-   "default": "1024"
+   "default": "1024",
+   "values": "Frame size read from audio device 1024 (default) | integer"
   },
   {
    "name": "Device bit depth",
-   "default": "integer"
+   "default": "integer",
+   "values": "Data type used by device to acquire audio data 16-bit integer (default) | 8-bit integer | 16-bit integer | 24-bit integer | 32-bit integer"
   },
   {
    "name": "Use default channel mapping",
-   "default": "on"
+   "default": "on",
+   "values": "Toggle channel mapping source on (default) | off"
   },
   {
    "name": "Device input channels",
-   "default": "[1:MaximumInputChannels]"
+   "default": "[1:MaximumInputChannels]",
+   "values": "Specify nondefault channel mapping [1:MaximumInputChannels] (default) | scalar | vector"
   },
   {
    "name": "Output number of samples overrun",
-   "default": "off"
+   "default": "off",
+   "values": "Specify additional output port for number of samples overrun off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type output from block double (default) | single | int32 | int16 | uint8"
   }
  ]
 }

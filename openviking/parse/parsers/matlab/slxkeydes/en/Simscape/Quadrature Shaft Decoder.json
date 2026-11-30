@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Pulses per revolution",
-   "default": "4"
+   "default": "4",
+   "values": "Pulses per revolution 4 (default) | integer > 0"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive scalar"
   }
  ]
 }

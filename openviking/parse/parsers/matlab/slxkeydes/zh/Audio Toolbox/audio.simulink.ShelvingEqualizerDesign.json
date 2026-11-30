@@ -43,55 +43,68 @@
  "params": [
   {
    "name": "Smooth tuned filter parameters",
-   "default": "off"
+   "default": "off",
+   "values": "调节时平滑滤波器参数 off (default) | on"
   },
   {
    "name": "Smoothing factor",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "调节后参数的平滑因子 0.6 (default) | scalar in range [0,1)"
   },
   {
    "name": "Specify peak gain from input port",
-   "default": "off"
+   "default": "off",
+   "values": "使用附加输入端口指定增益 off (default) | on"
   },
   {
    "name": "Peak gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "峰值增益 (dB) 0 (default) | real scalar"
   },
   {
    "name": "Specify slope coefficient from input port",
-   "default": "off"
+   "default": "off",
+   "values": "使用附加输入端口指定斜率系数 off (default) | on"
   },
   {
    "name": "Slope coefficient",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "斜率系数 1.5 (default) | positive scalar"
   },
   {
    "name": "Specify normalized cutoff frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "使用附加输入端口指定归一化截止频率 off (default) | on"
   },
   {
    "name": "Normalized cutoff frequency",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "归一化截止频率 0.1 (default) | scalar in range [0,1]"
   },
   {
    "name": "Specify filter type from input port",
-   "default": "off"
+   "default": "off",
+   "values": "使用附加输入端口指定滤波器类型 off (default) | on"
   },
   {
    "name": "Filter type",
-   "default": "low"
+   "default": "low",
+   "values": "搁架式均衡器类型 low (default) | high"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出系数的数据类型 double (default) | single"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块的采样时间 -1 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

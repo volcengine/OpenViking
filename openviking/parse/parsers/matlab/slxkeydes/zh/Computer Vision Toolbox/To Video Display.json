@@ -48,19 +48,23 @@
  "params": [
   {
    "name": "Window size",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "显示窗口大小 Normal (default) | Full-screen (Esc to exit) | True size (1:1)"
   },
   {
    "name": "Open at Start of Simulation",
-   "default": "on"
+   "default": "on",
+   "values": "仿真开始时打开窗口 on (default) | off"
   },
   {
    "name": "Input Color Format",
-   "default": "RGB"
+   "default": "RGB",
+   "values": "输入颜色格式 RGB (default) | YCbCr 4:2:2"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "配置输入端口 One multidimensional signal (default) | Separate color signals"
   }
  ]
 }

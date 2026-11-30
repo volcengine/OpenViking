@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Gain",
-   "default": "1"
+   "default": "1",
+   "values": "Filter gain 1 (default) | positive number"
   },
   {
    "name": "Time constant",
-   "default": "1"
+   "default": "1",
+   "values": "Filter time constant 1 (default) | positive number"
   },
   {
    "name": "Upper saturation limit",
-   "default": "inf"
+   "default": "inf",
+   "values": "State upper limit inf (default) | real number"
   },
   {
    "name": "Lower saturation limit",
-   "default": "-inf"
+   "default": "-inf",
+   "values": "State lower limit -inf (default) | real number"
   },
   {
    "name": "Initialization",
-   "default": "input"
+   "default": "input",
+   "values": "Initial state specification Inherited from block input (default) | Specify as parameter"
   },
   {
    "name": "Initial state",
-   "default": "0"
+   "default": "0",
+   "values": "Initial state 0 (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   }
  ]
 }

@@ -53,19 +53,23 @@
  "params": [
   {
    "name": "Operation mode",
-   "default": "Continuous"
+   "default": "Continuous",
+   "values": "操作模式 Continuous (default) | Frame"
   },
   {
    "name": "Encoder rate",
-   "default": "1/2"
+   "default": "1/2",
+   "values": "编码器速率 1/2 (default) | range from 1/2 to 1/7"
   },
   {
    "name": "Puncture vector source",
-   "default": "port"
+   "default": "port",
+   "values": "删余向量来源 Input port (default) | Property"
   },
   {
    "name": "Puncture vector",
-   "default": "[1;1;1;0;0;1]"
+   "default": "[1;1;1;0;0;1]",
+   "values": "待打孔数据的位置 [1;1;1;0;0;1] (default) | column vector of binary values"
   }
  ]
 }

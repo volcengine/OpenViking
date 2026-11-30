@@ -13,19 +13,23 @@
  "params": [
   {
    "name": "Config name",
-   "default": ""
+   "default": "",
+   "values": "J1939 network configuration name configuration list option"
   },
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "CAN device device list option"
   },
   {
    "name": "Bus speed",
-   "default": "250000"
+   "default": "250000",
+   "values": "Speed of CAN bus 250000 (default) | 500000"
   },
   {
    "name": "Sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Simulation refresh rate 0.01 (default) | numeric"
   }
  ]
 }

@@ -48,39 +48,48 @@
  "params": [
   {
    "name": "Number of matching streams",
-   "default": "1"
+   "default": "1",
+   "values": "确定模块接受的输入实体流数量 1 (default) | numerical"
   },
   {
    "name": "Key entity attribute Name",
-   "default": "{’ID’}"
+   "default": "{’ID’}",
+   "values": "指定参考属性的名称 {’ID’} (default) | character vector"
   },
   {
    "name": "Matching entity attribute name(s)",
-   "default": "{’Type’}"
+   "default": "{’Type’}",
+   "values": "指定所选属性名称 {’Type’} (default) | character vector"
   },
   {
    "name": "Number of entities source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "用于确定要匹配的实体数量的来源 Dialog (default) | Attribute"
   },
   {
    "name": "Number of entities to select",
-   "default": "1"
+   "default": "1",
+   "values": "要从每个传入实体流中选择的实体数量 1 (default) | scalar"
   },
   {
    "name": "Key attribute for number of entities",
-   "default": "Name"
+   "default": "Name",
+   "values": "确定要匹配的实体数量的关键属性名称 Name (default) | character vector"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "输出已离开该模块的实体数 off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "输出模块中存在的、尚未离开的实体数量 off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "输出从模块中提取的实体数量 off (default) | on"
   }
  ]
 }

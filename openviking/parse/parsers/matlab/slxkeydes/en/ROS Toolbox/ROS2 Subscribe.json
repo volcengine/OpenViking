@@ -23,51 +23,63 @@
  "params": [
   {
    "name": "Topic source",
-   "default": ""
+   "default": "",
+   "values": "Source for specifying topic name Select from ROS network | Specify your own"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "Topic name to subscribe to string"
   },
   {
    "name": "Message type",
-   "default": ""
+   "default": "",
+   "values": "ROS 2 message type string"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "Interval between outputs –1 (default) | scalar"
   },
   {
    "name": "History",
-   "default": "last"
+   "default": "last",
+   "values": "Mode of storing messages in the queue Keep last (default) | Keep all"
   },
   {
    "name": "Depth",
-   "default": "10"
+   "default": "10",
+   "values": "Size of the message queue 10 (default) | positive scalar"
   },
   {
    "name": "Reliability",
-   "default": "Reliable"
+   "default": "Reliable",
+   "values": "Delivery guarantee of messages Reliable (default) | Best effort"
   },
   {
    "name": "Durability",
-   "default": "Volatile"
+   "default": "Volatile",
+   "values": "Persistence of messages Volatile (default) | Transient local"
   },
   {
    "name": "Deadline",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Expected interval between consecutive message receptions Inf (default) | positive scalar"
   },
   {
    "name": "Lifespan",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Message validity window between publishing and reception Inf (default) | positive scalar"
   },
   {
    "name": "Liveliness",
-   "default": "\"automatic\""
+   "default": "\"automatic\"",
+   "values": "Publisher aliveness asserting protocol \"automatic\" (default)"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Maximum time window between liveliness assertions Inf (default) | positive scalar"
   }
  ]
 }

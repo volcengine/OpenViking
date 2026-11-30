@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Source of range losses",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of range loss Property (default) | Input Port"
   },
   {
    "name": "Range losses (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Loss at each input sample range 0 (default) | vector"
   },
   {
    "name": "Reference range loss (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Loss at reference range 0 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

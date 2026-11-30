@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "K p 1 (default) | positive scalar"
   },
   {
    "name": "Integral gain",
-   "default": "1"
+   "default": "1",
+   "values": "K i 1 (default) | positive scalar"
   },
   {
    "name": "Anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "K aw 1 (default) | positive scalar"
   },
   {
    "name": "Integrator initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "积分器初始值 0 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   }
  ]
 }

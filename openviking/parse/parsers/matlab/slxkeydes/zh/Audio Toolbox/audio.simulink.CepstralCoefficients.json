@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Number of cepstral coefficients",
-   "default": "13"
+   "default": "13",
+   "values": "返回的倒谱系数数 13 (default) | positive integer greater than 1"
   },
   {
    "name": "Rectification",
-   "default": "Logarithm"
+   "default": "Logarithm",
+   "values": "非线性整流类型 Logarithm (default) | Cubic root | None"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

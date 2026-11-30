@@ -27,15 +27,18 @@
  "params": [
   {
    "name": "输出",
-   "default": ""
+   "default": "",
+   "values": "转换的类型 信号副本 | 虚拟总线 | 非虚拟总线"
   },
   {
    "name": "数据类型",
-   "default": "auto"
+   "default": "auto",
+   "values": "非虚拟总线数据类型 Inherit: auto (默认) | Bus: |"
   },
   {
    "name": "从 ’模块简化’ 优化中排除此模块",
-   "default": "off"
+   "default": "off",
+   "values": "从模块简化优化中排除模块的选项 off (默认) | on"
   }
  ]
 }

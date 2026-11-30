@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "Destination IP address",
-   "default": "127.0.0.1"
+   "default": "127.0.0.1",
+   "values": "目标 IP 地址 127.0.0.1 (default) | scalar"
   },
   {
    "name": "Destination port",
-   "default": ""
+   "default": "",
+   "values": "目标端口 scalar"
   },
   {
    "name": "Sample time",
-   "default": "1/30"
+   "default": "1/30",
+   "values": "采样时间 1/30 (default) | scalar"
   }
  ]
 }

@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Method",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Padding method Constant (default) | Replicate | Symmetric | Circular"
   },
   {
    "name": "Pad value source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of constant pad value Specify via dialog (default) | Input port"
   },
   {
    "name": "Pad value",
-   "default": "0"
+   "default": "0",
+   "values": "Pad value 0 (default) | scalar"
   },
   {
    "name": "Specify",
-   "default": "size"
+   "default": "size",
+   "values": "Padding size specification format Pad size (default) | Output size"
   },
   {
    "name": "Add columns to",
-   "default": "Left"
+   "default": "Left",
+   "values": "Column padding location Left (default) | Right | Both left and right | No padding"
   },
   {
    "name": "Output column mode",
-   "default": "User-specified"
+   "default": "User-specified",
+   "values": "Output column sizing method User-specified (default) | Next power of two"
   },
   {
    "name": "Number of output columns",
-   "default": "10"
+   "default": "10",
+   "values": "Number of columns in output image 10 (default) | positive integer"
   },
   {
    "name": "Number of added columns",
-   "default": "2"
+   "default": "2",
+   "values": "Number of columns added to input image 2 (default) | positive integer | two-element vector of positive integers"
   },
   {
    "name": "Add rows to",
-   "default": "Top"
+   "default": "Top",
+   "values": "Row padding location Top (default) | Bottom | Both top and bottom | No padding"
   },
   {
    "name": "Output row mode",
-   "default": "User-specified"
+   "default": "User-specified",
+   "values": "Output row sizing method User-specified (default) | Next power of two"
   },
   {
    "name": "Number of output rows",
-   "default": "12"
+   "default": "12",
+   "values": "Number of rows in output image 12 (default) | positive integer"
   },
   {
    "name": "Number of added rows",
-   "default": "3]"
+   "default": "3]",
+   "values": "Number of rows added to input image [2 3] (default) | positive integer | two-element vector of positive integers"
   },
   {
    "name": "Action when truncation occurs",
-   "default": "None"
+   "default": "None",
+   "values": "Action when input signal is truncated None (default) | Warning | Error"
   }
  ]
 }

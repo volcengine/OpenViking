@@ -38,7 +38,8 @@
  "params": [
   {
    "name": "Address port width",
-   "default": "8"
+   "default": "8",
+   "values": "Address bit width 8 (default)"
   }
  ]
 }

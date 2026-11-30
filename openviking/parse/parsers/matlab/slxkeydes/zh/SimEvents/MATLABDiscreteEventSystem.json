@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "System object name",
-   "default": ""
+   "default": "",
+   "values": "指定 System object™ 的完整名称 character vector"
   },
   {
    "name": "New",
-   "default": ""
+   "default": "",
+   "values": "从模板创建 SimEvents System object SimEvents System object"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "指定仿真模式 Code generation (default) | Interpreted execution"
   }
  ]
 }

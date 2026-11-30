@@ -40,31 +40,38 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Specification",
-   "default": "Atmosphere"
+   "default": "Atmosphere",
+   "values": "大气模型类型 1976 COESA-extended U.S. Standard Atmosphere (default) | MIL-HDBK-310 | MIL-STD-210C"
   },
   {
    "name": "Atmospheric model type",
-   "default": "Profile"
+   "default": "Profile",
+   "values": "模型类型 Profile (default) | Envelope"
   },
   {
    "name": "Extreme parameter",
-   "default": "temperature"
+   "default": "temperature",
+   "values": "模型类型 High temperature (default) | Low temperature | High density | Low density | High pressure | Low pressure"
   },
   {
    "name": "Frequency of occurrence",
-   "default": "1%"
+   "default": "1%",
+   "values": "模型类型 1% (default) | Extreme values | 5% | 10% | 20%"
   },
   {
    "name": "Altitude of extreme value",
-   "default": "ft)"
+   "default": "ft)",
+   "values": "几何高度 5 km (16404 ft) (default) | 10 km (32808 ft) | 20 km (65617 ft) | 30 km (98425 ft) | 40 km (131234 ft)"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "超出范围时的模块行为 None (default) | Warning | Error"
   }
  ]
 }

@@ -24,75 +24,93 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": ""
+   "default": "",
+   "values": "打开绘图窗口 button"
   },
   {
    "name": "Show plot on block open",
-   "default": "off"
+   "default": "off",
+   "values": "双击模块以打开绘图 off (default) | on"
   },
   {
    "name": "Response Optimization",
-   "default": ""
+   "default": "",
+   "values": "打开 Response Optimizer button"
   },
   {
    "name": "Include step response bound in assertion",
-   "default": "on"
+   "default": "on",
+   "values": "检查信号是否满足阶跃响应边界 on (default) | off"
   },
   {
    "name": "Step time",
-   "default": "0"
+   "default": "0",
+   "values": "阶跃响应边界开始的时间 0 (default) | nonnegative scalar"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "阶跃前的信号值 0 (default) | scalar"
   },
   {
    "name": "Final value",
-   "default": "1"
+   "default": "1",
+   "values": "阶跃后的信号值 1 (default) | scalar"
   },
   {
    "name": "Rise time",
-   "default": "5"
+   "default": "5",
+   "values": "达到阶跃范围指定百分比所需的时间 5 (default) | positive scalar"
   },
   {
    "name": "% Rise",
-   "default": "80"
+   "default": "80",
+   "values": "上升时间对应的阶跃范围值百分比 80 (default) | scalar in range 0–100"
   },
   {
    "name": "Settling time (seconds)",
-   "default": "7"
+   "default": "7",
+   "values": "达到稳定范围所需的时间 7 (default) | positive scalar"
   },
   {
    "name": "% Settling",
-   "default": "1"
+   "default": "1",
+   "values": "围绕最终值的稳定范围 1 (default) | scalar in range 0–100"
   },
   {
    "name": "% Overshoot",
-   "default": "10"
+   "default": "10",
+   "values": "信号可以超过最终值的量 10 (default) | scalar in range 0–100"
   },
   {
    "name": "% Undershoot",
-   "default": "1"
+   "default": "1",
+   "values": "信号可以低于初始值的量 1 (default) | scalar in range 0–100"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "在界限边界处计算模型 on (default) | off"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "启用或禁用检查 on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "’’"
+   "default": "’’",
+   "values": "断言失败时要计算的表达式 ’’ (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "断言失败时停止仿真 off (default) | on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "创建输出信号 off (default) | on"
   }
  ]
 }

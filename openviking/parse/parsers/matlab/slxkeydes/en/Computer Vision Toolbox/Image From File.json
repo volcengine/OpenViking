@@ -33,43 +33,53 @@
  "params": [
   {
    "name": "File name",
-   "default": "peppers.png"
+   "default": "peppers.png",
+   "values": "Input image peppers.png (default) | file name"
   },
   {
    "name": "Sample time",
-   "default": "inf"
+   "default": "inf",
+   "values": "Sample time for block execution inf (default) | Positive scalar | Vector"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "Signal returned by block One multidimensional signal (default) | Separate color signals"
   },
   {
    "name": "Output port labels",
-   "default": "R|G|B"
+   "default": "R|G|B",
+   "values": "Output port labels R|G|B (default) | port names"
   },
   {
    "name": "Output data type",
-   "default": "image"
+   "default": "image",
+   "values": "Data type of output image inherit from input image (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean | fixed-point | user-defined | inherit via back propagation"
   },
   {
    "name": "Signed",
-   "default": "on"
+   "default": "on",
+   "values": "Signed fixed-point data type on (default) | off"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Bits in fixed-point data type 16 (default) | positive scalar"
   },
   {
    "name": "Set fraction length in output to",
-   "default": "User-defined"
+   "default": "User-defined",
+   "values": "Scaling factor of fixed-point data type User-defined (default) | Best precision"
   },
   {
    "name": "Fractional length",
-   "default": "15"
+   "default": "15",
+   "values": "Fractional bits 15 (default) | scalar"
   },
   {
    "name": "User-defined data type",
-   "default": "uint(8)"
+   "default": "uint(8)",
+   "values": "User-defined fixed-point data type uint(8) (default) | User-defined fixed-point data type"
   }
  ]
 }

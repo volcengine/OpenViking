@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Parameter to read",
-   "default": "(nanosecond)"
+   "default": "(nanosecond)",
+   "values": "Parameter to display at output System time (nanosecond) (default) | Calendar time (time_t) | Offset from Client | Client to Server Delay | One Way Delay"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | numeric"
   }
  ]
 }

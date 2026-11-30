@@ -23,91 +23,113 @@
  "params": [
   {
    "name": "Model",
-   "default": "cubic"
+   "default": "cubic",
+   "values": "Amplifier nonlinearity model cubic (default) | ampm | modified-rapp | saleh"
   },
   {
    "name": "Linear power gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Linear gain of amplifier 0 (default) | real scalar"
   },
   {
    "name": "Type of Non-linearity",
-   "default": "OIP3"
+   "default": "OIP3",
+   "values": "Type of nonlinearity OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat"
   },
   {
    "name": "IIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input third-order intercept point Inf (default) | real positive number"
   },
   {
    "name": "OIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output third-order intercept point Inf (default) | real positive number"
   },
   {
    "name": "IP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input 1 dB compression point Inf (default) | real positive number"
   },
   {
    "name": "OP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output 1 dB compression point Inf (default) | real positive number"
   },
   {
    "name": "IPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Input saturation point Inf (default) | real positive number"
   },
   {
    "name": "OPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Output saturation point Inf (default) | real positive number"
   },
   {
    "name": "Lookup table (Pin(dBm), Pout(dBm), deg)",
-   "default": "]"
+   "default": "]",
+   "values": "Lookup table [ -25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12 ] (default) | M -by-3 real matrix"
   },
   {
    "name": "Output saturation level (V)",
-   "default": "1"
+   "default": "1",
+   "values": "Output saturation level 1 (default) | real positive number"
   },
   {
    "name": "Magnitude smoothness factor",
-   "default": "2"
+   "default": "2",
+   "values": "Magnitude smoothness factor 2 (default) | real positive number"
   },
   {
    "name": "Phase gain (rad)",
-   "default": "-0.45"
+   "default": "-0.45",
+   "values": "Phase gain -0.45 (default) | real scalar"
   },
   {
    "name": "Phase saturation",
-   "default": "0.88"
+   "default": "0.88",
+   "values": "Phase saturation 0.88 (default) | real positive number"
   },
   {
    "name": "Phase smoothness factor",
-   "default": "3.43"
+   "default": "3.43",
+   "values": "Phase smoothness factor 3.43 (default) | positive scalar | positive two-element vector"
   },
   {
    "name": "Input scaling (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Scaling factor for input signal level 0 (default) | nonnegative real number"
   },
   {
    "name": "AM / AM parameters [alpha beta]",
-   "default": "]"
+   "default": "]",
+   "values": "AM/AM conversion parameters [ 2.1587, 1.1517 ] (default) | two-element vector"
   },
   {
    "name": "AM / PM parameters [alpha beta]",
-   "default": "]"
+   "default": "]",
+   "values": "AM/PM conversion parameters [ 4.0033, 9.1040 ] (default) | two-element vector"
   },
   {
    "name": "Output scaling (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Scaling factor for output signal level 0 (default) | nonnegative real number"
   },
   {
    "name": "Reference load (ohm)",
-   "default": "1"
+   "default": "1",
+   "values": "Reference load 1 (default) | positive scalar"
   },
   {
    "name": "Plot power characteristics",
-   "default": ""
+   "default": "",
+   "values": "Plot power characteristics button"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

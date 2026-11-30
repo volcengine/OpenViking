@@ -36,23 +36,28 @@
  "params": [
   {
    "name": "Representation",
-   "default": ""
+   "default": "",
+   "values": "输入表示 Axis-Angle | Euler Angles | Homogeneous Transformation | Quaternion | Rotation Matrix | Translation Vector"
   },
   {
    "name": "Axis rotation sequence",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "欧拉角轴旋转顺序 ZYX (default) | ZYZ | XYZ"
   },
   {
    "name": "Show TrVec input port",
-   "default": "off"
+   "default": "off",
+   "values": "切换 TrVec 端口 off (default) | on"
   },
   {
    "name": "Show TrVec output port",
-   "default": "off"
+   "default": "off",
+   "values": "切换 TrVec 端口 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

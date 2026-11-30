@@ -23,115 +23,143 @@
  "params": [
   {
    "name": "Model",
-   "default": "cubic"
+   "default": "cubic",
+   "values": "放大器非线性模型 cubic (default) | ampm | modified-rapp | saleh"
   },
   {
    "name": "Linear power gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "放大器的线性增益 0 (default) | real scalar"
   },
   {
    "name": "Type of Non-Linearity",
-   "default": "OIP3"
+   "default": "OIP3",
+   "values": "三阶非线性类型 OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat"
   },
   {
    "name": "IIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "输入三阶截点 Inf (default) | real positive number"
   },
   {
    "name": "OIP3 (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "输出三阶截点 Inf (default) | real positive number"
   },
   {
    "name": "IP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "输入 1 dB 压缩点 Inf (default) | real positive number"
   },
   {
    "name": "OP1dB (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "输出 1 dB 压缩点 Inf (default) | real positive number"
   },
   {
    "name": "IPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "输入饱和点 Inf (default) | real positive number"
   },
   {
    "name": "OPsat (dBm)",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "输出饱和点 Inf (default) | real positive number"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
   },
   {
    "name": "Plot power characteristics",
-   "default": "button"
+   "default": "button",
+   "values": "绘制功率特性 button (default)"
   },
   {
    "name": "Lookup table (Pin(dBm), Pout(dBm), deg)",
-   "default": "]"
+   "default": "]",
+   "values": "查找表 [ -25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12 ] (default) | M -by-3 real matrix"
   },
   {
    "name": "Output saturation level (V)",
-   "default": "1"
+   "default": "1",
+   "values": "输出饱和电平 1 (default) | real positive number"
   },
   {
    "name": "Magnitude smoothness factor",
-   "default": "2"
+   "default": "2",
+   "values": "幅度平滑因子 2 (default) | real positive number"
   },
   {
    "name": "Phase gain (rad)",
-   "default": "-0.45"
+   "default": "-0.45",
+   "values": "相位增益 -0.45 (default) | real scalar"
   },
   {
    "name": "Phase saturation",
-   "default": "0.88"
+   "default": "0.88",
+   "values": "相位饱和 0.88 (default) | real positive number"
   },
   {
    "name": "Phase smoothness factor",
-   "default": "3.43]"
+   "default": "3.43]",
+   "values": "相位平滑因子 [3.43, 3.43] (default) | real positive number | two-tuple vector"
   },
   {
    "name": "Input scaling (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "输入信号电平的缩放因子 0 (default) | nonnegative real number"
   },
   {
    "name": "AM / AM parameters [alpha beta]",
-   "default": "]"
+   "default": "]",
+   "values": "AM/AM 转换参数 [ 2.1587, 1.1517 ] (default) | two-element vector"
   },
   {
    "name": "AM / PM parameters [alpha beta]",
-   "default": "]"
+   "default": "]",
+   "values": "AM/PM 转换参数 [ 4.0033, 9.1040 ] (default) | two-element vector"
   },
   {
    "name": "Output scaling (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "输出信号电平的缩放因子 0 (default) | nonnegative real number"
   },
   {
    "name": "Include Noise",
-   "default": "off"
+   "default": "off",
+   "values": "向系统添加噪声 off (default) | on"
   },
   {
    "name": "Specify noise type",
-   "default": "NF"
+   "default": "NF",
+   "values": "噪声表示 NF (default) | noise-temperature | noise-factor"
   },
   {
    "name": "Noise temperature (K)",
-   "default": "290"
+   "default": "290",
+   "values": "用于对放大器中的噪声进行建模的噪声温度 290 (default) | nonnegative real number"
   },
   {
    "name": "Noise figure (dB)",
-   "default": ")"
+   "default": ")",
+   "values": "用于对放大器中的噪声进行建模的噪声系数 10 * log10( 2 ) (default) | nonnegative real number"
   },
   {
    "name": "Noise factor",
-   "default": "2"
+   "default": "2",
+   "values": "用于对放大器中的噪声进行建模的噪声因子 2 (default) | positive integer scalar greater than or equal to 1"
   },
   {
    "name": "Seed source",
-   "default": "auto"
+   "default": "auto",
+   "values": "初始种子的来源 auto (default) | user"
   },
   {
    "name": "Seed",
-   "default": "67987"
+   "default": "67987",
+   "values": "随机数生成器的种子 67987 (default) | nonnegative integer"
   }
  ]
 }

@@ -68,79 +68,98 @@
  "params": [
   {
    "name": "Initial Estimate",
-   "default": "None"
+   "default": "None",
+   "values": "Source of initial parameter estimates None (default) | Internal | External"
   },
   {
    "name": "Number of Parameters",
-   "default": "2"
+   "default": "2",
+   "values": "Number of parameters to estimate 2 (default) | positive integer"
   },
   {
    "name": "Parameter Covariance Matrix",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "Initial parameter covariance 1e4 (default) | scalar | vector | matrix"
   },
   {
    "name": "Initial Parameter Values",
-   "default": "1]"
+   "default": "1]",
+   "values": "Initial values of the parameters to estimate [1 1] (default) | vector"
   },
   {
    "name": "Initial Regressors",
-   "default": "0"
+   "default": "0",
+   "values": "Initial values of the regressors buffer 0 (default) | matrix"
   },
   {
    "name": "Initial Outputs",
-   "default": "0"
+   "default": "0",
+   "values": "Initial values of the measured outputs buffer 0 (default) | vector"
   },
   {
    "name": "Input Processing",
-   "default": "Sample-based"
+   "default": "Sample-based",
+   "values": "Choose sample-based or frame-based processing Sample-based (default) | Frame-based"
   },
   {
    "name": "Sample Time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive scalar"
   },
   {
    "name": "History",
-   "default": "Infinite"
+   "default": "Infinite",
+   "values": "Choose infinite or finite data history Infinite (default) | Finite"
   },
   {
    "name": "Window Length",
-   "default": "200"
+   "default": "200",
+   "values": "Window size for finite sliding-window estimation 200 (default) | positive integer"
   },
   {
    "name": "Estimation Method",
-   "default": "Factor"
+   "default": "Factor",
+   "values": "Recursive estimation algorithm Forgetting Factor (default) | Kalman Filter | Normalized Gradient | Gradient"
   },
   {
    "name": "Forgetting Factor",
-   "default": "1"
+   "default": "1",
+   "values": "Discount old data using forgetting factor 1 (default) | positive scalar in (0 1] range"
   },
   {
    "name": "Process Noise Covariance",
-   "default": "1"
+   "default": "1",
+   "values": "Process noise covariance for Kalman filter estimation method 1 (default) | nonnegative scalar | vector of nonnegative scalars | symmetric positive semidefinite matrix"
   },
   {
    "name": "Adaptation Gain",
-   "default": "1"
+   "default": "1",
+   "values": "Adaptation gain specification for gradient estimation methods 1 (default) | positive scalar"
   },
   {
    "name": "Normalization Bias",
-   "default": "eps"
+   "default": "eps",
+   "values": "Bias for adaptation gain scaling for normalized gradient estimation method eps (default) | nonnegative scalar"
   },
   {
    "name": "Output estimation error",
-   "default": "off"
+   "default": "off",
+   "values": "Add Error outport to block off (default) | on"
   },
   {
    "name": "Output parameter covariance matrix",
-   "default": "off"
+   "default": "off",
+   "values": "Add covariance outport to block off (default) | on"
   },
   {
    "name": "Add enable port",
-   "default": "off"
+   "default": "off",
+   "values": "Add Enable inport to block off (default) | on"
   },
   {
    "name": "External reset",
-   "default": "None"
+   "default": "None",
+   "values": "Specify trigger for external reset None (default) | Rising | Falling | Either | Level | Level hold"
   }
  ]
 }

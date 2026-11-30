@@ -43,59 +43,73 @@
  "params": [
   {
    "name": "Memory simulation",
-   "default": "accurate"
+   "default": "accurate",
+   "values": "Set simulation timing accuracy Burst accurate (default) | Protocol accurate | Behavioral"
   },
   {
    "name": "Memory selection",
-   "default": "memory"
+   "default": "memory",
+   "values": "Choose between memory regions PS memory (default) | PL memory"
   },
   {
    "name": "Region size (bytes)",
-   "default": ""
+   "default": "",
+   "values": "Size of the allocated memory region, in bytes Read-only: calculated"
   },
   {
    "name": "Number of buffers",
-   "default": "8"
+   "default": "8",
+   "values": "Number of buffers in region 8 (default) | integer"
   },
   {
    "name": "Burst length",
-   "default": "256"
+   "default": "256",
+   "values": "Burst length for memory transactions 256 (default) | scalar"
   },
   {
    "name": "FIFO depth (number of bursts)",
-   "default": "8"
+   "default": "8",
+   "values": "Depth of FIFO for data 8 (default) | scalar"
   },
   {
    "name": "FIFO almost-full depth (number of bursts)",
-   "default": "6"
+   "default": "6",
+   "values": "Depth of FIFO when backpressure is asserted 6 (default) | scalar"
   },
   {
    "name": "Clock frequency (MHz)",
-   "default": "100"
+   "default": "100",
+   "values": "Interconnect frequency of manager datapath 100 (default)"
   },
   {
    "name": "Data width (bits)",
-   "default": "64"
+   "default": "64",
+   "values": "Data width of manager datapath 64 (default) | scalar"
   },
   {
    "name": "Dimensions",
-   "default": "1"
+   "default": "1",
+   "values": "Dimensions of input data signal 1 (default) | scalar | array"
   },
   {
    "name": "Data type",
-   "default": "uint32"
+   "default": "uint32",
+   "values": "Data type of writer data uint32 (default) | double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint64 | Boolean | fixed point"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Time interval of sampling 1 (default) | positive scalar | vector"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off"
+   "default": "off",
+   "values": "Pack data on the last dimension of the signal off (default) | on"
   },
   {
    "name": "View performance plots",
-   "default": ""
+   "default": "",
+   "values": "Display performance metrics button"
   }
  ]
 }

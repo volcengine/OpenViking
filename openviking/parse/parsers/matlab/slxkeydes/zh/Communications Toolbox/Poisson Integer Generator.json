@@ -18,31 +18,38 @@
  "params": [
   {
    "name": "Poisson parameter(Lambda)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Poisson 参数 λ 0.1 (default) | positive scalar | vector of positive scalars"
   },
   {
    "name": "Source of initial seed",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "随机数生成器的初始种子来源 Auto (default) | Parameter"
   },
   {
    "name": "Initial seed",
-   "default": ""
+   "default": "",
+   "values": "随机数生成器的初始种子 nonnegative integer"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "输出信号的采样时间 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "输出信号的每帧样本数 1 (default) | positive scalar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出信号的数据类型 double (default) | uint8 | uint16 | uint32 | boolean"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "Load command",
-   "default": "torch.load()"
+   "default": "torch.load()",
+   "values": "Python 模型的加载命令 torch.load() (default) | torch.jit.load() | load_state_dict()"
   },
   {
    "name": "Path to model file or state_dict file",
-   "default": "untitled"
+   "default": "untitled",
+   "values": "Python PyTorch 模型文件或 state_dict 文件的名称或路径 untitled (default) | character vector"
   },
   {
    "name": "Model class name and optional arguments (if using load_state_dict)",
-   "default": ""
+   "default": "",
+   "values": "模型类名和可选参量 character vector"
   },
   {
    "name": "Execution device",
-   "default": "cpu"
+   "default": "cpu",
+   "values": "Python 模型的执行设备 cpu (default) | cuda | device name"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "用于指定采样时间的选项 –1 (default) | scalar"
   },
   {
    "name": "Inputs",
-   "default": ""
+   "default": "",
+   "values": "输入端口属性 table"
   },
   {
    "name": "Outputs",
-   "default": ""
+   "default": "",
+   "values": "输出端口属性 table"
   },
   {
    "name": "Path to Python file defining preprocess()",
-   "default": ""
+   "default": "",
+   "values": "Python 预处理函数文件的名称或路径 character vector"
   },
   {
    "name": "Path to Python file defining postprocess()",
-   "default": ""
+   "default": "",
+   "values": "Python 后处理函数文件的名称或路径 character vector"
   }
  ]
 }

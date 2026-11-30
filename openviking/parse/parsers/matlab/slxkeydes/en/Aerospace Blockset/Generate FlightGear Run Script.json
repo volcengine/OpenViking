@@ -12,75 +12,93 @@
  "params": [
   {
    "name": "Select target architecture",
-   "default": "Default"
+   "default": "Default",
+   "values": "Target platform to run script Default (default) | Win64 | Linux | Mac"
   },
   {
    "name": "Select FlightGear data flow",
-   "default": "Send"
+   "default": "Send",
+   "values": "FlightGear data flow Send (default) | Receive | Send-Receive"
   },
   {
    "name": "FlightGear geometry model name",
-   "default": "HL20"
+   "default": "HL20",
+   "values": "Folder containing FlightGear geometry HL20 (default)"
   },
   {
    "name": "Airport ID",
-   "default": "KSFO"
+   "default": "KSFO",
+   "values": "ID of supported airport KSFO (default)"
   },
   {
    "name": "Runway ID",
-   "default": "10L"
+   "default": "10L",
+   "values": "ID of supported runway 10L (default)"
   },
   {
    "name": "Initial altitude (ft)*",
-   "default": ""
+   "default": "",
+   "values": "Initial aircraft altitude 7224 | numeric"
   },
   {
    "name": "Initial heading (deg)*",
-   "default": ""
+   "default": "",
+   "values": "Initial aircraft heading 113 | numeric"
   },
   {
    "name": "Offset distance (miles)*",
-   "default": ""
+   "default": "",
+   "values": "Offset distance 4.72 | numeric"
   },
   {
    "name": "Offset azimuth (deg)*",
-   "default": ""
+   "default": "",
+   "values": "Aircraft offset azimuth 0 | numeric"
   },
   {
    "name": "Install FlightGear scenery during simulation (requires Internet connection)",
-   "default": "off"
+   "default": "off",
+   "values": "Install FlightGear scenery off (default) | on"
   },
   {
    "name": "Disable FlightGear shader options",
-   "default": "off"
+   "default": "off",
+   "values": "Disable FlightGear shader off (default) | on"
   },
   {
    "name": "Destination/Origin IP address",
-   "default": ""
+   "default": "",
+   "values": "Network IP address of machine running MATLAB 127.0.0.1"
   },
   {
    "name": "Destination port",
-   "default": ""
+   "default": "",
+   "values": "Destination port of FlightGear machine 5502"
   },
   {
    "name": "Origin port",
-   "default": ""
+   "default": "",
+   "values": "Origin port of FlightGear machine 5505"
   },
   {
    "name": "Network IP address",
-   "default": ""
+   "default": "",
+   "values": "Network IP address of FlightGear machine 127.0.0.1"
   },
   {
    "name": "Output file name",
-   "default": ""
+   "default": "",
+   "values": "Output file runfg.bat"
   },
   {
    "name": "FlightGear base directory",
-   "default": ""
+   "default": "",
+   "values": "FlightGear base directory C:\\Program Files\\FlightGear"
   },
   {
    "name": "Generate Script",
-   "default": ""
+   "default": "",
+   "values": "Generate Script button button"
   }
  ]
 }

@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Mapping mode",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "映射模式 Binary to Gray (default) | Gray to Binary | User Defined | Straight through"
   },
   {
    "name": "Symbol set size (M)",
-   "default": "8"
+   "default": "8",
+   "values": "符号集大小 8 (default) | positive integer"
   },
   {
    "name": "Mapping vector",
-   "default": "5]"
+   "default": "5]",
+   "values": "将输入元素映射到输出元素 [0 1 3 2 7 6 4 5] (default) | vector"
   }
  ]
 }

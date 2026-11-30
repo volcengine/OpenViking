@@ -23,35 +23,43 @@
  "params": [
   {
    "name": "IDN",
-   "default": ""
+   "default": "",
+   "values": "Identification Number character vector"
   },
   {
    "name": "Drive Number",
-   "default": ""
+   "default": "",
+   "values": "Index number of the drive integer"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of the IDN double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Dimension of data for this IDN 1 (default)"
   },
   {
    "name": "Network Device Index",
-   "default": "0"
+   "default": "0",
+   "values": "EtherCAT network identifier 0 (default) | 0-11"
   },
   {
    "name": "SubDevice Name",
-   "default": ""
+   "default": "",
+   "values": "Name of device that contains the IDN character vector"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | numeric"
   },
   {
    "name": "Timeout",
-   "default": ""
+   "default": "",
+   "values": "Time to wait for response from subordinate device numeric"
   }
  ]
 }

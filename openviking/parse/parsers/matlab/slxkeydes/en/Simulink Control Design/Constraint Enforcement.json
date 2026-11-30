@@ -53,51 +53,63 @@
  "params": [
   {
    "name": "Number of constraints",
-   "default": "1"
+   "default": "1",
+   "values": "Number of constraints 1 (default) | positive integer"
   },
   {
    "name": "Number of actions",
-   "default": "1"
+   "default": "1",
+   "values": "Number of actions 1 (default) | positive integer"
   },
   {
    "name": "Constraint bound",
-   "default": "0"
+   "default": "0",
+   "values": "Constraint bounds 0 (default) | finite scalar | vector"
   },
   {
    "name": "Use external source",
-   "default": "off"
+   "default": "off",
+   "values": "Add external constraint bound input port off (default) | on"
   },
   {
    "name": "Use external source for upper bound",
-   "default": "off"
+   "default": "off",
+   "values": "Add upper action bound input port off (default) | on"
   },
   {
    "name": "Use external source for lower bound",
-   "default": "off"
+   "default": "off",
+   "values": "Add lower action bound input port off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Optimization sample time 0.1 (default) | positive scalar"
   },
   {
    "name": "Maximum iterations",
-   "default": "200"
+   "default": "200",
+   "values": "Maximum optimization iterations 200 (default) | positive integer"
   },
   {
    "name": "Constraint tolerance",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Tolerance for constraint violations 1e-6 (default) | nonnegative scalar"
   },
   {
    "name": "Optimization status",
-   "default": "off"
+   "default": "off",
+   "values": "Add exit flag output port off (default) | on"
   },
   {
    "name": "Ignore constraints when QP is infeasible",
-   "default": "off"
+   "default": "off",
+   "values": "Disable constraints when optimization is infeasible off (default) | on"
   },
   {
    "name": "Ignore action bounds when QP is infeasible",
-   "default": "off"
+   "default": "off",
+   "values": "Disable action bounds when optimization is infeasible off (default) | on"
   }
  ]
 }

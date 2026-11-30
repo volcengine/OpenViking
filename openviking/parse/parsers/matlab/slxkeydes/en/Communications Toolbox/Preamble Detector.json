@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "Input",
-   "default": "Symbol"
+   "default": "Symbol",
+   "values": "Input type Symbol (default) | Bit"
   },
   {
    "name": "Preamble",
-   "default": "1i]"
+   "default": "1i]",
+   "values": "Preamble sequence [1 + 1i; 1 - 1i] (default) | column vector"
   },
   {
    "name": "Detection threshold",
-   "default": "3"
+   "default": "3",
+   "values": "Detection threshold 3 (default) | nonnegative scalar"
   },
   {
    "name": "Output detection metric",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output detection metric off (default) | on"
   },
   {
    "name": "Detections",
-   "default": "All"
+   "default": "All",
+   "values": "Detections returned All (default) | First"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

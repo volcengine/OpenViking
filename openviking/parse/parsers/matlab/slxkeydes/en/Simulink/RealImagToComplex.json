@@ -34,19 +34,23 @@
  "params": [
   {
    "name": "Input",
-   "default": "Real"
+   "default": "Real",
+   "values": "Real, imaginary, or both Real (default) | Imag | Real and imag"
   },
   {
    "name": "Imag part",
-   "default": "0"
+   "default": "0",
+   "values": "Imaginary part of complex output 0 (default) | finite scalar, vector, or matrix"
   },
   {
    "name": "Real part",
-   "default": "0"
+   "default": "0",
+   "values": "Real part of complex output 0 (default) | finite scalar, vector, or matrix"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   }
  ]
 }

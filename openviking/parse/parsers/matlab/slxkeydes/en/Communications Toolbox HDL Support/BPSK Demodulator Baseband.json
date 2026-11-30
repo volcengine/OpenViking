@@ -29,27 +29,33 @@
  "params": [
   {
    "name": "Decision type",
-   "default": "decision"
+   "default": "decision",
+   "values": "Decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
   },
   {
    "name": "Noise variance source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Noise variance source Dialog (default) | Port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "Noise Variance 1 (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Phase of zeroth point 0 (default) | real-valued scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single |..."
   },
   {
    "name": "Derotate factor",
-   "default": "input"
+   "default": "input",
+   "values": "Derotate factor Same word length as input (default) | Specify word length"
   }
  ]
 }

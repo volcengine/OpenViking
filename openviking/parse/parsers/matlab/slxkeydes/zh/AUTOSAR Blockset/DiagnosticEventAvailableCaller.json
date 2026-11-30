@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "EventAvailable"
+   "default": "EventAvailable",
+   "values": "AUTOSAR 组件用于调用 Dem 服务接口 EventAvailable 的客户端端口名称 EventAvailable (default) | character vector"
   },
   {
    "name": "Operation",
-   "default": "SetEventAvailable"
+   "default": "SetEventAvailable",
+   "values": "指定 Dem 服务接口 EventAvailable 中定义的操作 SetEventAvailable (default)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | scalar"
   }
  ]
 }

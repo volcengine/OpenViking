@@ -12,55 +12,68 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Block parameter value to connect parameter value connection options"
   },
   {
    "name": "Button Text",
-   "default": "Button"
+   "default": "Button",
+   "values": "Text label for button Button (default) | string | character vector"
   },
   {
    "name": "On Value",
-   "default": "1"
+   "default": "1",
+   "values": "Value assigned to connected parameter when button is pressed or latched 1 (default) | scalar"
   },
   {
    "name": "Button Type",
-   "default": "Momentary"
+   "default": "Momentary",
+   "values": "Button response to click Momentary (default) | Latch"
   },
   {
    "name": "Label",
-   "default": "Hide"
+   "default": "Hide",
+   "values": "Block label position Hide (default) | Bottom | Top"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "Block background opacity 1 (default) | scalar"
   },
   {
    "name": "Foreground Color",
-   "default": ""
+   "default": "",
+   "values": "Block foreground color [r g b] vector"
   },
   {
    "name": "Background Color",
-   "default": ""
+   "default": "",
+   "values": "Block background color [r g b] vector"
   },
   {
    "name": "Icon",
-   "default": ""
+   "default": "",
+   "values": "Icon to display on button SVG file | PNG file | JPEG file"
   },
   {
    "name": "Icon Alignment",
-   "default": "Left"
+   "default": "Left",
+   "values": "Icon alignment relative to button text Left (default) | Right | Top | Bottom | Center"
   },
   {
    "name": "Customize Icon Color",
-   "default": "Off"
+   "default": "Off",
+   "values": "Whether to use icon on and off colors Off (default) | On"
   },
   {
    "name": "On Color",
-   "default": ""
+   "default": "",
+   "values": "Icon color when block is pressed or latched [r g b] vector"
   },
   {
    "name": "Off Color",
-   "default": ""
+   "default": "",
+   "values": "Icon color when block is not pressed or latched [r g b] vector"
   }
  ]
 }

@@ -48,83 +48,103 @@
  "params": [
   {
    "name": "Metric",
-   "default": "OPSA"
+   "default": "OPSA",
+   "values": "指标选项 OPSA (default) | OSPA(2)"
   },
   {
    "name": "Cutoff distance",
-   "default": "30"
+   "default": "30",
+   "values": "航迹与真值之间截断距离的阈值 30 (default) | real positive scalar"
   },
   {
    "name": "Order",
-   "default": "2"
+   "default": "2",
+   "values": "OSPA 度量的阶数 2 (default) | positive integer"
   },
   {
    "name": "Distance type",
-   "default": "posnees"
+   "default": "posnees",
+   "values": "距离类型 posnees (default) | velnees | posabserr | velabserr | custom"
   },
   {
    "name": "Custom distance function",
-   "default": ""
+   "default": "",
+   "values": "自定义距离函数 function handle"
   },
   {
    "name": "Motion model",
-   "default": "constvel"
+   "default": "constvel",
+   "values": "期望的平台运动模型 constvel (default) | constacc | constturn | singer"
   },
   {
    "name": "Labeling error",
-   "default": "0"
+   "default": "0",
+   "values": "错误分配的惩罚 0 (default) | nonnegative scalar"
   },
   {
    "name": "Window length",
-   "default": "100"
+   "default": "100",
+   "values": "OSPA (2) 度量的滑动窗口长度 100 (default) | positive integer"
   },
   {
    "name": "Window sum order (q)",
-   "default": "2"
+   "default": "2",
+   "values": "航迹和真值历史的加权和阶数 2 (default) | positive scalar"
   },
   {
    "name": "Window weights",
-   "default": "auto"
+   "default": "auto",
+   "values": "窗口权重选项 auto (default) | custom"
   },
   {
    "name": "Window weight exponent (r)",
-   "default": "1"
+   "default": "1",
+   "values": "自动权重计算的指数 1 (default) | nonnegative scalar"
   },
   {
    "name": "Custom window weights",
-   "default": ""
+   "default": "",
+   "values": "时间窗口中的自定义权重 N -element of vector of nonnegative values"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation"
   },
   {
    "name": "Assignments",
-   "default": "off"
+   "default": "off",
+   "values": "启用分配输入 off (default) | on"
   },
   {
    "name": "Localization error",
-   "default": "off"
+   "default": "off",
+   "values": "启用定位误差分量输出 off (default) | on"
   },
   {
    "name": "Cardinality error",
-   "default": "off"
+   "default": "off",
+   "values": "启用基数误差分量输出 off (default) | on"
   },
   {
    "name": "Track bus",
-   "default": "objectTrack"
+   "default": "objectTrack",
+   "values": "航迹总线选择 objectTrack (default) | custom"
   },
   {
    "name": "Truth bus",
-   "default": "Platform"
+   "default": "Platform",
+   "values": "真值总线选择 Platform (default) | Actor | custom"
   },
   {
    "name": "Track extractor function",
-   "default": ""
+   "default": "",
+   "values": "航迹提取函数 function handle"
   },
   {
    "name": "Truth extractor function",
-   "default": ""
+   "default": "",
+   "values": "真值提取函数 function handle"
   }
  ]
 }

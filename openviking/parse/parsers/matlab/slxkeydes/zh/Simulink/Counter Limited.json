@@ -19,11 +19,13 @@
  "params": [
   {
    "name": "上限",
-   "default": "7"
+   "default": "7",
+   "values": "上限 7 (默认) | 标量"
   },
   {
    "name": "采样时间",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   }
  ]
 }

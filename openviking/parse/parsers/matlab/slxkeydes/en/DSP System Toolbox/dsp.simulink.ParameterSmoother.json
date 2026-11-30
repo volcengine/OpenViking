@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Number of parameters",
-   "default": "1"
+   "default": "1",
+   "values": "Number of input parameters 1 (default) | positive integer"
   },
   {
    "name": "Smoothing mode",
-   "default": "factor"
+   "default": "factor",
+   "values": "Mode to use for smoothing Smoothing factor (default) | Smoothing time"
   },
   {
    "name": "Specify smoothing factor from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify smoothing factor from input port off (default) | on"
   },
   {
    "name": "Smoothing factor (between 0 and 1)",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "Smoothing factor 0.6 (default) | scalar in the range [0, 1)"
   },
   {
    "name": "Specify smoothing time from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify smoothing time from input port off (default) | on"
   },
   {
    "name": "Smoothing time constant (seconds)",
-   "default": "10"
+   "default": "10",
+   "values": "Smoothing time in seconds 10 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (−1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of input parameters -1 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

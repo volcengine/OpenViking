@@ -49,27 +49,33 @@
  "params": [
   {
    "name": "Maximum current limit (A)",
-   "default": "15"
+   "default": "15",
+   "values": "Maximum allowed current during testing 15 (default) | scalar"
   },
   {
    "name": "Step size during injected voltage ramp up (per-unit)",
-   "default": "0.0001"
+   "default": "0.0001",
+   "values": "Step size during injected voltage ramp up 0.0001 (default) | scalar"
   },
   {
    "name": "Maximum voltage ramp up time limit (s)",
-   "default": "0.25"
+   "default": "0.25",
+   "values": "Maximum voltage ramp up duration 0.25 (default) | scalar"
   },
   {
    "name": "Number of voltage and current samples per voltage injection instance",
-   "default": "1000"
+   "default": "1000",
+   "values": "Number of voltage and current samples considered for Rs estimation 1000 (default) | scalar"
   },
   {
    "name": "Dwell time between voltage injections (s)",
-   "default": "0.25"
+   "default": "0.25",
+   "values": "Wait duration between voltage injections 0.25 (default) | scalar"
   },
   {
    "name": "Threshold to determine imbalance in phase resistances (0,1)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Threshold to determine phase resistance imbalance 0.2 (default) | scalar"
   }
  ]
 }

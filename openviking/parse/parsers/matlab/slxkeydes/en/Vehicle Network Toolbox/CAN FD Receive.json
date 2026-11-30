@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "CAN device and channel list option"
   },
   {
    "name": "Standard IDs Filter",
-   "default": "all"
+   "default": "all",
+   "values": "Limit or allow messages based on standard ID Allow all (default) | Allow only | Block all"
   },
   {
    "name": "Extended IDs Filter",
-   "default": "all"
+   "default": "all",
+   "values": "Limit or allow messages based on extended ID Allow all (default) | Allow only | Block all"
   },
   {
    "name": "Sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Block execution rate 0.01 (default)"
   },
   {
    "name": "Number of messages received at each timestep",
-   "default": "all"
+   "default": "all",
+   "values": "Receive one or all messages all (default) | 1"
   }
  ]
 }

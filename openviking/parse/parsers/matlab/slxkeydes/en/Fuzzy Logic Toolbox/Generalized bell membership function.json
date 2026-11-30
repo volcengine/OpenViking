@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "a",
-   "default": "5"
+   "default": "5",
+   "values": "Function shape parameter 5 (default) | scalar"
   },
   {
    "name": "b",
-   "default": "4"
+   "default": "4",
+   "values": "Function shape parameter 4 (default) | positive scalar"
   },
   {
    "name": "c",
-   "default": "0"
+   "default": "0",
+   "values": "Center point 0 (default) | scalar"
   }
  ]
 }

@@ -28,59 +28,73 @@
  "params": [
   {
    "name": "Window length source",
-   "default": "length"
+   "default": "length",
+   "values": "Window length source Same as input frame length (default) | Specify on dialog"
   },
   {
    "name": "Window length",
-   "default": "1024"
+   "default": "1024",
+   "values": "Window length 1024 (default) | positive integer ≥ 2"
   },
   {
    "name": "Window overlap (%)",
-   "default": "0"
+   "default": "0",
+   "values": "Percentage of overlap between windows 0 (default) | nonnegative scalar"
   },
   {
    "name": "Averaging method",
-   "default": "Running"
+   "default": "Running",
+   "values": "Averaging method Running (default) | Exponential"
   },
   {
    "name": "Specify forgetting factor from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify forgetting factor from input port off (default) | on"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Forgetting factor 0.9 (default) | positive scalar ≤ 1"
   },
   {
    "name": "Number of spectral averages",
-   "default": "1"
+   "default": "1",
+   "values": "Number of spectral averages 1 (default) | positive integer"
   },
   {
    "name": "FFT length source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of FFT length value Auto (default) | Property"
   },
   {
    "name": "FFT length",
-   "default": "128"
+   "default": "128",
+   "values": "FFT length 128 (default) | positive integer"
   },
   {
    "name": "Window function",
-   "default": "Hann"
+   "default": "Hann",
+   "values": "Window function Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular"
   },
   {
    "name": "Sidelobe attenuation of window (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "Sidelobe attenuation of window 60 (default) | positive scalar"
   },
   {
    "name": "Frequency range",
-   "default": "Centered"
+   "default": "Centered",
+   "values": "Frequency range of the transfer function estimate Centered (default) | One-sided | Two-sided"
   },
   {
    "name": "Output magnitude squared coherence estimate",
-   "default": "off"
+   "default": "off",
+   "values": "Magnitude squared coherence estimate off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

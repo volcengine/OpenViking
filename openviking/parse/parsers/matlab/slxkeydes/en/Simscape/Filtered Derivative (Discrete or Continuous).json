@@ -23,35 +23,43 @@
  "params": [
   {
    "name": "Gain",
-   "default": "1"
+   "default": "1",
+   "values": "Derivative gain 1 (default) | positive number"
   },
   {
    "name": "Time constant",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Derivative time constant 0.1 (default) | positive number"
   },
   {
    "name": "Upper saturation limit",
-   "default": "inf"
+   "default": "inf",
+   "values": "Output upper limit inf (default) | real number"
   },
   {
    "name": "Lower saturation limit",
-   "default": "-inf"
+   "default": "-inf",
+   "values": "Output lower limit -inf (default) | real number"
   },
   {
    "name": "Minimum sample time to time constant ratio",
-   "default": "10"
+   "default": "10",
+   "values": "Discrete ratio 10 (default) | real number"
   },
   {
    "name": "Initialization",
-   "default": "input"
+   "default": "input",
+   "values": "Initial state specification Inherited from block input (default) | Specify as parameter"
   },
   {
    "name": "Initial state",
-   "default": "0"
+   "default": "0",
+   "values": "Initial state 0 (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive number"
   }
  ]
 }

@@ -38,59 +38,73 @@
  "params": [
   {
    "name": "Measurement mode",
-   "default": "Monostatic"
+   "default": "Monostatic",
+   "values": "Measurement mode Monostatic (default) | Bistatic"
   },
   {
    "name": "Range processing method",
-   "default": "filter"
+   "default": "filter",
+   "values": "Range processing method Matched filter (default) | FFT"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample rate from upstream blocks on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "FM sweep slope (Hz/s)",
-   "default": "1e9"
+   "default": "1e9",
+   "values": "FM sweep slope 1e9 (default) | scalar"
   },
   {
    "name": "Dechirp input signal",
-   "default": "on"
+   "default": "on",
+   "values": "Enable dechirping of input signal on (default) | off"
   },
   {
    "name": "Source of FFT length in range processing",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of FFT length for range processing Auto (default) | Property"
   },
   {
    "name": "FFT length in range processing",
-   "default": "1024"
+   "default": "1024",
+   "values": "Range processing FFT length 1024 (default) | positive integer"
   },
   {
    "name": "Range processing window",
-   "default": "None"
+   "default": "None",
+   "values": "Range FFT weighting window None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor"
   },
   {
    "name": "Range sidelobe attenuation level",
-   "default": "30"
+   "default": "30",
+   "values": "Sidelobe attenuation for range processing 30 (default) | positive scalar"
   },
   {
    "name": "Set reference range at center",
-   "default": "on"
+   "default": "on",
+   "values": "Set reference range at center of range grid on (default) | off"
   },
   {
    "name": "Reference range (m)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Reference range of range grid 0.0 (default) | nonnegative scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

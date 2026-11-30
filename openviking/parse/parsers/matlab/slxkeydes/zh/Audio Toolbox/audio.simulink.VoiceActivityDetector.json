@@ -38,39 +38,48 @@
  "params": [
   {
    "name": "Domain of the input",
-   "default": "Time"
+   "default": "Time",
+   "values": "输入的域 Time (default) | Frequency"
   },
   {
    "name": "Window",
-   "default": "Hann"
+   "default": "Hann",
+   "values": "在 FFT 之前应用的窗函数 Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular"
   },
   {
    "name": "Sidelobe attenuation of the window (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "窗的旁瓣衰减 (dB) 60 (default) | positive finite scalar"
   },
   {
    "name": "Inherit FFT length from input dimensions",
-   "default": "on"
+   "default": "on",
+   "values": "将 FFT 长度设置为输入采样数 on (default) | off"
   },
   {
    "name": "FFT length",
-   "default": "1024"
+   "default": "1024",
+   "values": "频域中的 bin 数 1024 (default) | positive integer"
   },
   {
    "name": "Probability of transition from a silence frame to a speech frame",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "静音帧之后出现语音帧的概率 0.2 (default) | scalar in the range [0,1]"
   },
   {
    "name": "Probability of transition from a speech frame to a silence frame",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "语音帧之后出现静音帧的概率 0.1 (default) | scalar in the range [0,1]"
   },
   {
    "name": "Output noise variance",
-   "default": "off"
+   "default": "off",
+   "values": "输出每个频率 bin 的噪声方差估计值 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

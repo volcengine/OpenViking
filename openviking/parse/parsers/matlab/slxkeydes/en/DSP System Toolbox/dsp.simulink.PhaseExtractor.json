@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Unwrap phase only within the frame",
-   "default": "off"
+   "default": "off",
+   "values": "Unwrap phase only within the frame off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

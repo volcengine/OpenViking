@@ -43,51 +43,63 @@
  "params": [
   {
    "name": "Maneuver start time, tStart [s]",
-   "default": "2"
+   "default": "2",
+   "values": "开始时间 2 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
-   "default": "35"
+   "default": "35",
+   "values": "目标速度 35 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
-   "default": "mph"
+   "default": "mph",
+   "values": "单位 mph (default)"
   },
   {
    "name": "R",
-   "default": "100"
+   "default": "100",
+   "values": "要跟踪的半径 100 (default) | positive scalar"
   },
   {
    "name": "Initial longitudinal position, X_o [m]",
-   "default": "0"
+   "default": "0",
+   "values": "初始纵向起点 0 (default) | scalar"
   },
   {
    "name": "Initial lateral position, Y_o [m]",
-   "default": "0"
+   "default": "0",
+   "values": "初始横向起点 0 (default) | scalar"
   },
   {
    "name": "Initial yaw angle, psi_o [rad]",
-   "default": "0"
+   "default": "0",
+   "values": "起始航向角 0 (default) | scalar"
   },
   {
    "name": "Distance between inside and outside cone boundaries, radialConeDist [m]",
-   "default": "6"
+   "default": "6",
+   "values": "锥桶之间的径向距离 6 (default) | positive scalar"
   },
   {
    "name": "Lateral acceleration absolute threshold, ayMax [g]",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "仿真停止前允许的最大横向加速度 0.5 (default) | positive scalar"
   },
   {
    "name": "Maneuver direction, steerDir",
-   "default": "Right"
+   "default": "Right",
+   "values": "机动方向 Right (default) | Left"
   },
   {
    "name": "Stop simulation at lateral acceleration threshold",
-   "default": "off"
+   "default": "off",
+   "values": "用于在横向加速度阈值处停止仿真的选项 off (default) | on"
   },
   {
    "name": "Instantiate 3D cones (Simulation 3D Scene Configuration required)",
-   "default": "off"
+   "default": "off",
+   "values": "用于实例化 3D 锥桶的选项 off (default) | on"
   }
  ]
 }

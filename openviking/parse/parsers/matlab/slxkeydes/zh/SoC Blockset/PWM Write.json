@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Show period as input",
-   "default": "off"
+   "default": "off",
+   "values": "显示周期输入端口 off (default) | on"
   },
   {
    "name": "Show phase as input",
-   "default": "off"
+   "default": "off",
+   "values": "显示相位输入端口 off (default) | on"
   }
  ]
 }

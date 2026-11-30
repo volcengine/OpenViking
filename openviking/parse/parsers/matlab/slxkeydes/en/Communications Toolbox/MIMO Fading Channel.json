@@ -44,123 +44,153 @@
  "params": [
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "Option to inherit the sample rate from input on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1"
+   "default": "1",
+   "values": "Input signal sample rate 1 (default) | positive scalar"
   },
   {
    "name": "Discrete path delays (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Delays for each discrete path 0 (default) | nonnegative scalar | row vector"
   },
   {
    "name": "Average path gains (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Average gain for each discrete path 0 (default) | scalar | row vector"
   },
   {
    "name": "Normalize average path gains to 0 dB",
-   "default": "on"
+   "default": "on",
+   "values": "Option to normalize average path gains to 0 dB on (default) | off"
   },
   {
    "name": "Fading distribution",
-   "default": "Rayleigh"
+   "default": "Rayleigh",
+   "values": "Fading distribution of channel Rayleigh (default) | Rician"
   },
   {
    "name": "K-factors",
-   "default": "3"
+   "default": "3",
+   "values": "K-factor of Rician fading channel 3 (default) | positive scalar | row vector of nonnegative values"
   },
   {
    "name": "LOS path Doppler shifts (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "Doppler shifts for line-of-sight components 0 (default) | scalar | row vector"
   },
   {
    "name": "LOS path initial phases (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial phases for line-of-sight components 0 (default) | scalar | row vector"
   },
   {
    "name": "Maximum Doppler shift (Hz)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Maximum Doppler shift for all channel paths 0.001 (default) | nonnegative scalar"
   },
   {
    "name": "Doppler spectrum",
-   "default": "doppler(’Jakes’)"
+   "default": "doppler(’Jakes’)",
+   "values": "Doppler spectrum shape for all channel paths doppler(’Jakes’) (default) | doppler(’Flat’) | doppler(’Rounded’,...) | doppler(’Bell’,...) | doppler(’Asymmetric Jakes’,...) | doppler(’Restricted Jakes’,...) | doppler(’Gaussian’,...) | doppler(’BiGaussian’,...)"
   },
   {
    "name": "Specify spatial correlation",
-   "default": "None"
+   "default": "None",
+   "values": "Spatial correlation mode None (default) | Separate Tx Rx | Combined"
   },
   {
    "name": "Number of transmit antennas",
-   "default": "2"
+   "default": "2",
+   "values": "Number of transmit antennas 2 (default) | positive integer"
   },
   {
    "name": "Number of receive antennas",
-   "default": "2"
+   "default": "2",
+   "values": "Number of receive antennas 2 (default) | positive integer"
   },
   {
    "name": "Transmit spatial correlation",
-   "default": "1]"
+   "default": "1]",
+   "values": "Spatial correlation of transmitter [1 0; 0 1] (default) | matrix | 3-D array"
   },
   {
    "name": "Receive spatial correlation",
-   "default": "1]"
+   "default": "1]",
+   "values": "Spatial correlation of receiver [1 0; 0 1] (default) | matrix | 3-D array"
   },
   {
    "name": "Combined spatial correlation",
-   "default": "1]"
+   "default": "1]",
+   "values": "Combined spatial correlation matrix [1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1] (default) | matrix | 3-D array"
   },
   {
    "name": "Normalize outputs by number of receive antennas",
-   "default": "on"
+   "default": "on",
+   "values": "Normalize channel output on (default) | off"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Compilation type Interpreted execution (default) | Code generation"
   },
   {
    "name": "Antenna selection scheme",
-   "default": "Off"
+   "default": "Off",
+   "values": "Antenna selection scheme Off (default) | Tx | Rx | Tx and Rx"
   },
   {
    "name": "Technique for generating fading samples",
-   "default": "noise"
+   "default": "noise",
+   "values": "Channel modeling technique Filtered Gaussian noise (default) | Sum of sinusoids"
   },
   {
    "name": "Number of sinusoids",
-   "default": "48"
+   "default": "48",
+   "values": "Number of sinusoids used 48 (default) | positive integer"
   },
   {
    "name": "Initial time source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of initial time offset Property (default) | Input port"
   },
   {
    "name": "Initial time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial time offset 0 (default) | nonnegative scalar"
   },
   {
    "name": "Initial seed",
-   "default": "73"
+   "default": "73",
+   "values": "Random number generator initial seed 73 (default) | nonnegative integer"
   },
   {
    "name": "Output channel path gains",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output channel path gains off (default) | on"
   },
   {
    "name": "Channel visualization",
-   "default": "Off"
+   "default": "Off",
+   "values": "Select the channel visualization Off (default) | Impulse response | Frequency response | Doppler spectrum | Impulse and frequency responses"
   },
   {
    "name": "Antenna pair to display",
-   "default": "[1,1]"
+   "default": "[1,1]",
+   "values": "Transmit-receive antenna pair to display [1,1] (default) | vector"
   },
   {
    "name": "Percentage of samples to display",
-   "default": "25%"
+   "default": "25%",
+   "values": "Percentage of samples to display 25% (default) | 10% | 50% | 100%"
   },
   {
    "name": "Path for Doppler spectrum display",
-   "default": "1"
+   "default": "1",
+   "values": "Path for which Doppler spectrum is displayed 1 (default) | positive integer"
   }
  ]
 }

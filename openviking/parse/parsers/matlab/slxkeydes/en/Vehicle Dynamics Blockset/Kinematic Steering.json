@@ -38,83 +38,103 @@
  "params": [
   {
    "name": "Type",
-   "default": "Ackerman"
+   "default": "Ackerman",
+   "values": "Select steering type Ackerman (default) | Rack and pinion | Parallel"
   },
   {
    "name": "Parametrized by",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Select parameterization Constant (default) | Lookup table"
   },
   {
    "name": "Location",
-   "default": "Front"
+   "default": "Front",
+   "values": "Select location Front (default) | Rear"
   },
   {
    "name": "Normalization factor, NrmlFctr",
-   "default": ""
+   "default": "",
+   "values": "Adjust the steering angle scalar"
   },
   {
    "name": "Track width, TrckWdth",
-   "default": "1"
+   "default": "1",
+   "values": "Width 1 (default) | scalar"
   },
   {
    "name": "Wheel base, WhlBase",
-   "default": "1.524"
+   "default": "1.524",
+   "values": "Base 1.524 (default) | scalar"
   },
   {
    "name": "Deadband, Db",
-   "default": "0"
+   "default": "0",
+   "values": "Deadband 0 (default) | scalar"
   },
   {
    "name": "Steering range, StrgRng",
-   "default": "1.25*pi"
+   "default": "1.25*pi",
+   "values": "Steering wheel angle input range 1.25*pi (default) | scalar"
   },
   {
    "name": "Steering ratio, StrgRatio",
-   "default": "100"
+   "default": "100",
+   "values": "Ratio 100 (default) | scalar"
   },
   {
    "name": "Steering angle breakpoints, StrgAngBpts",
-   "default": "6.2832]"
+   "default": "6.2832]",
+   "values": "Breakpoints [-6.2832 -5.0265 -3.7699 -2.5133 -1.2566 0 1.2566 2.5133 3.7699 5.0265 6.2832] (default) | vector"
   },
   {
    "name": "Steering ratio table, StrgRatioTbl",
-   "default": "13.5000]"
+   "default": "13.5000]",
+   "values": "Table [13.5000 13.3750 13.2500 13.1250 13.0000 13.0000 13.0000 13.1250 13.2500 13.3750 13.5000] (default) | vector"
   },
   {
    "name": "Steering arm length, StrgArmLngth",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Length 0.1 (default) | scalar"
   },
   {
    "name": "Rack casing length, RckCsLngth",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Length 0.5 (default) | scalar"
   },
   {
    "name": "Tie rod length, TieRodLngth",
-   "default": "0.248"
+   "default": "0.248",
+   "values": "Length 0.248 (default) | scalar"
   },
   {
    "name": "Distance between axis and rack, D",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Distance 0.2 (default) | scalar"
   },
   {
    "name": "Pinion radius, PnnRadius",
-   "default": "0.0057"
+   "default": "0.0057",
+   "values": "Radius 0.0057 (default) | scalar"
   },
   {
    "name": "Pinion radius table, PnnRadiusTbl",
-   "default": "0.0055]"
+   "default": "0.0055]",
+   "values": "Table [0.0055 0.0055 0.0056 0.0057 0.0057 0.0057 0.0058 0.0057 0.0056 0.0055 0.0055] (default) | vector"
   },
   {
    "name": "Input Percent Ackerman",
-   "default": "off"
+   "default": "off",
+   "values": "Create PctAckIn input port off (default) | on"
   },
   {
    "name": "Percent Ackerman, PctAck",
-   "default": "100"
+   "default": "100",
+   "values": "Percent Ackerman constant 100 (default) | scalar"
   },
   {
    "name": "Percent Ackerman table, PctAckTbl",
-   "default": "ones(1,11)*100"
+   "default": "ones(1,11)*100",
+   "values": "Percent Ackerman table ones(1,11)*100 (default) | vector"
   }
  ]
 }

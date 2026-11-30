@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Inherit estimation order from input dimensions",
-   "default": "off"
+   "default": "off",
+   "values": "从输入维度继承估计阶数 off (default) | on"
   },
   {
    "name": "Estimation order",
-   "default": "6"
+   "default": "6",
+   "values": "AR 模型阶数 6 (default) | nonnegative integer"
   },
   {
    "name": "Inherit FFT length from estimation order",
-   "default": "off"
+   "default": "off",
+   "values": "从估计阶数继承 FFT 长度 off (default) | on"
   },
   {
    "name": "FFT length",
-   "default": "256"
+   "default": "256",
+   "values": "FFT 长度 256 (default) | positive integer greater than or equal to 2"
   },
   {
    "name": "Inherit sample time from input",
-   "default": "on"
+   "default": "on",
+   "values": "从输入继承采样时间 on (default) | off"
   },
   {
    "name": "Sample time of original time series",
-   "default": "1"
+   "default": "1",
+   "values": "原始时域信号的采样时间 1 (default) | positive scalar"
   }
  ]
 }

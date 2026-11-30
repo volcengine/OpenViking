@@ -24,47 +24,58 @@
  "params": [
   {
    "name": "开启点",
-   "default": "’eps’"
+   "default": "’eps’",
+   "values": "用于打开中继的输入值 ’eps’ (默认) | 标量"
   },
   {
    "name": "关闭点",
-   "default": "’eps’"
+   "default": "’eps’",
+   "values": "用于关闭中继的输入值 ’eps’ (默认) | 标量"
   },
   {
    "name": "打开时的输出",
-   "default": "1"
+   "default": "1",
+   "values": "当中继打开时的输出值 1 (默认) | 标量"
   },
   {
    "name": "关闭时的输出",
-   "default": "0"
+   "default": "0",
+   "values": "当中继关闭时的输出值 0 (默认) | 标量"
   },
   {
    "name": "输入处理",
-   "default": "元素作为通道(基于采样)"
+   "default": "元素作为通道(基于采样)",
+   "values": "指定基于采样或基于帧的处理 元素作为通道(基于采样) (默认) | 列作为通道(基于帧)"
   },
   {
    "name": "启用过零检测",
-   "default": "on"
+   "default": "on",
+   "values": "启用过零检测 on (默认) | off"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   },
   {
    "name": "输出最小值",
-   "default": "[]"
+   "default": "[]",
+   "values": "范围检查的最小输出值 [] (默认) | 标量"
   },
   {
    "name": "输出最大值",
-   "default": "[]"
+   "default": "[]",
+   "values": "范围检查的最大输出值 [] (默认) | 标量"
   },
   {
    "name": "输出数据类型",
-   "default": "所有端口都具有相同数据类型"
+   "default": "所有端口都具有相同数据类型",
+   "values": "输出信号的数据类型 继承: 所有端口都具有相同数据类型 (默认) | 继承: 通过反向传播继承 | double | single | int8 | int32 | uint32 | int64 | uint64 | fixdt(1,16,2^0,0) | <数据类型表达式> |..."
   },
   {
    "name": "锁定数据类型设置以防止被定点工具更改",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (默认) | on"
   }
  ]
 }

@@ -26,67 +26,83 @@
  "params": [
   {
    "name": "Data to output as",
-   "default": "data"
+   "default": "data",
+   "values": "选择数据信号 raw data (default) | manually specify signals | CANdb specified signals | ARXML specified signals"
   },
   {
    "name": "Database file",
-   "default": ""
+   "default": "",
+   "values": "ARXML 或 CAN 数据库文件 character vector"
   },
   {
    "name": "Message list",
-   "default": ""
+   "default": "",
+   "values": "CAN 消息列表 array of character vectors"
   },
   {
    "name": "Name",
-   "default": "Msg"
+   "default": "Msg",
+   "values": "CAN 消息名称 CAN Msg (default) | character vector"
   },
   {
    "name": "Identifier type",
-   "default": "identifier)"
+   "default": "identifier)",
+   "values": "CAN 标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
   },
   {
    "name": "CAN Identifier",
-   "default": "0"
+   "default": "0",
+   "values": "CAN 消息标识符 0 (default) | 0 to 536870911"
   },
   {
    "name": "Length (bytes)",
-   "default": "8"
+   "default": "8",
+   "values": "CAN 消息长度 8 (default) | 0 to 8"
   },
   {
    "name": "Add signal",
-   "default": ""
+   "default": "",
+   "values": "添加 CAN 信号"
   },
   {
    "name": "Delete signal",
-   "default": ""
+   "default": "",
+   "values": "移除 CAN 信号"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "Signals 表 table"
   },
   {
    "name": "Output identifier",
-   "default": "off"
+   "default": "off",
+   "values": "添加 CAN ID 输出端口 off (default)"
   },
   {
    "name": "Output timestamp",
-   "default": "off"
+   "default": "off",
+   "values": "添加 Timestamp 输出端口 off (default) | on"
   },
   {
    "name": "Output error",
-   "default": "off"
+   "default": "off",
+   "values": "添加 Error 输出端口 off (default) | on"
   },
   {
    "name": "Output remote",
-   "default": "off"
+   "default": "off",
+   "values": "添加 Remote 输出端口 off (default) | on"
   },
   {
    "name": "Output length",
-   "default": "off"
+   "default": "off",
+   "values": "添加 Length 输出端口 off (default) | on"
   },
   {
    "name": "Output status",
-   "default": "off"
+   "default": "off",
+   "values": "添加 Status 输出端口 off (default) | on"
   }
  ]
 }

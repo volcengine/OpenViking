@@ -63,35 +63,43 @@
  "params": [
   {
    "name": "Standard",
-   "default": "n/ac/ax"
+   "default": "n/ac/ax",
+   "values": "Type of standard IEEE 802.11 n/ac/ax (default) | IEEE 802.11 ad"
   },
   {
    "name": "Algorithm",
-   "default": "Min-sum"
+   "default": "Min-sum",
+   "values": "LDPC decoding algorithm Min-sum (default) | Normalized min-sum"
   },
   {
    "name": "Scaling factor",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "Scaling factor for normalized min-sum decoding 0.75 (default) | scalar in the range from 0.5 to 1, incremented by 0.0625"
   },
   {
    "name": "Decoding termination criteria",
-   "default": "Max"
+   "default": "Max",
+   "values": "Termination criteria Max (default) | Early"
   },
   {
    "name": "Source for number of iterations",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source selection for number of iterations Property (default) | Input port"
   },
   {
    "name": "Number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Number of decoding iterations 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Maximum number of decoding iterations 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Enable parity check output port",
-   "default": "off"
+   "default": "off",
+   "values": "Parity check status off (default) | on"
   }
  ]
 }

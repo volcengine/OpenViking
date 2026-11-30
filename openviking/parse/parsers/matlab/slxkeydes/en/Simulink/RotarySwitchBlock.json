@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Block parameter value to connect parameter value connection options"
   },
   {
    "name": "States",
-   "default": ""
+   "default": "",
+   "values": "Position labels and values scalar and character vector"
   },
   {
    "name": "Enumerated Data Type",
-   "default": "off"
+   "default": "off",
+   "values": "Specify state values and labels using an enumerated data type off (default) | on"
   },
   {
    "name": "Label",
-   "default": "Top"
+   "default": "Top",
+   "values": "Block label position Top (default) | Bottom | Hide"
   }
  ]
 }

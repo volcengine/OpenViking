@@ -43,55 +43,68 @@
  "params": [
   {
    "name": "Memory simulation",
-   "default": "accurate"
+   "default": "accurate",
+   "values": "设置仿真时序精度 Burst accurate (default) | Protocol accurate"
   },
   {
    "name": "Memory selection",
-   "default": "memory"
+   "default": "memory",
+   "values": "在内存区域之间选择 PS memory (default) | PL memory"
   },
   {
    "name": "Region size (bytes)",
-   "default": "4096"
+   "default": "4096",
+   "values": "缓冲区大小，以字节为单位 4096 (default) | scalar"
   },
   {
    "name": "Initialize memory content",
-   "default": "off"
+   "default": "off",
+   "values": "为仿真初始化内存 off (default) | on"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "初始内存值 0 (default) | scalar | vector"
   },
   {
    "name": "Log memory content",
-   "default": "off"
+   "default": "off",
+   "values": "记录内存内容 off (default) | on"
   },
   {
    "name": "Log variable name",
-   "default": ""
+   "default": "",
+   "values": "内存记录的变量名称 string | character vector"
   },
   {
    "name": "Dimensions",
-   "default": ""
+   "default": "",
+   "values": "输入数据信号的维度 scalar | array"
   },
   {
    "name": "Data type",
-   "default": "uint32"
+   "default": "uint32",
+   "values": "写入器数据的数据类型 uint32 (default) | double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint64 | boolean | fixed point"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "采样时间间隔 1 (default) | positive scalar | vector"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
-   "default": "off"
+   "default": "off",
+   "values": "在信号的最后一维打包数据 off (default) | on"
   },
   {
    "name": "Output data signal matches input",
-   "default": "on"
+   "default": "on",
+   "values": "读取器和写入器使用相同的值 on (default) | off"
   },
   {
    "name": "View performance plots",
-   "default": ""
+   "default": "",
+   "values": "显示性能指标 button"
   }
  ]
 }

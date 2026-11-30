@@ -43,31 +43,38 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Units Metric (MKS) (default) | English"
   },
   {
    "name": "Planet model",
-   "default": "(WGS84)"
+   "default": "(WGS84)",
+   "values": "Planet model Earth (WGS84) (default) | Custom"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563"
+   "default": "1/298.257223563",
+   "values": "Flattening of planet 1/298.257223563 (default) | scalar"
   },
   {
    "name": "Equatorial radius of planet",
-   "default": "6378137"
+   "default": "6378137",
+   "values": "Radius of planet at equator 6378137 (default) | scalar"
   },
   {
    "name": "Input reference position and orientation",
-   "default": "off"
+   "default": "off",
+   "values": "Input reference position and orientation as ports off (default) | on"
   },
   {
    "name": "Reference geodetic latitude and longitude (deg)",
-   "default": "10]"
+   "default": "10]",
+   "values": "Initial geodetic latitude and longitude [0 10] (default) | 2-by-1 vector"
   },
   {
    "name": "Direction of local tangent plane x-axis (degrees clockwise from north)",
-   "default": "0"
+   "default": "0",
+   "values": "Angle 0 (default) | scalar"
   }
  ]
 }

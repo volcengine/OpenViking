@@ -88,7 +88,8 @@
  "params": [
   {
    "name": "电流 PI 控制器增益的减速因子 [1,20]",
-   "default": "5"
+   "default": "5",
+   "values": "估计反电动势时电流 PI 控制器的减速因子 5 (默认) | scalar"
   }
  ]
 }

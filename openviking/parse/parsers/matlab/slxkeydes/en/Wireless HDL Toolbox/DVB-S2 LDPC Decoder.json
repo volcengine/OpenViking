@@ -68,55 +68,68 @@
  "params": [
   {
    "name": "FEC frame source",
-   "default": "port"
+   "default": "port",
+   "values": "Source for FEC frame Input port (default) | Property"
   },
   {
    "name": "FEC frame type",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "FEC frame type Normal (default) | Short"
   },
   {
    "name": "Parallelism level",
-   "default": "45"
+   "default": "45",
+   "values": "Parallelism level 45 (default) | 180"
   },
   {
    "name": "Code rate source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for code rate Property (default) | Input port"
   },
   {
    "name": "Code rate",
-   "default": "1/4"
+   "default": "1/4",
+   "values": "Code rate 1/4 (default) | 1/3 | 2/5 | 1/2 | 3/5 | 2/3 | 3/4 | 4/5 | 5/6 | 8/9 | 9/10"
   },
   {
    "name": "Algorithm",
-   "default": "Min-sum"
+   "default": "Min-sum",
+   "values": "LDPC decoding algorithm Min-sum (default) | Normalized min-sum"
   },
   {
    "name": "Source for scaling factor",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source for scaling factor Property (default) | Input port"
   },
   {
    "name": "Scaling factor",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "Scaling factor for normalized min-sum decoding 0.75 (default) | scalar in the range 0.5 to 1, incremented by 0.0625"
   },
   {
    "name": "Decoding termination criteria",
-   "default": "Max"
+   "default": "Max",
+   "values": "Termination criteria Max (default) | Early"
   },
   {
    "name": "Source for number of iterations",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source selection for number of iterations Property (default) | Input port"
   },
   {
    "name": "Number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Number of decoding iterations 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Maximum number of decoding iterations 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Enable parity check output port",
-   "default": "off"
+   "default": "off",
+   "values": "Parity check status off (default) | on"
   }
  ]
 }

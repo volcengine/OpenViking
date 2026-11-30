@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Nominal delay",
-   "default": "1"
+   "default": "1",
+   "values": "延迟的标称值 1 (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Maximum delay",
-   "default": "10"
+   "default": "10",
+   "values": "时间延迟输入的最大值 10 (default) | nonnegative scalar | vector of nonnegative values"
   },
   {
    "name": "Minimum delay",
-   "default": "0"
+   "default": "0",
+   "values": "时间延迟输入的最小值 0 (default) | nonnegative scalar | vector of nonnegative values"
   },
   {
    "name": "Fixed delays (indices)",
-   "default": "[]"
+   "default": "[]",
+   "values": "具有固定延迟的信号索引 [] (default) | positive scalar | vector of positive values"
   },
   {
    "name": "Initial output",
-   "default": "0"
+   "default": "0",
+   "values": "初始输出 0 (default) | scalar | vector"
   },
   {
    "name": "Initial buffer size",
-   "default": "1024"
+   "default": "1024",
+   "values": "初始内存分配 1024 (default) | scalar"
   },
   {
    "name": "Use fixed buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "使用固定大小缓冲区 off (default) | on"
   },
   {
    "name": "Pade order (for linearization)",
-   "default": "0"
+   "default": "0",
+   "values": "Pade 近似的阶数 0 (default) | positive integer | vector"
   }
  ]
 }

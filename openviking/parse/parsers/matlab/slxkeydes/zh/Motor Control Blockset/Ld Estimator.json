@@ -48,19 +48,23 @@
  "params": [
   {
    "name": "最大电流限值(A)",
-   "default": "15"
+   "default": "15",
+   "values": "测试时允许的最大电流 15 (默认) | scalar"
   },
   {
    "name": "注入电压斜升步长(标幺)",
-   "default": "0.0001"
+   "default": "0.0001",
+   "values": "注入电压上升过程中的步长 0.0001 (默认) | scalar"
   },
   {
    "name": "每频率扫描步的正弦电压注入次数",
-   "default": "5"
+   "default": "5",
+   "values": "频率扫描期间每个频率的正弦电压注入次数 5 (默认) | scalar"
   },
   {
    "name": "Ld 估计期间每频率的正弦电压注入次数",
-   "default": "5"
+   "default": "5",
+   "values": "Ld 估计期间每个频率的正弦电压注入次数 5 (默认) | scalar"
   }
  ]
 }

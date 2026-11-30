@@ -49,71 +49,88 @@
  "params": [
   {
    "name": "Use extended ISA model",
-   "default": "off"
+   "default": "off",
+   "values": "实现范围 off (default) | on"
   },
   {
    "name": "S",
-   "default": "K"
+   "default": "K",
+   "values": "Sutherland 温度 110.4 K (default) | scalar"
   },
   {
    "name": "T ref",
-   "default": "K"
+   "default": "K",
+   "values": "参考温度 273.15 K (default) | scalar"
   },
   {
    "name": "μ ref",
-   "default": "kg/ms"
+   "default": "kg/ms",
+   "values": "参考动力粘度 1.716e-5 kg/ms (default) | scalar"
   },
   {
    "name": "Output kinematic and dynamic viscosity",
-   "default": "off"
+   "default": "off",
+   "values": "输出运动粘度和动力粘度的选项 off (default) | on"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "超出范围时的模块行为 Warning (default) | Error | None"
   },
   {
    "name": "Change atmospheric parameters",
-   "default": "off"
+   "default": "off",
+   "values": "自定义参数 off (default) | on"
   },
   {
    "name": "Acceleration due to gravity (m/s^2)",
-   "default": "9.80665"
+   "default": "9.80665",
+   "values": "加速度 9.80665 (default) | scalar"
   },
   {
    "name": "Ratio of specific heats",
-   "default": "1.4"
+   "default": "1.4",
+   "values": "比热比 1.4 (default) | scalar"
   },
   {
    "name": "Characteristic gas constant (J/Kg/K)",
-   "default": "287.0531"
+   "default": "287.0531",
+   "values": "气体常数 287.0531 (default) | scalar"
   },
   {
    "name": "Lapse rate (K/m)",
-   "default": "0.0065"
+   "default": "0.0065",
+   "values": "递减率 0.0065 (default) | scalar"
   },
   {
    "name": "Height of troposphere (m)",
-   "default": "11000"
+   "default": "11000",
+   "values": "对流层高度 11000 (default) | scalar"
   },
   {
    "name": "Height of tropopause (m)",
-   "default": "20000"
+   "default": "20000",
+   "values": "对流层顶高度 20000 (default) | scalar"
   },
   {
    "name": "Air density at mean sea level (Kg/m^3)",
-   "default": "1.225"
+   "default": "1.225",
+   "values": "空气密度 1.225 (default) | scalar"
   },
   {
    "name": "Ambient pressure at mean sea level (N/m^2)",
-   "default": "101325"
+   "default": "101325",
+   "values": "环境压力 101325 (default) | scalar"
   },
   {
    "name": "Ambient temperature at mean sea level (K)",
-   "default": "288.15"
+   "default": "288.15",
+   "values": "环境温度 288.15 (default) | scalar"
   },
   {
    "name": "Lowest altitude (m)",
-   "default": "0"
+   "default": "0",
+   "values": "最低高度 0 (default) | scalar"
   }
  ]
 }

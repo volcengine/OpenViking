@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Specify Current input as cell current(s)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify current input port as vector off (default) | on"
   },
   {
    "name": "Least square algorithm",
-   "default": "squares"
+   "default": "squares",
+   "values": "Least-square algorithm Ordinary least squares (default) | Recursive total least squares | Approximate total least squares"
   },
   {
    "name": "SOC change detection threshold",
-   "default": "0.03"
+   "default": "0.03",
+   "values": "Threshold to detect change in SOC 0.03 (default) | scalar in the range (0,1)"
   },
   {
    "name": "Forgetting factor, gamma",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Forgetting factor 0.9 (default) | scalar in the range (0,1]"
   },
   {
    "name": "Variance of SOC, VarianceX",
-   "default": "2e-4"
+   "default": "2e-4",
+   "values": "Variance of SOC 2e-4 (default) | positive scalar"
   },
   {
    "name": "Variance of current measurement, VarianceY",
-   "default": "5e-7"
+   "default": "5e-7",
+   "values": "Variance of current measurement 5e-7 (default) | positive scalar"
   },
   {
    "name": "Scaling factor k in VarianceX=k^2*VarianceY",
-   "default": "10"
+   "default": "10",
+   "values": "Scaling factor k 10 (default) | positive scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "Block sample time 1 (default) | 0 | -1 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

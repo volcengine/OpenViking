@@ -25,15 +25,18 @@
  "params": [
   {
    "name": "Output port dimensions (cell array)",
-   "default": "{[1]}"
+   "default": "{[1]}",
+   "values": "Dimensions of block output signals {[1]} (default) | cell array of data dimension specifications"
   },
   {
    "name": "Output port data types (cell array)",
-   "default": "{’double’}"
+   "default": "{’double’}",
+   "values": "Data types of block output signals {’double’} (default) | cell array of Simulink data types"
   },
   {
    "name": "Byte Alignment",
-   "default": "1"
+   "default": "1",
+   "values": "Byte boundary for data type alignment 1 (default) | 2 | 4 | 8"
   }
  ]
 }

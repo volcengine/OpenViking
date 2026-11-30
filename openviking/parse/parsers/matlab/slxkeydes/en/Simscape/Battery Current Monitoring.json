@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Current error limit (A)",
-   "default": "0"
+   "default": "0",
+   "values": "Current error limit 0 (default) | nonnegative scalar"
   },
   {
    "name": "Qualification time (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Error qualification time 2 (default) | positive scalar"
   },
   {
    "name": "Disqualification time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Error disqualification time 0 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

@@ -24,15 +24,18 @@
  "params": [
   {
    "name": "量化区间",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "定义输出信号量化级别的间隔 0.5 (默认) | 标量 | 向量"
   },
   {
    "name": "线性化时视为增益",
-   "default": "on"
+   "default": "on",
+   "values": "指定增益值 on (默认) | off"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   }
  ]
 }

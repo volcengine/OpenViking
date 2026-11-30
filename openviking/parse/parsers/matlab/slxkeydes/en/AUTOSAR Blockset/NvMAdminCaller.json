@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "NvMAdmin"
+   "default": "NvMAdmin",
+   "values": "Name of client port AUTOSAR component uses to call NvM service interface NvMAdmin NvMAdmin (default) | character vector"
   },
   {
    "name": "Operation",
-   "default": "SetBlockProtection"
+   "default": "SetBlockProtection",
+   "values": "Operation defined in NvM service interface NvMAdmin SetBlockProtection (default)"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | scalar"
   }
  ]
 }

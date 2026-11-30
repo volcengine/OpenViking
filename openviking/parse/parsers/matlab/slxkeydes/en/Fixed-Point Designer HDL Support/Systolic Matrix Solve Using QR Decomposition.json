@@ -53,23 +53,28 @@
  "params": [
   {
    "name": "Number of rows in matrices A and B",
-   "default": "2"
+   "default": "2",
+   "values": "Number of rows in matrices A and B 2 (default) | positive integer-valued scalar"
   },
   {
    "name": "Number of columns in matrix A",
-   "default": "2"
+   "default": "2",
+   "values": "Number of columns in matrix A 2 (default) | positive integer-valued scalar"
   },
   {
    "name": "Number of columns in matrix B",
-   "default": "1"
+   "default": "1",
+   "values": "Number of columns in matrix B 1 (default) | positive integer-valued scalar"
   },
   {
    "name": "Output datatype",
-   "default": "fixdt(1,18,4)"
+   "default": "fixdt(1,18,4)",
+   "values": "Data type of output matrix X fixdt(1,18,4) (default) | double | single | fixdt(1,16,0) |"
   },
   {
    "name": "Signal type",
-   "default": "real"
+   "default": "real",
+   "values": "Complexity of matrices A and B real (default) | complex"
   }
  ]
 }

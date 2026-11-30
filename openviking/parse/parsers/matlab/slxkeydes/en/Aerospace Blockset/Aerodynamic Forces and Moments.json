@@ -48,27 +48,33 @@
  "params": [
   {
    "name": "Input axes",
-   "default": "Body"
+   "default": "Body",
+   "values": "Coordinate system for input coefficients Body (default) | Stability | Wind"
   },
   {
    "name": "Force axes",
-   "default": "Body"
+   "default": "Body",
+   "values": "Coordinate system for aerodynamic force Body (default) | Stability | Wind"
   },
   {
    "name": "Moment axes",
-   "default": "Body"
+   "default": "Body",
+   "values": "Coordinate system for aerodynamic moment Body (default) | Stability | Wind"
   },
   {
    "name": "Reference area",
-   "default": "1"
+   "default": "1",
+   "values": "Reference area 1 (default) | any double value"
   },
   {
    "name": "Reference span",
-   "default": "1"
+   "default": "1",
+   "values": "Reference span 1 (default) | any double value"
   },
   {
    "name": "Reference length",
-   "default": "1"
+   "default": "1",
+   "values": "Reference length 1 (default) | any double value"
   }
  ]
 }

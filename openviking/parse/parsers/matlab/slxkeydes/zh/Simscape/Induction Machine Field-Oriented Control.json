@@ -48,115 +48,143 @@
  "params": [
   {
    "name": "Rated voltage, rms line-to-line (V)",
-   "default": "550"
+   "default": "550",
+   "values": "电压 550 (default)"
   },
   {
    "name": "Rated electrical frequency (Hz)",
-   "default": "60"
+   "default": "60",
+   "values": "频率 60 (default)"
   },
   {
    "name": "Rotor resistance, referred to the stator side (pu)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "电阻 0.01 (default)"
   },
   {
    "name": "Rotor leakage inductance, referred to the stator side (pu)",
-   "default": "0.06"
+   "default": "0.06",
+   "values": "电感 0.06 (default)"
   },
   {
    "name": "Magnetizing inductance (pu)",
-   "default": "2.7"
+   "default": "2.7",
+   "values": "电感 2.7 (default)"
   },
   {
    "name": "Time constant for dq currents filters (s)",
-   "default": "1e-4"
+   "default": "1e-4",
+   "values": "时间常数 1e-4 (default)"
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
-   "default": "500"
+   "default": "500",
+   "values": "电压 500 (default)"
   },
   {
    "name": "Fundamental sample time (s)",
-   "default": "5e-6"
+   "default": "5e-6",
+   "values": "时间 5e-6 (default) | positive scalar less than the control sample time"
   },
   {
    "name": "Control sample time (s)",
-   "default": "5e-5"
+   "default": "5e-5",
+   "values": "时间 5e-5 (default) | positive scalar greater than the fundamental sample time"
   },
   {
    "name": "Magnetizing current controller proportional gain",
-   "default": "10"
+   "default": "10",
+   "values": "Gain 10 (default)"
   },
   {
    "name": "Magnetizing current controller integral gain",
-   "default": "1000"
+   "default": "1000",
+   "values": "Gain 1000 (default)"
   },
   {
    "name": "Magnetizing current controller integral anti-windup gain",
-   "default": "1000"
+   "default": "1000",
+   "values": "Gain 1000 (default)"
   },
   {
    "name": "Speed controller proportional gain",
-   "default": "10"
+   "default": "10",
+   "values": "Gain 10 (default)"
   },
   {
    "name": "Speed controller integral gain",
-   "default": "1000"
+   "default": "1000",
+   "values": "Gain 1000 (default)"
   },
   {
    "name": "Speed controller integral anti-windup gain",
-   "default": "1000"
+   "default": "1000",
+   "values": "Gain 1000 (default)"
   },
   {
    "name": "Maximum d-axis current [pu]",
-   "default": "2"
+   "default": "2",
+   "values": "电流 2 (default)"
   },
   {
    "name": "Maximum q-axis current [pu]",
-   "default": "2"
+   "default": "2",
+   "values": "电流 2 (default)"
   },
   {
    "name": "Phase-a axis alignment",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "dq0 参考坐标系对齐 Q-axis (default) | D-axis"
   },
   {
    "name": "D-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "d 轴比例增益 1 (default) | positive number"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "d 轴积分增益 100 (default) | positive number"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "d 轴抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "q 轴比例增益 1 (default) | positive number"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "q 轴积分增益 100 (default) | positive number"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "q 轴抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Axis prioritization",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "电压限幅器的轴优先级 Q-axis (default) | D-axis | D-Q equivalence"
   },
   {
    "name": "PWM method",
-   "default": "modulation"
+   "default": "modulation",
+   "values": "脉宽调制方法 SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
   },
   {
    "name": "Sampling mode",
-   "default": "Natural"
+   "default": "Natural",
+   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "开关速率 1000 (default) | positive integer"
   }
  ]
 }

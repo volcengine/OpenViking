@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Number of output ports",
-   "default": "2"
+   "default": "2",
+   "values": "Specify the number of output ports 2 (default) | scalar"
   }
  ]
 }

@@ -38,27 +38,33 @@
  "params": [
   {
    "name": "Type of conversion",
-   "default": "coefficients"
+   "default": "coefficients",
+   "values": "转换类型 LPCs to cepstral coefficients (default) | Cepstral coefficients to LPCs"
   },
   {
    "name": "Specify P",
-   "default": "1"
+   "default": "1",
+   "values": "指定预测误差功率 P 的方法 assume P equals 1 (default) | via input port"
   },
   {
    "name": "Output P",
-   "default": "off"
+   "default": "off",
+   "values": "输出预测误差功率 P off (default) | on"
   },
   {
    "name": "Output size same as input size",
-   "default": "off"
+   "default": "off",
+   "values": "输出大小与输入大小相同 off (default) | on"
   },
   {
    "name": "Length of output cepstral coefficients vector",
-   "default": "10"
+   "default": "10",
+   "values": "输出倒谱系数长度 10 (default) | positive integer"
   },
   {
    "name": "If first input value is not 1",
-   "default": "1"
+   "default": "1",
+   "values": "第一个输入值不为 1 时采取的操作 Replace it with 1 (default) | Normalize | Normalize and warn | Error"
   }
  ]
 }

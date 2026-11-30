@@ -24,23 +24,28 @@
  "params": [
   {
    "name": "初始条件",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "初始输出 0.0 (默认) | 标量"
   },
   {
    "name": "采样时间",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   },
   {
    "name": "延迟数",
-   "default": "4"
+   "default": "4",
+   "values": "离散时间运算符的数量 4 (默认) | 正标量 | -1 （表示继承）"
   },
   {
    "name": "输出向量排序",
-   "default": "最早"
+   "default": "最早",
+   "values": "输出的顺序 最早 (默认) | 最近"
   },
   {
    "name": "将当前输入包含在输出向量中",
-   "default": "off"
+   "default": "off",
+   "values": "将当前输入包含在输出向量中 off (默认) | on"
   }
  ]
 }

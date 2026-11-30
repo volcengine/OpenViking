@@ -23,35 +23,43 @@
  "params": [
   {
    "name": "Input signal offset",
-   "default": "1"
+   "default": "1",
+   "values": "Input signal offset factor 1 (default) | scalar"
   },
   {
    "name": "Carrier frequency (Hz)",
-   "default": "300"
+   "default": "300",
+   "values": "Carrier frequency in Hz 300 (default) | positive scalar"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial phase offset in radians 0 (default) | scalar"
   },
   {
    "name": "Lowpass filter design method",
-   "default": "Butterworth"
+   "default": "Butterworth",
+   "values": "Design method for lowpass filter Butterworth (default) | Chebyshev type I | Chebyshev type II | Elliptic"
   },
   {
    "name": "Filter order",
-   "default": "4"
+   "default": "4",
+   "values": "Order of lowpass filter 4 (default) | positive scalar"
   },
   {
    "name": "Cutoff frequency",
-   "default": "300"
+   "default": "300",
+   "values": "Cutoff frequency in Hz 300 (default) | positive scalar"
   },
   {
    "name": "Passband ripple (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Peak-to-peak passband ripple in dB 0.1 (default) | positive scalar"
   },
   {
    "name": "Stopband ripple (dB)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Peak-to-peak stopband ripple in dB 0.1 (default) | positive scalar"
   }
  ]
 }

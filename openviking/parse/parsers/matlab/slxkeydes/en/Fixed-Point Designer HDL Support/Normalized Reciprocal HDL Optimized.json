@@ -43,19 +43,23 @@
  "params": [
   {
    "name": "Show divide by zero port",
-   "default": "off"
+   "default": "off",
+   "values": "Whether to show the divideByZero port off (default) | on"
   },
   {
    "name": "Automatically select CORDIC maximum shift value based on input word length",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically select CORDIC maximum shift value based on input word length on (default) | off"
   },
   {
    "name": "CORDIC maximum shift value",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum shift value of hyperbolic vectoring CORDIC wl - 1 (default) | 10 | positive integer-valued scalar"
   },
   {
    "name": "Number of iterations per pipeline register",
-   "default": "1"
+   "default": "1",
+   "values": "Number of CORDIC iterations to perform per pipeline stage 1 (default) | positive integer-valued scalar"
   }
  ]
 }

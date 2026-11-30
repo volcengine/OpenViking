@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Correlation window length (samples)",
-   "default": "200"
+   "default": "200",
+   "values": "Number of samples 200 (default) | positive integer"
   },
   {
    "name": "Include \"change signal\" output port",
-   "default": "off"
+   "default": "off",
+   "values": "Add chg port to block off (default) | on"
   },
   {
    "name": "Disable recurring updates",
-   "default": "off"
+   "default": "off",
+   "values": "Select to set stop criteria for delay computation off (default) | on"
   },
   {
    "name": "Number of constant delay outputs to disable updates",
-   "default": "3"
+   "default": "3",
+   "values": "Disable updates after this number of unchanging delay value computations 3 (default) | positive integer"
   }
  ]
 }

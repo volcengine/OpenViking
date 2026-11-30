@@ -38,43 +38,53 @@
  "params": [
   {
    "name": "Speed dependent",
-   "default": "on"
+   "default": "on",
+   "values": "Use speed-dependent tables on (default) | off"
   },
   {
    "name": "Steering type",
-   "default": "angle"
+   "default": "angle",
+   "values": "Use speed-dependent tables Steering wheel angle (default) | Rack travel displacement"
   },
   {
    "name": "Steering angle breakpoints, StrgAngBpts",
-   "default": "1.5*pi]"
+   "default": "1.5*pi]",
+   "values": "Steering angle breakpoints [-1.5*pi 1.5*pi] (default) | vector"
   },
   {
    "name": "Rack travel displacement breakpoints, RackDispBpts",
-   "default": "40]"
+   "default": "40]",
+   "values": "Rack travel displacement breakpoints [-40 -19.2 -4.53 4.53 19.2 40] (default) | vector"
   },
   {
    "name": "Gear ratio table, GrTbl",
-   "default": "9.87]*2*pi"
+   "default": "9.87]*2*pi",
+   "values": "Gear ratio table [9.87 9.87 7.16 7.16 9.87 9.87]*2*pi (default) | vector"
   },
   {
    "name": "Gear ratio constant, Gr",
-   "default": "8.28*2*pi"
+   "default": "8.28*2*pi",
+   "values": "Gear ratio constant 8.28*2*pi (default) | scalar"
   },
   {
    "name": "Left wheel angle table, WhlLftTbl",
-   "default": "1.5*pi]/13.5]"
+   "default": "1.5*pi]/13.5]",
+   "values": "Left wheel angle table [-1.5*pi 1.5*pi]/13.5] (default) | vector"
   },
   {
    "name": "Right wheel angle table, WhlRghtTbl",
-   "default": "1.5*pi]/13.5]"
+   "default": "1.5*pi]/13.5]",
+   "values": "Right wheel angle table [-1.5*pi 1.5*pi]/13.5] (default) | vector"
   },
   {
    "name": "Vehicle speed breakpoints, VehSpdBpts",
-   "default": "1]"
+   "default": "1]",
+   "values": "Vehicle speed breakpoints [-1 1] (default) | vector"
   },
   {
    "name": "Superimposed speed factor table, SpdFctTbl",
-   "default": "1]"
+   "default": "1]",
+   "values": "Speed factor [1 1] (default) | vector"
   }
  ]
 }

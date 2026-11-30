@@ -24,35 +24,43 @@
  "params": [
   {
    "name": "A",
-   "default": "1"
+   "default": "1",
+   "values": "Matrix coefficient A 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "B",
-   "default": "1"
+   "default": "1",
+   "values": "Matrix coefficient B 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "C",
-   "default": "1"
+   "default": "1",
+   "values": "Matrix coefficient, C 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "D",
-   "default": "1"
+   "default": "1",
+   "values": "Matrix coefficient, D 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial state vector 0 (default) | scalar | vector"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "State name",
-   "default": "’’"
+   "default": "’’",
+   "values": "Unique name for block state ’’ (default) | alphanumeric string"
   },
   {
    "name": "State name must resolve to Simulink signal object",
-   "default": "off"
+   "default": "off",
+   "values": "Require state name resolve to a signal object off (default) | on"
   }
  ]
 }

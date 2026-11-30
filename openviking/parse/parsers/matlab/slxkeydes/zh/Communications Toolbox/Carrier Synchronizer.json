@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Modulation",
-   "default": "QAM"
+   "default": "QAM",
+   "values": "调制类型 QAM (default) | 8PSK | BPSK | OQPSK | PAM | QPSK"
   },
   {
    "name": "Modulation phase offset",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "调制相位偏移方法 Auto (default) | Custom"
   },
   {
    "name": "Custom phase offset (radians)",
-   "default": "0"
+   "default": "0",
+   "values": "以弧度表示的自定义相位偏移 0 (default) | scalar"
   },
   {
    "name": "Samples per symbol",
-   "default": "2"
+   "default": "2",
+   "values": "每个符号的采样数 2 (default) | positive integer"
   },
   {
    "name": "Damping factor",
-   "default": "0.707"
+   "default": "0.707",
+   "values": "环路的阻尼因子 0.707 (default) | positive scalar"
   },
   {
    "name": "Normalized loop bandwidth",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "环路的归一化带宽 0.01 (default) | scalar"
   },
   {
    "name": "Estimated phase error output port",
-   "default": "on"
+   "default": "on",
+   "values": "启用估计相位误差输出端口 on (default) | off"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

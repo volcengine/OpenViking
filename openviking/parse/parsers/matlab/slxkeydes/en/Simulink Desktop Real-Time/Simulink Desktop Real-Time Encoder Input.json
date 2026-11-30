@@ -23,51 +23,63 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "Register a board < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "Delete the current board (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "Set up the board (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of block 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
   },
   {
    "name": "Input channels",
-   "default": "1"
+   "default": "1",
+   "values": "Select encoder input channels 1 (default) | vector"
   },
   {
    "name": "Quadrature mode",
-   "default": "quadruple"
+   "default": "quadruple",
+   "values": "To detect optically the amplitude and direction of movement, select encoder stripe edges quadruple (default) | double | single | two-pulse"
   },
   {
    "name": "Reset input function",
-   "default": "reset"
+   "default": "reset",
+   "values": "Select mode of reset pin reset (default) | gate | rising edge index | falling edge index"
   },
   {
    "name": "Input filter clock frequency",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Cutoff frequency (Hz) of low-pass filter Inf (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of block output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
   }
  ]
 }

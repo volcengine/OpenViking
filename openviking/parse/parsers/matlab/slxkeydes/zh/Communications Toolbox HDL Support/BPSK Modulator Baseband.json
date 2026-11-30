@@ -24,15 +24,18 @@
  "params": [
   {
    "name": "Phase offset (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "第 0 个点的相位偏移 0 (default) | scalar"
   },
   {
    "name": "View constellation",
-   "default": ""
+   "default": "",
+   "values": "绘制参考星座的选项 button"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit via back propagation |"
   }
  ]
 }

@@ -48,71 +48,88 @@
  "params": [
   {
    "name": "Controller type",
-   "default": "P"
+   "default": "P",
+   "values": "PID controller type P (default) | I | PI | PD | PDN | PID | PIDN"
   },
   {
    "name": "Breakpoints saved in gain array",
-   "default": "off"
+   "default": "off",
+   "values": "Read breakpoints saved in gain array off (default) | on"
   },
   {
    "name": "Breakpoints",
-   "default": "3]"
+   "default": "3]",
+   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector"
   },
   {
    "name": "Use external signal",
-   "default": "off"
+   "default": "off",
+   "values": "Specify breakpoints from input port off (default) | on"
   },
   {
    "name": "Method of obtaining gains",
-   "default": "memory"
+   "default": "memory",
+   "values": "Method of obtaining gains Data store memory (default) | Goto/from | Input to block"
   },
   {
    "name": "P Gain Parameter Name",
-   "default": "PGain"
+   "default": "PGain",
+   "values": "Proportional gain data name PGain (default) | string"
   },
   {
    "name": "I Gain Parameter Name",
-   "default": "IGain"
+   "default": "IGain",
+   "values": "Integral gain data name IGain (default) | string"
   },
   {
    "name": "D Gain Parameter Name",
-   "default": "DGain"
+   "default": "DGain",
+   "values": "Derivative gain data name DGain (default) | string"
   },
   {
    "name": "N Gain Parameter Name",
-   "default": "NGain"
+   "default": "NGain",
+   "values": "Filter gain data name NGain (default) | string"
   },
   {
    "name": "Data type",
-   "default": "Double"
+   "default": "Double",
+   "values": "Floating point precision Double (default) | Single"
   },
   {
    "name": "P gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "Proportional gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "I gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "Integral gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "D gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "Derivative gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "N gain lookup method",
-   "default": "Values"
+   "default": "Values",
+   "values": "Derivative filter gain lookup method Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
   },
   {
    "name": "Saturate to max or min when overflows occur",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   }
  ]
 }

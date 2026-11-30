@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Specify Actor ID",
-   "default": "off"
+   "default": "off",
+   "values": "Enable ID specification of cuboid actor off (default) | on"
   },
   {
    "name": "ActorID used for conversion",
-   "default": "1"
+   "default": "1",
+   "values": "ActorID value of cuboid actor 1 (default) | positive integer"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

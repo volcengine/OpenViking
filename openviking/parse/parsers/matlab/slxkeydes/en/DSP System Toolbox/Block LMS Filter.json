@@ -53,39 +53,48 @@
  "params": [
   {
    "name": "Filter length",
-   "default": "32"
+   "default": "32",
+   "values": "Length of FIR filter coefficients vector 32 (default) | positive integer"
   },
   {
    "name": "Block size",
-   "default": "32"
+   "default": "32",
+   "values": "Number of samples acquired before weight adaptation 32 (default) | positive integer"
   },
   {
    "name": "Specify step size via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Source of adaptation step size Dialog (default) | Input port"
   },
   {
    "name": "Step size (mu)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Adaptation step size 0.1 (default) | nonnegative integer"
   },
   {
    "name": "Leakage factor (0 to 1)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Leakage factor used in leaky LMS algorithm 1.0 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Initial value of filter weights",
-   "default": "0"
+   "default": "0",
+   "values": "Initial value of filter weights 0 (default) | scalar | vector"
   },
   {
    "name": "Adapt port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable Adapt port off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Enable Reset port None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Output filter weights",
-   "default": "on"
+   "default": "on",
+   "values": "Output filter weights on (default) | off"
   }
  ]
 }

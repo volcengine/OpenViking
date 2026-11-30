@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Left point a",
-   "default": "-3"
+   "default": "-3",
+   "values": "过渡区域最左侧点 -3 (default) | scalar"
   },
   {
    "name": "Right point b",
-   "default": "3"
+   "default": "3",
+   "values": "过渡区域最右侧点 3 (default) | scalar"
   }
  ]
 }

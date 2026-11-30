@@ -17,135 +17,168 @@
  "params": [
   {
    "name": "Scene source",
-   "default": "Scenes"
+   "default": "Scenes",
+   "values": "Source of scene Default Scenes (default) | RoadRunner | Unreal Executable | Unreal Editor"
   },
   {
    "name": "Scene name",
-   "default": ""
+   "default": "",
+   "values": "Name of prebuilt 3D scene Empty Grass | Straight road | Curved road | US city block | Large parking lot | installed scene name"
   },
   {
    "name": "Project name",
-   "default": "VehicleSimulation.exe"
+   "default": "VehicleSimulation.exe",
+   "values": "Name of Unreal Engine executable file VehicleSimulation.exe (default) | valid executable file name"
   },
   {
    "name": "Select ASAM OpenDRIVE file",
-   "default": "off"
+   "default": "off",
+   "values": "Specify an ASAM OpenDRIVE ® file off (default) | on"
   },
   {
    "name": "Scene",
-   "default": "/Game/Maps/HwStrght"
+   "default": "/Game/Maps/HwStrght",
+   "values": "Name of scene from executable file /Game/Maps/HwStrght (default) | path to valid scene name"
   },
   {
    "name": "Project",
-   "default": ""
+   "default": "",
+   "values": "Name of Unreal Engine project file or RoadRunner file valid project file name"
   },
   {
    "name": "Scene view",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "Placement of virtual camera that displays scene Scene Origin (default) | Custom | vehicle name | sim3d actor name | viewpoint name"
   },
   {
    "name": "Name",
-   "default": "custom"
+   "default": "custom",
+   "values": "Name of custom viewpoint custom (default) | character array | string scalar"
   },
   {
    "name": "Translation",
-   "default": "0]"
+   "default": "0]",
+   "values": "Viewpoint translation [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "Viewpoint rotation [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Viewer relative translation [X, Y, Z] (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Viewpoint translation relative to actor [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Viewer relative rotation [Roll, Pitch, Yaw] (deg)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Viewpoint rotation relative to actor [0 0 0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Sample time",
-   "default": "1/60"
+   "default": "1/60",
+   "values": "Sample time of visualization engine 1/60 (default) | real positive scalar"
   },
   {
    "name": "Display 3D simulation window",
-   "default": "on"
+   "default": "on",
+   "values": "Unreal Engine visualization on (default) | off"
   },
   {
    "name": "Override scene weather",
-   "default": "off"
+   "default": "off",
+   "values": "Option to control the scene weather and sun position off (default) | on"
   },
   {
    "name": "Sun azimuth",
-   "default": "90"
+   "default": "90",
+   "values": "Azimuth angle from south to horizontal projection of the sun ray 90 (default) | any value between 0 and 360"
   },
   {
    "name": "Sun altitude",
-   "default": "40"
+   "default": "40",
+   "values": "Altitude angle between sun and horizon 40 (default) | any value between -90 and 90"
   },
   {
    "name": "Enable geospatial sun",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable geospatial sun off (default) | on"
   },
   {
    "name": "Latitude",
-   "default": "0"
+   "default": "0",
+   "values": "Latitude of geolocation on earth 0 (default) | scalar"
   },
   {
    "name": "Longitude",
-   "default": "0"
+   "default": "0",
+   "values": "Longitude of geolocation on earth 0 (default) | scalar"
   },
   {
    "name": "Date (YYYY-MM-DD)",
-   "default": "2023-01-01"
+   "default": "2023-01-01",
+   "values": "Date 2023-01-01 (default) | integer"
   },
   {
    "name": "Time (HH:MM:SS)",
-   "default": "10:30:00"
+   "default": "10:30:00",
+   "values": "Time 10:30:00 (default) | integer"
   },
   {
    "name": "Time zone",
-   "default": "-5.0"
+   "default": "-5.0",
+   "values": "Time zone -5.0 (default) | any value between -12.0 and 12.0"
   },
   {
    "name": "Daylight saving time",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable daylight saving time off (default) | on"
   },
   {
    "name": "Cloud speed",
-   "default": "1"
+   "default": "1",
+   "values": "Unreal Editor Cloud Speed global actor target value 1 (default) | any value between -100 and 100"
   },
   {
    "name": "Cloud opacity",
-   "default": "10"
+   "default": "10",
+   "values": "Unreal Editor Cloud Opacity global actor target value 10 (default) | any value between 0 and 100"
   },
   {
    "name": "Enable volumetric clouds",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable volumetric clouds off (default) | on"
   },
   {
    "name": "Cloud coverage",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Unreal Editor Cloud Density global target value 1.0 (default) | any value between 0 and 100"
   },
   {
    "name": "Cloud layer altitude",
-   "default": "6"
+   "default": "6",
+   "values": "Unreal Editor Layer Bottom Altitude global actor target value 6 (default) | any value between 5 and 20"
   },
   {
    "name": "Fog density",
-   "default": "0"
+   "default": "0",
+   "values": "Unreal Editor Set Fog Density and Set Start Distance target values 0 (default) | any value between 0 and 100"
   },
   {
    "name": "Rain density",
-   "default": "0"
+   "default": "0",
+   "values": "Unreal Editor local actor controlling rain density, wetness, rain puddles, and ripples 0 (default) | any value between 0 and 100"
   },
   {
    "name": "Enable raindrops on camera lens",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable raindrops on camera lens off (default) | on"
   },
   {
    "name": "Snow density",
-   "default": "0"
+   "default": "0",
+   "values": "Unreal Editor global actor controlling snow density 0 (default) | any value between 0 and 100"
   }
  ]
 }

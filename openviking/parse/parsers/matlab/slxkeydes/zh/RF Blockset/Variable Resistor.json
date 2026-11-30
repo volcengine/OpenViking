@@ -19,7 +19,8 @@
  "params": [
   {
    "name": "Simulate noise",
-   "default": "on"
+   "default": "on",
+   "values": "模拟热噪声 on (default) | off"
   }
  ]
 }

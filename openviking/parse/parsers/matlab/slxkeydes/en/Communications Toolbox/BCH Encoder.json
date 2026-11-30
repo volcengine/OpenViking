@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Codeword length, N",
-   "default": "15"
+   "default": "15",
+   "values": "Codeword length 15 (default) | integer"
   },
   {
    "name": "Message length, K",
-   "default": "5"
+   "default": "5",
+   "values": "Message length 5 (default) | integer"
   },
   {
    "name": "Shortened message length, S",
-   "default": "5"
+   "default": "5",
+   "values": "Shortened message length 5 (default) | integer"
   },
   {
    "name": "Generator polynomial",
-   "default": "1’"
+   "default": "1’",
+   "values": "Generator polynomial ’X^10 + X^8 + X^5 + X^4 + X^2 + X + 1’ (default) | polynomial character vector | binary row vector | binary Galois row vector"
   },
   {
    "name": "Primitive polynomial",
-   "default": "1’"
+   "default": "1’",
+   "values": "Primitive polynomial ’X^4 + X + 1’ (default) | polynomial character vector | binary row vector"
   },
   {
    "name": "Disable generator polynomial checking",
-   "default": "on"
+   "default": "on",
+   "values": "Option to disable generator polynomial checking on (default) | off"
   },
   {
    "name": "Puncture vector",
-   "default": "zeros(2,1)]"
+   "default": "zeros(2,1)]",
+   "values": "Puncture vector [ones(8,1); zeros(2,1)] (default) | binary column vector"
   }
  ]
 }

@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Input table",
-   "default": ""
+   "default": "",
+   "values": "Matrix of input permutations matrix"
   },
   {
    "name": "Output table",
-   "default": ""
+   "default": "",
+   "values": "Matrix of outputs matrix"
   }
  ]
 }

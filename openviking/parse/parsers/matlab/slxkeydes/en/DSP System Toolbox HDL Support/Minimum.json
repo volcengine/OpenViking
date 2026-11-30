@@ -34,47 +34,58 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Index"
+   "default": "Index",
+   "values": "Mode in which the block operates Value and Index (default) | Value | Index | Running"
   },
   {
    "name": "Index base",
-   "default": "One"
+   "default": "One",
+   "values": "Base of the minimum value index One (default) | Zero"
   },
   {
    "name": "Find the minimum value over",
-   "default": "column"
+   "default": "column",
+   "values": "Dimension over which the block computes the minimum value Each column (default) | Each row | Entire input | Specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Custom dimension 1 (default) | scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process the input in running mode Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "Product output data type Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "Accumulator data type Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Open at Start of Simulation",
-   "default": "on"
+   "default": "on",
+   "values": "在仿真开始时打开 Point Cloud Viewer 窗口 on (default) | off"
   },
   {
    "name": "Location Port",
-   "default": "on"
+   "default": "on",
+   "values": "启用点位置作为输入 on (default) | off"
   },
   {
    "name": "Location and Color Port",
-   "default": "off"
+   "default": "off",
+   "values": "启用点位置和颜色作为输入 off (default) | on"
   },
   {
    "name": "Location and Intensity Port",
-   "default": "off"
+   "default": "off",
+   "values": "启用点位置和强度作为输入 off (default) | on"
   },
   {
    "name": "Display the full path",
-   "default": "off"
+   "default": "off",
+   "values": "在标题栏中显示源数据的完整路径 off (default) | on"
   },
   {
    "name": "Bring All Point Cloud Viewer Windows Forward",
-   "default": "off"
+   "default": "off",
+   "values": "将所有 Point Cloud Viewer 窗口置于显示最前面 off (default) | on"
   },
   {
    "name": "Simulation Toolbar",
-   "default": "on"
+   "default": "on",
+   "values": "显示仿真工具栏 on (default) | off"
   },
   {
    "name": "Status Bar",
-   "default": "on"
+   "default": "on",
+   "values": "显示状态栏 on (default) | off"
   },
   {
    "name": "Highlight Simulink Block",
-   "default": "off"
+   "default": "off",
+   "values": "突出显示 Point Cloud Viewer 模块 off (default) | on"
   },
   {
    "name": "Run",
-   "default": "off"
+   "default": "off",
+   "values": "查看整个点云序列 off (default) | on"
   },
   {
    "name": "Continue",
-   "default": "off"
+   "default": "off",
+   "values": "继续查看点云序列 off (default) | on"
   },
   {
    "name": "Stop",
-   "default": "off"
+   "default": "off",
+   "values": "停止查看点云序列 off (default) | on"
   },
   {
    "name": "Drop Frames to Improve Performance",
-   "default": "on"
+   "default": "on",
+   "values": "降低输入点云序列的帧速率 on (default) | off"
   }
  ]
 }

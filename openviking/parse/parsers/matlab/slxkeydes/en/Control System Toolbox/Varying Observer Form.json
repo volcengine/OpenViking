@@ -63,19 +63,23 @@
  "params": [
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "System initial conditions 0 (default) | scalar | vector"
   },
   {
    "name": "State names (e.g., ’position’)",
-   "default": "’’"
+   "default": "’’",
+   "values": "Plant state names ’’ (default) | character vector | cell array"
   },
   {
    "name": "Output states",
-   "default": "on"
+   "default": "on",
+   "values": "Provide state output on (default) | off"
   },
   {
    "name": "Output state derivatives",
-   "default": "on"
+   "default": "on",
+   "values": "Provide state derivatives on (default) | off"
   }
  ]
 }

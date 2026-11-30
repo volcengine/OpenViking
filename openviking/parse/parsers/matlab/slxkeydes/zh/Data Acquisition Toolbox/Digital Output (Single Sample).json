@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "要用于生成数据的设备"
   },
   {
    "name": "Lines",
-   "default": ""
+   "default": "",
+   "values": "设备线路选择和配置 options depend on device"
   },
   {
    "name": "Number of ports",
-   "default": ""
+   "default": "",
+   "values": "输入数据端口数 1 for all lines | 1 per line"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "模块执行速率 1 (default)"
   }
  ]
 }

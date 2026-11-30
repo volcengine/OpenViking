@@ -34,43 +34,53 @@
  "params": [
   {
    "name": "Number of pole pairs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of pole pairs available in motor 2 (default) | scalar"
   },
   {
    "name": "Rotor leakage inductance (H)",
-   "default": "6.81e-3"
+   "default": "6.81e-3",
+   "values": "Leakage inductance of rotor winding 6.81e-3 (default) | scalar"
   },
   {
    "name": "Magnetizing Inductance (H)",
-   "default": "30e-3"
+   "default": "30e-3",
+   "values": "Magnetizing inductance of induction motor 30e-3 (default) | scalar"
   },
   {
    "name": "Rated Flux (Wb)",
-   "default": "38.2e-3"
+   "default": "38.2e-3",
+   "values": "Rated flux of motor 38.2e-3 (default) | scalar"
   },
   {
    "name": "Rated Speed (rpm)",
-   "default": "1150"
+   "default": "1150",
+   "values": "Rated speed of motor 1150 (default) | scalar"
   },
   {
    "name": "Synchronous Speed (rpm)",
-   "default": "1500"
+   "default": "1500",
+   "values": "Synchronous speed of motor 1500 (default) | scalar"
   },
   {
    "name": "Max current (A)",
-   "default": "3"
+   "default": "3",
+   "values": "Maximum phase current limit for motor (amperes) 3 (default) | scalar"
   },
   {
    "name": "Input units",
-   "default": "(PU)"
+   "default": "(PU)",
+   "values": "Unit of input values Per-Unit (PU) (default) | SI Units"
   },
   {
    "name": "Base Current (A)",
-   "default": "5.3611"
+   "default": "5.3611",
+   "values": "Base current for per-unit system 5.3611 (default) | scalar"
   },
   {
    "name": "Base torque (Nm)",
-   "default": "0.50072"
+   "default": "0.50072",
+   "values": "Base torque for per-unit system 0.50072 (default) | scalar"
   }
  ]
 }

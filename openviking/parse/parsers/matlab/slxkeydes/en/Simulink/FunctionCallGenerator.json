@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Specify time interval 1 (default) | scalar | vector | -1"
   },
   {
    "name": "Number of iterations",
-   "default": "1"
+   "default": "1",
+   "values": "Specify number of times to provide a function-call at each time step 1 (default) | integer"
   },
   {
    "name": "Disallow wide output",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent implicit expansion of output signal off (default) | on"
   },
   {
    "name": "Show enable port",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for control signal off (default) | on"
   }
  ]
 }

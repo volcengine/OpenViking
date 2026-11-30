@@ -23,59 +23,73 @@
  "params": [
   {
    "name": "Pulse length (number of samples)",
-   "default": "8"
+   "default": "8",
+   "values": "Pulse length 8 (default) | positive integer"
   },
   {
    "name": "Pulse delay (number of samples)",
-   "default": "0"
+   "default": "0",
+   "values": "Pulse delay 0 (default) | nonnegative integer"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Block processing rate Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Normalize output signal",
-   "default": "off"
+   "default": "off",
+   "values": "Option to normalize output signal off (default) | on"
   },
   {
    "name": "Normalization method",
-   "default": "samples"
+   "default": "samples",
+   "values": "Normalization method Sum of samples (default) | Energy per pulse"
   },
   {
    "name": "Linear amplitude gain",
-   "default": "1"
+   "default": "1",
+   "values": "Linear gain 1 (default) | positive scalar"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow mode for fixed-point operations off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "Coefficient data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Accumulator data type Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

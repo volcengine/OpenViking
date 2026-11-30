@@ -43,63 +43,78 @@
  "params": [
   {
    "name": "D-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "D 轴比例增益 1 (default) | positive number"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "D 轴积分增益 100 (default) | positive number"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "D 轴抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Q 轴比例增益 1 (default) | positive number"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "Q 轴积分增益 100 (default) | positive number"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "Q 轴抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | -1 or positive number"
   },
   {
    "name": "Axis prioritization",
-   "default": "q-axis"
+   "default": "q-axis",
+   "values": "电压限幅器的轴优先级 q-axis (default) | d-axis | d-q equivalence"
   },
   {
    "name": "Enable zero cancellation",
-   "default": "off"
+   "default": "off",
+   "values": "前馈零点对消 off (default) | on"
   },
   {
    "name": "Enable pre-control voltage",
-   "default": "on"
+   "default": "on",
+   "values": "预控制电压 on (default) | off"
   },
   {
    "name": "D-axis current vector, id (A)",
-   "default": "A"
+   "default": "A",
+   "values": "D 轴电流断点向量 [-200,0,200] A (default) | monotonically increasing vector"
   },
   {
    "name": "Q-axis current vector, iq (A)",
-   "default": "A"
+   "default": "A",
+   "values": "Q 轴电流断点向量 [-200,0,200] A (default) | monotonically increasing vector"
   },
   {
    "name": "Ld matrix, Ld(id,iq) (H)",
-   "default": "H"
+   "default": "H",
+   "values": "D 轴电感查找表数据 0.0002 * ones(3, 3) H (default) | positive matrix"
   },
   {
    "name": "Lq matrix, Lq(id,iq) (H)",
-   "default": "H"
+   "default": "H",
+   "values": "Q 轴电感查找表数据 0.0002 * ones(3, 3) H (default) | positive matrix"
   },
   {
    "name": "Permanent magnet flux linkage matrix, PM(id,iq) (Wb)",
-   "default": "Wb"
+   "default": "Wb",
+   "values": "磁链查找表数据 0.04 * ones(3, 3) Wb (default) | real matrix"
   }
  ]
 }

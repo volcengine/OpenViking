@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Output size",
-   "default": ""
+   "default": "",
+   "values": "Output size matrix"
   },
   {
    "name": "Normalized output",
-   "default": ""
+   "default": "",
+   "values": "Normalized output matrix"
   }
  ]
 }

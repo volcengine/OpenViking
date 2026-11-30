@@ -33,47 +33,58 @@
  "params": [
   {
    "name": "Loop filter type",
-   "default": "function"
+   "default": "function",
+   "values": "Determine how to define loop filter Transfer function (default) | 2nd order passive | 3rd order passive | 4th order passive"
   },
   {
    "name": "VCO input sensitivity (Hz/V)",
-   "default": "100e6"
+   "default": "100e6",
+   "values": "Measure of change in output frequency of VCO 100e6 (default) | positive real scalar"
   },
   {
    "name": "Charge pump current (A)",
-   "default": "5e3"
+   "default": "5e3",
+   "values": "Charge pump output current 5e3 (default) | positive real scalar"
   },
   {
    "name": "Min clock divider value",
-   "default": "100"
+   "default": "100",
+   "values": "Minimum value by which the clock divider can divide input frequency 100 (default) | positive real scalar"
   },
   {
    "name": "Loop bandwidth (Hz)",
-   "default": "50e3"
+   "default": "50e3",
+   "values": "Frequency at which magnitude of open loop transfer function becomes 1 50e3 (default) | positive real scalar"
   },
   {
    "name": "Phase margin (degrees)",
-   "default": "45"
+   "default": "45",
+   "values": "Phase of open loop transfer function at loop bandwidth subtracted from 180° 45 (default) | positive real scalar"
   },
   {
    "name": "Numerator",
-   "default": "5e-05]"
+   "default": "5e-05]",
+   "values": "Numerator of loop filter transfer function [1.9212e-10, 5e-05] (default) | real scalar | real valued vector"
   },
   {
    "name": "Denominator",
-   "default": "0]"
+   "default": "0]",
+   "values": "Denominator of loop filter transfer function [2.0157e-15, 3.0576e-09, 0] (default) | real valued vector"
   },
   {
    "name": "Open loop analysis",
-   "default": "on"
+   "default": "on",
+   "values": "Plot open loop presimulation analysis on (default) | off"
   },
   {
    "name": "Close loop analysis",
-   "default": "on"
+   "default": "on",
+   "values": "Plot closed loop presimulation analysis on (default) | off"
   },
   {
    "name": "Plot loop dynamic",
-   "default": ""
+   "default": "",
+   "values": "Plot loop dynamics of PLL system button"
   }
  ]
 }

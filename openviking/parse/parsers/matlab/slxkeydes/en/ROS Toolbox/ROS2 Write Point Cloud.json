@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Select color field",
-   "default": "none"
+   "default": "none",
+   "values": "Color field for the point cloud image none (default) | rgb | rgba"
   },
   {
    "name": "Write to Intensity field",
-   "default": "off"
+   "default": "off",
+   "values": "Write intensity values off (default) | on"
   }
  ]
 }

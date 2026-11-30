@@ -6,7 +6,7 @@
  "source_docs": [
   "Fixed-Point Designer HDL Support/Matrices and Linear Algebra/Linear System Solvers/Real_Partial_Systolic_Matrix_Solve_Using_Q_less_QR_Decomposit_2.md"
  ],
- "text": "在 A 为实值、行数不限时解出 A ’ A X = B 里的 X，底层用 partial-systolic 阵列布局的无 Q QR 分解，输入 5 路、输出 4 路；按 {Output datatype} 指定输出矩阵 X 的数据类型；{Number of columns in matrix A and rows in matrix B} 指定矩阵 A 的列数和矩阵 B 的行数、{Number of columns in matrix B} 指定矩阵 B 的列数、{Forgetting factor} 指定对矩阵的每一行进行分解后应用的遗忘因子、{Regularization parameter} 指定正则化参数，按实例取值。",
+ "text": "使用无 Q 的 QR 分解计算具有无限行的实值矩阵方程 A ’ A X = B 中 X 的值，输入 5 路、输出 4 路；按 {Output datatype} 指定输出矩阵 X 的数据类型；{Number of columns in matrix A and rows in matrix B} 指定矩阵 A 的列数和矩阵 B 的行数、{Number of columns in matrix B} 指定矩阵 B 的列数、{Forgetting factor} 指定对矩阵的每一行进行分解后应用的遗忘因子、{Regularization parameter} 指定正则化参数，按实例取值。",
  "variants": [],
  "ports": [
   {
@@ -58,23 +58,28 @@
  "params": [
   {
    "name": "Number of columns in matrix A and rows in matrix B",
-   "default": "4"
+   "default": "4",
+   "values": "矩阵 A 的列数和矩阵 B 的行数 4 (default) | positive integer-valued scalar"
   },
   {
    "name": "Number of columns in matrix B",
-   "default": "1"
+   "default": "1",
+   "values": "矩阵 B 的列数 1 (default) | positive integer-valued scalar"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.99"
+   "default": "0.99",
+   "values": "对矩阵的每一行进行分解后应用的遗忘因子 0.99 (default) | real positive scalar"
   },
   {
    "name": "Regularization parameter",
-   "default": "0"
+   "default": "0",
+   "values": "正则化参数 0 (default) | real nonnegative scalar"
   },
   {
    "name": "Output datatype",
-   "default": "fixdt(1,18,14)"
+   "default": "fixdt(1,18,14)",
+   "values": "输出矩阵 X 的数据类型 fixdt(1,18,14) (default) | double | single | fixdt(1,16,0) |"
   }
  ]
 }

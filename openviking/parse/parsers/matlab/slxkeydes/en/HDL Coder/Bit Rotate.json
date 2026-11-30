@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Rotate Mode",
-   "default": "Left"
+   "default": "Left",
+   "values": "Specifies direction of rotation, left or right Rotate Left (default) | Rotate Right"
   },
   {
    "name": "Rotate Length",
-   "default": "0"
+   "default": "0",
+   "values": "Specifies the number of bits to rotate 0 (default) | integer greater than or equal to zero"
   }
  ]
 }

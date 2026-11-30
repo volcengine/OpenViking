@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "FFT length",
-   "default": "512"
+   "default": "512",
+   "values": "FFT length 512 (default) | positive integer"
   },
   {
    "name": "Cyclic prefix length",
-   "default": "16"
+   "default": "16",
+   "values": "Cyclic prefix length of one OFDM symbol 16 (default) | nonnegative integer"
   },
   {
    "name": "Active subcarrier indices",
-   "default": "1:512"
+   "default": "1:512",
+   "values": "Number of active subcarriers 1:512 (default) | positive integer | column vector"
   },
   {
    "name": "Enable timing offset input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to add input port for timing offset off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

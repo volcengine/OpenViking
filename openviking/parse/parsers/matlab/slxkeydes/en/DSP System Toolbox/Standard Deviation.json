@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Running standard deviation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to select running standard deviation off (default) | on"
   },
   {
    "name": "Find the standard deviation value over",
-   "default": "column"
+   "default": "column",
+   "values": "Dimension over which the block computes the standard deviation Each column (default) | Entire input | Each row | Specified dimension"
   },
   {
    "name": "Dimension",
-   "default": "1"
+   "default": "1",
+   "values": "Custom dimension 1 (default) | scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process the input in running mode Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   }
  ]
 }

@@ -28,87 +28,108 @@
  "params": [
   {
    "name": "Interpolation mode",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "插值方法 Linear (default) | FIR | Farrow"
   },
   {
    "name": "Interpolation filter half-length (P)",
-   "default": "4"
+   "default": "4",
+   "values": "插值滤波器的半长 4 (default) | positive integer in the range [1 65535]"
   },
   {
    "name": "Interpolation points per input sample",
-   "default": "10"
+   "default": "10",
+   "values": "每个输入采样的插值点数 10 (default) | positive integer in the range [2, 65,535]"
   },
   {
    "name": "Normalized input bandwidth (0 to 1)",
-   "default": "1"
+   "default": "1",
+   "values": "归一化输入带宽 1 (default) | real scalar in the range (0, 1]"
   },
   {
    "name": "Farrow filter length (N)",
-   "default": "4"
+   "default": "4",
+   "values": "Farrow 滤波器长度 4 (default) | integer greater than or equal to 2"
   },
   {
    "name": "Maximum delay (Dmax) in samples",
-   "default": "100"
+   "default": "100",
+   "values": "最大延迟 100 (default) | integer in the range [0 65535]"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "InitialConditions",
-   "default": "0"
+   "default": "0",
+   "values": "内存中的初始值 0 (default) | scalar | 1-by- R -by- D array | 1-by- R -by-( D+L ) array"
   },
   {
    "name": "Disable direct feedthrough by increasing minimum possible delay by one",
-   "default": "off"
+   "default": "off",
+   "values": "禁用直接馈通 off (default) | on"
   },
   {
    "name": "For small input delay values",
-   "default": "kernel"
+   "default": "kernel",
+   "values": "输入延迟值较小时要采取的操作 Clip to the minimum value necessary for centered kernel (default) | Use off-centered kernel | Switch to linear interpolation if kernel cannot be centered"
   },
   {
    "name": "Valid delay range (in samples)",
-   "default": "100]"
+   "default": "100]",
+   "values": "有效延迟值的范围 Read-only: [0 100] (default) | [ D min D max ]"
   },
   {
    "name": "Rounding mode",
-   "default": "Zero"
+   "default": "Zero",
+   "values": "定点运算的舍入方法 Zero (default) | Ceiling | Convergent | Floor | Nearest | Round | Simplest"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "系数的数据类型 Same word length as input (default) | Specify word length"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "乘积输出的数据类型 Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "累加运算的数据类型 Same as product output (default) | Same as first input | Binary point scaling"
   },
   {
    "name": "Product output polyval",
-   "default": "input"
+   "default": "input",
+   "values": "乘积多项式值的数据类型 Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Accumulator polyval",
-   "default": "input"
+   "default": "input",
+   "values": "累加器多项式值的数据类型 Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Multiplicand polyval",
-   "default": "input"
+   "default": "input",
+   "values": "被乘数多项式值的数据类型 Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "模块输出的数据类型 Same as accumulator (default) | Same as first input | Binary point scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

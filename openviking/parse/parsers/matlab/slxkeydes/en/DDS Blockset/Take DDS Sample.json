@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Show receive status",
-   "default": "off"
+   "default": "off",
+   "values": "Show whether a DDS sample was received off (default) | on"
   },
   {
    "name": "Connect to live network",
-   "default": "off"
+   "default": "off",
+   "values": "Connect DDS simulation to live network off (default) | on"
   }
  ]
 }

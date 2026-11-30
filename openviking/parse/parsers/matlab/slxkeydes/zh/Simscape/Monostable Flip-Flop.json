@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Change detection",
-   "default": "edge"
+   "default": "edge",
+   "values": "触发信号的变化 Rising edge (default) | Falling edge | Either edge"
   },
   {
    "name": "Initial output",
-   "default": "0"
+   "default": "0",
+   "values": "触发器初始输出 0 (default) | scalar"
   },
   {
    "name": "Pulse duration (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "输出脉冲持续时间 0.01 (default) | positive scalar"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "模块采样时间 0.001 (default) | 0 | positive scalar"
   }
  ]
 }

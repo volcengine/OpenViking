@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Input bit order",
-   "default": "first"
+   "default": "first",
+   "values": "Input bit order LSB first (default) | MSB first"
   },
   {
    "name": "After bit packing, treat resulting integer values as",
-   "default": "Unsigned"
+   "default": "Unsigned",
+   "values": "Flag for signed integer values after bit packing Unsigned (default) | Signed"
   }
  ]
 }

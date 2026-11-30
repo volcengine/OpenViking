@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Port and Parameter Symbols",
-   "default": ""
+   "default": "",
+   "values": "符号和符号属性 table"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样周期 -1 (default) | scalar | vector"
   },
   {
    "name": "Output",
-   "default": ""
+   "default": "",
+   "values": "输出代码 no default"
   },
   {
    "name": "Start",
-   "default": ""
+   "default": "",
+   "values": "初始化代码 no default"
   },
   {
    "name": "Terminate",
-   "default": ""
+   "default": "",
+   "values": "终止代码 no default"
   }
  ]
 }

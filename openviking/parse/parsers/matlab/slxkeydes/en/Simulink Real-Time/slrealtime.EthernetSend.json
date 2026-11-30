@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Interface Name",
-   "default": ""
+   "default": "",
+   "values": "Target computer interface name wm0 | wm1 | character vector"
   },
   {
    "name": "Overwrite source MAC address",
-   "default": "off"
+   "default": "off",
+   "values": "Replace source MAC Address with MAC address from Data port off (default) | on"
   },
   {
    "name": "Enable Simulink messages",
-   "default": "off"
+   "default": "off",
+   "values": "Data as messages off (default) | on"
   },
   {
    "name": "Sample Time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | numeric"
   }
  ]
 }

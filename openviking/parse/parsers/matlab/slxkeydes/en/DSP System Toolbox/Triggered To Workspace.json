@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Trigger type",
-   "default": "edge"
+   "default": "edge",
+   "values": "Trigger type Rising edge (default) | Falling edge | Either edge"
   },
   {
    "name": "Variable name",
-   "default": "yout"
+   "default": "yout",
+   "values": "Workspace variable name yout (default) | character vector | string"
   },
   {
    "name": "Decimation",
-   "default": "1"
+   "default": "1",
+   "values": "Decimation factor 1 (default) | scalar"
   },
   {
    "name": "Maximum number of rows",
-   "default": "1000"
+   "default": "1000",
+   "values": "Maximum number of rows to be saved 1000 (default) | positive integer"
   },
   {
    "name": "Save 2-D signals as",
-   "default": "dimension)"
+   "default": "dimension)",
+   "values": "Arrangement of 2-D samples values in logged data 2-D array (concatenate along first dimension) (default) | 3-D array (concatenate along third dimension)"
   },
   {
    "name": "Log fixed-point data as a fi object",
-   "default": "off"
+   "default": "off",
+   "values": "Log fixed-point data as a fi object off (default) | on"
   }
  ]
 }

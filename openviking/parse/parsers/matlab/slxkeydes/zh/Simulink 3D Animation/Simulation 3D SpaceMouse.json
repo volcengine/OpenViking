@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Port",
-   "default": "COM1"
+   "default": "COM1",
+   "values": "鼠标连接的串行端口 COM1 (default) | COM2 | COM3 | COM4 | USB1 | USB2 | USB3 | USB4"
   },
   {
    "name": "Output type",
-   "default": "Speed"
+   "default": "Speed",
+   "values": "输出类型 Speed (default) | Position | Viewpoint coordinates"
   },
   {
    "name": "Dominant mode",
-   "default": "off"
+   "default": "off",
+   "values": "用于仅接受主要运动和旋转的选项 off (default) | on"
   },
   {
    "name": "Disable position movement",
-   "default": "off"
+   "default": "off",
+   "values": "用于将旋转固定为初始值的选项 off (default) | on"
   },
   {
    "name": "Disable rotation movement",
-   "default": "off"
+   "default": "off",
+   "values": "用于将位置固定为初始值的选项 off (default) | on"
   },
   {
    "name": "Normalize output angle",
-   "default": "off"
+   "default": "off",
+   "values": "用于确定旋转角度是否应按整圆环绕的选项 off (default) | on"
   },
   {
    "name": "Limit position",
-   "default": "off"
+   "default": "off",
+   "values": "用于限制鼠标位置的选项 off (default) | on"
   },
   {
    "name": "Position sensitivity",
-   "default": "0.0001"
+   "default": "0.0001",
+   "values": "平移的鼠标灵敏度 0.0001 (default)"
   },
   {
    "name": "Rotation sensitivity",
-   "default": "0.00001"
+   "default": "0.00001",
+   "values": "旋转的鼠标灵敏度 0.00001 (default)"
   },
   {
    "name": "Initial position",
-   "default": "0]"
+   "default": "0]",
+   "values": "平移的初始条件 [0 0 0] (default)"
   },
   {
    "name": "Initial rotation",
-   "default": "0]"
+   "default": "0]",
+   "values": "旋转的初始条件 [0 0 0] (default)"
   },
   {
    "name": "Lower position limit",
-   "default": "-100]"
+   "default": "-100]",
+   "values": "鼠标的下限 [-100 -100 -100] (default)"
   },
   {
    "name": "Upper position limit",
-   "default": "100]"
+   "default": "100]",
+   "values": "鼠标的上限 [100 100 100] (default)"
   }
  ]
 }

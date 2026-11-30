@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Specify window length",
-   "default": "on"
+   "default": "on",
+   "values": "Flag to specify window length on (default) | off"
   },
   {
    "name": "Window length",
-   "default": "4"
+   "default": "4",
+   "values": "Length of the sliding window 4 (default) | positive scalar integer"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

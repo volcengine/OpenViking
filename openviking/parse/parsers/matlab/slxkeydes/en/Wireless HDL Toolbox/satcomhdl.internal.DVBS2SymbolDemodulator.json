@@ -63,31 +63,38 @@
  "params": [
   {
    "name": "Modulation source",
-   "default": "port"
+   "default": "port",
+   "values": "Source for modulation type Input port (default) | Property"
   },
   {
    "name": "Modulation",
-   "default": "QPSK"
+   "default": "QPSK",
+   "values": "Modulation type QPSK (default) | 8-PSK | 16-APSK | 32-APSK | pi/2-BPSK"
   },
   {
    "name": "Code rate",
-   "default": "3/4"
+   "default": "3/4",
+   "values": "Code rate 3/4 (default) | 2/3 | 4/5 | 5/6 | 8/9 | 9/10"
   },
   {
    "name": "Decision type",
-   "default": "ratio"
+   "default": "ratio",
+   "values": "Type of demapping Approximate log-likelihood ratio (default) | Hard"
   },
   {
    "name": "Output type",
-   "default": "Vector"
+   "default": "Vector",
+   "values": "Type of output Vector (default) | Scalar"
   },
   {
    "name": "Unit average power",
-   "default": "off"
+   "default": "off",
+   "values": "Unit average power off (default) | on"
   },
   {
    "name": "Enable noise variance input port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable noise variance port off (default) | on"
   }
  ]
 }

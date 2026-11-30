@@ -47,51 +47,63 @@
  "params": [
   {
    "name": "Module",
-   "default": "I2C_A"
+   "default": "I2C_A",
+   "values": "Module for communication I2C_A (default) | I2C_B"
   },
   {
    "name": "Addressing format",
-   "default": "addressing"
+   "default": "addressing",
+   "values": "Address format for communication 7–Bit addressing (default) | 10–Bit addressing | Free data format"
   },
   {
    "name": "Peripheral address source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Peripheral address source of I2C peripheral Specify via dialog (default) | Input port"
   },
   {
    "name": "Peripheral address register",
-   "default": "80"
+   "default": "80",
+   "values": "Peripheral address register value 80 (default) | scalar"
   },
   {
    "name": "Bit count",
-   "default": "8"
+   "default": "8",
+   "values": "Bit count for communication 8 (default) | integer in [1 8]"
   },
   {
    "name": "Read data length",
-   "default": "1"
+   "default": "1",
+   "values": "Length of received data 1 (default) | scalar"
   },
   {
    "name": "Initial output",
-   "default": "0"
+   "default": "0",
+   "values": "Value of I2C node output to model 0 (default) | scalar | vector"
   },
   {
    "name": "Set NACK bit",
-   "default": "off"
+   "default": "off",
+   "values": "NACK bit during I2C acknowledge cycle off (default) | on"
   },
   {
    "name": "Enable stop condition",
-   "default": "off"
+   "default": "off",
+   "values": "Stop message to I2C Transmit block off (default) | on"
   },
   {
    "name": "Output receiving status",
-   "default": "off"
+   "default": "off",
+   "values": "Indicates when I2C Receive block receives message off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Frequency at which data is read from I2C device 0.001 (default) | –1 | scalar"
   },
   {
    "name": "Data type",
-   "default": "int8"
+   "default": "int8",
+   "values": "Type of data in data vector int8 (default) | uint8 | int16 | uint16 | int32 | uint32"
   }
  ]
 }

@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "最大计数",
-   "default": "10"
+   "default": "10",
+   "values": "watchdog 计时器值的最大限值 10 (默认) | 标量"
   },
   {
    "name": "计数器数据类型",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Status 输出的数据类型 uint8 (默认) | uint16 | uint32"
   }
  ]
 }

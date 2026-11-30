@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Carrier frequency (Hz)",
-   "default": "300"
+   "default": "300",
+   "values": "载波频率，以 Hz 为单位 300 (default) | positive scalar"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "初始相位偏移，以弧度为单位 0 (default) | scalar"
   },
   {
    "name": "Sideband to modulate",
-   "default": "Upper"
+   "default": "Upper",
+   "values": "要调制的边带 Upper (default) | Lower"
   },
   {
    "name": "Hilbert Transform filter order (must be even)",
-   "default": "100"
+   "default": "100",
+   "values": "Hilbert 变换滤波器阶数 100 (default) | positive scalar"
   }
  ]
 }

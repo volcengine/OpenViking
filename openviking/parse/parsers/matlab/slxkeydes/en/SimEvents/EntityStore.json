@@ -48,27 +48,33 @@
  "params": [
   {
    "name": "Capacity",
-   "default": "25"
+   "default": "25",
+   "values": "Specify the capacity of the storage 25 (default) | scalar"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have departed the block off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities present in the block, which have yet to depart off (default) | on"
   },
   {
    "name": "Average wait, w",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the average wait time off (default) | on"
   },
   {
    "name": "Average store size, l",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the average store size off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "Number of entities extracted from this block off (default) | on"
   }
  ]
 }

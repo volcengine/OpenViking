@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Calculation base",
-   "default": "4"
+   "default": "4",
+   "values": "Calculation base 4 (default) | nonnegative integer"
   },
   {
    "name": "Scramble polynomial",
-   "default": "x^-4’"
+   "default": "x^-4’",
+   "values": "定义加扰器中连接关系的多项式 ’1 + x^-1 + x^-2 + x^-4’ (default) | character vector | integer vector | binary vector"
   },
   {
    "name": "Initial states source",
-   "default": "Parameter"
+   "default": "Parameter",
+   "values": "设置加扰器初始状态的来源 Dialog Parameter (default) | Input port"
   },
   {
    "name": "Initial states",
-   "default": "3]"
+   "default": "3]",
+   "values": "加扰器寄存器的初始状态 [0 1 2 3] (default) | nonnegative integer vector"
   },
   {
    "name": "Reset on nonzero input via port",
-   "default": "off"
+   "default": "off",
+   "values": "通过输入端口重置加扰器 off (default) | on"
   }
  ]
 }

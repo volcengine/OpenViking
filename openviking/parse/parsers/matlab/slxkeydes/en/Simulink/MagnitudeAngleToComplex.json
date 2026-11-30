@@ -35,31 +35,38 @@
  "params": [
   {
    "name": "Input",
-   "default": "Magnitude"
+   "default": "Magnitude",
+   "values": "Type of input Magnitude (default) | Angle | Magnitude and angle"
   },
   {
    "name": "Angle",
-   "default": "0"
+   "default": "0",
+   "values": "Phase angle of output 0 (default) | real-valued scalar, vector, or matrix"
   },
   {
    "name": "Magnitude",
-   "default": "0"
+   "default": "0",
+   "values": "Magnitude of output 0 (default) | real-valued scalar, vector, or matrix"
   },
   {
    "name": "Approximation method",
-   "default": "None"
+   "default": "None",
+   "values": "CORDIC or none None (default) | CORDIC"
   },
   {
    "name": "Number of iterations",
-   "default": "11"
+   "default": "11",
+   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input"
   },
   {
    "name": "Scale output by reciprocal of gain factor",
-   "default": "on"
+   "default": "on",
+   "values": "Scale real and imaginary parts of complex output on (default) | off"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   }
  ]
 }

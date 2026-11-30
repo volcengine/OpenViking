@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Hermitian"
+   "default": "Hermitian",
+   "values": "Whether matrix is Hermitian or skew-Hermitian Hermitian (default) | Skew-Hermitian"
   }
  ]
 }

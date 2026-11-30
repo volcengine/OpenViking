@@ -48,91 +48,113 @@
  "params": [
   {
    "name": "Measurement mode",
-   "default": "Monostatic"
+   "default": "Monostatic",
+   "values": "测量模式 Monostatic (default) | Bistatic"
   },
   {
    "name": "Range processing method",
-   "default": "filter"
+   "default": "filter",
+   "values": "距离处理方法 Matched filter (default) | FFT"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "从上游模块继承采样率 on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "信号采样率 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Reference range (m)",
-   "default": "0"
+   "default": "0",
+   "values": "参考距离 0 (default)"
   },
   {
    "name": "Source of pulse repetition frequency",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "脉冲重复频率的来源 Auto (default) | Property | Input port"
   },
   {
    "name": "Pulse repetition frequency of the input signal (Hz)",
-   "default": "10e3"
+   "default": "10e3",
+   "values": "输入信号的脉冲重复频率 10e3 (default)"
   },
   {
    "name": "Source of FFT length in Doppler processing",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "多普勒处理中 FFT 长度的来源 Auto (default) | Property"
   },
   {
    "name": "FFT length in Doppler processing",
-   "default": ""
+   "default": "",
+   "values": "多普勒处理中的 FFT 长度 1024"
   },
   {
    "name": "Doppler processing window",
-   "default": "None"
+   "default": "None",
+   "values": "多普勒处理窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor"
   },
   {
    "name": "Doppler sidelobe attenuation level",
-   "default": "30"
+   "default": "30",
+   "values": "多普勒旁瓣衰减电平 30 (default)"
   },
   {
    "name": "Doppler output",
-   "default": "Frequency"
+   "default": "Frequency",
+   "values": "多普勒输出 Frequency (default) | Range rate | Speed"
   },
   {
    "name": "Signal carrier frequency (Hz)",
-   "default": "3e8"
+   "default": "3e8",
+   "values": "信号载频 3e8 (default) | positive scalar"
   },
   {
    "name": "FM sweep slope (Hz/s)",
-   "default": "1e9"
+   "default": "1e9",
+   "values": "FM 扫频斜率 1e9 (default)"
   },
   {
    "name": "Dechirp input signal",
-   "default": "off"
+   "default": "off",
+   "values": "对输入信号进行去斜 off (default) | on"
   },
   {
    "name": "Source of FFT length in range processing",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "距离处理中 FFT 长度的来源 Auto (default) | Property"
   },
   {
    "name": "FFT length in range processing",
-   "default": "1024"
+   "default": "1024",
+   "values": "距离处理中的 FFT 长度 1024 (default)"
   },
   {
    "name": "Range processing window",
-   "default": "None"
+   "default": "None",
+   "values": "距离处理窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor"
   },
   {
    "name": "Set reference range at center",
-   "default": "on"
+   "default": "on",
+   "values": "在中心设置参考距离 on (default) | off"
   },
   {
    "name": "Range sidelobe attenuation level",
-   "default": "30"
+   "default": "30",
+   "values": "距离旁瓣衰减电平 30 (default)"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

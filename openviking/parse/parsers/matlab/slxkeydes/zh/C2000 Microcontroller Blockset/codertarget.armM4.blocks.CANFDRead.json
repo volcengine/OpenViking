@@ -63,27 +63,33 @@
  "params": [
   {
    "name": "MCAN module",
-   "default": "A"
+   "default": "A",
+   "values": "CAN 模块 A (default) | B"
   },
   {
    "name": "Read source",
-   "default": "Buffers"
+   "default": "Buffers",
+   "values": "CAN 接收消息源 Buffers (default) | FIFO 0 | FIFO 1"
   },
   {
    "name": "Buffer number (0-63)",
-   "default": "0"
+   "default": "0",
+   "values": "缓冲区编号 0 (default) | 1 | 2..."
   },
   {
    "name": "Output Type",
-   "default": "Packed"
+   "default": "Packed",
+   "values": "消息输出类型 Packed (default) | Unpacked"
   },
   {
    "name": "Output Status",
-   "default": "off"
+   "default": "off",
+   "values": "启用输出状态 off (default) | on"
   },
   {
    "name": "Sample Time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "读取消息的时间间隔 0.1 (default) | -1 | nonnegative real value"
   }
  ]
 }

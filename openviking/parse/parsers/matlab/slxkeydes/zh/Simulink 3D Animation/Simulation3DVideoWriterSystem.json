@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Filename",
-   "default": "output.avi"
+   "default": "output.avi",
+   "values": "视频文件名 output.avi (default) | character vector | string"
   },
   {
    "name": "File action",
-   "default": "Preserve"
+   "default": "Preserve",
+   "values": "如何管理视频文件 Preserve (default) | Overwrite | character vector | string"
   },
   {
    "name": "Recording interval (s)",
-   "default": "inf]"
+   "default": "inf]",
+   "values": "录制时间区间 [0 inf] (default) | real positive 1-by-2 vector"
   }
  ]
 }

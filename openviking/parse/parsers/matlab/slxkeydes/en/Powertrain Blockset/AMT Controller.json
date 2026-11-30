@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Initial gear, G_o",
-   "default": "0"
+   "default": "0",
+   "values": "Engaged gear 0 (default) | scalar"
   },
   {
    "name": "Clutch actuation time, tc",
-   "default": ".1"
+   "default": ".1",
+   "values": "Time .1 (default) | scalar"
   },
   {
    "name": "Synchronizer time, ts",
-   "default": ".01"
+   "default": ".01",
+   "values": "Time .01 (default) | scalar"
   },
   {
    "name": "Sample period, dt",
-   "default": "-1"
+   "default": "-1",
+   "values": "Time -1 (default) | scalar"
   },
   {
    "name": "Start simulation with clutch locked",
-   "default": "off"
+   "default": "off",
+   "values": "Select to initially lock clutch off (default) | on"
   },
   {
    "name": "Start simulation with synchronizer locked",
-   "default": "off"
+   "default": "off",
+   "values": "Select to initially lock synchronizer off (default) | on"
   }
  ]
 }

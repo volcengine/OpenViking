@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "1"
+   "default": "1",
+   "values": "Number of ports 1 (default)"
   },
   {
    "name": "Machine word length",
-   "default": "Byte"
+   "default": "Byte",
+   "values": "Word length for conversion Byte (default) | Word | Double Word"
   },
   {
    "name": "Number of inputs",
-   "default": "1"
+   "default": "1",
+   "values": "Number of ports 1 (default)"
   }
  ]
 }

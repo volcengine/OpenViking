@@ -93,91 +93,113 @@
  "params": [
   {
    "name": "Steering override",
-   "default": "off"
+   "default": "off",
+   "values": "覆盖转向指令 off (default) | on"
   },
   {
    "name": "Steering hold",
-   "default": "off"
+   "default": "off",
+   "values": "保持转向指令 off (default) | on"
   },
   {
    "name": "Steering disable",
-   "default": "off"
+   "default": "off",
+   "values": "禁用转向命令 off (default) | on"
   },
   {
    "name": "Output handwheel angle",
-   "default": "off"
+   "default": "off",
+   "values": "转向端口单位采用 rad off (default) | on"
   },
   {
    "name": "Lateral control type, controlTypeLat",
-   "default": "Predictive"
+   "default": "Predictive",
+   "values": "控制器 Predictive (default) | Stanley"
   },
   {
    "name": "Angular units, angUnits",
-   "default": "rad"
+   "default": "rad",
+   "values": "输入和输出端口角度单位 rad (default) | deg"
   },
   {
    "name": "Driver response time, tau",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "响应时间 0.1 (default) | scalar"
   },
   {
    "name": "Preview distance, L",
-   "default": "3"
+   "default": "3",
+   "values": "距离 3 (default) | scalar"
   },
   {
    "name": "Vector input for poses",
-   "default": "off"
+   "default": "off",
+   "values": "选择以创建 RefPose 和 CurrPose 输入端口 off (default) | on"
   },
   {
    "name": "Include dynamics",
-   "default": "off"
+   "default": "off",
+   "values": "选择以包含动力学 off (default) | on"
   },
   {
    "name": "Position gain of forward motion, PositionGainF",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "车辆前向运动时的位置增益 2.5 (default) | positive real scalar"
   },
   {
    "name": "Position gain of reverse motion, PositionGainR",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "车辆倒车运动时的位置增益 2.5 (default) | positive real scalar"
   },
   {
    "name": "Yaw rate feedback gain, YawRateGain",
-   "default": ".2"
+   "default": ".2",
+   "values": "横摆角速度反馈增益 .2 (default) | nonnegative real scalar"
   },
   {
    "name": "Steering angle feedback gain, DelayGain",
-   "default": ".2"
+   "default": ".2",
+   "values": "转向角反馈增益 .2 (default) | nonnegative real scalar"
   },
   {
    "name": "Forward location of tire, a",
-   "default": "1.41"
+   "default": "1.41",
+   "values": "沿车辆纵轴 1.41 (default) | scalar"
   },
   {
    "name": "Rearward location of tire, b",
-   "default": "1.41"
+   "default": "1.41",
+   "values": "沿车辆纵轴 1.41 (default) | scalar"
   },
   {
    "name": "Vehicle mass, m",
-   "default": "2016"
+   "default": "2016",
+   "values": "质量 2016 (default) | scalar"
   },
   {
    "name": "Front tire cornering coefficient, Cy_f",
-   "default": "25266"
+   "default": "25266",
+   "values": "系数 25266 (default) | scalar"
   },
   {
    "name": "Rear tire cornering coefficient, Cy_r",
-   "default": "70933"
+   "default": "70933",
+   "values": "系数 70933 (default) | scalar"
   },
   {
    "name": "Vehicle rotational inertia, I",
-   "default": "4013"
+   "default": "4013",
+   "values": "绕横摆轴的转动惯量 4013 (default) | scalar"
   },
   {
    "name": "Nominal steering ratio, Ksteer",
-   "default": "18"
+   "default": "18",
+   "values": "转向比 18 (default) | scalar"
   },
   {
    "name": "Tire wheel angle limit, theta",
-   "default": "45*pi/180"
+   "default": "45*pi/180",
+   "values": "角度限制 45*pi/180 (default) | scalar"
   }
  ]
 }

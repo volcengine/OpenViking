@@ -24,39 +24,48 @@
  "params": [
   {
    "name": "Sample rate of input signal (Hz)",
-   "default": "48e3"
+   "default": "48e3",
+   "values": "输入信号的采样率（Hz） 48e3 (default) | positive scalar"
   },
   {
    "name": "Sample rate of output signal (Hz)",
-   "default": "96e3"
+   "default": "96e3",
+   "values": "输出信号的采样率，单位为 Hz 96e3 (default) | positive scalar"
   },
   {
    "name": "Tolerance for output sample rate",
-   "default": "0"
+   "default": "0",
+   "values": "输出采样率的最大容差 0 (default) | positive scalar in the range [ 0, 0.5 ]"
   },
   {
    "name": "Two-sided bandwidth of interest (Hz)",
-   "default": "40e3"
+   "default": "40e3",
+   "values": "以 Hz 为单位的目标双边带宽 40e3 (default) | positive scalar"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80"
+   "default": "80",
+   "values": "混叠分量的最小衰减，单位为 dB 80 (default) | positive scalar"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off"
+   "default": "off",
+   "values": "允许固定大小输入信号的任意帧长度 off (default) | on"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "查看滤波器响应 button"
   },
   {
    "name": "View Info",
-   "default": ""
+   "default": "",
+   "values": "显示有关滤波器的信息 button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

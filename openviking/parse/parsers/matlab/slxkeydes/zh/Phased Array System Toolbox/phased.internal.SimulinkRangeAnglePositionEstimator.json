@@ -48,15 +48,18 @@
  "params": [
   {
    "name": "Enable known variance input",
-   "default": "on"
+   "default": "on",
+   "values": "Enable known variance input on (default) | off"
   },
   {
    "name": "Output covariances of position estimates",
-   "default": "off"
+   "default": "off",
+   "values": "输出位置估计的协方差 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

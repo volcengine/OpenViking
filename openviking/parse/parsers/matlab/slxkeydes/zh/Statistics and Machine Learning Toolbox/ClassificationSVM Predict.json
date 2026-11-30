@@ -28,71 +28,88 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "svmMdl"
+   "default": "svmMdl",
+   "values": "SVM 分类模型 svmMdl (default) | ClassificationSVM object | CompactClassificationSVM object"
   },
   {
    "name": "Add output port for predicted class scores",
-   "default": "off"
+   "default": "off",
+   "values": "为预测类得分添加第二个输出端口 off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   },
   {
    "name": "Label data type",
-   "default": ""
+   "default": "",
+   "values": "label 输出的数据类型 Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |"
   },
   {
    "name": "Label data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的标签输出最小值 [] (default) | scalar"
   },
   {
    "name": "Label data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的标签输出最大值 [] (default) | scalar"
   },
   {
    "name": "Score data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "分数输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Score data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的分数输出最小值 [] (default) | scalar"
   },
   {
    "name": "Score data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的分数输出最大值 [] (default) | scalar"
   },
   {
    "name": "Raw score data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "未变换的分数数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Raw score data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的未变换分数最小值 [] (default) | scalar"
   },
   {
    "name": "Raw score data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的未变换分数最大值 [] (default) | scalar"
   },
   {
    "name": "Kernel data type",
-   "default": "double"
+   "default": "double",
+   "values": "核计算数据类型 double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | int64 | uint64 | uint32 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Kernel data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的核计算最小值 [] (default) | scalar"
   },
   {
    "name": "Kernel data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的核计算最大值 [] (default) | scalar"
   }
  ]
 }

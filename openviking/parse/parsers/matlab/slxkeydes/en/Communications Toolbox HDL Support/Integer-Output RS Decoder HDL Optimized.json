@@ -63,31 +63,38 @@
  "params": [
   {
    "name": "Codeword length",
-   "default": "7"
+   "default": "7",
+   "values": "Length of codeword 7 (default) | range from 7 to 65, 535"
   },
   {
    "name": "Message length",
-   "default": "3"
+   "default": "3",
+   "values": "Length of message 3 (default) | positive integer"
   },
   {
    "name": "Source of primitive polynomial",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Primitive polynomial source Auto (default) | Property"
   },
   {
    "name": "Primitive polynomial",
-   "default": "]"
+   "default": "]",
+   "values": "Primitive polynomial [ 1 0 1 1 ] (default) | binary row vector"
   },
   {
    "name": "Source of B, the starting power for roots of the primitive polynomial",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of starting power for roots of primitive polynomial Auto (default) | Property"
   },
   {
    "name": "B value",
-   "default": "1"
+   "default": "1",
+   "values": "Starting exponent of roots 1 (default) | positive integer"
   },
   {
    "name": "Output number of corrected symbol errors",
-   "default": "off"
+   "default": "off",
+   "values": "Number of corrected symbol errors off (default) | on"
   }
  ]
 }

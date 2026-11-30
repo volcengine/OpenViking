@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Rising slew rate",
-   "default": "1"
+   "default": "1",
+   "values": "Limit of derivative for increasing input 1 (default) | real number"
   },
   {
    "name": "Falling slew rate",
-   "default": "-1"
+   "default": "-1",
+   "values": "Limit of derivative for decreasing input -1 (default) | real number"
   },
   {
    "name": "Sample time mode",
-   "default": "inherited"
+   "default": "inherited",
+   "values": "Sample time mode inherited (default) | continuous"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial output 0 (default) | scalar | vector"
   },
   {
    "name": "Treat as gain when linearizing",
-   "default": "on"
+   "default": "on",
+   "values": "Specify the gain value on (default) | off"
   }
  ]
 }

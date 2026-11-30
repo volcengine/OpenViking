@@ -48,187 +48,233 @@
  "params": [
   {
    "name": "Winding Type",
-   "default": "Wye-wound"
+   "default": "Wye-wound",
+   "values": "Control parameterization Wye-wound (default) | Delta-wound"
   },
   {
    "name": "Control Mode",
-   "default": "control"
+   "default": "control",
+   "values": "Control mode strategy Torque control (default) | Velocity control"
   },
   {
    "name": "Nominal dc-link voltage (V)",
-   "default": "300"
+   "default": "300",
+   "values": "Rated DC voltage 300 (default) | positive number"
   },
   {
    "name": "Maximum power (W)",
-   "default": "35000"
+   "default": "35000",
+   "values": "Maximum power 35000 (default) | positive number"
   },
   {
    "name": "Maximum torque (N*m)",
-   "default": "250"
+   "default": "250",
+   "values": "Maximum torque 250 (default) | positive number"
   },
   {
    "name": "Number of rotor pole pairs",
-   "default": "8"
+   "default": "8",
+   "values": "Pole pairs 8 (default) | positive integer"
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
-   "default": "100"
+   "default": "100",
+   "values": "DC-link voltage threshold 100 (default) | positive number"
   },
   {
    "name": "Fundamental sample time (s)",
-   "default": "5e-6"
+   "default": "5e-6",
+   "values": "Block sample time 5e-6 (default) | positive number"
   },
   {
    "name": "Control sample time (s)",
-   "default": "1e-4"
+   "default": "1e-4",
+   "values": "Control sample time 1e-4 (default) | positive number"
   },
   {
    "name": "Control Type",
-   "default": "control"
+   "default": "control",
+   "values": "Control type strategy PI control (default) | P control | P-PI control"
   },
   {
    "name": "Controller proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Proportional gain of PI controller 1 (default) | positive number"
   },
   {
    "name": "Controller integral gain",
-   "default": "1"
+   "default": "1",
+   "values": "Integral gain of PI controller 1 (default) | positive number"
   },
   {
    "name": "P controller proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Proportional gain of P controller 1 (default) | positive number"
   },
   {
    "name": "Integral anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "Anti-windup gain 1 (default) | positive number"
   },
   {
    "name": "Current references",
-   "default": "control"
+   "default": "control",
+   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based | Automatically generated lookup-table"
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
-   "default": "3000]"
+   "default": "3000]",
+   "values": "Rotor speed lookup vector [0, 3000] (default) | positive monotonically increasing vector"
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
-   "default": "100]"
+   "default": "100]",
+   "values": "Torque reference lookup vector [-100, 0, 100] (default) | positive monotonically increasing vector"
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
-   "default": "350]"
+   "default": "350]",
+   "values": "DC-link voltage lookup vector [300, 350] (default) | positive monotonically increasing vector"
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc) (A)",
-   "default": "zeros(2,3,2)"
+   "default": "zeros(2,3,2)",
+   "values": "Reference d-axis current values zeros(2,3,2) (default) | real matrix"
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc) (A)",
-   "default": "zeros(2,3,2)"
+   "default": "zeros(2,3,2)",
+   "values": "Reference q-axis current values zeros(2,3,2) (default) | real matrix"
   },
   {
    "name": "Modulation factor",
-   "default": "1"
+   "default": "1",
+   "values": "Modulation factor 1 (default) | positive scalar"
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
-   "default": "0.04"
+   "default": "0.04",
+   "values": "PM Flux Linkage 0.04 (default) | positive scalar"
   },
   {
    "name": "D-axis inductance (H)",
-   "default": "0.00024"
+   "default": "0.00024",
+   "values": "Inductance of d-axis 0.00024 (default) | positive scalar"
   },
   {
    "name": "Q-axis inductance (H)",
-   "default": "0.00029"
+   "default": "0.00029",
+   "values": "Inductance of q-axis 0.00029 (default) | positive scalar"
   },
   {
    "name": "Stator resistance (Ohm)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Resistance of stator 0.01 (default) | positive scalar"
   },
   {
    "name": "D-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "D-axis proportional gain 1 (default) | positive number"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "D-axis integral gain 100 (default) | positive number"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "D-axis anti-windup gain 1 (default) | positive number"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Q-axis proportional gain 1 (default) | positive number"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "Q-axis integral gain 100 (default) | positive number"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "Q-axis anti-windup gain 1 (default) | positive number"
   },
   {
    "name": "Axis prioritization",
-   "default": "q-axis"
+   "default": "q-axis",
+   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence"
   },
   {
    "name": "Enable zero cancellation",
-   "default": "off"
+   "default": "off",
+   "values": "Feedforward zero cancellation off (default) | on"
   },
   {
    "name": "Enable pre-control voltage",
-   "default": "on"
+   "default": "on",
+   "values": "Precontrol voltage on (default) | off"
   },
   {
    "name": "Machine parameters",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Machine parameterization Constant parameters (default) | Lookup table based parameters"
   },
   {
    "name": "D-axis inductance for feed-forward pre-control (H)",
-   "default": "0.00024"
+   "default": "0.00024",
+   "values": "Feedforward d-axis inductance 0.00024 (default) | positive scalar"
   },
   {
    "name": "Q-axis inductance for feed-forward pre-control (H)",
-   "default": "0.00029"
+   "default": "0.00029",
+   "values": "Feedforward q-axis inductance 0.00029 (default) | positive scalar"
   },
   {
    "name": "Permanent magnet flux linkage for feed-forward pre-control (H)",
-   "default": "0.04"
+   "default": "0.04",
+   "values": "Feedforward flux linkage 0.04 (default) | scalar"
   },
   {
    "name": "D-axis current vector, id (A)",
-   "default": "[-200,0,200]"
+   "default": "[-200,0,200]",
+   "values": "D-axis current breakpoint vector [-200,0,200] (default) | monotonically increasing vector"
   },
   {
    "name": "Q-axis current vector, iq (A)",
-   "default": "[-200,0,200]"
+   "default": "[-200,0,200]",
+   "values": "Q-axis current breakpoint vector [-200,0,200] (default) | monotonically increasing vector"
   },
   {
    "name": "Ld matrix, Ld(id,iq) (H)",
-   "default": "3)"
+   "default": "3)",
+   "values": "D-axis inductance lookup data 0.0002 * ones(3, 3) (default) | positive matrix"
   },
   {
    "name": "Lq matrix, Lq(id,iq) (H)",
-   "default": "3)"
+   "default": "3)",
+   "values": "Q-axis inductance lookup data 0.0002 * ones(3, 3) (default) | positive matrix"
   },
   {
    "name": "Permanent magnet flux linkage matrix, PM(id,iq) (Wb)",
-   "default": "3)"
+   "default": "3)",
+   "values": "Flux linkage lookup data 0.04 * ones(3, 3) (default) | real matrix"
   },
   {
    "name": "PWM method",
-   "default": "modulation"
+   "default": "modulation",
+   "values": "Pulse width modulation method SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
   },
   {
    "name": "Sampling mode",
-   "default": "Natural"
+   "default": "Natural",
+   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "Switching rate 1000 (default) | positive integer"
   }
  ]
 }

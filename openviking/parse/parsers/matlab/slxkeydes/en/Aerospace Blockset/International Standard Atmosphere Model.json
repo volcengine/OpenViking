@@ -49,71 +49,88 @@
  "params": [
   {
    "name": "Use extended ISA model",
-   "default": "off"
+   "default": "off",
+   "values": "Range of implementation off (default) | on"
   },
   {
    "name": "S",
-   "default": "K"
+   "default": "K",
+   "values": "Sutherland temperature 110.4 K (default) | scalar"
   },
   {
    "name": "T ref",
-   "default": "K"
+   "default": "K",
+   "values": "Reference temperature 273.15 K (default) | scalar"
   },
   {
    "name": "μ ref",
-   "default": "kg/ms"
+   "default": "kg/ms",
+   "values": "Reference dynamic viscosity 1.716e-5 kg/ms (default) | scalar"
   },
   {
    "name": "Output kinematic and dynamic viscosity",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output kinematic and dynamic viscosity off (default) | on"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Out-of-range block behavior Warning (default) | Error | None"
   },
   {
    "name": "Change atmospheric parameters",
-   "default": "off"
+   "default": "off",
+   "values": "Customize parameters off (default) | on"
   },
   {
    "name": "Acceleration due to gravity (m/s^2)",
-   "default": "9.80665"
+   "default": "9.80665",
+   "values": "Acceleration 9.80665 (default) | scalar"
   },
   {
    "name": "Ratio of specific heats",
-   "default": "1.4"
+   "default": "1.4",
+   "values": "Ratio of heats 1.4 (default) | scalar"
   },
   {
    "name": "Characteristic gas constant (J/Kg/K)",
-   "default": "287.0531"
+   "default": "287.0531",
+   "values": "Gas constant 287.0531 (default) | scalar"
   },
   {
    "name": "Lapse rate (K/m)",
-   "default": "0.0065"
+   "default": "0.0065",
+   "values": "Lapse rate 0.0065 (default) | scalar"
   },
   {
    "name": "Height of troposphere (m)",
-   "default": "11000"
+   "default": "11000",
+   "values": "Troposphere height 11000 (default) | scalar"
   },
   {
    "name": "Height of tropopause (m)",
-   "default": "20000"
+   "default": "20000",
+   "values": "Tropopause height 20000 (default) | scalar"
   },
   {
    "name": "Air density at mean sea level (Kg/m^3)",
-   "default": "1.225"
+   "default": "1.225",
+   "values": "Air density 1.225 (default) | scalar"
   },
   {
    "name": "Ambient pressure at mean sea level (N/m^2)",
-   "default": "101325"
+   "default": "101325",
+   "values": "Ambient pressure 101325 (default) | scalar"
   },
   {
    "name": "Ambient temperature at mean sea level (K)",
-   "default": "288.15"
+   "default": "288.15",
+   "values": "Ambient temperature 288.15 (default) | scalar"
   },
   {
    "name": "Lowest altitude (m)",
-   "default": "0"
+   "default": "0",
+   "values": "Lowest altitude 0 (default) | scalar"
   }
  ]
 }

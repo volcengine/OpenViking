@@ -38,43 +38,53 @@
  "params": [
   {
    "name": "Filter coefficients source",
-   "default": "Property"
+   "default": "Property",
+   "values": "提供滤波器系数的来源 Property (default) | Input port"
   },
   {
    "name": "Filter coefficients",
-   "default": "]"
+   "default": "]",
+   "values": "滤波器系数 [ 1, 0; 0, -1 ] (default) | matrix"
   },
   {
    "name": "Padding method",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "填充方法 Constant (default) | Replicate | Symmetric | Reflection | None"
   },
   {
    "name": "Padding value",
-   "default": "0"
+   "default": "0",
+   "values": "用于填充输入图像边界的值 0 (default) | integer"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "行缓冲区大小 2048 (default) | integer"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点计算的舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "内部定点计算的溢出操作 off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "滤波器系数数据类型 Inherit: Same as first input (default) | fixdt(1,16,0) |"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "输出数据类型 Inherit: Same as first input (default) | Inherit: Inherit via internal rule | fixdt(1,16,0) |"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "锁定数据类型设置 off (default) | on"
   }
  ]
 }

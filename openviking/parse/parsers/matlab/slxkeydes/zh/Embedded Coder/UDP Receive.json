@@ -19,39 +19,48 @@
  "params": [
   {
    "name": "Local IP port",
-   "default": "25000"
+   "default": "25000",
+   "values": "IP 端口号 25000 (default) | scalar in the range [1, 65535]"
   },
   {
    "name": "Remote IP address (’0.0.0.0’ to accept all)",
-   "default": "’0.0.0.0’"
+   "default": "’0.0.0.0’",
+   "values": "接受数据包的 IP 地址 ’0.0.0.0’ (default) | IP address"
   },
   {
    "name": "Receive buffer size (bytes)",
-   "default": "8192"
+   "default": "8192",
+   "values": "接收 UDP 数据包的缓冲区大小 8192 (default) | scalar in the range [1, 67108864]"
   },
   {
    "name": "Maximum length for Message",
-   "default": "255"
+   "default": "255",
+   "values": "输出数据的最大长度 255 (default) | scalar"
   },
   {
    "name": "Data type for Message",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "消息的数据类型 uint8 (default) | single | double | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | boolean | fixed point | enumerated | bus"
   },
   {
    "name": "Message is complex",
-   "default": "off"
+   "default": "off",
+   "values": "消息数据复杂度 off (default) | on"
   },
   {
    "name": "Output variable-size signal",
-   "default": "on"
+   "default": "on",
+   "values": "长度可变的消息输出 on (default) | off"
   },
   {
    "name": "Blocking time (seconds)",
-   "default": "inf"
+   "default": "inf",
+   "values": "等待 UDP 数据包的秒数 inf (default) | scalar"
   },
   {
    "name": "Sample time (seconds)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "调用模块的频率 0.01 (default) | scalar"
   }
  ]
 }

@@ -33,103 +33,128 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "gpMdl"
+   "default": "gpMdl",
+   "values": "Gaussian process regression model gpMdl (default) | RegressionGP | CompactRegressionGP"
   },
   {
    "name": "Add output port for estimated standard deviation",
-   "default": "off"
+   "default": "off",
+   "values": "Optional output port for standard deviation off (default) | on"
   },
   {
    "name": "Add output port for prediction intervals",
-   "default": "off"
+   "default": "off",
+   "values": "Optional output port for prediction intervals off (default) | on"
   },
   {
    "name": "Alpha",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "Significance level 0.05 (default) | scalar in [0 1]"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of yfit output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of yfit output for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of yfit output for range checking [] (default) | scalar"
   },
   {
    "name": "Output standard deviation data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of ysd output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output standard deviation data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of ysd output for range checking [] (default) | scalar"
   },
   {
    "name": "Output standard deviation data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of ysd output for range checking [] (default) | scalar"
   },
   {
    "name": "Output prediction intervals data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of yint output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output prediction intervals data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of yint output for range checking [] (default) | scalar"
   },
   {
    "name": "Output prediction intervals data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of yint output for range checking [] (default) | scalar"
   },
   {
    "name": "Kernel data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of kernel function Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Kernel data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of kernel function [] (default) | scalar"
   },
   {
    "name": "Kernel data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of kernel function [] (default) | scalar"
   },
   {
    "name": "Distance data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of method for computing kernel distance Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Distance data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of kernel distance [] (default) | scalar"
   },
   {
    "name": "Distance data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of kernel distance [] (default) | scalar"
   },
   {
    "name": "Basis data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of basis function Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Basis data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of basis function [] (default) | scalar"
   },
   {
    "name": "Basis data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of basis function [] (default) | scalar"
   }
  ]
 }

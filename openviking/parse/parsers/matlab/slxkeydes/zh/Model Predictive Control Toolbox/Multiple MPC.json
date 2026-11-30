@@ -118,95 +118,118 @@
  "params": [
   {
    "name": "Cell Array of MPC Controllers",
-   "default": ""
+   "default": "",
+   "values": "候选控制器 cell array of mpc objects | cell array of strings | cell array of character vectors"
   },
   {
    "name": "Cell Array of Initial Controller States",
-   "default": ""
+   "default": "",
+   "values": "初始状态 cell array of mpcstate objects | cell array of strings | cell array of character vectors"
   },
   {
    "name": "Measured disturbances",
-   "default": "on"
+   "default": "on",
+   "values": "添加可测扰动输入端口 on (default) | off"
   },
   {
    "name": "External manipulated variable",
-   "default": "off"
+   "default": "off",
+   "values": "添加外部操纵变量输入端口 off (default) | on"
   },
   {
    "name": "Targets for manipulated variables",
-   "default": "off"
+   "default": "off",
+   "values": "添加操纵变量目标输入端口 off (default) | on"
   },
   {
    "name": "Optimal cost",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优代价输出端口 off (default) | on"
   },
   {
    "name": "Optimization status",
-   "default": "off"
+   "default": "off",
+   "values": "添加优化状态输出端口 off (default) | on"
   },
   {
    "name": "Estimated controller states",
-   "default": "off"
+   "default": "off",
+   "values": "添加估计状态输出端口 off (default) | on"
   },
   {
    "name": "Optimal control sequence",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优控制序列输出端口 off (default) | on"
   },
   {
    "name": "Optimal state sequence",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优状态序列输出端口 off (default) | on"
   },
   {
    "name": "Optimal output sequence",
-   "default": "off"
+   "default": "off",
+   "values": "添加最优输出序列输出端口 off (default) | on"
   },
   {
    "name": "Use custom state estimation instead of using the built-in Kalman filter",
-   "default": "off"
+   "default": "off",
+   "values": "使用自定义状态估计输入端口 off (default) | on"
   },
   {
    "name": "Lower OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最小 OV 约束输入端口 off (default) | on"
   },
   {
    "name": "Upper OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最大 OV 约束输入端口 off (default) | on"
   },
   {
    "name": "Lower MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最小 MV 约束输入端口 off (default) | on"
   },
   {
    "name": "Upper MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "添加最大 MV 约束输入端口 off (default) | on"
   },
   {
    "name": "Custom constraints",
-   "default": "off"
+   "default": "off",
+   "values": "添加自定义约束输入端口 off (default) | on"
   },
   {
    "name": "OV weights",
-   "default": "off"
+   "default": "off",
+   "values": "添加 OV 调节权重输入端口 off (default) | on"
   },
   {
    "name": "MV weights",
-   "default": "off"
+   "default": "off",
+   "values": "添加 MV 调节权重输入端口 off (default) | on"
   },
   {
    "name": "MVRate weights",
-   "default": "off"
+   "default": "off",
+   "values": "添加 MV 速率调节权重输入端口 off (default) | on"
   },
   {
    "name": "Slack variable weight",
-   "default": "off"
+   "default": "off",
+   "values": "添加 ECR 调节权重输入端口 off (default) | on"
   },
   {
    "name": "Block data type",
-   "default": "double"
+   "default": "double",
+   "values": "指定操纵变量的数据类型 double (default) | single | data type expression"
   },
   {
    "name": "Inherit sample time",
-   "default": "off"
+   "default": "off",
+   "values": "从父子系统继承模块采样时间 off (default) | on"
   }
  ]
 }

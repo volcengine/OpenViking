@@ -29,39 +29,48 @@
  "params": [
   {
    "name": "Use internal queue",
-   "default": ""
+   "default": "",
+   "values": "Select to use an internal queue on (default for SimEvents ® ) | off (default for Simulink ® )"
   },
   {
    "name": "Overwrite the oldest element if queue is full",
-   "default": ""
+   "default": "",
+   "values": "Specify queue overwriting policy on (default for Simulink) | off (default for SimEvents)"
   },
   {
    "name": "Queue length",
-   "default": "16"
+   "default": "16",
+   "values": "Specify the length of the message queue 16 (default) | scalar"
   },
   {
    "name": "Queue type",
-   "default": "FIFO"
+   "default": "FIFO",
+   "values": "Specify message queue sorting policy FIFO (default) | LIFO | Priority"
   },
   {
    "name": "Priority order",
-   "default": "Ascending"
+   "default": "Ascending",
+   "values": "Specify message queue priority Ascending (default) | Descending"
   },
   {
    "name": "Show receive status",
-   "default": "off"
+   "default": "off",
+   "values": "Show whether a message was received off (default) | on"
   },
   {
    "name": "Initial value",
-   "default": "[](unspecified)"
+   "default": "[](unspecified)",
+   "values": "Set initial data value [](unspecified) (default) | scalar | vector | matrix"
   },
   {
    "name": "Value source when queue is empty",
-   "default": "value"
+   "default": "value",
+   "values": "Value source for empty queue Hold last value (default) | Use initial value"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Specify the time interval between samples -1 (default) | scalar"
   }
  ]
 }

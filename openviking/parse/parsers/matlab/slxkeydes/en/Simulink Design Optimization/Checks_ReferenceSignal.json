@@ -24,51 +24,63 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": ""
+   "default": "",
+   "values": "Open plot window button"
   },
   {
    "name": "Show plot on block open",
-   "default": "off"
+   "default": "off",
+   "values": "Double-click block to open plot off (default) | on"
   },
   {
    "name": "Response Optimization",
-   "default": ""
+   "default": "",
+   "values": "Open Response Optimizer button"
   },
   {
    "name": "Include reference signal tracking in assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Check that signal tracks reference signal on (default) | off"
   },
   {
    "name": "Times",
-   "default": "linspace(0,10)"
+   "default": "linspace(0,10)",
+   "values": "Time vector linspace(0,10) (default) | vector of positive values | MATLAB expression"
   },
   {
    "name": "Amplitudes",
-   "default": "1-exp(-linspace(0,10)/2)"
+   "default": "1-exp(-linspace(0,10)/2)",
+   "values": "Reference signal amplitude 1-exp(-linspace(0,10)/2) (default) | vector | MATLAB expression"
   },
   {
    "name": "Absolute tolerance",
-   "default": "eps^(1/3)"
+   "default": "eps^(1/3)",
+   "values": "Absolute tolerance for signal eps^(1/3) (default) | positive real scalar"
   },
   {
    "name": "Relative tolerance",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Relative tolerance for signal 0.01 (default) | positive real scalar"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Enable or disable check on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "’’"
+   "default": "’’",
+   "values": "Expression to evaluate when assertion fails ’’ (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "Halt simulation when assertion fails off (default) | on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "Create output signal off (default) | on"
   }
  ]
 }

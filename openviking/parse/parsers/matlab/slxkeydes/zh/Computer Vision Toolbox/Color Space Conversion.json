@@ -178,23 +178,28 @@
  "params": [
   {
    "name": "Conversion",
-   "default": "Y’CbCr"
+   "default": "Y’CbCr",
+   "values": "颜色空间转换 R’G’B’ to Y’CbCr (default) | Y’CbCr to R’G’B’ | R’G’B’ to intensity |..."
   },
   {
    "name": "Use conversion specified by",
-   "default": "(SDTV)"
+   "default": "(SDTV)",
+   "values": "颜色转换标准 Rec. 601 (SDTV) (default) | Rec. 709 (HDTV)"
   },
   {
    "name": "Scanning standard",
-   "default": "1125/60/2:1"
+   "default": "1125/60/2:1",
+   "values": "扫描标准 1125/60/2:1 (default) | 1250/50/2:1"
   },
   {
    "name": "White point",
-   "default": "D50"
+   "default": "D50",
+   "values": "白点 D50 (default) | D55 | D65"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "图像信号输入 One multidimensional signal (default) | Separate color signals"
   }
  ]
 }

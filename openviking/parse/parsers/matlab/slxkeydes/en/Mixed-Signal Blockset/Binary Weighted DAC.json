@@ -33,67 +33,83 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "5"
+   "default": "5",
+   "values": "Number of bits in input word 5 (default) | positive real integer"
   },
   {
    "name": "Input polarity",
-   "default": "Bipolar"
+   "default": "Bipolar",
+   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar"
   },
   {
    "name": "Use external start clock",
-   "default": "on"
+   "default": "on",
+   "values": "Connect to external start conversion clock on (default) | off"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar"
   },
   {
    "name": "Reference (V)",
-   "default": "2"
+   "default": "2",
+   "values": "Reference voltage 2 (default) | real scalar"
   },
   {
    "name": "Bias (V)",
-   "default": "0"
+   "default": "0",
+   "values": "Bias voltage added to output 0 (default) | real scalar"
   },
   {
    "name": "Show ready port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable ready port on block off (default) | on"
   },
   {
    "name": "Enable linearity impairments",
-   "default": "on"
+   "default": "on",
+   "values": "Enable offset and gain errors in DAC simulation on (default) | off"
   },
   {
    "name": "Offset error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Shifts quantization steps by specific value 0 LSB (default) | real scalar"
   },
   {
    "name": "Gain error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Error in slope of DAC transfer curve 0 LSB (default) | real scalar"
   },
   {
    "name": "Enable timing impairments",
-   "default": "on"
+   "default": "on",
+   "values": "Enable timing impairments in DAC simulation on (default) | off"
   },
   {
    "name": "Specify switch timing using",
-   "default": "time"
+   "default": "time",
+   "values": "Specify how DAC calculates switch timing Settling time (default) | Slew rate"
   },
   {
    "name": "Settling time (s)",
-   "default": "2e-7"
+   "default": "2e-7",
+   "values": "Time required for output to settle 2e-7 (default) | nonnegative real scalar"
   },
   {
    "name": "Settling time tolerance (LSB)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar"
   },
   {
    "name": "Rising slew rate",
-   "default": "5015625"
+   "default": "5015625",
+   "values": "Switch rising slew rate for DAC 5015625 (default) | positive real scalar | positive real vector"
   },
   {
    "name": "Falling slew rate",
-   "default": "-5015625"
+   "default": "-5015625",
+   "values": "Switch falling slew rate for DAC -5015625 (default) | negative real scalar | negative real vector"
   }
  ]
 }

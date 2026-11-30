@@ -13,27 +13,33 @@
  "params": [
   {
    "name": "Bit Patterns",
-   "default": "{[0:31]}"
+   "default": "{[0:31]}",
+   "values": "选择位模式 {[0:31]} (默认)"
   },
   {
    "name": "Input port (packed) data types",
-   "default": "uint32"
+   "default": "uint32",
+   "values": "紧凑数据类型 uint32 (默认) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean"
   },
   {
    "name": "Input port (packed) dimension",
-   "default": "[1]"
+   "default": "[1]",
+   "values": "压缩数据维度 [1] (默认)"
   },
   {
    "name": "Output port (unpacked) data types (cell array)",
-   "default": "{’uint32’}"
+   "default": "{’uint32’}",
+   "values": "未封装的数据类型 {’uint32’} (默认)"
   },
   {
    "name": "Output port (unpacked) dimension (cell array)",
-   "default": "{[1]}"
+   "default": "{[1]}",
+   "values": "未打包数据维度 {[1]} (默认)"
   },
   {
    "name": "Sign extend",
-   "default": "on"
+   "default": "on",
+   "values": "启用符号扩展 on (默认) | off"
   }
  ]
 }

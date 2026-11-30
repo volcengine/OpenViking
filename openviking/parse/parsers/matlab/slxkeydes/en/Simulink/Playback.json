@@ -18,59 +18,73 @@
  "params": [
   {
    "name": "Number of Ports",
-   "default": "0"
+   "default": "0",
+   "values": "Number of output ports 0 (default) | integer in the range [ 0,100 ]"
   },
   {
    "name": "Data Type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Output data type for each port Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | string | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |..."
   },
   {
    "name": "Complexity",
-   "default": "\"auto\""
+   "default": "\"auto\"",
+   "values": "Complexity of each port \"auto\" (default) | \"real\" | \"complex\""
   },
   {
    "name": "Units",
-   "default": "inherit"
+   "default": "inherit",
+   "values": "Physical units for each port inherit (default) | supported physical unit"
   },
   {
    "name": "Sample time",
-   "default": ""
+   "default": "",
+   "values": "Output sample period and optional time offset -1 | scalar | vector"
   },
   {
    "name": "Dimensions",
-   "default": "\""
+   "default": "\"",
+   "values": "Dimensions of each port \" \" (default) | integer | integer array"
   },
   {
    "name": "Dimension Mode",
-   "default": "\"auto\""
+   "default": "\"auto\"",
+   "values": "Dimension mode of each port \"auto\" (default) | \"Fixed\" | \"Variable\""
   },
   {
    "name": "Before first point",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Extrapolation method to determine block output before first data point in loaded data Linear (default) | Hold First Value | Ground Value"
   },
   {
    "name": "After last point",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Extrapolation method to determine block output after final data point in loaded data Linear (default) | Hold Last Value | Ground Value"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Zero-crossing detection ’off’ (default) | ’on’"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "Information about signals added to Playback block Simulink.playback.Signal object"
   },
   {
    "name": "Table Placement",
-   "default": "Bottom"
+   "default": "Bottom",
+   "values": "Position of table visualization Bottom (default) | Top | Left | Right | Center"
   },
   {
    "name": "Time Values",
-   "default": "Time"
+   "default": "Time",
+   "values": "Time-based column organization options Union Time (default) | Shared Time | Individual Time"
   },
   {
    "name": "Use Signal Interpolation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to interpolate missing data values off (default) | on"
   }
  ]
 }

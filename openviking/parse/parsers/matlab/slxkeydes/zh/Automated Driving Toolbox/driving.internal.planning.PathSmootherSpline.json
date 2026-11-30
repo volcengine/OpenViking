@@ -43,23 +43,28 @@
  "params": [
   {
    "name": "Number of output poses",
-   "default": "100"
+   "default": "100",
+   "values": "要返回的平滑位姿数 100 (default) | positive integer"
   },
   {
    "name": "Minimum separation of input poses",
-   "default": "1e-3"
+   "default": "1e-3",
+   "values": "位姿之间的最小间距 1e-3 (default) | positive real scalar"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | positive real scalar"
   },
   {
    "name": "Show CumLengths and Curvatures output ports",
-   "default": "off"
+   "default": "off",
+   "values": "输出累积路径长度和曲率 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Generation"
+   "default": "Generation",
+   "values": "要运行的仿真类型 Code Generation (default) | Interpreted Execution"
   }
  ]
 }

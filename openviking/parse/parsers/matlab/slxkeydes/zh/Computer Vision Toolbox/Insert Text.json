@@ -78,51 +78,63 @@
  "params": [
   {
    "name": "Text",
-   "default": "’Text’"
+   "default": "’Text’",
+   "values": "要插入的文本 ’Text’ (default) | character vector | cell array of character vectors"
   },
   {
    "name": "Color value source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "文本颜色来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Color value",
-   "default": "0]"
+   "default": "0]",
+   "values": "文本颜色值 [0 0 0] (default) | scalar | vector | matrix"
   },
   {
    "name": "Location source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "位置索引来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Location [x y]",
-   "default": "[1,1]"
+   "default": "[1,1]",
+   "values": "文本位置索引 [1,1] (default) | vector | matrix"
   },
   {
    "name": "Opacity source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "不透明度因子的来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "不透明度因子 1 (default) | scalar | vector"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "输入和输出信号格式 One multidimensional signal (default) | Separate color signals"
   },
   {
    "name": "Input image is transposed (data order is row major)",
-   "default": "off"
+   "default": "off",
+   "values": "镜像文本和文本位置 off (default) | on"
   },
   {
    "name": "Font face",
-   "default": "LucidaSansRegular"
+   "default": "LucidaSansRegular",
+   "values": "文本字体 LucidaSansRegular (default) | Agency FB | Agency FB Bold | Algerian | Ariel | Arial Black | Arial Bold | Arial Bold Italic |..."
   },
   {
    "name": "Font size (points)",
-   "default": "12"
+   "default": "12",
+   "values": "字体大小 12 (default) | positive scalar"
   },
   {
    "name": "Anti-aliased",
-   "default": "on"
+   "default": "on",
+   "values": "平滑文本边缘 on (default) | off"
   }
  ]
 }

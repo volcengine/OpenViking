@@ -23,59 +23,73 @@
  "params": [
   {
    "name": "Targeted Routine Library",
-   "default": ""
+   "default": "",
+   "values": "Indicates the AUTOSAR routine library used for block code replacement IFX (fixed-point) | IFL (floating-point)"
   },
   {
    "name": "Targeted Routine",
-   "default": ""
+   "default": "",
+   "values": "AUTOSAR library routine used for code replacement Ifx_IntIpoCur | Ifl_IntIpoCur"
   },
   {
    "name": "Data specification",
-   "default": "breakpoints"
+   "default": "breakpoints",
+   "values": "Method of table and breakpoint specification Table and breakpoints (default) | Lookup table object"
   },
   {
    "name": "Name",
-   "default": "[]"
+   "default": "[]",
+   "values": "Name of the lookup table object [] (default) | Simulink.LookupTable object"
   },
   {
    "name": "Table data",
-   "default": "4]"
+   "default": "4]",
+   "values": "Define the table of output values [1 2 4] (default) | character vector"
   },
   {
    "name": "Breakpoints specification",
-   "default": "values"
+   "default": "values",
+   "values": "Method of breakpoint specification Explicit values (default) | Even spacing"
   },
   {
    "name": "Breakpoints",
-   "default": "[10,22,31]"
+   "default": "[10,22,31]",
+   "values": "Explicit breakpoint values, or first point and spacing of breakpoints [10,22,31] (default) | 1-by-n or n-by-1 vector of monotonically increasing values"
   },
   {
    "name": "First point",
-   "default": "1"
+   "default": "1",
+   "values": "First point in evenly spaced breakpoint data 1 (default) | scalar"
   },
   {
    "name": "Spacing",
-   "default": "1"
+   "default": "1",
+   "values": "Spacing between evenly spaced breakpoints 1 (default) | scalar"
   },
   {
    "name": "Edit table and breakpoints",
-   "default": ""
+   "default": "",
+   "values": "Launch Lookup Table Editor dialog box button"
   },
   {
    "name": "Index search method",
-   "default": "search"
+   "default": "search",
+   "values": "Method of calculating table indices Linear search (default) | Evenly spaced points | Binary search"
   },
   {
    "name": "Begin index search using previous index result",
-   "default": "off"
+   "default": "off",
+   "values": "Start using the index from the previous time step off (default) | on"
   },
   {
    "name": "Interpolation method",
-   "default": "point-slope"
+   "default": "point-slope",
+   "values": "Method of interpolation between breakpoint values Linear point-slope (default) | Flat"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Zero"
+   "default": "Zero",
+   "values": "Rounding mode for fixed-point operations Zero (default) | Round"
   }
  ]
 }

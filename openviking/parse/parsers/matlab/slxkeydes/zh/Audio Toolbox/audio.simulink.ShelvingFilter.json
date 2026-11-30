@@ -38,59 +38,73 @@
  "params": [
   {
    "name": "Specify gain from input port",
-   "default": "off"
+   "default": "off",
+   "values": "使用附加输入端口指定增益 off (default) | on"
   },
   {
    "name": "Gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "峰值增益 (dB) 0 (default) | real scalar"
   },
   {
    "name": "Specify slope from input port",
-   "default": "off"
+   "default": "off",
+   "values": "使用附加输入端口指定斜率 off (default) | on"
   },
   {
    "name": "Slope",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "滤波器斜率 1.5 (default) | positive scalar"
   },
   {
    "name": "Specify cutoff frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "使用附加输入端口指定截止频率 off (default) | on"
   },
   {
    "name": "Cutoff frequency (Hz)",
-   "default": "200"
+   "default": "200",
+   "values": "滤波器截止频率 200 (default) | nonnegative scalar"
   },
   {
    "name": "Type",
-   "default": "lowpass"
+   "default": "lowpass",
+   "values": "滤波器类型 lowpass (default) | highpass"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "指定输入采样率的来源 off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "输入的采样率 44100 (default) | positive scalar"
   },
   {
    "name": "Visualize filter response",
-   "default": ""
+   "default": "",
+   "values": "打开绘图以可视化滤波器响应 button"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "导出滤波器的变量名 myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "如果变量已存在则覆盖 on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "将滤波器导出到工作区 button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

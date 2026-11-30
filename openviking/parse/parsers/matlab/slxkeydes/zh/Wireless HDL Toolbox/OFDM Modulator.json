@@ -69,55 +69,68 @@
  "params": [
   {
    "name": "OFDM parameters source",
-   "default": "Property"
+   "default": "Property",
+   "values": "OFDM 参数的来源 Property (default) | Input port"
   },
   {
    "name": "Maximum FFT length",
-   "default": "64"
+   "default": "64",
+   "values": "FFT 长度的最大长度 64 (default) | power of 2 in range from 8 to 65,536"
   },
   {
    "name": "FFT length",
-   "default": "64"
+   "default": "64",
+   "values": "FFT 长度 64 (default) | power of 2 in range from 8 to 65, 536"
   },
   {
    "name": "Cyclic prefix length",
-   "default": "16"
+   "default": "16",
+   "values": "循环前缀长度 16 (default) | integer in range from 0 to FFTLength"
   },
   {
    "name": "Number of left guard subcarriers",
-   "default": "6"
+   "default": "6",
+   "values": "OFDM 符号最左侧的保护频带子载波数量 6 (default) | integer in range from 0 to ( FFTLength /2) – 1"
   },
   {
    "name": "Number of right guard subcarriers",
-   "default": "5"
+   "default": "5",
+   "values": "OFDM 符号最右侧的保护频带子载波数量 5 (default) | integer in range from 0 to ( FFTLength /2) – 1"
   },
   {
    "name": "Insert DC Null",
-   "default": "on"
+   "default": "on",
+   "values": "插入 DC 空位的选项 on (default) | off"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "重置信号 off (default) | on"
   },
   {
    "name": "Windowing",
-   "default": "off"
+   "default": "off",
+   "values": "频谱增长降低 off (default) | on"
   },
   {
    "name": "Window length",
-   "default": "4"
+   "default": "4",
+   "values": "窗长度 4 (default) | even integer in range from 1 to Cyclic prefix length"
   },
   {
    "name": "Maximum window length",
-   "default": "8"
+   "default": "8",
+   "values": "窗的最大长度 8 (default) | integer in the range from 1 to CPLen"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "on"
+   "default": "on",
+   "values": "将 FFT 蝶形输出除以 2 on (default) | off"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点计算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   }
  ]
 }

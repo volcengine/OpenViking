@@ -45,39 +45,48 @@
  "params": [
   {
    "name": "Reference frame",
-   "default": "NED"
+   "default": "NED",
+   "values": "参考坐标系 NED (default) | ENU"
   },
   {
    "name": "Position input format",
-   "default": "Local"
+   "default": "Local",
+   "values": "位置坐标输入格式 Local (default) | Geodetic"
   },
   {
    "name": "Reference location",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "本地导航参考坐标系的原点 [0,0,0] (default) | three-element vector"
   },
   {
    "name": "Horizontal position accuracy",
-   "default": "1.6"
+   "default": "1.6",
+   "values": "水平位置精度 (m) 1.6 (default) | nonnegative real scaler"
   },
   {
    "name": "Vertical position accuracy",
-   "default": "3"
+   "default": "3",
+   "values": "垂直位置精度 (m) 3 (default) | nonnegative real scaler"
   },
   {
    "name": "Velocity accuracy",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "速度精度 (m/s) 0.1 (default) | nonnegative real scalar"
   },
   {
    "name": "Decay factor",
-   "default": "0.999"
+   "default": "0.999",
+   "values": "全局位置噪声衰减因子 0.999 (default) | scalar in range [0, 1]"
   },
   {
    "name": "Seed",
-   "default": "67"
+   "default": "67",
+   "values": "初始种子 67 (default) | nonnegative integer"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

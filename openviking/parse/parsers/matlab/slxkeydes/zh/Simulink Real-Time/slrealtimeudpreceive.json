@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "Use host-target connection",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "在开发计算机和目标计算机之间使用以太网连接 ’off’ (默认) | ’on’"
   },
   {
    "name": "Local IP address",
-   "default": "connection"
+   "default": "connection",
+   "values": "接收数据的目标 IP 地址 Use host-target connection (默认)"
   },
   {
    "name": "Local port",
-   "default": ""
+   "default": "",
+   "values": "接收数据的目标 UDP 端口 1–65535"
   },
   {
    "name": "Receive width",
-   "default": ""
+   "default": "",
+   "values": "Data 输出向量的宽度 1–65504"
   },
   {
    "name": "Receive from any source",
-   "default": "on"
+   "default": "on",
+   "values": "使接收方接受来自任何 IP 地址的数据 on (默认) | off"
   },
   {
    "name": "From IP address",
-   "default": ""
+   "default": "",
+   "values": "接收数据的来源 x.x.x.x"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (默认) | 数值"
   },
   {
    "name": "Enable Simulink messages",
-   "default": "off"
+   "default": "off",
+   "values": "数据作为消息 off (默认) | on"
   },
   {
    "name": "Maximum messages per timestep",
-   "default": "1"
+   "default": "1",
+   "values": "消息限值 1 (默认) | int"
   }
  ]
 }

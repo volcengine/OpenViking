@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Input sample rate (Hz)",
-   "default": "2]*1e6"
+   "default": "2]*1e6",
+   "values": "Sample rate of each input signal [1 2]*1e6 (default) | 2-element vector"
   },
   {
    "name": "Output samples per frame",
-   "default": "1000"
+   "default": "1000",
+   "values": "Number of samples output per frame 1000 (default) | positive integer"
   },
   {
    "name": "Output sample rate options",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Options for output sample rate Auto (default) | Specify via property"
   },
   {
    "name": "Output sample rate (Hz)",
-   "default": "2e6"
+   "default": "2e6",
+   "values": "Output signal sample rate 2e6 (default) | positive scalar"
   }
  ]
 }

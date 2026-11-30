@@ -115,123 +115,153 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Mass type",
-   "default": "Variable"
+   "default": "Variable",
+   "values": "质量类型 Simple Variable (default) | Fixed | Custom Variable"
   },
   {
    "name": "Initial position in geodetic latitude, longitude and altitude [mu,l,h]",
-   "default": "0]"
+   "default": "0]",
+   "values": "刚体的初始位置 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial velocity in body axes [U,v,w]",
-   "default": "0]"
+   "default": "0]",
+   "values": "体轴中的速度 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial Euler orientation [roll, pitch, yaw]",
-   "default": "0]"
+   "default": "0]",
+   "values": "初始欧拉姿态 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial body rotation rates [p,q,r]",
-   "default": "0]"
+   "default": "0]",
+   "values": "初始机体旋转 [0 0 0] (default) | three-element vector"
   },
   {
    "name": "Initial mass",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "初始质量 1.0 (default) | scalar"
   },
   {
    "name": "Empty mass",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "空载质量 0.5 (default) | scalar"
   },
   {
    "name": "Full mass",
-   "default": "2.0"
+   "default": "2.0",
+   "values": "机体的满载质量 2.0 (default) | scalar"
   },
   {
    "name": "Inertia",
-   "default": "eye(3)"
+   "default": "eye(3)",
+   "values": "惯性 eye(3) (default) | scalar"
   },
   {
    "name": "Empty inertia",
-   "default": "eye(3)"
+   "default": "eye(3)",
+   "values": "空载惯性矩阵 eye(3) (default) | 3-by-3 matrix"
   },
   {
    "name": "Full inertia",
-   "default": "2*eye(3)"
+   "default": "2*eye(3)",
+   "values": "机体的满载惯性 2*eye(3) (default) | 3-by-3 matrix"
   },
   {
    "name": "Include mass flow relative velocity",
-   "default": "off"
+   "default": "off",
+   "values": "质量流相对速度端口 off (default) | on"
   },
   {
    "name": "Include inertial acceleration",
-   "default": "off"
+   "default": "off",
+   "values": "包括惯性加速度端口 off (default) | on"
   },
   {
    "name": "Planet model",
-   "default": "(WGS84)"
+   "default": "(WGS84)",
+   "values": "行星模型 Earth (WGS84) (default) | Custom"
   },
   {
    "name": "Equatorial radius",
-   "default": "6378137"
+   "default": "6378137",
+   "values": "行星赤道半径 6378137 (default) | scalar"
   },
   {
    "name": "Flattening",
-   "default": "1/298.257223563"
+   "default": "1/298.257223563",
+   "values": "行星扁率 1/298.257223563 (default) | scalar"
   },
   {
    "name": "Rotational rate",
-   "default": "7292115e-11"
+   "default": "7292115e-11",
+   "values": "旋转速率 7292115e-11 (default) | scalar"
   },
   {
    "name": "Celestial longitude of Greenwich source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "格林尼治子午线初始天体经度的来源 Internal (default) | External"
   },
   {
    "name": "Celestial longitude of Greenwich [deg]",
-   "default": "0"
+   "default": "0",
+   "values": "初始角度 0 (default) | scalar"
   },
   {
    "name": "Celestial longitude of prime meridian source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "本初子午线初始天体经度的来源 Internal (default) | External"
   },
   {
    "name": "Celestial longitude of prime meridian [deg]",
-   "default": "0"
+   "default": "0",
+   "values": "初始角度 0 (default) | scalar"
   },
   {
    "name": "Quaternion vector: e.g., {’qr’,’qi’,’qj’,’qk’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "四元数向量状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Body rotation rates: e.g., {’p’,’q’,’r’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "机体旋转状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Velocity: e.g., {’U’,’v’,’w’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "速度状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Fixed frame position: e.g., {’Xff’, ’Yff’, ’Zff’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "ECEF 位置状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Inertial position: e.g., {’Xinertial’, ’Yinertial’, ’Zinertial’}",
-   "default": "’’"
+   "default": "’’",
+   "values": "惯性位置状态名称 ’’ (default) | comma-separated list surrounded by braces"
   },
   {
    "name": "Celestial longitude of Greenwich: e.g., ’LG’",
-   "default": "’’"
+   "default": "’’",
+   "values": "天体经度状态名称 ’’ (default) | character vector"
   },
   {
    "name": "Celestial longitude of prime meridian: e.g., ’LPM’",
-   "default": "’’"
+   "default": "’’",
+   "values": "本初子午线天体经度 ’’ (default) | character vector"
   },
   {
    "name": "Mass: e.g., ’mass’",
-   "default": "’’"
+   "default": "’’",
+   "values": "质量状态名称 ’’ (default) | character vector"
   }
  ]
 }

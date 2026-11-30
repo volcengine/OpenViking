@@ -57,51 +57,63 @@
  "params": [
   {
    "name": "函数",
-   "default": "exp"
+   "default": "exp",
+   "values": "数学函数 exp (默认) | log | 2^u | 10^u | log10 | magnitude^2 | 方波 | pow | conj | 倒数 | hypot | rem | mod | 转置 | hermitian"
   },
   {
    "name": "算法方法",
-   "default": "完全"
+   "default": "完全",
+   "values": "reciprocal 函数的算法方法 完全 (默认) | 牛顿-拉夫逊"
   },
   {
    "name": "有符号幂",
-   "default": "on"
+   "default": "on",
+   "values": "幂的符号性 on (默认) | off"
   },
   {
    "name": "输出信号类型",
-   "default": "自动"
+   "default": "自动",
+   "values": "输出信号的复/实性 自动 (默认) | 实数 | 复"
   },
   {
    "name": "迭代次数",
-   "default": "3"
+   "default": "3",
+   "values": "牛顿-拉夫逊迭代次数 3 (默认) | 标量"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   },
   {
    "name": "输出最小值",
-   "default": "[]"
+   "default": "[]",
+   "values": "范围检查的最小输出值 [] (默认) | 标量"
   },
   {
    "name": "输出最大值",
-   "default": "[]"
+   "default": "[]",
+   "values": "范围检查的最大输出值 [] (默认) | 标量"
   },
   {
    "name": "输出数据类型",
-   "default": "input"
+   "default": "input",
+   "values": "指定输出数据类型 Inherit: Same as first input (默认) | Inherit: Inherit via internal rule | Inherit: Inherit via back propagation | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) | <数据类型表达式>"
   },
   {
    "name": "锁定输出数据类型设置以防止被定点工具更改",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (默认) | on"
   },
   {
    "name": "整数舍入模式",
-   "default": "向下"
+   "default": "向下",
+   "values": "定点运算的舍入模式 向下 (默认) | 向上 | 收敛 | 最邻近值 | 舍入 | 最简 | 零"
   },
   {
    "name": "对整数溢出进行饱和处理",
-   "default": "on"
+   "default": "on",
+   "values": "选择发生整数溢出时的行为 on (默认) | 布尔"
   }
  ]
 }

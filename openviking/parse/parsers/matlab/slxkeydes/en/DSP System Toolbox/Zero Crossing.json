@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)"
   }
  ]
 }

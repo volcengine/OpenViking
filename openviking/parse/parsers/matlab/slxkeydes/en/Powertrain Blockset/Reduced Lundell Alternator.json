@@ -43,51 +43,63 @@
  "params": [
   {
    "name": "Voltage constant, Kv",
-   "default": ".1"
+   "default": ".1",
+   "values": "Constant .1 (default) | scalar"
   },
   {
    "name": "Field winding resistance, Rf",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Resistance 0.2 (default) | scalar"
   },
   {
    "name": "Field winding inductance, Lf",
-   "default": "0.002"
+   "default": "0.002",
+   "values": "Inductance 0.002 (default) | scalar"
   },
   {
    "name": "Stator winding resistance, Rs",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Resistance 0.01 (default) | scalar"
   },
   {
    "name": "Diode voltage drop, Vd",
-   "default": "0.7"
+   "default": "0.7",
+   "values": "Voltage 0.7 (default) | scalar"
   },
   {
    "name": "Regulator bandwidth, Fv",
-   "default": "2000"
+   "default": "2000",
+   "values": "Bandwidth 2000 (default) | scalar"
   },
   {
    "name": "Current filter bandwidth, Fc",
-   "default": "1000"
+   "default": "1000",
+   "values": "Bandwidth 1000 (default) | scalar"
   },
   {
    "name": "Field voltage max, Vfmax",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum field voltage 100 (default) | scalar"
   },
   {
    "name": "Field voltage min, Vfmin",
-   "default": "-100"
+   "default": "-100",
+   "values": "Minimum field voltage -100 (default) | scalar"
   },
   {
    "name": "Coulomb friction, Kc",
-   "default": "0"
+   "default": "0",
+   "values": "Friction 0 (default) | scalar"
   },
   {
    "name": "Viscous friction, Kb",
-   "default": "0"
+   "default": "0",
+   "values": "Friction 0 (default) | scalar"
   },
   {
    "name": "Windage, Kw",
-   "default": "0"
+   "default": "0",
+   "values": "Windage 0 (default) | scalar"
   }
  ]
 }

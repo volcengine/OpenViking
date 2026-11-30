@@ -43,31 +43,38 @@
  "params": [
   {
    "name": "Operation",
-   "default": "Blend"
+   "default": "Blend",
+   "values": "Specify operation Blend (default) | Binary mask | Highlight selected pixels"
   },
   {
    "name": "Opacity factor(s) source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of opacity factor Specify via dialog (default) | Input port"
   },
   {
    "name": "Opacity factor(s)",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "Opacity factor 0.75 (default) | scalar | matrix"
   },
   {
    "name": "Location source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of overlay location Specify via dialog (default) | Input port"
   },
   {
    "name": "Location [x y]",
-   "default": "1]"
+   "default": "1]",
+   "values": "Overlay location index [1 1] (default) | two-element vector"
   },
   {
    "name": "Mask source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Source of mask Specify via dialog (default) | Input port"
   },
   {
    "name": "Mask",
-   "default": "0"
+   "default": "0",
+   "values": "Binary mask 0 (default) | 1 | matrix"
   }
  ]
 }

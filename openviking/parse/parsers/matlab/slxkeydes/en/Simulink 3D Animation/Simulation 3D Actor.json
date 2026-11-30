@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Actor Name",
-   "default": "Sim3dActor1"
+   "default": "Sim3dActor1",
+   "values": "Name of actor Sim3dActor1 (default) | string"
   },
   {
    "name": "Parent Name",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "Parent of actor Scene Origin (default) | string"
   },
   {
    "name": "Operation",
-   "default": "setup"
+   "default": "setup",
+   "values": "Operating mode of block Create at setup (default) | Create at step | Reference by name | Reference by instance number"
   },
   {
    "name": "Path to source file",
-   "default": ""
+   "default": "",
+   "values": "File from which actors are sourced string"
   },
   {
    "name": "Initialization script",
-   "default": ""
+   "default": "",
+   "values": "Code to initialize actor MATLAB script"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | scalar"
   },
   {
    "name": "Translation",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "Relative translation [0,0,0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Rotation",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "Relative rotation [0,0,0] (default) | real 1-by-3 vector"
   },
   {
    "name": "Scale",
-   "default": "[1,1,1]"
+   "default": "[1,1,1]",
+   "values": "Relative scale [1,1,1] (default) | real 1-by-3 vector"
   },
   {
    "name": "Input ports",
-   "default": ""
+   "default": "",
+   "values": "List of user-selected input ports text area"
   },
   {
    "name": "Output ports",
-   "default": ""
+   "default": "",
+   "values": "List of user-selected output ports text area"
   }
  ]
 }

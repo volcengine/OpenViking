@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Connectivity",
-   "default": "8"
+   "default": "8",
+   "values": "Type of pixel connectivity 8 (default) | 4"
   },
   {
    "name": "Output",
-   "default": "labels"
+   "default": "labels",
+   "values": "Block output Label matrix and number of labels (default) | Label matrix | Number of labels"
   },
   {
    "name": "Output data type",
-   "default": "Automatic"
+   "default": "Automatic",
+   "values": "Data type of output Automatic (default) | uint8 | uint16 | uint32"
   },
   {
    "name": "If label exceeds data type size, mark remaining regions using",
-   "default": "type"
+   "default": "type",
+   "values": "Overflow mode of output labels maximum value of the output data type (default) | zero"
   }
  ]
 }

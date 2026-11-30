@@ -13,111 +13,138 @@
  "params": [
   {
    "name": "Button Type",
-   "default": "Momentary"
+   "default": "Momentary",
+   "values": "Button response to click Momentary (default) | Latch"
   },
   {
    "name": "Text",
-   "default": "Button’"
+   "default": "Button’",
+   "values": "Button label text ’Callback Button’ (default) | string | character array"
   },
   {
    "name": "Lock Aspect Ratio",
-   "default": "on"
+   "default": "on",
+   "values": "Option to maintain block aspect ratio on (default) | off"
   },
   {
    "name": "ClickFcn",
-   "default": ""
+   "default": "",
+   "values": "MATLAB code that executes in response to click MATLAB code"
   },
   {
    "name": "PressFcn",
-   "default": ""
+   "default": "",
+   "values": "MATLAB code that executes in response to press MATLAB code"
   },
   {
    "name": "Press Delay (ms)",
-   "default": "500"
+   "default": "500",
+   "values": "Time to hold button for press 500 (default) | scalar"
   },
   {
    "name": "Repeat Interval (ms)",
-   "default": "0"
+   "default": "0",
+   "values": "Time interval to repeat PressFcn code 0 (default) | scalar"
   },
   {
    "name": "Select State",
-   "default": "Default"
+   "default": "Default",
+   "values": "Selection of state to configure Default (default) | Pressed | Latched | Latched and Pressed"
   },
   {
    "name": "Color",
-   "default": ""
+   "default": "",
+   "values": "Label font color [r g b] vector"
   },
   {
    "name": "Horizontal Alignment",
-   "default": "Left"
+   "default": "Left",
+   "values": "Horizontal alignment of label and icon pair with block Left (default) | Center | Right"
   },
   {
    "name": "Vertical Alignment",
-   "default": "Center"
+   "default": "Center",
+   "values": "Vertical alignment of label and icon pair with block Center (default) | Bottom | Top"
   },
   {
    "name": "Icon and Label X Offset",
-   "default": "0"
+   "default": "0",
+   "values": "Horizontal offset of icon and label pair from block 0 (default) | scalar"
   },
   {
    "name": "Icon and Label Y Offset",
-   "default": "0"
+   "default": "0",
+   "values": "Vertical offset of icon and label pair from block 0 (default) | scalar"
   },
   {
    "name": "Icon Placement",
-   "default": "Left"
+   "default": "Left",
+   "values": "Placement of icon relative to label Left (default) | Top | Right | Bottom"
   },
   {
    "name": "Icon Width",
-   "default": ""
+   "default": "",
+   "values": "Icon width scalar"
   },
   {
    "name": "Icon Height",
-   "default": ""
+   "default": "",
+   "values": "Icon height scalar"
   },
   {
    "name": "Image X Offset",
-   "default": ""
+   "default": "",
+   "values": "Horizontal offset of left edge of image from left edge of block scalar"
   },
   {
    "name": "Image Y Offset",
-   "default": ""
+   "default": "",
+   "values": "Vertical offset of top edge of image from top edge of block scalar"
   },
   {
    "name": "Image Width",
-   "default": ""
+   "default": "",
+   "values": "Image width scalar"
   },
   {
    "name": "Image Height",
-   "default": ""
+   "default": "",
+   "values": "Image height scalar"
   },
   {
    "name": "Use Background Color",
-   "default": "on"
+   "default": "on",
+   "values": "Option to specify solid background color for button on (default) | off"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "Button background opacity 1 (default) | scalar"
   },
   {
    "name": "Corner Radius",
-   "default": ""
+   "default": "",
+   "values": "Corner radius of area with button background color scalar"
   },
   {
    "name": "X Offset",
-   "default": ""
+   "default": "",
+   "values": "Horizontal offset of left edge of foreground image from left edge of block scalar"
   },
   {
    "name": "Y Offset",
-   "default": ""
+   "default": "",
+   "values": "Vertical offset of top edge of foreground image from top edge of block scalar"
   },
   {
    "name": "Width",
-   "default": ""
+   "default": "",
+   "values": "Foreground image width scalar"
   },
   {
    "name": "Height",
-   "default": ""
+   "default": "",
+   "values": "Foreground image height scalar"
   }
  ]
 }

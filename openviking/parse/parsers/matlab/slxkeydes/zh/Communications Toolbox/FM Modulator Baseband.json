@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Frequency deviation (Hz)",
-   "default": "75e3"
+   "default": "75e3",
+   "values": "调制器的频率偏差 75e3 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

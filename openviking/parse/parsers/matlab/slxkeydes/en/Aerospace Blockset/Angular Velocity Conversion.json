@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "deg/s"
+   "default": "deg/s",
+   "values": "Input units deg/s (default) | rad/s | rpm"
   },
   {
    "name": "Final unit",
-   "default": "rad/s"
+   "default": "rad/s",
+   "values": "Output units rad/s (default) | deg/s | rpm"
   }
  ]
 }

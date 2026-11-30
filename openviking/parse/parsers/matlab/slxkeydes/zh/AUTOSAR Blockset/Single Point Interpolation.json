@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Fraction",
-   "default": "0"
+   "default": "0",
+   "values": "分数源和值 0 (default) | scalar"
   }
  ]
 }

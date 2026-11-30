@@ -39,59 +39,73 @@
  "params": [
   {
    "name": "Generator polynomial",
-   "default": "1’"
+   "default": "1’",
+   "values": "Generator polynomial ’z^6 + z + 1’ (default) | character vector | string scalar | binary row vector | integer vector"
   },
   {
    "name": "Initial states",
-   "default": "1]"
+   "default": "1]",
+   "values": "Initial shift register states [0 0 0 0 0 1] (default) | binary row vector"
   },
   {
    "name": "Output mask source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "Output mask source Dialog parameter (default) | Input port"
   },
   {
    "name": "Output mask vector (or scalar shift value)",
-   "default": "0"
+   "default": "0",
+   "values": "Output mask vector or scalar shift value 0 (default) | integer scalar | binary vector"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output variable-length signals off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Output sample time 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame 1 (default) | positive integer"
   },
   {
    "name": "Maximum output size source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port"
   },
   {
    "name": "Maximum output size",
-   "default": "1]"
+   "default": "1]",
+   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]"
   },
   {
    "name": "Reset on nonzero input",
-   "default": "off"
+   "default": "off",
+   "values": "Reset on nonzero input off (default) | on"
   },
   {
    "name": "Enable bit-packed outputs",
-   "default": "off"
+   "default": "off",
+   "values": "Enable bit-packed outputs off (default) | on"
   },
   {
    "name": "Number of packed bits",
-   "default": "8"
+   "default": "8",
+   "values": "Number of packed bits 8 (default) | integer in the range [1, 32]"
   },
   {
    "name": "Interpret bit-packed values as signed",
-   "default": "off"
+   "default": "off",
+   "values": "Interpret bit-packed values as signed off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | boolean | Smallest unsigned integer"
   }
  ]
 }

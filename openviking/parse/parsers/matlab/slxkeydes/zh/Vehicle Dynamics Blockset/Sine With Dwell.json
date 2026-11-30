@@ -28,31 +28,38 @@
  "params": [
   {
    "name": "Maneuver start time, tStart [s]",
-   "default": "2"
+   "default": "2",
+   "values": "开始时间 2 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
-   "default": "50"
+   "default": "50",
+   "values": "目标速度 50 (default) | positive scalar"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
-   "default": "mph"
+   "default": "mph",
+   "values": "单位 mph (default)"
   },
   {
    "name": "Steer frequency, steerFreq [Hz]",
-   "default": "0.7"
+   "default": "0.7",
+   "values": "方向盘频率 0.7 (default) | positive scalar"
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
-   "default": "90"
+   "default": "90",
+   "values": "方向盘转向幅度 90 (default) | positive scalar"
   },
   {
    "name": "Countersteer dwell time, tDwellCntrSteer [s]",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "反向转向停留时间 0.5 (default) | positive scalar"
   },
   {
    "name": "Initial steer direction",
-   "default": "Right"
+   "default": "Right",
+   "values": "初始转向方向 Right (default) | Left"
   }
  ]
 }

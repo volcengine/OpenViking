@@ -12,15 +12,18 @@
  "params": [
   {
    "name": "System object name",
-   "default": ""
+   "default": "",
+   "values": "Specify the full name of the System object™ character vector"
   },
   {
    "name": "New",
-   "default": ""
+   "default": "",
+   "values": "Create a SimEvents System object from a template SimEvents System object"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Specify the simulation mode Code generation (default) | Interpreted execution"
   }
  ]
 }

@@ -24,11 +24,13 @@
  "params": [
   {
    "name": "Coulomb friction value",
-   "default": "[1320]"
+   "default": "[1320]",
+   "values": "Static friction offset [1320] (default) | real values"
   },
   {
    "name": "Coefficient of viscous friction",
-   "default": "1"
+   "default": "1",
+   "values": "Dynamic friction coefficient 1 (default) | real values"
   }
  ]
 }

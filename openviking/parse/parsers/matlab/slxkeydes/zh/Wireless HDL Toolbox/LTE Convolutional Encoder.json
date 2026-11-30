@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Maximum message length",
-   "default": "1024"
+   "default": "1024",
+   "values": "最大输入帧大小 1024 (default) | positive integer"
   }
  ]
 }

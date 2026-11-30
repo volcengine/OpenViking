@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time 0.1 (default) | positive scalar"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "Floating point precision double (default) | single"
   },
   {
    "name": "Source of start time points",
-   "default": "vector"
+   "default": "vector",
+   "values": "Source of start time points External time vector (default) | Time after reaching steady-state"
   },
   {
    "name": "Duration (sec)",
-   "default": "10"
+   "default": "10",
+   "values": "Start-stop signal duration 10 (default) | scalar"
   },
   {
    "name": "Number of samples after reaching steady-state to generate start-stop signal",
-   "default": "2"
+   "default": "2",
+   "values": "Delay for starting signal generation 2 (default) | nonnegative integer"
   },
   {
    "name": "Settling time upper bounds",
-   "default": "3.1]"
+   "default": "3.1]",
+   "values": "Upper bound for settling time [1.1 2.1 3.1] (default) | vector"
   },
   {
    "name": "Settling time lower bounds",
-   "default": "2.9]"
+   "default": "2.9]",
+   "values": "Lower bound for settling time [0.9 1.9 2.9] (default) | vector"
   },
   {
    "name": "Settling time interval",
-   "default": "5"
+   "default": "5",
+   "values": "Settling time interval 5 (default) | scalar | vector"
   }
  ]
 }

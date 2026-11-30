@@ -33,167 +33,208 @@
  "params": [
   {
    "name": "Block sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Time interval between samples -1 (default) | numeric"
   },
   {
    "name": "Resource name",
-   "default": ""
+   "default": "",
+   "values": "VISA resource name available VISA resources"
   },
   {
    "name": "Vendor",
-   "default": ""
+   "default": "",
+   "values": "Instrument manufacturer Read-only: instrument manufacturer name"
   },
   {
    "name": "Model",
-   "default": ""
+   "default": "",
+   "values": "Instrument model Read-only: instrument model name"
   },
   {
    "name": "Serial Number",
-   "default": ""
+   "default": "",
+   "values": "Unique serial number associated with instrument Read-only: instrument serial number"
   },
   {
    "name": "VISA resource type",
-   "default": "Socket"
+   "default": "Socket",
+   "values": "Type of VISA resource to configure TCP/IP Socket (default) | TCP/IP HiSLIP | TCP/IP VXI-11"
   },
   {
    "name": "Board index",
-   "default": ""
+   "default": "",
+   "values": "Board index to connect to positive integer"
   },
   {
    "name": "IP address",
-   "default": ""
+   "default": "",
+   "values": "IP address to connect to IP address"
   },
   {
    "name": "Port number",
-   "default": "4880"
+   "default": "4880",
+   "values": "Port number to use for connection 4880 (default) | positive integer"
   },
   {
    "name": "Device ID",
-   "default": ""
+   "default": "",
+   "values": "ID of device to connect to positive integer"
   },
   {
    "name": "EOI Mode",
-   "default": "on"
+   "default": "on",
+   "values": "EOI mode on (default) | off"
   },
   {
    "name": "Byte order",
-   "default": "little-endian"
+   "default": "little-endian",
+   "values": "Sequential order of bytes little-endian (default) | big-endian"
   },
   {
    "name": "Read terminator",
-   "default": "off"
+   "default": "off",
+   "values": "Terminator character for reading data off (default) | LF | CR | CR/LF | 0 to 255"
   },
   {
    "name": "Write terminator",
-   "default": "LF"
+   "default": "LF",
+   "values": "Terminator character for writing data LF (default) | CR | CR/LF | 0 to 255"
   },
   {
    "name": "Data bits",
-   "default": "8"
+   "default": "8",
+   "values": "Number of bits to represent one character of data 8 (default) | 5 | 6 | 7"
   },
   {
    "name": "Parity",
-   "default": "none"
+   "default": "none",
+   "values": "Parity bit type none (default) | even | odd"
   },
   {
    "name": "Stop bits",
-   "default": "1"
+   "default": "1",
+   "values": "Pattern of bits that indicates the end of a character 1 (default) | positive scalar"
   },
   {
    "name": "Flow control",
-   "default": "none"
+   "default": "none",
+   "values": "Mode for managing data transmission rate none (default) | hardware | software"
   },
   {
    "name": "Baud rate",
-   "default": "9600"
+   "default": "9600",
+   "values": "Communication speed 9600 (default) | positive integer"
   },
   {
    "name": "Timeout",
-   "default": "10"
+   "default": "10",
+   "values": "Allowed time to complete operations 10 (default) | numeric"
   },
   {
    "name": "Instrument identification command",
-   "default": "*IDN?"
+   "default": "*IDN?",
+   "values": "SCPI command to send to your instrument *IDN? (default) | SCPI command"
   },
   {
    "name": "Validate and test connection",
-   "default": ""
+   "default": "",
+   "values": "VISA resource connection verification button"
   },
   {
    "name": "Response",
-   "default": ""
+   "default": "",
+   "values": "Instrument query response Read-only: string scalar"
   },
   {
    "name": "Initialization commands",
-   "default": "*RST;*CLS"
+   "default": "*RST;*CLS",
+   "values": "SCPI command to send to your instrument *RST;*CLS (default) | SCPI command"
   },
   {
    "name": "MATLAB Code",
-   "default": ""
+   "default": "",
+   "values": "MATLAB ® code to send to your instrument MATLAB code"
   },
   {
    "name": "Instrument error check command",
-   "default": "SYSTem:ERRor?"
+   "default": "SYSTem:ERRor?",
+   "values": "SCPI command to send to your instrument SYSTem:ERRor? (default) | SCPI command"
   },
   {
    "name": "Upload initialization commands and check instrument error status",
-   "default": ""
+   "default": "",
+   "values": "Initialization and error check commands upload button"
   },
   {
    "name": "Instrument status",
-   "default": ""
+   "default": "",
+   "values": "Instrument initialization response Read-only: string scalar"
   },
   {
    "name": "SCPI Command",
-   "default": ""
+   "default": "",
+   "values": "SCPI command to send to your instrument SCPI command"
   },
   {
    "name": "Binary command",
-   "default": ""
+   "default": "",
+   "values": "Binary command to send to your instrument binary values"
   },
   {
    "name": "Binblock data",
-   "default": ""
+   "default": "",
+   "values": "Binblock command to send to your instrument binblock values"
   },
   {
    "name": "Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Size and format of each value uint8 (default) | single | double | int8 | int16 | uint16 | int32 | uint32 | uint64 | int64"
   },
   {
    "name": "Command header",
-   "default": ""
+   "default": "",
+   "values": "SCPI command header to send with input port data SCPI command"
   },
   {
    "name": "Numeric format",
-   "default": "(%d)"
+   "default": "(%d)",
+   "values": "Format of numeric data Integer, signed (%d) (default) | Integer, unsigned (%u) | Floating-point (%f) | Characters (%c) | Enter numeric format"
   },
   {
    "name": "Enter numeric format",
-   "default": "%2f"
+   "default": "%2f",
+   "values": "Custom format of numeric data %2f (default) | numeric formats"
   },
   {
    "name": "delimiter",
-   "default": ","
+   "default": ",",
+   "values": "Delimiting character , (default)"
   },
   {
    "name": "Determine data size automatically",
-   "default": "on"
+   "default": "on",
+   "values": "Allow block to automatically detect data size on (default) | off"
   },
   {
    "name": "Data size",
-   "default": "[1,1]"
+   "default": "[1,1]",
+   "values": "Number of values read [1,1] (default) | [10000,1] (default) | numeric array"
   },
   {
    "name": "Action when error occurs",
-   "default": "simulation"
+   "default": "simulation",
+   "values": "Action to take when instrument errors Stop simulation (default) | Continue simulation"
   },
   {
    "name": "Check instrument error",
-   "default": "off"
+   "default": "off",
+   "values": "Output error message off (default) | on"
   },
   {
    "name": "Error check command",
-   "default": "SYSTem:ERRor?"
+   "default": "SYSTem:ERRor?",
+   "values": "SCPI command to send to your instrument SYSTem:ERRor? (default) | SCPI command"
   }
  ]
 }

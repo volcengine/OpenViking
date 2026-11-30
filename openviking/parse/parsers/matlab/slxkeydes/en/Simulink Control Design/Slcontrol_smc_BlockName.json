@@ -48,47 +48,58 @@
  "params": [
   {
    "name": "Task Mode",
-   "default": "Mode"
+   "default": "Mode",
+   "values": "Block operation mode Regulation Mode (default) | Tracking Mode"
   },
   {
    "name": "Sliding Coefficient Matrix (C)",
-   "default": "1"
+   "default": "1",
+   "values": "Sliding coefficient matrix 1 (default) | scalar | column vector | matrix"
   },
   {
    "name": "Use externally sourced derivative",
-   "default": "off"
+   "default": "off",
+   "values": "Specify derivative of state reference externally off (default) | on"
   },
   {
    "name": "Output Switching Function",
-   "default": "off"
+   "default": "off",
+   "values": "Output switching function off (default) | on"
   },
   {
    "name": "Reaching Law",
-   "default": "Rate"
+   "default": "Rate",
+   "values": "Reaching law Constant Rate (default) | Exponential | Power Rate"
   },
   {
    "name": "Reaching Rate (Eta)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Reaching rate 0.01 (default) | positive scalar | column vector"
   },
   {
    "name": "Control Gain (K)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Control gain 0.01 (default) | positive scalar | column vector"
   },
   {
    "name": "Power Rate Exponent (Alpha)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Power rate exponent 0.01 (default) | positive scalar between 0 and 1 | column vector of positive values between 0 and 1"
   },
   {
    "name": "Select Boundary Layer",
-   "default": "Sign"
+   "default": "Sign",
+   "values": "Boundary layer function Sign (default) | Relay | Hyperbolic Tangent | Saturation"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "off"
+   "default": "off",
+   "values": "Enable zero-crossing detection off (default) | on"
   },
   {
    "name": "Phi",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Boundary layer thickness 0.01 (default) | positive scalar | column vector"
   }
  ]
 }

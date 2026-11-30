@@ -28,43 +28,53 @@
  "params": [
   {
    "name": "Type",
-   "default": "CubeSat"
+   "default": "CubeSat",
+   "values": "Spacecraft type CubeSat (default) | SmallSat"
   },
   {
    "name": "Path to CubeSat mesh",
-   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/CubeSat/Mesh/SK_CubeSat.SK_CubeSat"
+   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/CubeSat/Mesh/SK_CubeSat.SK_CubeSat",
+   "values": "Path to CubeSat mesh /MathWorksAerospaceContent/Vehicles/Spacecraft/CubeSat/Mesh/SK_CubeSat.SK_CubeSat (default) | character vector"
   },
   {
    "name": "Path to SmallSat mesh",
-   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/SmallSat/Mesh/SK_SmallSat.SK_SmallSat"
+   "default": "/MathWorksAerospaceContent/Vehicles/Spacecraft/SmallSat/Mesh/SK_SmallSat.SK_SmallSat",
+   "values": "Path to SmallSat mesh /MathWorksAerospaceContent/Vehicles/Spacecraft/SmallSat/Mesh/SK_SmallSat.SK_SmallSat (default) | character vector"
   },
   {
    "name": "Name",
-   "default": "SimulinkVehicle1"
+   "default": "SimulinkVehicle1",
+   "values": "Spacecraft name SimulinkVehicle1 (default) | character vector"
   },
   {
    "name": "Initial translation (m)",
-   "default": "zeros(10,3)"
+   "default": "zeros(10,3)",
+   "values": "Initial translation of spacecraft zeros(10,3) (default) | 10-by-3 array | 20-by-3 array"
   },
   {
    "name": "Initial rotation (rad)",
-   "default": "zeros(10,3)"
+   "default": "zeros(10,3)",
+   "values": "Initial rotation of spacecraft zeros(10,3) (default) | 10-by-3 array | 20-by-3 array"
   },
   {
    "name": "Scale source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Scale source Dialog (default) | Port"
   },
   {
    "name": "Initial scale",
-   "default": "1]"
+   "default": "1]",
+   "values": "Initial mesh scale [1 1 1] (default) | 1-by-3 array"
   },
   {
    "name": "Scale",
-   "default": "1]"
+   "default": "1]",
+   "values": "Mesh scale [1 1 1] (default) | 1-by-3 array"
   },
   {
    "name": "Sample time",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Sample time 0.02 (default) | real scalar"
   }
  ]
 }

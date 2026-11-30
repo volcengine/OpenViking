@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Baseband file name",
-   "default": "example.bb"
+   "default": "example.bb",
+   "values": "要读取的基带文件的名称 example.bb (default) | character vector"
   },
   {
    "name": "Inherit sample time from file",
-   "default": "on"
+   "default": "on",
+   "values": "选择采样时间的来源 on (default) | off"
   },
   {
    "name": "Sample time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "模块采样时间 1 (default) | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "100"
+   "default": "100",
+   "values": "每个输出帧的样本数 100 (default) | positive integer scalar"
   },
   {
    "name": "Repeatedly read the file",
-   "default": "off"
+   "default": "off",
+   "values": "连续循环文件中的数据 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

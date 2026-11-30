@@ -39,63 +39,78 @@
  "params": [
   {
    "name": "Number of pole pairs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of pole pairs available in motor 2 (default) | scalar"
   },
   {
    "name": "Motor parameter input method",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Type of motor parameters Linear model with lumped parameters (default) | Non-linear model with D,Q-flux linkage LUTs"
   },
   {
    "name": "Stator leakage inductance (H)",
-   "default": "6.81e-3"
+   "default": "6.81e-3",
+   "values": "Leakage inductance of stator winding 6.81e-3 (default) | scalar"
   },
   {
    "name": "Rotor leakage inductance (H)",
-   "default": "6.81e-3"
+   "default": "6.81e-3",
+   "values": "Leakage inductance of rotor winding 6.81e-3 (default) | scalar"
   },
   {
    "name": "Magnetizing Inductance (H)",
-   "default": "30e-3"
+   "default": "30e-3",
+   "values": "Magnetizing inductance of induction motor 30e-3 (default) | scalar"
   },
   {
    "name": "Rated Flux (Wb)",
-   "default": "38.2e-3"
+   "default": "38.2e-3",
+   "values": "Rated flux of motor 38.2e-3 (default) | scalar"
   },
   {
    "name": "D-axis current breakpoint vector, id (A)",
-   "default": "500]"
+   "default": "500]",
+   "values": "d -axis current lookup vector [0, 150, 350, 500] (default) | vector"
   },
   {
    "name": "Q-axis current breakpoint vector, id (A)",
-   "default": "500]"
+   "default": "500]",
+   "values": "q -axis current lookup vector [0, 250, 500] (default) | vector"
   },
   {
    "name": "D-axis flux linkage LUT, FluxD (id,iq) (Wb)",
-   "default": "3)"
+   "default": "3)",
+   "values": "Reference d -axis flux linkage lookup data 4.4e-2 * repmat([0, 150, 350, 500]’, 1, 3) (default) | vector"
   },
   {
    "name": "Q-axis flux linkage LUT, FluxD (id,iq) (Wb)",
-   "default": "1)"
+   "default": "1)",
+   "values": "Reference q -axis flux linkage lookup data 2.1e-3 * repmat([0, 250, 500], 4, 1) (default) | vector"
   },
   {
    "name": "Output Saturation (V)",
-   "default": "24/sqrt(3)"
+   "default": "24/sqrt(3)",
+   "values": "Saturation limit for output values 24/sqrt(3) (default) | scalar"
   },
   {
    "name": "Input units",
-   "default": "(PU)"
+   "default": "(PU)",
+   "values": "Unit of input values Per-Unit (PU) (default) | SI Units"
   },
   {
    "name": "Base Voltage (V)",
-   "default": "24/sqrt(3)"
+   "default": "24/sqrt(3)",
+   "values": "Base voltage for per-unit system 24/sqrt(3) (default) | scalar"
   },
   {
    "name": "Base Current (A)",
-   "default": "5.3611"
+   "default": "5.3611",
+   "values": "Base current for per-unit system 5.3611 (default) | scalar"
   },
   {
    "name": "Base Speed (rpm)",
-   "default": "1500"
+   "default": "1500",
+   "values": "Base speed for per-unit system 1500 (default) | scalar"
   }
  ]
 }

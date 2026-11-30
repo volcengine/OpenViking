@@ -24,63 +24,78 @@
  "params": [
   {
    "name": "FFT implementation",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "FFT implementation Auto (default) | Radix-2 | FFTW"
   },
   {
    "name": "Output in bit-reversed order",
-   "default": "off"
+   "default": "off",
+   "values": "Output in bit-reversed order off (default) | on"
   },
   {
    "name": "Divide output by FFT length",
-   "default": "off"
+   "default": "off",
+   "values": "Divide output by FFT length off (default) | on"
   },
   {
    "name": "Inherit FFT length from input dimensions",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit FFT length from input dimensions on (default) | off"
   },
   {
    "name": "FFT length",
-   "default": "64"
+   "default": "64",
+   "values": "FFT length 64 (default) | integer"
   },
   {
    "name": "Wrap input data when FFT length is shorter than input length",
-   "default": "on"
+   "default": "on",
+   "values": "Wrap or truncate input on (default) | off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding method Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Saturate on integer overflow off (default) | on"
   },
   {
    "name": "Sine table",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of sine table values Inherit: Same word length as input (default) | fixdt(1,16)"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value block should output [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value block should output [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

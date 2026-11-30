@@ -18,59 +18,73 @@
  "params": [
   {
    "name": "Number of Ports",
-   "default": "0"
+   "default": "0",
+   "values": "输出端口数 0 (default) | integer in the range [ 0,100 ]"
   },
   {
    "name": "Data Type",
-   "default": "auto"
+   "default": "auto",
+   "values": "每个端口的输出数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | string | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |..."
   },
   {
    "name": "Complexity",
-   "default": "\"auto\""
+   "default": "\"auto\"",
+   "values": "每个端口的复数性 \"auto\" (default) | \"real\" | \"complex\""
   },
   {
    "name": "Units",
-   "default": "inherit"
+   "default": "inherit",
+   "values": "每个端口的物理单位 inherit (default) | supported physical unit"
   },
   {
    "name": "Sample time",
-   "default": ""
+   "default": "",
+   "values": "输出采样周期和可选的时间偏移 -1 | scalar | vector"
   },
   {
    "name": "Dimensions",
-   "default": "\""
+   "default": "\"",
+   "values": "每个端口的维度 \" \" (default) | integer | integer array"
   },
   {
    "name": "Dimension Mode",
-   "default": "\"auto\""
+   "default": "\"auto\"",
+   "values": "每个端口的维度模式 \"auto\" (default) | \"Fixed\" | \"Variable\""
   },
   {
    "name": "Before first point",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "用于确定在已加载数据的第一个数据点之前模块输出的外插方法 Linear (default) | Hold First Value | Ground Value"
   },
   {
    "name": "After last point",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "用于确定在已加载数据的最后一个数据点之后模块输出的外插方法 Linear (default) | Hold Last Value | Ground Value"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "过零检测 ’off’ (default) | ’on’"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "有关添加到 Playback 模块的信号的信息 Simulink.playback.Signal object"
   },
   {
    "name": "Table Placement",
-   "default": "Bottom"
+   "default": "Bottom",
+   "values": "表格可视化的位置 Bottom (default) | Top | Left | Right | Center"
   },
   {
    "name": "Time Values",
-   "default": "Time"
+   "default": "Time",
+   "values": "基于时间的列组织选项 Union Time (default) | Shared Time | Individual Time"
   },
   {
    "name": "Use Signal Interpolation",
-   "default": "off"
+   "default": "off",
+   "values": "用于对缺失数据值进行插值的选项 off (default) | on"
   }
  ]
 }

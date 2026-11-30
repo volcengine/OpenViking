@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single | int8 | uint8 | int16 | uint16 | boolean | Fixed-point | Inherit via back propagation"
   },
   {
    "name": "Signed",
-   "default": "on"
+   "default": "on",
+   "values": "Signed output on (default) | off"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Word length 16 (default) | scalar"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction length 0 (default) | scalar"
   }
  ]
 }

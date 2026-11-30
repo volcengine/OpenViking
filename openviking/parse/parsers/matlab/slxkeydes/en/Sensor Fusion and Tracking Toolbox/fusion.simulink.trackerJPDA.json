@@ -58,151 +58,188 @@
  "params": [
   {
    "name": "Tracker identifier",
-   "default": "0"
+   "default": "0",
+   "values": "Unique tracker identifier 0 (default) | nonnegative integer"
   },
   {
    "name": "Filter initialization function",
-   "default": "initcvekf"
+   "default": "initcvekf",
+   "values": "Filter initialization function initcvekf (default) | function name"
   },
   {
    "name": "Value of k for k-best JPDA",
-   "default": "inf"
+   "default": "inf",
+   "values": "Value of k for k-best JPDA inf (default) | positive integer"
   },
   {
    "name": "Feasible joint events generation function name",
-   "default": "jpdaEvents"
+   "default": "jpdaEvents",
+   "values": "Feasible joint events generation function name jpdaEvents (default) | function name"
   },
   {
    "name": "Maximum number of tracks",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum number of tracks 100 (default) | positive integer"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "20"
+   "default": "20",
+   "values": "Maximum number of sensors 20 (default) | positive integer"
   },
   {
    "name": "Absolute tolerance between time stamps of detections",
-   "default": "20"
+   "default": "20",
+   "values": "Absolute tolerance between time stamps of detections 20 (default) | positive integer"
   },
   {
    "name": "Out-of-sequence measurements handling",
-   "default": "Terminate"
+   "default": "Terminate",
+   "values": "Out-of-sequence measurements handling Terminate (default) | Neglect | Retrodiction"
   },
   {
    "name": "Maximum number of OOSM steps",
-   "default": "3"
+   "default": "3",
+   "values": "Maximum number of OOSM steps 3 (default) | positive integer"
   },
   {
    "name": "Track state parameters",
-   "default": ""
+   "default": "",
+   "values": "Parameters of track state reference frame structure | structure array"
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off"
+   "default": "off",
+   "values": "Update track state parameters with time off (default) | on"
   },
   {
    "name": "Enable memory management",
-   "default": "off"
+   "default": "off",
+   "values": "Enable memory management off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Type of simulation to run Interpreted Execution (default) | Code Generation"
   },
   {
    "name": "Threshold for assigning detections to tracks",
-   "default": "Inf]"
+   "default": "Inf]",
+   "values": "Threshold for assigning detections to tracks 30*[1 Inf] (default) | positive scalar | 1-by-2 vector of positive values"
   },
   {
    "name": "Threshold to initialize a track",
-   "default": "0"
+   "default": "0",
+   "values": "Threshold to initialize a track 0 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Probability of detection",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Probability of detection 0.9 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Spatial density of clutter measurements",
-   "default": "1e-5"
+   "default": "1e-5",
+   "values": "Spatial density of clutter measurements 1e-5 (default) | positive scalar"
   },
   {
    "name": "Type of track confirmation and deletion logic",
-   "default": "History"
+   "default": "History",
+   "values": "Confirmation and deletion logic type History (default) | Integrated"
   },
   {
    "name": "Confirmation threshold [M N]",
-   "default": "3]"
+   "default": "3]",
+   "values": "Track confirmation threshold for history logic [2, 3] (default) | real-valued 1-by-2 vector of positive integers"
   },
   {
    "name": "Deletion threshold [P Q]",
-   "default": "5]"
+   "default": "5]",
+   "values": "Track deletion threshold for history logic [5, 5] (default) | real-valued 1-by-2 vector of positive integers"
   },
   {
    "name": "Threshold for registering ’hit’ or ’miss’",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Threshold for registering a ’Hit’ or a ’Miss’ 0.2 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Confirmation threshold [Probability]",
-   "default": "0.95"
+   "default": "0.95",
+   "values": "Track confirmation threshold for integrated logic 0.95 (default) | positive scalar"
   },
   {
    "name": "Deletion threshold [Probability]",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Track deletion threshold for integrated logic 0.1 (default) | positive scalar"
   },
   {
    "name": "Spatial density of new targets",
-   "default": "1e-5"
+   "default": "1e-5",
+   "values": "Spatial density of new targets 1e-5 (default) | positive scalar"
   },
   {
    "name": "Time rate of true target deaths",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Time rate of true target deaths 0.01 (default) | scalar in the range [0, 1]"
   },
   {
    "name": "Prediction time source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of prediction time Auto (default) | Input port"
   },
   {
    "name": "Enable cost matrix input",
-   "default": "off"
+   "default": "off",
+   "values": "Enable input port for cost matrix off (default) | on"
   },
   {
    "name": "Enable detectable track IDs input",
-   "default": "off"
+   "default": "off",
+   "values": "Enable detectable track IDs input off (default) | on"
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for tentative tracks off (default) | on"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for all tracks off (default) | on"
   },
   {
    "name": "Enable information output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for analysis information off (default) | on"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of output track bus name Auto (default) | Property"
   },
   {
    "name": "Source of output info bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of output info bus name Auto (default) | Property"
   },
   {
    "name": "Maximum number of detections per sensor",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum number of detections per sensor 100 (default) | positive integer"
   },
   {
    "name": "Maximum number of detections per cluster",
-   "default": "5"
+   "default": "5",
+   "values": "Maximum number of detections per cluster 5 (default) | positive integer"
   },
   {
    "name": "Maximum number of tracks per cluster",
-   "default": "5"
+   "default": "5",
+   "values": "Maximum number of tracks per cluster 5 (default) | positive integer"
   },
   {
    "name": "Handle run-time violation of cluster size",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Handle run-time violation of cluster size Auto (default) | Property"
   }
  ]
 }

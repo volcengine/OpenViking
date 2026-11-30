@@ -18,31 +18,38 @@
  "params": [
   {
    "name": "Probability of zero",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "输出端生成零的概率 0.5 (default) | scalar in the range [0, 1] | vector of scalars in the range [0, 1]"
   },
   {
    "name": "Source of initial seed",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "随机数生成器的初始种子来源 Auto (default) | Parameter"
   },
   {
    "name": "Initial seed",
-   "default": ""
+   "default": "",
+   "values": "随机数生成器的初始种子 nonnegative integer"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "输出信号的采样时间 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "输出信号的每帧样本数 1 (default) | positive scalar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出信号的数据类型 double (default) | single | uint8 | uint16 | uint32 | boolean"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

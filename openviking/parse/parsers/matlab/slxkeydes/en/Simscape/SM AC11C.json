@@ -68,191 +68,238 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal voltage 1 (default) | real scalar"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Initial terminal current 1 (default) | real scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation resistance 0 (default) | positive scalar"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Compensation reactance 0 (default) | positive scalar"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Regulator time constant 0.01 (default) | positive scalar"
   },
   {
    "name": "Voltage regulator proportional gain, K_PA (pu)",
-   "default": "30"
+   "default": "30",
+   "values": "Proportional gain of voltage regulator 30 (default)"
   },
   {
    "name": "Voltage regulator integral time constant, T_IA (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Integral time constant of voltage regulator 2 (default)"
   },
   {
    "name": "UEL regulator proportional gain, K_PU (pu)",
-   "default": "30"
+   "default": "30",
+   "values": "Proportional gain of UEL regulator 30 (default)"
   },
   {
    "name": "UEL regulator integral time constant, T_IU (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Integral time constant of UEL regulator 2 (default)"
   },
   {
    "name": "Voltage and UEL regulator derivative gain, K_B (pu)",
-   "default": "3"
+   "default": "3",
+   "values": "Derivative gain of voltage and UEL regulator 3 (default)"
   },
   {
    "name": "Time constant for derivative element, T_B (s)",
-   "default": "0.4"
+   "default": "0.4",
+   "values": "Time constant for derivative element 0.4 (default)"
   },
   {
    "name": "OEL regulator proportional gain, K_PO (pu)",
-   "default": "30"
+   "default": "30",
+   "values": "Proportional gain of OEL regulator 30 (default)"
   },
   {
    "name": "OEL regulator integral time constant, T_IO (s)",
-   "default": "2"
+   "default": "2",
+   "values": "Integral time constant of OEL regulator 2 (default)"
   },
   {
    "name": "Maximum regulator output, V_Rmax (pu)",
-   "default": "20"
+   "default": "20",
+   "values": "Maximum regulator output 20 (default) | real scalar"
   },
   {
    "name": "Minimum regulator output, V_Rmin (pu)",
-   "default": "-20"
+   "default": "-20",
+   "values": "Minimum regulator output -20 (default) | real scalar"
   },
   {
    "name": "Maximum PSS regulator output, V_RSmax (pu)",
-   "default": "3"
+   "default": "3",
+   "values": "Maximum PSS regulator output 3 (default) | real scalar"
   },
   {
    "name": "Minimum PSS regulator output, V_RSmin (pu)",
-   "default": "-3"
+   "default": "-3",
+   "values": "Minimum PSS regulator output -3 (default) | real scalar"
   },
   {
    "name": "Maximum exciter output, V_Amax (pu)",
-   "default": "20"
+   "default": "20",
+   "values": "Maximum exciter output 20 (default) | real scalar"
   },
   {
    "name": "Minimum exciter output, V_Amin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum exciter output 0 (default) | real scalar"
   },
   {
    "name": "Alternate PSS input locations (V_S)",
-   "default": "limits)"
+   "default": "limits)",
+   "values": "PSS input location Output of AVR (after take-over limits) (default) | Voltage error calculation | Voltage error or after take-over limits"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "error"
+   "default": "error",
+   "values": "OEL input location Take-over at voltage error (default) | Unused | Summation point at voltage error | Take-over at voltage regulator output"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "error"
+   "default": "error",
+   "values": "UEL input location Take-over at voltage error (default) | Unused | Summation point at voltage error | Take-over at voltage regulator output"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "error"
+   "default": "error",
+   "values": "SCL input location Take-over at voltage error (default) | Unused | Summation point at voltage error | Take-over at voltage regulator output"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Exciter field gain 1 (default) | positive scalar"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
-   "default": "0.4"
+   "default": "0.4",
+   "values": "Exciter field time constant 0.4 (default) | positive scalar"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0.173"
+   "default": "0.173",
+   "values": "Rectifier loading factor 0.173 (default) | positive scalar"
   },
   {
    "name": "Demagnetizing factor, function of exciter alternator reactances, K_D (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Demagnetization factor 1 (default) | positive scalar"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
-   "default": "7.4"
+   "default": "7.4",
+   "values": "First saturation output voltage 7.4 (default) | positive scalar"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
-   "default": "0.214"
+   "default": "0.214",
+   "values": "First saturation lookup voltage 0.214 (default) | positive scalar"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
-   "default": "5.55"
+   "default": "5.55",
+   "values": "Second saturation output voltage 5.55 (default) | positive scalar"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
-   "default": "0.044"
+   "default": "0.044",
+   "values": "Second saturation lookup voltage 0.044 (default) | positive scalar"
   },
   {
    "name": "Maximum exciter field current, V_FEmax (pu)",
-   "default": "20"
+   "default": "20",
+   "values": "Exciter upper limit 20 (default) | real scalar"
   },
   {
    "name": "Minimum exciter output limit, V_Emin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Exciter lower limit 0 (default) | real scalar"
   },
   {
    "name": "Potential circuit (voltage) gain coefficient, K_P (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Potential circuit gain coefficient 1 (default) | real scalar"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit phase angle 0 (default) | real scalar"
   },
   {
    "name": "Potential circuit (current) gain coefficient, K_I (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Potential circuit current gain coefficient 0 (default) | real scalar"
   },
   {
    "name": "Reactance associated with potential source, X_L (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Reactance associated with potential source 0 (default) | real scalar"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C1 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor proportional to commutating reactance 0 (default) | real scalar"
   },
   {
    "name": "Power source selector SW1",
-   "default": "conditions"
+   "default": "conditions",
+   "values": "Power source selector Position B: power source independent of the terminal conditions (default) | Position A: power source derived from terminal voltage"
   },
   {
    "name": "Maximum available exciter voltage, V_B1max (pu)",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Maximum available exciter field voltage 1.5 (default) | real scalar"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C2 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Rectifier loading factor proportional to commutating reactance 0 (default) | real scalar"
   },
   {
    "name": "Additive potential circuit (current) gain coefficient, K_I2 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Additive circuit current gain coefficient 0 (default) | real scalar"
   },
   {
    "name": "Maximum available exciter voltage, V_B2max (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Maximum available exciter voltage 0 (default) | real scalar"
   },
   {
    "name": "Additive independent source, K_BOOST (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Additive independent source 0 (default)"
   },
   {
    "name": "Reference value for applying additive (boost) circuit, V_BOOST (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Reference value for applying boost circuit 0 (default)"
   }
  ]
 }

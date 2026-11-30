@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "要通过其输出数据的设备 select available device"
   },
   {
    "name": "Channels",
-   "default": ""
+   "default": "",
+   "values": "设备通道选择和配置 options depend on device"
   },
   {
    "name": "Number of ports",
-   "default": ""
+   "default": "",
+   "values": "输入数据端口数 1 for all channels | 1 per channel"
   },
   {
    "name": "Sample time",
-   "default": ""
+   "default": "",
+   "values": "模块采样时间 numeric value"
   }
  ]
 }

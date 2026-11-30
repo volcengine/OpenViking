@@ -12,23 +12,28 @@
  "params": [
   {
    "name": "Select component",
-   "default": "clockwise"
+   "default": "clockwise",
+   "values": "环行器方向 Circulator clockwise (default) | Circulator counter clockwise | Tee H-plane (S11=0) | Reciprocal phase shifter"
   },
   {
    "name": "Reference impedances (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "环行器的参考阻抗 50 (default) | positive scalar | three-tuple vector"
   },
   {
    "name": "Phase shift, ports 1 and 2 (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "端口 1 和端口 2 中信号相位的偏移角度 0 (default) | positive scalar"
   },
   {
    "name": "Phase shift, ports 3 (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "端口 3 中信号相位的偏移角度 0 (default) | positive scalar"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   }
  ]
 }

@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "字符串",
-   "default": "\"Hello!\""
+   "default": "\"Hello!\"",
+   "values": "输入字符串 \"Hello!\" (默认) | 标量"
   },
   {
    "name": "输出数据类型",
-   "default": "string"
+   "default": "string",
+   "values": "输出数据类型 string (默认) | <数据类型表达式>"
   },
   {
    "name": "模式",
-   "default": "string"
+   "default": "string",
+   "values": "数据类别 string (默认) | scalar"
   }
  ]
 }

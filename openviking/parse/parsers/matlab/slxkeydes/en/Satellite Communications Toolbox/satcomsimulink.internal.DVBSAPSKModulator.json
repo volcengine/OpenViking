@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "DVB standard suffix",
-   "default": "S2"
+   "default": "S2",
+   "values": "Standard suffix S2 (default) | S2X | SH"
   },
   {
    "name": "Frame length",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "Frame length Normal (default) | Short"
   },
   {
    "name": "Modulation order",
-   "default": "16"
+   "default": "16",
+   "values": "Modulation order 16 (default) | 8 | 32 | 64 | 256"
   },
   {
    "name": "Code identifier",
-   "default": ""
+   "default": "",
+   "values": "Code identifier 2/3 | character vector"
   },
   {
    "name": "Constellation scaling",
-   "default": "1"
+   "default": "1",
+   "values": "Constellation scaling Outer radius as 1 (default) | Unit average power"
   },
   {
    "name": "Input type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Input type Integer (default) | Bit"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single"
   },
   {
    "name": "View Constellation",
-   "default": ""
+   "default": "",
+   "values": "Plot reference constellation button"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

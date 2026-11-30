@@ -68,51 +68,63 @@
  "params": [
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar"
   },
   {
    "name": "TOA/TDOA measurement",
-   "default": "TOA"
+   "default": "TOA",
+   "values": "Measurement type TOA (default) | TDOA"
   },
   {
    "name": "TOA spectrum analysis method",
-   "default": "FFT"
+   "default": "FFT",
+   "values": "Spectrum analysis method FFT (default) | MUSIC"
   },
   {
    "name": "Enable known delay offset input",
-   "default": "0"
+   "default": "0",
+   "values": "Enable input of delay offsets 0 (default) | 1"
   },
   {
    "name": "Output variance of TOA/TDOA estimates",
-   "default": "0"
+   "default": "0",
+   "values": "Enable output variance of TOA/TDOA estimates 0 (default) | 1"
   },
   {
    "name": "Output FFT-based TOA response",
-   "default": "0"
+   "default": "0",
+   "values": "Enable output of FFT-based TOA response 0 (default) | 1"
   },
   {
    "name": "Enable forward-backward averaging",
-   "default": "0"
+   "default": "0",
+   "values": "Enable forward-backward averaging 0 (default) | 1"
   },
   {
    "name": "Spatial smoothing",
-   "default": "0"
+   "default": "0",
+   "values": "Spatial smoothing parameter 0 (default) | nonnegative integer"
   },
   {
    "name": "Output estimated target position",
-   "default": "0"
+   "default": "0",
+   "values": "Enable output of estimated target position 0 (default) | 1"
   },
   {
    "name": "Source of noise power",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of noise power Property (default) | Input port"
   },
   {
    "name": "Noise power (W)",
-   "default": "scalar"
+   "default": "scalar",
+   "values": "Gaussian white noise power positive scalar (default) | 1-by- L real-valued vector of positive values"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

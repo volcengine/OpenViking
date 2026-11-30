@@ -19,39 +19,48 @@
  "params": [
   {
    "name": "Noise color",
-   "default": "pink"
+   "default": "pink",
+   "values": "Color of the generated noise pink (default) | white | brown | blue | purple | custom"
   },
   {
    "name": "Power of inverse frequency",
-   "default": "1"
+   "default": "1",
+   "values": "Inverse power spectral density component 1 (default) | scalar in the range [-2 2]"
   },
   {
    "name": "Guarantee the output is bounded (+/-1)",
-   "default": "off"
+   "default": "off",
+   "values": "Set output bounds to +1 and −1 off (default) | on"
   },
   {
    "name": "Number of output channels",
-   "default": "1"
+   "default": "1",
+   "values": "Number of output channels 1 (default) | positive integer"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single"
   },
   {
    "name": "Number of samples per output channel",
-   "default": "1024"
+   "default": "1024",
+   "values": "Samples per frame of output 1024 (default) | positive integer"
   },
   {
    "name": "Output sample time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time of the output 1 (default) | positive scalar"
   },
   {
    "name": "Initial seed",
-   "default": "67"
+   "default": "67",
+   "values": "Initial seed of random number generator 67 (default) | positive integer"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

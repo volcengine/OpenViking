@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Inherit output rise/fall time",
-   "default": "on"
+   "default": "on",
+   "values": "从固定步长输入采样时间继承输出上升/下降时间 on (default) | off"
   },
   {
    "name": "Output rise/fall time",
-   "default": "1e-10"
+   "default": "1e-10",
+   "values": "20%−80% 输出上升/下降时间 1e-10 (default) | positive real scalar"
   },
   {
    "name": "Number of samples of delay",
-   "default": "1"
+   "default": "1",
+   "values": "固定步长操作的传播延迟采样点数 1 (default) | positive real scalar"
   },
   {
    "name": "Output sample time",
-   "default": "Inherited"
+   "default": "Inherited",
+   "values": "输出采样时间类型 Inherited (default) | Fixed step discrete | Variable step discrete"
   },
   {
    "name": "Samples out per rise/fall time",
-   "default": "5"
+   "default": "5",
+   "values": "单个输出上升/下降时间内的输出采样点数 5 (default) | positive real scalar"
   },
   {
    "name": "Enable large buffer",
-   "default": "on"
+   "default": "on",
+   "values": "启用额外缓冲区采样点 on (default) | off"
   },
   {
    "name": "Number of extra buffer samples",
-   "default": "10"
+   "default": "10",
+   "values": "用于支持采样延迟的额外缓冲区采样点数 10 (default) | positive real scalar"
   }
  ]
 }

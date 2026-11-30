@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Output size",
-   "default": "Full"
+   "default": "Full",
+   "values": "Size of cross-correlation output Full (default) | Same as input port I1 | Valid"
   },
   {
    "name": "Normalized output",
-   "default": "off"
+   "default": "off",
+   "values": "Normalize cross-correlation output off (default) | on"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

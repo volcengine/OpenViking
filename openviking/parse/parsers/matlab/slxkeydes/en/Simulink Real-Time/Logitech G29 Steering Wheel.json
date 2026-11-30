@@ -38,7 +38,8 @@
  "params": [
   {
    "name": "sampleTime",
-   "default": "(inherited)"
+   "default": "(inherited)",
+   "values": "Sample time for steering wheel data -1 (inherited) (default)"
   }
  ]
 }

@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Lower limit of histogram",
-   "default": "0"
+   "default": "0",
+   "values": "最低值 bin 的下限 0 (default) | real-valued scalar"
   },
   {
    "name": "Upper limit of histogram",
-   "default": "1"
+   "default": "1",
+   "values": "最高值 bin 的上限 1 (default) | real-valued scalar"
   },
   {
    "name": "Number of bins",
-   "default": "256"
+   "default": "256",
+   "values": "直方图中的 bin 数 256 (default) | real-valued scalar"
   },
   {
    "name": "Find the histogram over",
-   "default": "input"
+   "default": "input",
+   "values": "计算直方图所沿的维度 Entire input (default) | Each column"
   },
   {
    "name": "Normalized",
-   "default": "off"
+   "default": "off",
+   "values": "归一化直方图输出 off (default) | on"
   },
   {
    "name": "Running histogram",
-   "default": "off"
+   "default": "off",
+   "values": "连续输入的频率分布 off (default) | on"
   },
   {
    "name": "Trigger type",
-   "default": "None"
+   "default": "None",
+   "values": "运行直方图的重置条件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

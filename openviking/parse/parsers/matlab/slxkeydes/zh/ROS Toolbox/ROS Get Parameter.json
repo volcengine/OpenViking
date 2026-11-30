@@ -28,31 +28,38 @@
  "params": [
   {
    "name": "Source",
-   "default": ""
+   "default": "",
+   "values": "用于指定参数名称的来源 Select from ROS network | Specify your own"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "参数名称 string"
   },
   {
    "name": "Data type",
-   "default": ""
+   "default": "",
+   "values": "参数的数据类型 double | int32 | boolean | uint8[] (string)"
   },
   {
    "name": "Maximum length",
-   "default": ""
+   "default": "",
+   "values": "uint8 数组的最大长度 scalar"
   },
   {
    "name": "Initial value",
-   "default": ""
+   "default": "",
+   "values": "默认参数值输出 double | int32 | boolean | uint8"
   },
   {
    "name": "Sample time",
-   "default": "inf"
+   "default": "inf",
+   "values": "输出之间的间隔 inf (default) | scalar"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": ""
+   "default": "",
+   "values": "显示错误代码输出 on | off"
   }
  ]
 }

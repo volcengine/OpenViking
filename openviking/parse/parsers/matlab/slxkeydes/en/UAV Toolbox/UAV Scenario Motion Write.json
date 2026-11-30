@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Platform name",
-   "default": "’UAV’"
+   "default": "’UAV’",
+   "values": "Platform name ’UAV’ (default) | string"
   },
   {
    "name": "Coordinate frame of input motion",
-   "default": "’NED’"
+   "default": "’NED’",
+   "values": "Coordinate frame of input motion ’NED’ (default) | ENU"
   }
  ]
 }

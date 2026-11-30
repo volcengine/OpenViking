@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Hardware board",
-   "default": ""
+   "default": "",
+   "values": "查看或修改当前硬件设置 Read-only: name of current hardware board"
   },
   {
    "name": "Memory selection",
-   "default": "memory"
+   "default": "memory",
+   "values": "在内存区域之间选择 PS memory (default) | PL memory"
   },
   {
    "name": "Number of masters",
-   "default": "2"
+   "default": "2",
+   "values": "连接到此控制器的主设备数量 2 (default) | positive integer from 1 to 12"
   },
   {
    "name": "Interconnect arbitration",
-   "default": "robin"
+   "default": "robin",
+   "values": "仲裁策略 Round robin (default) | Fixed port priority"
   },
   {
    "name": "Use hardware board settings",
-   "default": "off"
+   "default": "off",
+   "values": "使用配置参数中的硬件实现设置 off (default) | on"
   },
   {
    "name": "Bandwidth",
-   "default": ""
+   "default": "",
+   "values": "面向外部内存的事务带宽 Read-only: scalar"
   },
   {
    "name": "Frequency (MHz)",
-   "default": "200"
+   "default": "200",
+   "values": "控制器时钟频率，单位为 MHz 200 (default) | scalar"
   },
   {
    "name": "Data width (bits)",
-   "default": "64"
+   "default": "64",
+   "values": "数据通路位宽 64 (default) | positive integer"
   },
   {
    "name": "Bandwidth derating (%)",
-   "default": ""
+   "default": "",
+   "values": "存储器事务低效 0-100"
   },
   {
    "name": "Request to first transfer (in clocks)",
-   "default": ""
+   "default": "",
+   "values": "请求与传输开始之间的时钟周期数 nonnegative integer"
   },
   {
    "name": "Last transfer to transaction complete (in clocks)",
-   "default": ""
+   "default": "",
+   "values": "传输结束与事务完成之间的时钟周期数 nonnegative integer"
   }
  ]
 }

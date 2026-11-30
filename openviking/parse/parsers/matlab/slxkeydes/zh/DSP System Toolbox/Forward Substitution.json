@@ -28,43 +28,53 @@
  "params": [
   {
    "name": "Input L is unit-lower triangular",
-   "default": "off"
+   "default": "off",
+   "values": "输入矩阵的对角元素值为 1 off (default) | on"
   },
   {
    "name": "Diagonal of complex input L is real",
-   "default": "off"
+   "default": "off",
+   "values": "复数输入的对角元素为实数 off (default) | on"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as product output | Inherit: Same as first input | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "输出数据类型 Inherit: Same as first input (default) | fixdt(1,16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块可以输出的最小值 [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "模块可以输出的最大值 [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

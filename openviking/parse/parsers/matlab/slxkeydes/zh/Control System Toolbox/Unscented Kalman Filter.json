@@ -54,75 +54,93 @@
  "params": [
   {
    "name": "Function",
-   "default": "myStateTransitionFcn"
+   "default": "myStateTransitionFcn",
+   "values": "状态转移函数名称 myStateTransitionFcn (default) | function name"
   },
   {
    "name": "Process noise",
-   "default": "Additive"
+   "default": "Additive",
+   "values": "过程噪声特性 Additive (default) | Nonadditive"
   },
   {
    "name": "Covariance",
-   "default": "1"
+   "default": "1",
+   "values": "时不变过程噪声协方差 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Time-varying",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "时变过程噪声协方差 ’off’ (default) | ’on’"
   },
   {
    "name": "Initial state",
-   "default": "0"
+   "default": "0",
+   "values": "初始状态估计 0 (default) | vector"
   },
   {
    "name": "Initial covariance",
-   "default": "1"
+   "default": "1",
+   "values": "状态估计误差协方差 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Alpha",
-   "default": "1e-3"
+   "default": "1e-3",
+   "values": "Sigma 点的散布 1e-3 (default) | scalar value between 0 and 1"
   },
   {
    "name": "Beta",
-   "default": "2"
+   "default": "2",
+   "values": "状态分布的表征 2 (default) | scalar value greater than or equal to 0"
   },
   {
    "name": "Kappa",
-   "default": "0"
+   "default": "0",
+   "values": "Sigma 点的散布 0 (default) | scalar value between 0 and 3"
   },
   {
    "name": "Measurement noise",
-   "default": "Additive"
+   "default": "Additive",
+   "values": "测量噪声特性 Additive (default) | Nonadditive"
   },
   {
    "name": "Enable measurement wrapping",
-   "default": "off"
+   "default": "off",
+   "values": "启用测量环绕 off (default) | on"
   },
   {
    "name": "Add Enable Port",
-   "default": "off"
+   "default": "off",
+   "values": "仅在测量数据可用时启用估计状态校正 off (default) | on"
   },
   {
    "name": "Use the current measurements to improve state estimates",
-   "default": "on"
+   "default": "on",
+   "values": "在校正状态估计或预测状态估计之间选择 on (default) | off"
   },
   {
    "name": "Output state estimation error covariance",
-   "default": "off"
+   "default": "off",
+   "values": "输出状态估计误差协方差 off (default) | on"
   },
   {
    "name": "Data type",
-   "default": "double"
+   "default": "double",
+   "values": "模块参数的数据类型 double (default) | single"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "模块采样时间 1 (default) | positive scalar"
   },
   {
    "name": "Enable multirate operation",
-   "default": "off"
+   "default": "off",
+   "values": "启用为状态转移函数和测量函数指定不同采样时间 off (default) | on"
   },
   {
    "name": "Sample times",
-   "default": ""
+   "default": "",
+   "values": "状态转移函数和测量函数的采样时间 positive scalar"
   }
  ]
 }

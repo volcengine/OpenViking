@@ -12,87 +12,108 @@
  "params": [
   {
    "name": "Circuit design name",
-   "default": "Circuit’"
+   "default": "Circuit’",
+   "values": "Name of circuit displayed on block icon ’Linear Circuit’ (default) | character vector | string scalar"
   },
   {
    "name": "Netlist file name",
-   "default": ""
+   "default": "",
+   "values": "Name of netlist file that defines circuit character vector | string scalar"
   },
   {
    "name": "Configuration name",
-   "default": ""
+   "default": "",
+   "values": "Name of configuration file character vector | string scalar"
   },
   {
    "name": "Parse netlist file and start new configuration",
-   "default": ""
+   "default": "",
+   "values": "Parse named netlist file button"
   },
   {
    "name": "Save configuration",
-   "default": ""
+   "default": "",
+   "values": "Save current configuration to file button"
   },
   {
    "name": "Load configuration",
-   "default": ""
+   "default": "",
+   "values": "Load existing configuration file button"
   },
   {
    "name": "Attach configuration to block",
-   "default": "on"
+   "default": "on",
+   "values": "Attach selected configuration file to Simulink block on (default) | off"
   },
   {
    "name": "Build Simulink block",
-   "default": ""
+   "default": "",
+   "values": "Create Simulink block or object to model circuit defined by netlist button"
   },
   {
    "name": "Pole/zero report",
-   "default": "on"
+   "default": "on",
+   "values": "Add pole -zero report to base workspace on (default) | off"
   },
   {
    "name": "Transfer function plot",
-   "default": "on"
+   "default": "on",
+   "values": "Plot transfer functions on (default) | off"
   },
   {
    "name": "Linear control system",
-   "default": "on"
+   "default": "on",
+   "values": "Add matrices for control system differential equations to base workspace on (default) | off"
   },
   {
    "name": "Analyze",
-   "default": ""
+   "default": "",
+   "values": "Analyze linear circuit to produce selected outputs button"
   },
   {
    "name": "Output port",
-   "default": ""
+   "default": "",
+   "values": "Outport port for primary output value drop-down menu created from port definitions"
   },
   {
    "name": "Steady state output value(s)",
-   "default": "0"
+   "default": "0",
+   "values": "Desired primary output value(s) 0 (default) | scalar | vector"
   },
   {
    "name": "Primary control variable",
-   "default": "cycle"
+   "default": "cycle",
+   "values": "Variable used to regulate output Duty cycle (default) | Frequency"
   },
   {
    "name": "Duty cycle value [min,max]",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum control duty cycle 0 (default) | scalar | 2-element vector"
   },
   {
    "name": "Frequency [min,max]",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum control frequency 0 (default) | scalar | 2-element vector"
   },
   {
    "name": "Phase offset(s)",
-   "default": "0"
+   "default": "0",
+   "values": "Phase of rising edge of control signal as fraction of control cycle 0 (default) | scalar | vector"
   },
   {
    "name": "Pulse Duration(s)",
-   "default": "0"
+   "default": "0",
+   "values": "Pulse duration of control signal as function of control cycle 0 (default) | scalar | vector"
   },
   {
    "name": "Samples per waveform",
-   "default": "1024"
+   "default": "1024",
+   "values": "Number of samples in single switching cycle output wave 1024 (default) | positive integer scalar"
   },
   {
    "name": "Analyze operating point",
-   "default": ""
+   "default": "",
+   "values": "Operating point analysis of switched circuit button"
   }
  ]
 }

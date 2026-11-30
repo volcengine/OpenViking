@@ -24,55 +24,68 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "滤波器信息来源 Dialog parameters (default) | Filter object"
   },
   {
    "name": "Interpolation factor (R)",
-   "default": "2"
+   "default": "2",
+   "values": "插值因子 2 (default) | integer"
   },
   {
    "name": "Differential Delay (M)",
-   "default": "1"
+   "default": "1",
+   "values": "差分延迟 1 (default) | positive integer"
   },
   {
    "name": "Number of sections (N)",
-   "default": "2"
+   "default": "2",
+   "values": "滤波器节数 2 (default) | positive integer"
   },
   {
    "name": "Data type specification mode",
-   "default": "precision"
+   "default": "precision",
+   "values": "指定滤波器节和输出的字长和小数长度 Full precision (default) | Minimum section word lengths | Specify word lengths | Binary point scaling"
   },
   {
    "name": "Section word lengths",
-   "default": "]"
+   "default": "]",
+   "values": "滤波器节的字长 [ 16 16 16 16 ] (default) | scalar | row vector"
   },
   {
    "name": "Section fraction lengths",
-   "default": "0"
+   "default": "0",
+   "values": "滤波器各节的小数长度 0 (default) | integer"
   },
   {
    "name": "Output word length",
-   "default": "32"
+   "default": "32",
+   "values": "滤波器输出的字长 32 (default) | integer"
   },
   {
    "name": "Output fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "滤波器输出的小数长度 0 (default) | integer"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "输入处理方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "速率处理规则 Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Filter object",
-   "default": ""
+   "default": "",
+   "values": "多速率滤波器对象 dsp.CICInterpolator System object"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "查看滤波器响应 button"
   }
  ]
 }

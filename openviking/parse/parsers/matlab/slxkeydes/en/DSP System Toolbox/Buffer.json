@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Output buffer size (per channel)",
-   "default": "64"
+   "default": "64",
+   "values": "Buffer size 64 (default) | positive integer"
   },
   {
    "name": "Buffer overlap",
-   "default": "0"
+   "default": "0",
+   "values": "Buffer overlap 0 (default) | integer"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial output 0 (default) | scalar | vector | matrix"
   }
  ]
 }

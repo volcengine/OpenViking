@@ -24,23 +24,28 @@
  "params": [
   {
    "name": "周期(秒)",
-   "default": "1"
+   "default": "1",
+   "values": "脉冲宽度 1 (默认) | 实数标量"
   },
   {
    "name": "初始延迟",
-   "default": "0"
+   "default": "0",
+   "values": "初始延迟 0 (默认) | 实数标量"
   },
   {
    "name": "不允许零占空比",
-   "default": ""
+   "default": "",
+   "values": "避免代数环 off | on"
   },
   {
    "name": "以固定时间间隔运行",
-   "default": "on"
+   "default": "on",
+   "values": "为离散时间行为选择 on (默认) | off"
   },
   {
    "name": "采样时间",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "设置脉冲分辨率 0.1 (默认) | 标量"
   }
  ]
 }

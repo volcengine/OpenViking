@@ -18,55 +18,68 @@
  "params": [
   {
    "name": "Distribution",
-   "default": "Uniform"
+   "default": "Uniform",
+   "values": "Uniform or Gaussian Uniform (default) | Gaussian"
   },
   {
    "name": "Minimum",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum value of uniform distribution 0 (default) | scalar | row vector"
   },
   {
    "name": "Maximum",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum value of uniform distribution 1 (default) | scalar | row vector"
   },
   {
    "name": "Mean",
-   "default": "0"
+   "default": "0",
+   "values": "Mean value of Gaussian distribution 0 (default) | scalar | row vector"
   },
   {
    "name": "Variance",
-   "default": "1"
+   "default": "1",
+   "values": "Variance of Gaussian distribution 1 (default) | scalar | row vector"
   },
   {
    "name": "Repeatability",
-   "default": "seed"
+   "default": "seed",
+   "values": "Option to repeat block output Specify seed (default) | Not repeatable"
   },
   {
    "name": "Initial seed",
-   "default": "1"
+   "default": "1",
+   "values": "Initial seed for random number generator 1 (default) | scalar"
   },
   {
    "name": "Inherit via output port",
-   "default": "off"
+   "default": "off",
+   "values": "Inherit output port parameters from downstream block off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Output sample period 1 (default) | −1 | real positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per output frame 1 (default) | positive integer"
   },
   {
    "name": "Signal complexity",
-   "default": "Real"
+   "default": "Real",
+   "values": "Complexity of output Real (default) | Complex"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

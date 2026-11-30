@@ -18,19 +18,23 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "CAN device and channel list option"
   },
   {
    "name": "Transmit Options: On data change",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Enable event-based transmission when data changes ’off’ (default) | ’on’"
   },
   {
    "name": "Transmit Options: Periodic",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Enable periodic transmission ’off’ (default) | ’on’"
   },
   {
    "name": "Transmit Options: Message period",
-   "default": "1.000"
+   "default": "1.000",
+   "values": "Period of message transmission rate 1.000 (default) | positive numeric scalar"
   }
  ]
 }

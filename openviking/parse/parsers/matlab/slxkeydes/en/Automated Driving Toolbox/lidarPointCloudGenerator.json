@@ -28,83 +28,103 @@
  "params": [
   {
    "name": "Unique identifier of sensor",
-   "default": "1"
+   "default": "1",
+   "values": "Unique sensor identifier 1 (default) | positive integer"
   },
   {
    "name": "Required interval between sensor updates (s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Required time interval between sensor updates 0.1 (default) | positive scalar"
   },
   {
    "name": "Sensor’s (x,y) position (m)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Location of center of lidar sensor [1.5 0] (default) | real-valued 1-by-2 vector"
   },
   {
    "name": "Sensor’s height (m)",
-   "default": "1.6"
+   "default": "1.6",
+   "values": "Height of lidar sensor 1.6 (default) | positive scalar"
   },
   {
    "name": "Yaw angle of sensor mounted on ego vehicle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "Yaw angle of lidar sensor 0 (default) | real-valued scalar"
   },
   {
    "name": "Pitch angle of sensor mounted on ego vehicle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "Pitch angle of lidar sensor 0 (default) | real-valued scalar"
   },
   {
    "name": "Roll angle of sensor mounted on ego vehicle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "Roll angle of lidar sensor 0 (default) | real-valued scalar"
   },
   {
    "name": "Coordinate system used to report point cloud",
-   "default": "Cartesian"
+   "default": "Cartesian",
+   "values": "Coordinate system of reported detections Ego Cartesian (default) | Sensor Cartesian"
   },
   {
    "name": "Include ego vehicle in generated point cloud",
-   "default": "on"
+   "default": "on",
+   "values": "Include ego vehicle in point cloud on (default) | off"
   },
   {
    "name": "ActorID of ego vehicle",
-   "default": "1"
+   "default": "1",
+   "values": "ActorID value of ego vehicle 1 (default) | positive integer"
   },
   {
    "name": "Include roads in generated point cloud",
-   "default": "on"
+   "default": "on",
+   "values": "Include roads in point cloud on (default) | off"
   },
   {
    "name": "Source of actor profiles",
-   "default": "block"
+   "default": "block",
+   "values": "Source of actor profiles From Scenario Reader block (default) | From workspace"
   },
   {
    "name": "MATLAB or model workspace variable name",
-   "default": "actor_profiles"
+   "default": "actor_profiles",
+   "values": "Variable name of actor profiles actor_profiles (default) | valid variable name"
   },
   {
    "name": "Maximum detection range (m)",
-   "default": "120"
+   "default": "120",
+   "values": "Maximum detection range 120 (default) | positive scalar"
   },
   {
    "name": "Range accuracy (m)",
-   "default": "0.002"
+   "default": "0.002",
+   "values": "Accuracy of range measurements 0.002 (default) | positive scalar"
   },
   {
    "name": "Azimuthal resolution of lidar (deg)",
-   "default": "0.16"
+   "default": "0.16",
+   "values": "Azimuthal resolution of lidar sensor 0.16 (default) | positive scalar"
   },
   {
    "name": "Elevation resolution of lidar (deg)",
-   "default": "1.25"
+   "default": "1.25",
+   "values": "Elevation resolution of lidar sensor 1.25 (default) | positive scalar"
   },
   {
    "name": "Azimuthal limits of lidar (deg)",
-   "default": "180]"
+   "default": "180]",
+   "values": "Azimuthal limits of lidar sensor [-180 180] (default) | 1-by-2 real-valued vector of form [ min, max ]"
   },
   {
    "name": "Elevation limits of lidar (deg)",
-   "default": "20]"
+   "default": "20]",
+   "values": "Elevation limits of lidar sensor [-20 20] (default) | 1-by-2 real-valued vector of form [ min, max ]"
   },
   {
    "name": "Add noise to measurements",
-   "default": "on"
+   "default": "on",
+   "values": "Add noise to measurements on (default) | off"
   }
  ]
 }

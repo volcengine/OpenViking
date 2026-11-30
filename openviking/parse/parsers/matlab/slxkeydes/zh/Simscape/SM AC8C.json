@@ -68,155 +68,193 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "初始输出电压 1 (default) | real number"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "初始机端电压 1 (default) | real number"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "初始机端电流 1 (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "补偿电阻 0 (default) | positive number"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "补偿电抗 0 (default) | positive number"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0"
+   "default": "0",
+   "values": "调节器时间常数 0 (default) | positive number"
   },
   {
    "name": "Voltage regulator proportional gain, K_PR (pu)",
-   "default": "80"
+   "default": "80",
+   "values": "电压调节器的比例增益 80 (default)"
   },
   {
    "name": "Voltage regulator integral gain, K_IR (pu/s)",
-   "default": "5"
+   "default": "5",
+   "values": "电压调节器的积分增益 5 (default)"
   },
   {
    "name": "Voltage regulator derivative gain, K_DR (pu.s)",
-   "default": "10"
+   "default": "10",
+   "values": "电压调节器的微分增益 10 (default)"
   },
   {
    "name": "Lag time constant for derivative channel of PID controller, T_DR (s)",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "PID 微分通道的滞后时间常数 0.02 (default) | positive number"
   },
   {
    "name": "Maximum voltage regulator output, V_PIDmax (pu)",
-   "default": "99"
+   "default": "99",
+   "values": "PID 调节器的最大输出 99 (default) | positive number"
   },
   {
    "name": "Minimum voltage regulator output, V_PIDmin (pu)",
-   "default": "-99"
+   "default": "-99",
+   "values": "调节器的最小输出 -99 (default) | positive number"
   },
   {
    "name": "Rectifier bridge gain, K_A (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "整流桥增益 1 (default) | positive number"
   },
   {
    "name": "Rectifier bridge time constant, T_A (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "整流桥时间常数 0.01 (default) | positive number"
   },
   {
    "name": "Maximum regulator output, V_Rmax (pu)",
-   "default": "35"
+   "default": "35",
+   "values": "调节器输出上限 35 (default) | real number"
   },
   {
    "name": "Minimum regulator output, V_Rmin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "调节器输出下限 0 (default) | real number"
   },
   {
    "name": "Alternate PSS input locations (V_S)",
-   "default": "calculation"
+   "default": "calculation",
+   "values": "PSS 输入位置 Voltage error calculation (default) | After take-over UEL"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "OEL 输入位置 Unused (default) | Summation point at voltage error | Take-over at voltage error | Take-over at voltage regulator output"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "UEL 输入位置 Unused (default) | Summation point at voltage error | Take-over at voltage error | Take-over at voltage regulator output"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "SCL 输入位置 Unused (default) | Summation point at voltage error | Take-over at voltage error | Take-over at voltage regulator output"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "励磁机磁场增益 1 (default) | positive number"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
-   "default": "1.2"
+   "default": "1.2",
+   "values": "励磁机磁场时间常数 1.2 (default) | positive number"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C (pu)",
-   "default": "0.55"
+   "default": "0.55",
+   "values": "整流器负载系数 0.55 (default) | positive number"
   },
   {
    "name": "Demagnetizing factor, function of exciter alternator reactances, K_D (pu)",
-   "default": "1.1"
+   "default": "1.1",
+   "values": "去磁系数 1.1 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
-   "default": "9"
+   "default": "9",
+   "values": "第一饱和输出电压 9 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
-   "default": "3"
+   "default": "3",
+   "values": "第一饱和查表电压 3 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
-   "default": "6.5"
+   "default": "6.5",
+   "values": "第二饱和输出电压 6.5 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "第二饱和查表电压 0.3 (default) | positive number"
   },
   {
    "name": "Maximum exciter field current, V_FEmax (pu)",
-   "default": "6"
+   "default": "6",
+   "values": "励磁机上限 6 (default) | real number"
   },
   {
    "name": "Minimum exciter voltage output limit, V_Emin (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "励磁机下限 0 (default) | real number"
   },
   {
    "name": "Potential circuit gain coefficient, K_P (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "电势电路增益系数 1 (default) | real number"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "电势电路相位角 0 (default) | real number"
   },
   {
    "name": "Potential circuit (current) gain coefficient, K_I (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "电势电路电流增益系数 0 (default) | real number"
   },
   {
    "name": "Reactance associated with potential source, X_L (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "与电势源相关的电抗 0 (default) | real number"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C1 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "与换相电抗成正比的整流器负载系数 0 (default) | real number"
   },
   {
    "name": "Logical switch 1",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "Logical switch Position A: power source derived from terminal voltage (default) | Position B: power source independent of the terminal conditions"
   },
   {
    "name": "Maximum available exciter field voltage, V_Bmax (pu)",
-   "default": "1.25"
+   "default": "1.25",
+   "values": "最大可用励磁机磁场电压 1.25 (default) | real number"
   }
  ]
 }

@@ -38,43 +38,53 @@
  "params": [
   {
    "name": "Filter coefficients source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source to provide filter coefficients Property (default) | Input port"
   },
   {
    "name": "Filter coefficients",
-   "default": "]"
+   "default": "]",
+   "values": "Coefficients of filter [ 1, 0; 0, -1 ] (default) | matrix"
   },
   {
    "name": "Padding method",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "Method for padding Constant (default) | Replicate | Symmetric | Reflection | None"
   },
   {
    "name": "Padding value",
-   "default": "0"
+   "default": "0",
+   "values": "Value used to pad boundary of input image 0 (default) | integer"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "Size of line buffer 2048 (default) | integer"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow action for internal fixed-point calculations off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "Filter coefficients data type Inherit: Same as first input (default) | fixdt(1,16,0) |"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Output data type Inherit: Same as first input (default) | Inherit: Inherit via internal rule | fixdt(1,16,0) |"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Lock data type settings off (default) | on"
   }
  ]
 }

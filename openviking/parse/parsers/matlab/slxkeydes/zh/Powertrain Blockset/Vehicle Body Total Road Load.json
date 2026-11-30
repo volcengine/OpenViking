@@ -54,35 +54,43 @@
  "params": [
   {
    "name": "Input Mode",
-   "default": "Kinematic"
+   "default": "Kinematic",
+   "values": "指定输入模式 Kinematic (default) | Force | Power"
   },
   {
    "name": "Mass",
-   "default": "1200"
+   "default": "1200",
+   "values": "车身质量 1200 (default) | scalar"
   },
   {
    "name": "Rolling resistance coefficient, a",
-   "default": "196"
+   "default": "196",
+   "values": "滚动 196 (default) | scalar"
   },
   {
    "name": "Rolling and driveline resistance coefficient, b",
-   "default": "2.232"
+   "default": "2.232",
+   "values": "滚动和传动系 2.232 (default) | scalar"
   },
   {
    "name": "Aerodynamic drag coefficient, c",
-   "default": "0.389"
+   "default": "0.389",
+   "values": "阻力 0.389 (default) | scalar"
   },
   {
    "name": "Gravitational acceleration, g",
-   "default": "9.81"
+   "default": "9.81",
+   "values": "重力 9.81 (default) | scalar"
   },
   {
    "name": "Initial position, x_o",
-   "default": "0"
+   "default": "0",
+   "values": "位置 0 (default) | scalar"
   },
   {
    "name": "Initial velocity, xdot_o",
-   "default": "0"
+   "default": "0",
+   "values": "速度 0 (default) | scalar"
   }
  ]
 }

@@ -28,87 +28,108 @@
  "params": [
   {
    "name": "Interpolation mode",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Method of interpolation Linear (default) | FIR | Farrow"
   },
   {
    "name": "Interpolation filter half-length (P)",
-   "default": "4"
+   "default": "4",
+   "values": "Half length of interpolation filter 4 (default) | positive integer in the range [1 65535]"
   },
   {
    "name": "Interpolation points per input sample",
-   "default": "10"
+   "default": "10",
+   "values": "Number of interpolation points per input sample 10 (default) | positive integer in the range [2, 65,535]"
   },
   {
    "name": "Normalized input bandwidth (0 to 1)",
-   "default": "1"
+   "default": "1",
+   "values": "Normalized input bandwidth 1 (default) | real scalar in the range (0, 1]"
   },
   {
    "name": "Farrow filter length (N)",
-   "default": "4"
+   "default": "4",
+   "values": "Length of Farrow filter 4 (default) | integer greater than or equal to 2"
   },
   {
    "name": "Maximum delay (Dmax) in samples",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum delay 100 (default) | integer in the range [0 65535]"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process the input Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "InitialConditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial values in the memory 0 (default) | scalar | 1-by- R -by- D array | 1-by- R -by-( D+L ) array"
   },
   {
    "name": "Disable direct feedthrough by increasing minimum possible delay by one",
-   "default": "off"
+   "default": "off",
+   "values": "Disable direct feedthrough off (default) | on"
   },
   {
    "name": "For small input delay values",
-   "default": "kernel"
+   "default": "kernel",
+   "values": "Action to take for small input delay values Clip to the minimum value necessary for centered kernel (default) | Use off-centered kernel | Switch to linear interpolation if kernel cannot be centered"
   },
   {
    "name": "Valid delay range (in samples)",
-   "default": "100]"
+   "default": "100]",
+   "values": "Range of valid delay values Read-only: [0 100] (default) | [ D min D max ]"
   },
   {
    "name": "Rounding mode",
-   "default": "Zero"
+   "default": "Zero",
+   "values": "Rounding method for fixed-point operations Zero (default) | Ceiling | Convergent | Floor | Nearest | Round | Simplest"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of the coefficients Same word length as input (default) | Specify word length"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of the product output Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "Data type of accumulation operation Same as product output (default) | Same as first input | Binary point scaling"
   },
   {
    "name": "Product output polyval",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of the product polynomial value Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Accumulator polyval",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of the accumulator polynomial value Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Multiplicand polyval",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of multiplicand polynomial value Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Data type of block output Same as accumulator (default) | Same as first input | Binary point scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

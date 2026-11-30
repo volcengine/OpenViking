@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Initial unit",
-   "default": "lbm/ft^3"
+   "default": "lbm/ft^3",
+   "values": "Input units lbm/ft^3 (default) | kg/m^3 | slug/ft^3 | lbm/in^3"
   },
   {
    "name": "Final unit",
-   "default": "kg/m^3"
+   "default": "kg/m^3",
+   "values": "Output units kg/m^3 (default) | lbm/ft^3 | slug/ft^3 | lbm/in^3"
   }
  ]
 }

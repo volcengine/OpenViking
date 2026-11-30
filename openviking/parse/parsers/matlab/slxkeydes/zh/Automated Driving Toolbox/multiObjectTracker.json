@@ -53,75 +53,93 @@
  "params": [
   {
    "name": "Tracker identifier",
-   "default": "0"
+   "default": "0",
+   "values": "唯一跟踪器标识符 0 (default) | nonnegative integer"
   },
   {
    "name": "Filter initialization function name",
-   "default": "initcvkf"
+   "default": "initcvkf",
+   "values": "卡尔曼滤波器初始化函数 initcvkf (default) | function name"
   },
   {
    "name": "Threshold for assigning detections to tracks",
-   "default": "30.0"
+   "default": "30.0",
+   "values": "检测分配阈值 30.0 (default) | positive real scalar"
   },
   {
    "name": "M and N for the M-out-of-N confirmation",
-   "default": "[2,3]"
+   "default": "[2,3]",
+   "values": "航迹创建的确认参数 [2,3] (default) | two-element vector of positive integers"
   },
   {
    "name": "P and R for the P-out-of-R deletion",
-   "default": "5]"
+   "default": "5]",
+   "values": "航迹删除阈值 [5 5] (default) | real-valued 1-by-2 vector of positive integers"
   },
   {
    "name": "Maximum number of tracks",
-   "default": "200"
+   "default": "200",
+   "values": "最大航迹数 200 (default) | positive integer"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "20"
+   "default": "20",
+   "values": "最大传感器数 20 (default) | positive integer"
   },
   {
    "name": "Out-of-sequence measurements handling",
-   "default": "Terminate"
+   "default": "Terminate",
+   "values": "乱序测量处理 Terminate (default) | neglect"
   },
   {
    "name": "Track state parameters",
-   "default": ""
+   "default": "",
+   "values": "航迹状态参考系的参数 structure | structure array"
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off"
+   "default": "off",
+   "values": "随时间更新航迹状态参数 off (default) | on"
   },
   {
    "name": "Prediction time source",
-   "default": "port"
+   "default": "port",
+   "values": "预测时间来源 Input port (default) | Auto"
   },
   {
    "name": "Enable cost matrix input",
-   "default": "off"
+   "default": "off",
+   "values": "启用代价矩阵输入端口 off (default) | on"
   },
   {
    "name": "Enable detectable track IDs input",
-   "default": "off"
+   "default": "off",
+   "values": "启用可检测航迹 ID 输入 off (default) | on"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "输出总线名称的来源 Auto (default) | Property"
   },
   {
    "name": "Specify an output bus name",
-   "default": ""
+   "default": "",
+   "values": "输出总线名称 no default"
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "启用暂定航迹输出端口 off (default) | on"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "启用所有航迹输出端口 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

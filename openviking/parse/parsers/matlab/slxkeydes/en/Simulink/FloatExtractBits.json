@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Output mode",
-   "default": "bits"
+   "default": "bits",
+   "values": "Parts of data to output All bits (default) | Range of bits | Sign | Mantissa | Exponent"
   },
   {
    "name": "Bit range ([start end], 0-based relative to LSB)",
-   "default": "15]"
+   "default": "15]",
+   "values": "Range of bits to return [0 15] (default) | vector"
   }
  ]
 }

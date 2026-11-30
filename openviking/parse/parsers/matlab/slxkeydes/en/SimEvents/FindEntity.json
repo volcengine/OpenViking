@@ -53,47 +53,58 @@
  "params": [
   {
    "name": "Resource",
-   "default": "Resource1"
+   "default": "Resource1",
+   "values": "Specify the name of the reference resource the entities use Resource1 (default) | character vector"
   },
   {
    "name": "Extract found entities",
-   "default": "off"
+   "default": "off",
+   "values": "Extract and reroute found entities off (default) | on"
   },
   {
    "name": "Additional filtering condition",
-   "default": "off"
+   "default": "off",
+   "values": "Add optional filtering condition off (default) | on"
   },
   {
    "name": "Matching condition",
-   "default": "true;"
+   "default": "true;",
+   "values": "Define the matching condition match = true; (default)"
   },
   {
    "name": "Event actions",
-   "default": "OnFound"
+   "default": "OnFound",
+   "values": "Specify the event action OnFound (default) | Entry | Exit | Blocked"
   },
   {
    "name": "Number of entities found, f",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that are found off (default) | on"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have departed the block off (default) | on"
   },
   {
    "name": "Number of found entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of found entities that are yet to depart off (default) | on"
   },
   {
    "name": "Average wait, w",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the average wait time off (default) | on"
   },
   {
    "name": "Average queue length, l",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the average length of the entity queue off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "Number of entities extracted from this block off (default) | on"
   }
  ]
 }

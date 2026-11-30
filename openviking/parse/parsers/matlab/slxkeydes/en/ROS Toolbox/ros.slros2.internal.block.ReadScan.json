@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Maximum array length",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum length of the laser scan array 100 (default) | positive scalar"
   },
   {
    "name": "Show Angles output port",
-   "default": "off"
+   "default": "off",
+   "values": "RGB port toggle off (default) | on"
   },
   {
    "name": "Show Intensity output port",
-   "default": "off"
+   "default": "off",
+   "values": "Intensity port toggle off (default) | on"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on"
+   "default": "on",
+   "values": "ErrorCode port toggle on (default) | off"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "Variable-size signal output toggle off (default) | on"
   }
  ]
 }

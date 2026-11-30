@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "a",
-   "default": "5"
+   "default": "5",
+   "values": "函数形状参数 5 (default) | scalar"
   },
   {
    "name": "b",
-   "default": "4"
+   "default": "4",
+   "values": "函数形状参数 4 (default) | positive scalar"
   },
   {
    "name": "c",
-   "default": "0"
+   "default": "0",
+   "values": "中心点 0 (default) | scalar"
   }
  ]
 }

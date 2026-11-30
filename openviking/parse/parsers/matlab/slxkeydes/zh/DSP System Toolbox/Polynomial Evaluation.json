@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Use constant coefficients",
-   "default": "off"
+   "default": "off",
+   "values": "使用常量系数 off (default) | on"
   },
   {
    "name": "Constant coefficients",
-   "default": "1]"
+   "default": "1]",
+   "values": "常量系数 [5 4 3 2 1] (default) | vector"
   }
  ]
 }

@@ -28,67 +28,83 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "Register a board < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "Delete the current board (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "Set up the board (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of block 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
   },
   {
    "name": "Output channels",
-   "default": ""
+   "default": "",
+   "values": "Select frequency output channels vector"
   },
   {
    "name": "Output signal frequency source",
-   "default": "external"
+   "default": "external",
+   "values": "Specify source of output frequency (Hz) external (default) | internal"
   },
   {
    "name": "Frequency",
-   "default": ""
+   "default": "",
+   "values": "Specify the output frequency (Hz) scalar"
   },
   {
    "name": "Frequency initial value",
-   "default": ""
+   "default": "",
+   "values": "Specify the frequency that the board generates before execution starts scalar"
   },
   {
    "name": "Frequency final value",
-   "default": ""
+   "default": "",
+   "values": "Specify the frequency that the board generates after execution ends scalar"
   },
   {
    "name": "Output signal duty source",
-   "default": "internal"
+   "default": "internal",
+   "values": "Specify source of output signal duty cycle internal (default) | external"
   },
   {
    "name": "Duty",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Specify the time during which the output signal is high 0.5 (default) | 0–1"
   },
   {
    "name": "Duty initial value",
-   "default": ""
+   "default": "",
+   "values": "Specify the duty cycle of the board before execution starts 0–1"
   },
   {
    "name": "Duty final value",
-   "default": ""
+   "default": "",
+   "values": "Specify the duty cycle of the board after execution ends 0–1"
   }
  ]
 }

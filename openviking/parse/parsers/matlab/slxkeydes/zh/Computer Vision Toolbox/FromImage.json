@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Output dimensions",
-   "default": "3]"
+   "default": "3]",
+   "values": "模块输出信号的维度 [480 640 3] (default)"
   }
  ]
 }

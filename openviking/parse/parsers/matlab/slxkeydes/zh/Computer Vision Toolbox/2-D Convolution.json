@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Output size",
-   "default": ""
+   "default": "",
+   "values": "输出大小 matrix"
   },
   {
    "name": "Normalized output",
-   "default": ""
+   "default": "",
+   "values": "归一化输出 matrix"
   }
  ]
 }

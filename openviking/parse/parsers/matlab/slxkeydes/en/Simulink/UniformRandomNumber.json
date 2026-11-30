@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Minimum",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum interval 0 (default) | scalar | vector | matrix | N-D array"
   },
   {
    "name": "Maximum",
-   "default": "0"
+   "default": "0",
+   "values": "Maximum interval 0 (default) | scalar | vector | matrix | N-D array"
   },
   {
    "name": "Seed",
-   "default": "0"
+   "default": "0",
+   "values": "Random number seed 0 (default) | scalar | vector | matrix | N-D array"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time 0.1 (default) | scalar"
   },
   {
    "name": "Interpret vector parameters as 1-D",
-   "default": "on"
+   "default": "on",
+   "values": "Treat vectors as 1-D on (default) | off"
   }
  ]
 }

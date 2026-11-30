@@ -38,23 +38,28 @@
  "params": [
   {
    "name": "Vehicle inputs",
-   "default": "Velocity"
+   "default": "Velocity",
+   "values": "车辆的速度和方向输入类型 Vehicle Speed & Heading Angular Velocity (default) | Wheel Speed & Heading Angular Velocity"
   },
   {
    "name": "Wheel radius",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "车辆车轮半径 0.1 (default) | positive numeric scalar"
   },
   {
    "name": "Wheel speed range",
-   "default": "Inf]"
+   "default": "Inf]",
+   "values": "最小和最大车辆速度 [-Inf Inf] (default) | two-element vector"
   },
   {
    "name": "Initial state",
-   "default": "[0;0;0]"
+   "default": "[0;0;0]",
+   "values": "前轴和后轴之间的距离 [0;0;0] (default) | three-element vector"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

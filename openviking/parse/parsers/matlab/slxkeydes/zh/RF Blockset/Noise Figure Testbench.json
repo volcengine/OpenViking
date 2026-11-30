@@ -12,43 +12,53 @@
  "params": [
   {
    "name": "Use Internal Configuration block",
-   "default": "on"
+   "default": "on",
+   "values": "使用测试台内部配置模块 on (default) | off"
   },
   {
    "name": "Simulate noise (both stimulus and DUT internal)",
-   "default": "on"
+   "default": "on",
+   "values": "在激励信号中启用噪声建模 on (default) | off"
   },
   {
    "name": "Input power amplitude (dBm)",
-   "default": "-30"
+   "default": "-30",
+   "values": "DUT 的输入功率 -30 (default) | scalar"
   },
   {
    "name": "Input frequency (Hz)",
-   "default": "2.1e9"
+   "default": "2.1e9",
+   "values": "DUT 的载波频率 2.1e9 (default) | scalar"
   },
   {
    "name": "Output frequency (Hz)",
-   "default": "2.1e9"
+   "default": "2.1e9",
+   "values": "DUT 的输出频率 2.1e9 (default) | scalar"
   },
   {
    "name": "Baseband bandwidth (Hz)",
-   "default": "10e6"
+   "default": "10e6",
+   "values": "输入信号的基带带宽 10e6 (default) | scalar"
   },
   {
    "name": "Source impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "用于测量 DUT 的源阻抗 50 (default) | complex finite scalar"
   },
   {
    "name": "Clear noise history",
-   "default": "button"
+   "default": "button",
+   "values": "清除噪声历史 button (default)"
   },
   {
    "name": "Show Response spectrum",
-   "default": "on"
+   "default": "on",
+   "values": "在仿真期间使用频谱示波器查看响应频谱 on (default) | off"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "在内部接地并隐藏 RF 电路端子 on (default) | off"
   }
  ]
 }

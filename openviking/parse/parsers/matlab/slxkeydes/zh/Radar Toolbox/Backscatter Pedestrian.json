@@ -48,31 +48,38 @@
  "params": [
   {
    "name": "Height (m)",
-   "default": "1.65"
+   "default": "1.65",
+   "values": "行人高度 1.65 (default) | positive scalar"
   },
   {
    "name": "Walking Speed (m/s)",
-   "default": "height"
+   "default": "height",
+   "values": "行人行走速度 1.4 times pedestrian height (default) | nonnegative scalar"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
   },
   {
    "name": "Operating Frequency (Hz)",
-   "default": "300e6"
+   "default": "300e6",
+   "values": "载波频率 300e6 (default) | positive scalar"
   },
   {
    "name": "Initial Position (m)",
-   "default": "[0;0;0]"
+   "default": "[0;0;0]",
+   "values": "行人的初始位置 [0;0;0] (default) | 3-by-1 real-valued vector"
   },
   {
    "name": "Initial Heading (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "行人的初始航向 0 (default) | scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

@@ -23,163 +23,203 @@
  "params": [
   {
    "name": "EQ order",
-   "default": "2"
+   "default": "2",
+   "values": "Order of individual equalizer bands 2 (default) | even positive integer"
   },
   {
    "name": "Number of bands",
-   "default": "3"
+   "default": "3",
+   "values": "Number of equalizer bands 3 (default) | integer in the range [1,10]"
   },
   {
    "name": "Specify frequencies from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify frequencies from input port off (default) | on"
   },
   {
    "name": "Frequencies (Hz)",
-   "default": "[100,181,325]"
+   "default": "[100,181,325]",
+   "values": "Center frequencies of equalizer bands [100,181,325] (default) | row vector of length equal to Number of bands"
   },
   {
    "name": "Specify peak gains from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify peak gains from input port off (default) | on"
   },
   {
    "name": "Peak Gains (dB)",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "Peak or dip filter gains [0,0,0] (default) | row vector of length equal to Number of bands"
   },
   {
    "name": "Specify quality factors from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify quality factors from input port off (default) | on"
   },
   {
    "name": "Quality factors",
-   "default": "[1.6,1.6,1.6]"
+   "default": "[1.6,1.6,1.6]",
+   "values": "Quality factors of equalizer bands [1.6,1.6,1.6] (default) | row vector"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "Specify sample rate from input port off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Input sample rate 44100 (default) | positive scalar"
   },
   {
    "name": "Visualize filter response",
-   "default": ""
+   "default": "",
+   "values": "Visualize magnitude response of equalizer button"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "Variable name of exported filter myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "Overwrite variable if it already exists on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "Export filter to workspace button"
   },
   {
    "name": "Add low-shelf filter",
-   "default": "off"
+   "default": "off",
+   "values": "Add low-shelf filter to equalizer off (default) | on"
   },
   {
    "name": "Specify low-shelf cutoff from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify low-shelf cutoff frequency from input port off (default) | on"
   },
   {
    "name": "Low-shelf cutoff frequency (Hz)",
-   "default": "200"
+   "default": "200",
+   "values": "Low-shelf cutoff frequency 200 (default) | scalar"
   },
   {
    "name": "Specify low-shelf slope from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify low-shelf slope off (default) | on"
   },
   {
    "name": "Low-shelf filter slope",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Low-shelf slope 1.5 (default) | positive scalar"
   },
   {
    "name": "Specify low-shelf gain from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify low-shelf gain from input port off (default) | on"
   },
   {
    "name": "Low-shelf filter gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Low-shelf gain 0 (default) | real scalar"
   },
   {
    "name": "Add high-shelf filter",
-   "default": "off"
+   "default": "off",
+   "values": "Add high-shelf filter to equalizer off (default) | on"
   },
   {
    "name": "Specify high-shelf cutoff from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify high-shelf cutoff frequency from input port off (default) | on"
   },
   {
    "name": "High-shelf cutoff frequency (Hz)",
-   "default": "15e3"
+   "default": "15e3",
+   "values": "High-shelf cutoff frequency 15e3 (default) | scalar"
   },
   {
    "name": "Specify high-shelf slope from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify high-shelf slope from input port off (default) | on"
   },
   {
    "name": "High-shelf filter slope",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "High-shelf slope 1.5 (default) | positive scalar"
   },
   {
    "name": "Specify high-shelf gain from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify high-shelf gain from input port off (default) | on"
   },
   {
    "name": "High-shelf filter gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "High-shelf gain 0 (default) | real scalar"
   },
   {
    "name": "Add lowpass filter",
-   "default": "off"
+   "default": "off",
+   "values": "Add lowpass filter to equalizer off (default) | on"
   },
   {
    "name": "Specify lowpass cutoff from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify lowpass cutoff frequency from input port off (default) | on"
   },
   {
    "name": "Lowpass cutoff frequency (Hz)",
-   "default": "18e3"
+   "default": "18e3",
+   "values": "Lowpass cutoff frequency 18e3 (default) | scalar"
   },
   {
    "name": "Specify lowpass slope from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify lowpass slope from input port off (default) | on"
   },
   {
    "name": "Lowpass filter slope",
-   "default": "12"
+   "default": "12",
+   "values": "Lowpass slope 12 (default) | real scalar in the range [0:6:48]"
   },
   {
    "name": "Add highpass filter",
-   "default": "off"
+   "default": "off",
+   "values": "Add highpass filter to equalizer off (default) | on"
   },
   {
    "name": "Specify highpass cutoff from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify highpass cutoff frequency from input port off (default) | on"
   },
   {
    "name": "Highpass cutoff frequency (Hz)",
-   "default": "20"
+   "default": "20",
+   "values": "Highpass cutoff frequency 20 (default) | nonnegative real scalar"
   },
   {
    "name": "Specify highpass slope from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Specify highpass slope from input port off (default) | on"
   },
   {
    "name": "Highpass filter slope",
-   "default": "30"
+   "default": "30",
+   "values": "Highpass slope 30 (default) | real scalar in the range [0:6:48]"
   },
   {
    "name": "Oversample",
-   "default": "off"
+   "default": "off",
+   "values": "Oversample toggle off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

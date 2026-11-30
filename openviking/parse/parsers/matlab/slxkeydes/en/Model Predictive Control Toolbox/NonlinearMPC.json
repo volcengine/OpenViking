@@ -153,111 +153,138 @@
  "params": [
   {
    "name": "Nonlinear MPC Controller",
-   "default": ""
+   "default": "",
+   "values": "Controller object nlmpc object name"
   },
   {
    "name": "Use prediction model sample time",
-   "default": "on"
+   "default": "on",
+   "values": "Flag for using the prediction model sample time on (default) | off"
   },
   {
    "name": "Make block run at a different sample time",
-   "default": ""
+   "default": "",
+   "values": "Controller sample time positive finite scalar | -1"
   },
   {
    "name": "Use MEX to speed up simulation",
-   "default": "off"
+   "default": "off",
+   "values": "Flag for simulating controller use MEX function off (default) | on"
   },
   {
    "name": "Specify MEX function name",
-   "default": ""
+   "default": "",
+   "values": "Controller MEX function name string"
   },
   {
    "name": "Measured disturbances",
-   "default": "off"
+   "default": "off",
+   "values": "Add measured disturbance input port off (default) | on"
   },
   {
    "name": "Targets for manipulated variables",
-   "default": "off"
+   "default": "off",
+   "values": "Add manipulated variable target input port off (default) | on"
   },
   {
    "name": "Model parameters",
-   "default": "off"
+   "default": "off",
+   "values": "Add model parameters input port off (default) | on"
   },
   {
    "name": "Optimal cost",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal cost output port off (default) | on"
   },
   {
    "name": "Optimal control sequence",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal control sequence output port off (default) | on"
   },
   {
    "name": "Optimal state sequence",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal state sequence output port off (default) | on"
   },
   {
    "name": "Optimal output sequence",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimal output sequence output port off (default) | on"
   },
   {
    "name": "Slack variable",
-   "default": "off"
+   "default": "off",
+   "values": "Add slack variable output port off (default) | on"
   },
   {
    "name": "Optimization status",
-   "default": "off"
+   "default": "off",
+   "values": "Add optimization status output port off (default) | on"
   },
   {
    "name": "Lower OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add minimum OV constraint input port off (default) | on"
   },
   {
    "name": "Upper OV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add maximum OV constraint input port off (default) | on"
   },
   {
    "name": "Lower MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add minimum MV constraint input port off (default) | on"
   },
   {
    "name": "Upper MV limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add maximum MV constraint input port off (default) | on"
   },
   {
    "name": "Lower MVRate limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add minimum MV rate constraint input port off (default) | on"
   },
   {
    "name": "Upper MVRate limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add maximum MV rate constraint input port off (default) | on"
   },
   {
    "name": "Lower state limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add minimum state constraint input port off (default) | on"
   },
   {
    "name": "Upper state limits",
-   "default": "off"
+   "default": "off",
+   "values": "Add maximum state constraint input port off (default) | on"
   },
   {
    "name": "OV weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add OV tuning weights input port off (default) | on"
   },
   {
    "name": "MV weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add MV tuning weights input port off (default) | on"
   },
   {
    "name": "MVRate weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add MV rate tuning weights input port off (default) | on"
   },
   {
    "name": "ECR weight",
-   "default": "off"
+   "default": "off",
+   "values": "Add ECR tuning weight input port off (default) | on"
   },
   {
    "name": "Initial guess",
-   "default": "off"
+   "default": "off",
+   "values": "Add initial guess input ports off (default) | on"
   }
  ]
 }

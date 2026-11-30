@@ -98,163 +98,203 @@
  "params": [
   {
    "name": "Input body moments",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable external moments on (default) | off"
   },
   {
    "name": "State vector coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "Position and velocity state port coordinate frame ICRF (default) | Fixed-frame"
   },
   {
    "name": "Start date/time (UTC Julian date)",
-   "default": "0)"
+   "default": "0)",
+   "values": "Initial start time for simulation juliandate (2020, 1, 1, 12, 0, 0) (default) | valid scalar Julian date | valid Gregorian date"
   },
   {
    "name": "Output current date/time (UTC Julian date)",
-   "default": "on"
+   "default": "on",
+   "values": "Option to add output port t utc on (default) | off"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Out-of-range block behavior Warning (default) | Error | None"
   },
   {
    "name": "Mass type",
-   "default": "Fixed"
+   "default": "Fixed",
+   "values": "Spacecraft mass type Fixed (default) | Simple Variable | Custom Variable"
   },
   {
    "name": "Mass",
-   "default": "4.0"
+   "default": "4.0",
+   "values": "Initial mass of rigid body spacecraft 4.0 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Empty mass",
-   "default": "3.5"
+   "default": "3.5",
+   "values": "Spacecraft empty mass 3.5 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Full mass",
-   "default": "4.0"
+   "default": "4.0",
+   "values": "Spacecraft full mass 4.0 (default) | scalar | vector of size numSat"
   },
   {
    "name": "Inertia tensor",
-   "default": "0.0040]"
+   "default": "0.0040]",
+   "values": "Inertia tensor matrix [0.2273, 0, 0; 0 0.2273 0; 0 0.0040] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Empty inertia tensor",
-   "default": "0.0035]"
+   "default": "0.0035]",
+   "values": "Empty inertia tensor matrix [0.1989, 0, 0; 0 0.1989 0; 0 0.0035] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Full inertia tensor",
-   "default": "0,.0040]"
+   "default": "0,.0040]",
+   "values": "Full inertia tensor matrix [0.2273, 0, 0; 0, 0.2273, 0; 0, 0,.0040] (default) | 3-by-3 array | 3-by-3-by- numSat array"
   },
   {
    "name": "Include mass flow relative velocity",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable mass flow velocity off (default) | on"
   },
   {
    "name": "Limit mass flow when mass is empty or full",
-   "default": "on"
+   "default": "on",
+   "values": "Option to limit mass flow on (default) | off"
   },
   {
    "name": "Output fuel tank status",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable fuel tank status on (default) | off"
   },
   {
    "name": "Attitude reference coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "Attitude and angular rate coordinate frame ICRF (default) | Fixed-frame | NED | LVLH"
   },
   {
    "name": "Attitude representation",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "Orientation format Quaternion (default) | DCM | Euler angles"
   },
   {
    "name": "Initial body attitude",
-   "default": "0]"
+   "default": "0]",
+   "values": "Spacecraft initial attitude [1, 0, 0, 0] (default) | 4-element vector | numSat -by-4 array | 3-by-3 array | numSat -by-3-by-3 array | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Angle rotation order",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "Angle rotation order ZYX (default) | ZYX | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
   },
   {
    "name": "Initial body angular rates PQR",
-   "default": "0]"
+   "default": "0]",
+   "values": "Initial body-fixed angular rates [0, 0, 0] (default) | 3-element vector | numSat -by-3 array"
   },
   {
    "name": "Include gravity gradient torque",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable gravity gradient torque on (default) | off"
   },
   {
    "name": "Central body",
-   "default": "Earth"
+   "default": "Earth",
+   "values": "Celestial body around which spacecraft orbits Earth (default) | Moon | Mercury | Venus | Mars | Jupiter | Saturn | Uranus | Neptune | Custom"
   },
   {
    "name": "Rotational rate",
-   "default": "4.06124975e-3"
+   "default": "4.06124975e-3",
+   "values": "Rotational rate 4.06124975e-3 (default) | scalar"
   },
   {
    "name": "Use Earth orientation parameters (EOPs)",
-   "default": "on"
+   "default": "on",
+   "values": "Option to use Earth orientation parameters on (default) | off"
   },
   {
    "name": "IERS EOP data file",
-   "default": "aeroiersdata.mat"
+   "default": "aeroiersdata.mat",
+   "values": "Earth orientation data aeroiersdata.mat (default) | MAT-file"
   },
   {
    "name": "Input Moon libration angles",
-   "default": "off"
+   "default": "off",
+   "values": "Moon libration Euler angle rate off (default) | on"
   },
   {
    "name": "Output quaternion (ICRF to Fixed-frame)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to add output transformation quaternion port off (default) | on"
   },
   {
    "name": "Central body spin axis source",
-   "default": "Port"
+   "default": "Port",
+   "values": "Central body spin source Port (default) | Dialog"
   },
   {
    "name": "Spin axis right ascension (RA) at J2000",
-   "default": "317.68143"
+   "default": "317.68143",
+   "values": "Right ascension of central body spin axis at J2000 317.68143 (default) | double scalar"
   },
   {
    "name": "Spin axis RA rate (deg/century)",
-   "default": "-0.1061"
+   "default": "-0.1061",
+   "values": "Right ascension rate of central body spin axis -0.1061 (default) | double scalar"
   },
   {
    "name": "Spin axis declination (Dec) at J2000",
-   "default": "52.88650"
+   "default": "52.88650",
+   "values": "Declination of central body spin axis at J2000 52.88650 (default) | double scalar"
   },
   {
    "name": "Spin axis Dec rate (deg/century)",
-   "default": "-0.0609"
+   "default": "-0.0609",
+   "values": "Declination rate of central body spin axis -0.0609 (default) | double scalar"
   },
   {
    "name": "Initial rotation angle at J2000",
-   "default": "176.630"
+   "default": "176.630",
+   "values": "Rotation angle of central body x -axis 176.630 (default) | double scalar"
   },
   {
    "name": "Rotation rate (deg/day)",
-   "default": "350.89198226"
+   "default": "350.89198226",
+   "values": "Rotation rate of central body x -axis 350.89198226 (default) | double scalar"
   },
   {
    "name": "Equatorial radius",
-   "default": "3396200"
+   "default": "3396200",
+   "values": "Equatorial radius 3396200 (default) | double scalar"
   },
   {
    "name": "Flattening",
-   "default": "0.00589"
+   "default": "0.00589",
+   "values": "Flattening of planet 0.00589 (default) | double scalar"
   },
   {
    "name": "Gravitational parameter",
-   "default": "4.305e13"
+   "default": "4.305e13",
+   "values": "Gravitational parameter 4.305e13 (default) | double scalar"
   },
   {
    "name": "Units",
-   "default": "(m/s)"
+   "default": "(m/s)",
+   "values": "Parameter and port units Metric (m/s) (default) | Metric (km/s) | Metric (km/h) | English (ft/s) | English (kts)"
   },
   {
    "name": "Angle units",
-   "default": "Degrees"
+   "default": "Degrees",
+   "values": "Angle units Degrees (default) | Radians"
   },
   {
    "name": "Time format",
-   "default": "date"
+   "default": "date",
+   "values": "Time format for start date and time output Julian date (default) | Gregorian"
   }
  ]
 }

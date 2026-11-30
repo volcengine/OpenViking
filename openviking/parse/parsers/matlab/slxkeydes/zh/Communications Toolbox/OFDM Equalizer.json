@@ -39,27 +39,33 @@
  "params": [
   {
    "name": "Data format",
-   "default": "3-D"
+   "default": "3-D",
+   "values": "信号格式 3-D (default) | 2-D"
   },
   {
    "name": "Algorithm",
-   "default": "error"
+   "default": "error",
+   "values": "均衡算法 Minimum mean squared error (default) | Zero-forcing"
   },
   {
    "name": "Noise variance source",
-   "default": "port"
+   "default": "port",
+   "values": "噪声方差源 Input port (default) | Property"
   },
   {
    "name": "Noise variance",
-   "default": "0"
+   "default": "0",
+   "values": "噪声方差 0 (default) | nonnegative scalar"
   },
   {
    "name": "Output soft channel state information",
-   "default": "off"
+   "default": "off",
+   "values": "启用软信道状态信息输出 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

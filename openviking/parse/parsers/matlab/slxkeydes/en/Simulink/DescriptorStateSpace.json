@@ -23,43 +23,53 @@
  "params": [
   {
    "name": "E",
-   "default": "1"
+   "default": "1",
+   "values": "Mass matrix E of implicit system 1 (default) | scalar | matrix"
   },
   {
    "name": "A",
-   "default": "1"
+   "default": "1",
+   "values": "A matrix of implicit system 1 (default) | scalar | matrix"
   },
   {
    "name": "B",
-   "default": "1"
+   "default": "1",
+   "values": "B matrix of implicit system 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "C",
-   "default": "1"
+   "default": "1",
+   "values": "C matrix of implicit system 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "D",
-   "default": "1"
+   "default": "1",
+   "values": "D matrix of implicit system 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "Initial state values 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Direct feedthrough",
-   "default": "True"
+   "default": "True",
+   "values": "Whether output signal value depends on input signal value True (default) | False | Auto"
   },
   {
    "name": "Linearize to sparse model",
-   "default": "on"
+   "default": "on",
+   "values": "Linearize states to sparse matrices on (default) | off"
   },
   {
    "name": "Absolute tolerance",
-   "default": "auto"
+   "default": "auto",
+   "values": "Absolute tolerance for computing block states auto (default) | scalar | vector"
   },
   {
    "name": "State Name (e.g., ’position’)",
-   "default": "’’"
+   "default": "’’",
+   "values": "Option to assign unique names to states ’’ (default) | character vector | cell array of character vectors | MATLAB ® variable |..."
   }
  ]
 }

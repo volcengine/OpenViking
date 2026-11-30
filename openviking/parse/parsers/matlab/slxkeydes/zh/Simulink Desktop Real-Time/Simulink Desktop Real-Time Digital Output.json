@@ -23,47 +23,58 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "注册板卡 < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "删除当前板卡 (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "设置板卡 (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "模块的采样时间 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’"
   },
   {
    "name": "Output channels",
-   "default": ""
+   "default": "",
+   "values": "选择数字输出通道 vector"
   },
   {
    "name": "Channel mode",
-   "default": "Bit"
+   "default": "Bit",
+   "values": "表示输出线路的模式 Bit (default) | Byte"
   },
   {
    "name": "Initial value",
-   "default": ""
+   "default": "",
+   "values": "输出通道的初始值 vector"
   },
   {
    "name": "Final value",
-   "default": ""
+   "default": "",
+   "values": "输出通道的最终值 vector"
   }
  ]
 }

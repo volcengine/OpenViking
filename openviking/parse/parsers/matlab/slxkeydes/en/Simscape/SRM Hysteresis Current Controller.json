@@ -48,15 +48,18 @@
  "params": [
   {
    "name": "Torque capability angle (rad)",
-   "default": "pi/2"
+   "default": "pi/2",
+   "values": "Torque capability angle pi/2 (default) | [0, 2*pi/number of rotor poles]"
   },
   {
    "name": "Hysteresis band (A)",
-   "default": "5"
+   "default": "5",
+   "values": "Hysteresis bandwidth 5 (default)"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | positive scalar"
   }
  ]
 }

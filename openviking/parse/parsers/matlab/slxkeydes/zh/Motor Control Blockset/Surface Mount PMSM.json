@@ -49,55 +49,68 @@
  "params": [
   {
    "name": "Mechanical input configuration",
-   "default": "Torque"
+   "default": "Torque",
+   "values": "选择端口配置 Torque (default) | Speed"
   },
   {
    "name": "Simulation type",
-   "default": "Continuous"
+   "default": "Continuous",
+   "values": "选择仿真类型 Continuous (default) | Discrete"
   },
   {
    "name": "Sample Time (Ts)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "离散积分的采样时间 0.001 (default) | scalar"
   },
   {
    "name": "Number of pole pairs (P)",
-   "default": "4"
+   "default": "4",
+   "values": "极对数 4 (default) | scalar"
   },
   {
    "name": "Stator resistance per phase (Rs)",
-   "default": ".2"
+   "default": ".2",
+   "values": "电阻 .2 (default) | scalar"
   },
   {
    "name": "Stator d-axis inductance (Ldq_)",
-   "default": "3.752e-4"
+   "default": "3.752e-4",
+   "values": "电感 3.752e-4 (default) | scalar"
   },
   {
    "name": "Permanent flux linkage constant (lambda_pm)",
-   "default": "0.1194"
+   "default": "0.1194",
+   "values": "磁链 0.1194 (default) | scalar"
   },
   {
    "name": "Back-emf constant (Ke)",
-   "default": "159.9771"
+   "default": "159.9771",
+   "values": "反电动势 159.9771 (default) | scalar"
   },
   {
    "name": "Torque constant (Kt)",
-   "default": "1.323"
+   "default": "1.323",
+   "values": "转矩常数 1.323 (default) | scalar"
   },
   {
    "name": "Physical inertia, viscous damping, static friction (mechanical)",
-   "default": "[0.002700,4.924e-4,0]"
+   "default": "[0.002700,4.924e-4,0]",
+   "values": "惯量、阻尼、摩擦 [0.002700,4.924e-4,0] (default) | vector"
   },
   {
    "name": "Initial d-axis and q-axis current (idq0)",
-   "default": "0]"
+   "default": "0]",
+   "values": "电流 [0 0] (default) | vector"
   },
   {
    "name": "Initial mechanical position (theta_init)",
-   "default": "0"
+   "default": "0",
+   "values": "角度 0 (default) | scalar"
   },
   {
    "name": "Initial mechanical speed (omega_init)",
-   "default": "0"
+   "default": "0",
+   "values": "速度 0 (default) | scalar"
   }
  ]
 }

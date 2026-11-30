@@ -24,11 +24,13 @@
  "params": [
   {
    "name": "Window length",
-   "default": "5"
+   "default": "5",
+   "values": "Length of the sliding window 5 (default) | positive scalar integer"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

@@ -58,47 +58,58 @@
  "params": [
   {
    "name": "Waypoint source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "路点来源 Internal (default) | External"
   },
   {
    "name": "Waypoints",
-   "default": ""
+   "default": "",
+   "values": "沿轨迹的路点位置 n -by- p matrix"
   },
   {
    "name": "Number of parameters",
-   "default": "0"
+   "default": "0",
+   "values": "速度剖面参数数量 0 (default) | 1 | 2"
   },
   {
    "name": "Parameter 1",
-   "default": ""
+   "default": "",
+   "values": "速度剖面参数 Peak Velocity | Acceleration | End Time | Acceleration Time"
   },
   {
    "name": "Parameter 2",
-   "default": ""
+   "default": "",
+   "values": "速度剖面参数 Peak Velocity | Acceleration | End Time | Acceleration Time"
   },
   {
    "name": "Parameter source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "路点来源 Internal (default) | External"
   },
   {
    "name": "Peak velocity",
-   "default": "[1;2]"
+   "default": "[1;2]",
+   "values": "速度剖面的峰值速度 [1;2] (default) | scalar | n -element vector | n -by-( p – 1) matrix"
   },
   {
    "name": "Acceleration",
-   "default": "[2;2]"
+   "default": "[2;2]",
+   "values": "速度剖面的加速度 [2;2] (default) | scalar | n -element vector | n -by-( p – 1) matrix"
   },
   {
    "name": "End time",
-   "default": "[1;2]"
+   "default": "[1;2]",
+   "values": "轨迹段的持续时间 [1;2] (default) | scalar | n -element vector | n -by-( p – 1) matrix"
   },
   {
    "name": "Acceleration time",
-   "default": "[1;1]"
+   "default": "[1;1]",
+   "values": "速度剖面加速阶段的持续时间 [1;1] (default) | scalar | n -element vector | n -by-( p – 1) matrix"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

@@ -28,43 +28,53 @@
  "params": [
   {
    "name": "Add along dimension",
-   "default": "1"
+   "default": "1",
+   "values": "沿其添加的维度 1 (default) | positive integer"
   },
   {
    "name": "Vector (V) source",
-   "default": "port"
+   "default": "port",
+   "values": "向量 V 的来源 Input port (default) | Dialog parameter"
   },
   {
    "name": "Vector (V)",
-   "default": "0.25]"
+   "default": "0.25]",
+   "values": "要添加的向量 [0.5 0.25] (default) | vector"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "对整数溢出进行饱和 off (default) | on"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "输出数据类型 Inherit: Inherit same as accumulator (default) | Inherit: Inherit same as first input | fixdt([],16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "输出最小值 [] (default) | scalar"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "输出最大值 [] (default) | scalar"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

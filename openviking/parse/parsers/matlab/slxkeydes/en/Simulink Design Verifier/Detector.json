@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "External reset",
-   "default": "off"
+   "default": "off",
+   "values": "whether the block can be reset off (default) | on"
   },
   {
    "name": "Output type",
-   "default": "duration"
+   "default": "duration",
+   "values": "specify a fixed true duration length for the output Delayed fixed duration (default) | Synchronized"
   },
   {
    "name": "Time steps for input detection",
-   "default": "2"
+   "default": "2",
+   "values": "Length of the true duration for input detection 2 (default) | boolean"
   },
   {
    "name": "Time steps for delay",
-   "default": "1"
+   "default": "1",
+   "values": "specify the length of the delay duration 1 (default) | boolean"
   },
   {
    "name": "Time steps for output durations",
-   "default": "3"
+   "default": "3",
+   "values": "specify the length of the output true duration 3 (default) | boolean"
   }
  ]
 }

@@ -44,59 +44,73 @@
  "params": [
   {
    "name": "FIS name",
-   "default": ""
+   "default": "",
+   "values": "要评估的模糊推理系统 mamfis object | sugfis object | mamfistype2 object | sugfistype2 object | FIS file name in quotes | MAT file name in quotes"
   },
   {
    "name": "Design",
-   "default": ""
+   "default": "",
+   "values": "打开 Fuzzy Logic Designer button"
   },
   {
    "name": "Number of samples for output discretization",
-   "default": "101"
+   "default": "101",
+   "values": "输出模糊集中的点数 101 (default) | integer greater than 1"
   },
   {
    "name": "Data type",
-   "default": "double"
+   "default": "double",
+   "values": "信号数据类型 double (default) | single | fixed-point | expression"
   },
   {
    "name": "Implement FIS as lookup table",
-   "default": "off"
+   "default": "off",
+   "values": "将 FIS 转换为查找表 off (default) | on"
   },
   {
    "name": "Number of input breakpoints (samples)",
-   "default": "10"
+   "default": "10",
+   "values": "查找表断点数量 10 (default) | positive integer"
   },
   {
    "name": "Fuzzified inputs (fi)",
-   "default": "off"
+   "default": "off",
+   "values": "启用 fi 输出端口 off (default) | on"
   },
   {
    "name": "Rule firing strengths (rfs)",
-   "default": "off"
+   "default": "off",
+   "values": "启用 rfs 输出端口 off (default) | on"
   },
   {
    "name": "Rule outputs (ro)",
-   "default": "off"
+   "default": "off",
+   "values": "启用 ro 输出端口 off (default) | on"
   },
   {
    "name": "Aggregated outputs (ao)",
-   "default": "off"
+   "default": "off",
+   "values": "启用 ao 输出端口 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "仿真模式 Interpreted execution (default) | Code generation"
   },
   {
    "name": "Out of range input value",
-   "default": "warning"
+   "default": "warning",
+   "values": "输入超出范围时的诊断消息行为 warning (default) | error | none"
   },
   {
    "name": "No rule fired",
-   "default": "warning"
+   "default": "warning",
+   "values": "没有规则触发时的诊断消息行为 warning (default) | error | none"
   },
   {
    "name": "Empty output fuzzy set",
-   "default": "warning"
+   "default": "warning",
+   "values": "输出模糊集为空时的诊断消息行为 warning (default) | error | none"
   }
  ]
 }

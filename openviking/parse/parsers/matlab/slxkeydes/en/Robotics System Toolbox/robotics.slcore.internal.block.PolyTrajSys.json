@@ -53,35 +53,43 @@
  "params": [
   {
    "name": "Waypoint source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "Source for waypoints Internal (default) | External"
   },
   {
    "name": "Waypoints",
-   "default": ""
+   "default": "",
+   "values": "Waypoint positions along trajectory n -by- p matrix"
   },
   {
    "name": "Time points",
-   "default": ""
+   "default": "",
+   "values": "Time points for waypoints of trajectory p -element vector"
   },
   {
    "name": "Method",
-   "default": "Polynomial"
+   "default": "Polynomial",
+   "values": "Method for trajectory generation Cubic Polynomial (default) | Quintic Polynomial | B-Spline"
   },
   {
    "name": "Parameter source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "Source for waypoints Internal (default) | External"
   },
   {
    "name": "Velocity boundary conditions",
-   "default": "zeroes(2,5)"
+   "default": "zeroes(2,5)",
+   "values": "Velocity boundary conditions for waypoints zeroes(2,5) (default) | n -by- p matrix"
   },
   {
    "name": "Acceleration boundary conditions",
-   "default": ""
+   "default": "",
+   "values": "Acceleration boundary conditions for trajectory n -by- p matrix"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

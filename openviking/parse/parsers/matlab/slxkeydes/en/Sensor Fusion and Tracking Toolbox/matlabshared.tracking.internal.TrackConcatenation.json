@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Number of input tracks to combine",
-   "default": "2"
+   "default": "2",
+   "values": "Number of input track ports 2 (default) | positive integer"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of output bus name Auto (default) | Property"
   },
   {
    "name": "Specify an output bus name",
-   "default": ""
+   "default": "",
+   "values": "Name of output bus BusTrackConcatenation"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

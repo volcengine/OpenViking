@@ -12,7 +12,8 @@
  "params": [
   {
    "name": "Enable debugger",
-   "default": "on"
+   "default": "on",
+   "values": "Enable the debugger on (default) | off"
   }
  ]
 }

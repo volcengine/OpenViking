@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Fundamental frequency (Hz)",
-   "default": "60"
+   "default": "60",
+   "values": "信号基频 60 (default) | positive scalar | vector with positive values"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "输入信号初始值 0 (default) | scalar"
   },
   {
    "name": "Buffer size",
-   "default": "8192"
+   "default": "8192",
+   "values": "缓冲区大小 8192 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   }
  ]
 }

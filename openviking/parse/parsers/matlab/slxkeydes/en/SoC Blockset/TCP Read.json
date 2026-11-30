@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Network role",
-   "default": "Client"
+   "default": "Client",
+   "values": "Set block as client or server Client (default) | Server"
   },
   {
    "name": "Remote address",
-   "default": "127.0.0.1"
+   "default": "127.0.0.1",
+   "values": "IP address of remote server from which TCP/IP packets are received 127.0.0.1 (default) | dotted-quad expression"
   },
   {
    "name": "Remote port",
-   "default": "25000"
+   "default": "25000",
+   "values": "IP port on remote server from which TCP/IP packets are received 25000 (default) | integer from 1 to 65535"
   },
   {
    "name": "Local port",
-   "default": "-1"
+   "default": "-1",
+   "values": "IP port of host on which data is received -1 (default) | integer from 1 to 65,535"
   },
   {
    "name": "Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Data type of TCP/IP packets received uint8 (default) | single | double | int8 | int16 | int32 | uint16 | uint32"
   },
   {
    "name": "Maximum data length (elements)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum length of output TCP/IP packet 1 (default) | positive scalar"
   },
   {
    "name": "Enable event-based execution",
-   "default": "off"
+   "default": "off",
+   "values": "Enable event-based task execution off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | nonnegative scalar"
   }
  ]
 }

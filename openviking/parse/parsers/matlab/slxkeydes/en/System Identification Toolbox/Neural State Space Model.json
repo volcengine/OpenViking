@@ -48,23 +48,28 @@
  "params": [
   {
    "name": "Model",
-   "default": "idNeuralStateSpace(1,’NumInputs’,1,’NumOutputs’,2)"
+   "default": "idNeuralStateSpace(1,’NumInputs’,1,’NumOutputs’,2)",
+   "values": "Neural state space object idNeuralStateSpace(1,’NumInputs’,1,’NumOutputs’,2) (default) | idNeuralStateSpace object"
   },
   {
    "name": "Initial state source",
-   "default": "internal"
+   "default": "internal",
+   "values": "Initial state source internal (default) | external"
   },
   {
    "name": "Initial state",
-   "default": "0"
+   "default": "0",
+   "values": "Initial state 0 (default) | scalar | vector"
   },
   {
    "name": "Output state",
-   "default": "off"
+   "default": "off",
+   "values": "Add external output state port off (default) | on"
   },
   {
    "name": "Output state derivative/difference",
-   "default": "off"
+   "default": "off",
+   "values": "Add external output state derivative port off (default) | on"
   }
  ]
 }

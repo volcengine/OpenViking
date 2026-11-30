@@ -73,35 +73,43 @@
  "params": [
   {
    "name": "Algorithm",
-   "default": "Min-sum"
+   "default": "Min-sum",
+   "values": "算法类型 Min-sum (default) | Normalized min-sum"
   },
   {
    "name": "Scaling factor",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "缩放因子 0.75 (default) | values in the range from 0.5 to 1, incremented by 0.0625"
   },
   {
    "name": "Decoding termination criteria",
-   "default": "Max"
+   "default": "Max",
+   "values": "终止条件 Max (default) | Early"
   },
   {
    "name": "Source for number of iterations",
-   "default": "Property"
+   "default": "Property",
+   "values": "迭代次数的来源选择 Property (default) | Input port"
   },
   {
    "name": "Number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "迭代次数 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "最大迭代次数 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Enable multiple code rates",
-   "default": "off"
+   "default": "off",
+   "values": "多种码率 off (default) | on"
   },
   {
    "name": "Enable parity check output port",
-   "default": "off"
+   "default": "off",
+   "values": "奇偶校验状态 off (default) | on"
   }
  ]
 }

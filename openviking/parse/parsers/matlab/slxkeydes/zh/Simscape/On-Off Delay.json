@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "ON delay time (s)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "输入 ON 延迟时间 0.01 (default) | 0 | positive scalar"
   },
   {
    "name": "OFF delay time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "输入 OFF 延迟时间 0 (default) | positive scalar"
   },
   {
    "name": "Initial state",
-   "default": "0"
+   "default": "0",
+   "values": "信号初始状态 0 (default) | 1"
   },
   {
    "name": "Sample time",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "模块采样时间 0.001 (default) | 0 | positive scalar"
   }
  ]
 }

@@ -33,31 +33,38 @@
  "params": [
   {
    "name": "Input gain (α)",
-   "default": "1"
+   "default": "1",
+   "values": "Input gain 1 (default) | nonzero finite scalar"
   },
   {
    "name": "Model Order",
-   "default": "1"
+   "default": "1",
+   "values": "Ultra-local model order 1 (default) | 2"
   },
   {
    "name": "Estimator sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Estimator sample time 0.01 (default)"
   },
   {
    "name": "Integration window (steps)",
-   "default": "3"
+   "default": "3",
+   "values": "Integration window 3 (default) | positive integer greater than 3"
   },
   {
    "name": "Include current time inputs for F estimation",
-   "default": "off"
+   "default": "off",
+   "values": "Include current time inputs for estimation off (default) | on"
   },
   {
    "name": "Output estimated yhat",
-   "default": "off"
+   "default": "off",
+   "values": "Output one-step estimation of output off (default) | on"
   },
   {
    "name": "Observer gain (L)",
-   "default": "0"
+   "default": "0",
+   "values": "Observer gain 0 (default) | nonnegative scalar"
   }
  ]
 }

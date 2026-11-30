@@ -33,47 +33,58 @@
  "params": [
   {
    "name": "Backscatter pattern frequency vector (Hz)",
-   "default": "[0,1e20]"
+   "default": "[0,1e20]",
+   "values": "宽带后向散射方向图频率 [0,1e20] (default) | real-valued row vector of positive values in strictly increasing order"
   },
   {
    "name": "Azimuth angles (deg)",
-   "default": "[-180:180]"
+   "default": "[-180:180]",
+   "values": "方位角 [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector"
   },
   {
    "name": "Elevation angles (deg)",
-   "default": "[-90:90]"
+   "default": "[-90:90]",
+   "values": "俯仰角 [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector"
   },
   {
    "name": "RCS pattern (m^2)",
-   "default": "ones(181,361)"
+   "default": "ones(181,361)",
+   "values": "雷达截面积方向图 ones(181,361) (default) | Q -by- P real-valued matrix | Q -by- P -by- K real-valued array | 1-by- P -by- K real-valued array | K -by- P real-valued matrix"
   },
   {
    "name": "Fluctuation model",
-   "default": "Nonfluctuating"
+   "default": "Nonfluctuating",
+   "values": "目标起伏模型 Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4"
   },
   {
    "name": "Propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
   },
   {
    "name": "Operating frequency (Hz)",
-   "default": "300.0e6"
+   "default": "300.0e6",
+   "values": "信号载频 300.0e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "从上游模块继承采样率 on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "信号采样率 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Number of subbands",
-   "default": "64"
+   "default": "64",
+   "values": "处理子带数 64 (default) | positive integer"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

@@ -24,15 +24,18 @@
  "params": [
   {
    "name": "Select",
-   "default": "Rows"
+   "default": "Rows",
+   "values": "Select input dimension Rows (default) | Columns"
   },
   {
    "name": "Indices to output",
-   "default": "}"
+   "default": "}",
+   "values": "Indices to output { 4, [1:2 5], [7; 8], 10:-1:6 } (default) | cell array"
   },
   {
    "name": "Invalid index",
-   "default": "Index"
+   "default": "Index",
+   "values": "Action to take for invalid index Clip Index (default) | Clip and Warn | Generate Error"
   }
  ]
 }

@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar"
   },
   {
    "name": "Specification of each waveform in the library",
-   "default": "{{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}}"
+   "default": "{{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}}",
+   "values": "Specification of pulse waveforms in the library {{’Rectangular’,’PRF’,1e4,’PulseWidth’,50e-6},{’LinearFM’,’PRF’,1e4,’PulseWidth’,50e-6,’SweepBandwidth’,1e5,’SweepDirection’,’Up’,’SweepInterval’,’Positive’}} (default) | cell array"
   },
   {
    "name": "Pulse compression specifications",
-   "default": "{{’MatchedFilter’,’SpectrumWindow’,’None’},{’StretchProcessor’,’RangeSpan’,200,’ReferenceRange’,5e3,’RangeWindow’,’None’}}"
+   "default": "{{’MatchedFilter’,’SpectrumWindow’,’None’},{’StretchProcessor’,’RangeSpan’,200,’ReferenceRange’,5e3,’RangeWindow’,’None’}}",
+   "values": "Specify type of pulse compression {{’MatchedFilter’,’SpectrumWindow’,’None’},{’StretchProcessor’,’RangeSpan’,200,’ReferenceRange’,5e3,’RangeWindow’,’None’}} (default) | cell array"
   },
   {
    "name": "Inherit sample rate",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample rate from upstream blocks on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

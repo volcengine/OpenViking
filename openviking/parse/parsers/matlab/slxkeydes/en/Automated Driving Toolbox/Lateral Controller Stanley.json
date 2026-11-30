@@ -53,47 +53,58 @@
  "params": [
   {
    "name": "Vehicle model",
-   "default": "model"
+   "default": "model",
+   "values": "Vehicle model Kinematic bicycle model (default) | Dynamic bicycle model"
   },
   {
    "name": "Position gain of forward motion",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "Position gain of vehicle in forward motion 2.5 (default) | positive real scalar"
   },
   {
    "name": "Position gain of reverse motion",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "Position gain of vehicle in reverse motion 2.5 (default) | positive real scalar"
   },
   {
    "name": "Yaw rate feedback gain",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "Yaw rate feedback gain 2.5 (default) | nonnegative real scalar"
   },
   {
    "name": "Steering angle feedback gain",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "Steering angle feedback gain 2.5 (default) | nonnegative real scalar"
   },
   {
    "name": "Wheelbase of vehicle (m)",
-   "default": "2.8"
+   "default": "2.8",
+   "values": "Distance between front and rear axle 2.8 (default) | real scalar"
   },
   {
    "name": "Vehicle mass (kg)",
-   "default": "1575"
+   "default": "1575",
+   "values": "Vehicle mass 1575 (default) | positive real scalar"
   },
   {
    "name": "Longitudinal distance from center of mass to front axle (m)",
-   "default": "1.2"
+   "default": "1.2",
+   "values": "Distance to front axle 1.2 (default) | positive real scalar"
   },
   {
    "name": "Longitudinal distance from center of mass to rear axle (m)",
-   "default": "1.6"
+   "default": "1.6",
+   "values": "Distance to rear axle 1.6 (default) | positive real scalar"
   },
   {
    "name": "Front tire corner stiffness (N/rad)",
-   "default": "19000"
+   "default": "19000",
+   "values": "Cornering stiffness of front tires 19000 (default) | positive real scalar"
   },
   {
    "name": "Maximum steering angle (deg)",
-   "default": "35"
+   "default": "35",
+   "values": "Maximum allowed steering angle 35 (default) | real scalar in the range (0, 180)"
   }
  ]
 }

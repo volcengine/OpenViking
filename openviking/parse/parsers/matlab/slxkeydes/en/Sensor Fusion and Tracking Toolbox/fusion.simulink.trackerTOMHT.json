@@ -63,123 +63,153 @@
  "params": [
   {
    "name": "Tracker identifier",
-   "default": "0"
+   "default": "0",
+   "values": "Unique tracker identifier 0 (default) | nonnegative integer"
   },
   {
    "name": "Filter initialization function",
-   "default": "@initcvekf"
+   "default": "@initcvekf",
+   "values": "Filter initialization function @initcvekf (default) | function name"
   },
   {
    "name": "Threshold for assigning detections to tracks",
-   "default": "Inf]"
+   "default": "Inf]",
+   "values": "Threshold for assigning detections to tracks 30*[0.3 0.7 1 Inf] (default) | positive scalar | 1-by-3 vector of positive values | 1-by-4 vector of positive values"
   },
   {
    "name": "Maximum number of tracks",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum number of tracks 100 (default) | positive integer"
   },
   {
    "name": "Maximum number of sensors",
-   "default": "20"
+   "default": "20",
+   "values": "Maximum number of sensors 20 (default) | positive integer"
   },
   {
    "name": "Out-of-sequence measurements handling",
-   "default": "Terminate"
+   "default": "Terminate",
+   "values": "Out-of-sequence measurements handling Terminate (default) | neglect"
   },
   {
    "name": "Track state parameters",
-   "default": ""
+   "default": "",
+   "values": "Parameters of track state reference frame structure | structure array"
   },
   {
    "name": "Update track state parameters with time",
-   "default": "off"
+   "default": "off",
+   "values": "Update track state parameters with time off (default) | on"
   },
   {
    "name": "Track output method",
-   "default": "’Tracks’"
+   "default": "’Tracks’",
+   "values": "Track output method ’Tracks’ (default) | ’Hypothesis’ | ’Clusters’"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Type of simulation to run Interpreted Execution (default) | Code Generation"
   },
   {
    "name": "Maximum number of hypotheses to be maintained",
-   "default": "5"
+   "default": "5",
+   "values": "Maximum number of hypotheses to be maintained 5 (default) | positive integer"
   },
   {
    "name": "Maximum number of track branches per track",
-   "default": "3"
+   "default": "3",
+   "values": "Maximum number of track branches per track 3 (default) | positive integer"
   },
   {
    "name": "Maximum number of scans maintained in the branch history",
-   "default": "4"
+   "default": "4",
+   "values": "Maximum number of scans maintained in the branch history 4 (default) | positive integer"
   },
   {
    "name": "Minimum probability required to keep a branch",
-   "default": ".001"
+   "default": ".001",
+   "values": "Minimum probability required to keep a branch .001 (default) | positive scalar"
   },
   {
    "name": "N-scan pruning method",
-   "default": "’None’"
+   "default": "’None’",
+   "values": "N-scan pruning method ’None’ (default) | ’Hypothesis’"
   },
   {
    "name": "Confirmation threshold [positive scalar]",
-   "default": "20"
+   "default": "20",
+   "values": "Minimum score required to confirm track 20 (default) | positive scalar"
   },
   {
    "name": "Deletion threshold [negative scalar]",
-   "default": "-7"
+   "default": "-7",
+   "values": "Maximum score drop for track deletion -7 (default) | scalar"
   },
   {
    "name": "Probability of detection used for track score",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Probability of detection used for track score 0.9 (default) | positive scalar between 0 and 1"
   },
   {
    "name": "Rate of false positives used for track score",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Probability of false alarm used for track score 1e-6 (default) | scalar"
   },
   {
    "name": "Volume of the sensor’s detection bin",
-   "default": "1"
+   "default": "1",
+   "values": "Volume of sensor measurement bin 1 (default) | positive scalar"
   },
   {
    "name": "Rate of new tracks per unit volume",
-   "default": "1"
+   "default": "1",
+   "values": "Rate of new tracks per unit volume 1 (default) | positive scalar"
   },
   {
    "name": "Prediction time source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of prediction time Auto (default) | Input port"
   },
   {
    "name": "Enable cost matrix input",
-   "default": "off"
+   "default": "off",
+   "values": "Enable input port for cost matrix off (default) | on"
   },
   {
    "name": "Enable detectable branch IDs input",
-   "default": "off"
+   "default": "off",
+   "values": "Enable detectable branch IDs input off (default) | on"
   },
   {
    "name": "Enable tentative tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for tentative tracks off (default) | on"
   },
   {
    "name": "Enable all tracks output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for all tracks off (default) | on"
   },
   {
    "name": "Enable information output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for analysis information off (default) | on"
   },
   {
    "name": "Enable all branches output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output port for all branches off (default) | on"
   },
   {
    "name": "Source of output bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of output track bus name Auto (default) | Property"
   },
   {
    "name": "Source of output info bus name",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source of output information bus name Auto (default) | Property"
   }
  ]
 }

@@ -38,59 +38,73 @@
  "params": [
   {
    "name": "Filter type",
-   "default": "Lowpass"
+   "default": "Lowpass",
+   "values": "滤波器类型 Lowpass (default) | Highpass | Bandpass | Bandstop"
   },
   {
    "name": "IIR filter order",
-   "default": "8"
+   "default": "8",
+   "values": "IIR 滤波器阶数 8 (default) | positive integer"
   },
   {
    "name": "Specify passband frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "从输入端口指定通带频率 off (default) | on"
   },
   {
    "name": "Filter passband frequency",
-   "default": "512"
+   "default": "512",
+   "values": "滤波器通带频率 512 (default) | positive scalar"
   },
   {
    "name": "Specify center frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "从输入端口指定中心频率 off (default) | on"
   },
   {
    "name": "Filter center frequency",
-   "default": "44100/4"
+   "default": "44100/4",
+   "values": "滤波器中心频率 44100/4 (default) | positive scalar"
   },
   {
    "name": "Specify bandwidth from input port",
-   "default": "off"
+   "default": "off",
+   "values": "从输入端口指定带宽 off (default) | on"
   },
   {
    "name": "Filter bandwidth",
-   "default": "7680"
+   "default": "7680",
+   "values": "滤波器带宽 7680 (default) | positive scalar"
   },
   {
    "name": "Filter passband ripple (dB)",
-   "default": "1"
+   "default": "1",
+   "values": "Filter passband ripple 1 (default) | positive scalar"
   },
   {
    "name": "Filter Stopband attenuation (dB)",
-   "default": "60"
+   "default": "60",
+   "values": "Filter Stopband attenuation 60 (default) | positive scalar"
   },
   {
    "name": "Sample rate mode",
-   "default": "1)"
+   "default": "1)",
+   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "输入采样率 44100 (default) | positive scalar"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "查看滤波器响应 button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

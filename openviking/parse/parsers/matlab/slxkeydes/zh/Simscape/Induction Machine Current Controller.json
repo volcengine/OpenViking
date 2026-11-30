@@ -43,39 +43,48 @@
  "params": [
   {
    "name": "D-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "d 轴比例增益 1 (default)"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "d 轴积分增益 100 (default)"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "d 轴抗饱和增益 1 (default)"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "q 轴比例增益 1 (default)"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "q 轴积分增益 100 (default)"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "q 轴抗饱和增益 1 (default)"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | positive scalar"
   },
   {
    "name": "Axis prioritization",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "电压限幅器的轴优先级 Q-axis (default) | D-axis | D-Q equivalence"
   },
   {
    "name": "Enable pre-control voltage",
-   "default": "on"
+   "default": "on",
+   "values": "预控制电压 on (default) | off"
   }
  ]
 }

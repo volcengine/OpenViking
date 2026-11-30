@@ -18,31 +18,38 @@
  "params": [
   {
    "name": "File name",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "MAT file name or path to MAT file untitled.mat (default) | MAT file name | path to MAT file"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of data in MAT file Inherit: auto (default) | double | single | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: | Bus: | |..."
   },
   {
    "name": "Sample time",
-   "default": ""
+   "default": "",
+   "values": "Output sample period and optional time offset 0 | scalar | 1 -by- 2 vector"
   },
   {
    "name": "Data extrapolation before first data point",
-   "default": "extrapolation"
+   "default": "extrapolation",
+   "values": "Method to determine block output before first data point in MAT file Linear extrapolation (default) | Hold first value | Ground value"
   },
   {
    "name": "Data interpolation within time range",
-   "default": "interpolation"
+   "default": "interpolation",
+   "values": "Interpolation method Linear interpolation (default) | Zero order hold"
   },
   {
    "name": "Data extrapolation after last data point",
-   "default": "extrapolation"
+   "default": "extrapolation",
+   "values": "Method to determine block output after final data point in MAT file Linear extrapolation (default) | Hold last value | Ground value"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable zero-crossing detection for this block off (default) | on"
   }
  ]
 }

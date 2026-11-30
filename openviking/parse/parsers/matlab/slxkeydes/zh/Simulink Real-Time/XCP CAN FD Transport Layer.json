@@ -13,27 +13,33 @@
  "params": [
   {
    "name": "Config name",
-   "default": "FD_Config1’"
+   "default": "FD_Config1’",
+   "values": "指定 XCP CAN FD 会话名称 ’CAN FD_Config1’ (default)"
   },
   {
    "name": "A2L File",
-   "default": ""
+   "default": "",
+   "values": "选择 A2L 文件 file name"
   },
   {
    "name": "Enable seed/key security",
-   "default": "off"
+   "default": "off",
+   "values": "选择建立连接所需的密钥 off (default) | on"
   },
   {
    "name": "File (*.DLL)",
-   "default": ""
+   "default": "",
+   "values": "选择用于种子和密钥安全的文件 file name"
   },
   {
    "name": "User-defined connect mode",
-   "default": "off"
+   "default": "off",
+   "values": "允许特殊连接模式 off (default) | on"
   },
   {
    "name": "Output connection status",
-   "default": "off"
+   "default": "off",
+   "values": "显示连接状态 off (default) | on"
   }
  ]
 }

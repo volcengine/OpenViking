@@ -88,215 +88,268 @@
  "params": [
   {
    "name": "Hitch forces",
-   "default": "off"
+   "default": "off",
+   "values": "创建挂钩力输入端口 off (default) | on"
   },
   {
    "name": "Hitch moments",
-   "default": "off"
+   "default": "off",
+   "values": "创建牵引点力矩输入端口 off (default) | on"
   },
   {
    "name": "Vehicle mass, m",
-   "default": "2000"
+   "default": "2000",
+   "values": "质量 2000 (default) | scalar"
   },
   {
    "name": "Longitudinal distance from center of mass to front axle, a",
-   "default": "1.4"
+   "default": "1.4",
+   "values": "从质心到前轴的距离 1.4 (default) | scalar"
   },
   {
    "name": "Longitudinal distance from center of mass to middle axle, b",
-   "default": "1.6"
+   "default": "1.6",
+   "values": "从质心到中轴的距离 1.6 (default) | scalar"
   },
   {
    "name": "Longitudinal distance from center of mass to rear axle, c",
-   "default": "1.8"
+   "default": "1.8",
+   "values": "从质心到后轴的距离 1.8 (default) | scalar"
   },
   {
    "name": "Lateral distance from geometric centerline to center of mass, d",
-   "default": "0"
+   "default": "0",
+   "values": "从几何中心线到质心的距离 0 (default) | scalar"
   },
   {
    "name": "Vertical distance from center of mass to axle plane, h",
-   "default": ".35"
+   "default": ".35",
+   "values": "距离 .35 (default) | scalar"
   },
   {
    "name": "Longitudinal distance from center of mass to hitch, dh",
-   "default": "1"
+   "default": "1",
+   "values": "从质心到挂钩的纵向距离 1 (default) | scalar"
   },
   {
    "name": "Longitudinal distance from center of mass to hitch, hl",
-   "default": "0"
+   "default": "0",
+   "values": "从质心到牵引点的横向距离 0 (default) | scalar"
   },
   {
    "name": "Vertical distance from hitch to axle plane, hh",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "从牵引点到车轴平面的距离 0.1 (default) | scalar"
   },
   {
    "name": "Initial position in the inertial frame [Xeo,Yeo,Zeo], Xe_o",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "初始位置 [0,0,0] (default) | vector"
   },
   {
    "name": "Initial velocity in body axes [xdot_o,ydot_o,zdot_o], xbdot_o",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "初始速度 [0,0,0] (default) | vector"
   },
   {
    "name": "Initial Euler orientation [roll, pitch, yaw], eul_o",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "初始欧拉旋转 [0,0,0] (default) | vector"
   },
   {
    "name": "Initial body rotation rates [p,q,r], p_o",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "初始旋转速率 [0,0,0] (default) | vector"
   },
   {
    "name": "Chassis inertia tensor, Iveh",
-   "default": "2100]"
+   "default": "2100]",
+   "values": "惯性 [430 0 0; 0 1900 0; 0 0 2100] (default) | array"
   },
   {
    "name": "Track widths [front,rear], w",
-   "default": "[1.9,1.9,1.9]"
+   "default": "[1.9,1.9,1.9]",
+   "values": "宽度 [1.9,1.9,1.9] (default) | vector"
   },
   {
    "name": "Mass, z1m",
-   "default": "0"
+   "default": "0",
+   "values": "牵引车前部质量 0 (default) | scalar"
   },
   {
    "name": "Distance vector from front axle, z1R",
-   "default": "[-.25,.125,.15]"
+   "default": "[-.25,.125,.15]",
+   "values": "牵引车前部到前轴的距离 [-.25,.125,.15] (default) | vector"
   },
   {
    "name": "Inertia tensor, z1I",
-   "default": "[1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0"
+   "default": "[1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0",
+   "values": "牵引车前部惯性 [1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0 (default) | array"
   },
   {
    "name": "Mass, z2m",
-   "default": "0"
+   "default": "0",
+   "values": "驾驶室顶部质量 0 (default) | scalar"
   },
   {
    "name": "Distance vector from front axle, z2R",
-   "default": "[1.4,0,.8]"
+   "default": "[1.4,0,.8]",
+   "values": "驾驶室顶部到前轴的距离 [1.4,0,.8] (default) | vector"
   },
   {
    "name": "Inertia tensor, z2I",
-   "default": "[1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0"
+   "default": "[1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0",
+   "values": "驾驶室顶部惯性 [1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0 (default) | array"
   },
   {
    "name": "Mass, z3m",
-   "default": "0"
+   "default": "0",
+   "values": "牵引车车架左侧质量 0 (default) | scalar"
   },
   {
    "name": "Distance vector from front axle, z3R",
-   "default": "[.75,-.5,.4]"
+   "default": "[.75,-.5,.4]",
+   "values": "牵引车车架左侧到前轴的距离 [.75,-.5,.4] (default) | vector"
   },
   {
    "name": "Inertia tensor, z3I",
-   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0"
+   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0",
+   "values": "牵引车车架左侧惯性 [5,-.1,-2;-2,9,.1;-.1,.1,6].*0 (default) | array"
   },
   {
    "name": "Mass, z4m",
-   "default": "0"
+   "default": "0",
+   "values": "牵引车车架右侧质量 0 (default) | scalar"
   },
   {
    "name": "Distance vector from front axle, z4R",
-   "default": "[.75,.5,.4]"
+   "default": "[.75,.5,.4]",
+   "values": "牵引车车架右侧到前轴的距离 [.75,.5,.4] (default) | vector"
   },
   {
    "name": "Inertia tensor, z4I",
-   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0"
+   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0",
+   "values": "牵引车车架右侧惯性 [5,-.1,-2;-2,9,.1;-.1,.1,6].*0 (default) | array"
   },
   {
    "name": "Mass, z5m",
-   "default": "0"
+   "default": "0",
+   "values": "驾驶室左侧质量 0 (default) | scalar"
   },
   {
    "name": "Distance vector from front axle, z5R",
-   "default": "[1.25,-.5,.4]"
+   "default": "[1.25,-.5,.4]",
+   "values": "驾驶室左侧到前轴的距离 [1.25,-.5,.4] (default) | vector"
   },
   {
    "name": "Inertia tensor, z5I",
-   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0"
+   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0",
+   "values": "驾驶室左侧惯性 [5,-.1,-2;-2,9,.1;-.1,.1,6].*0 (default) | array"
   },
   {
    "name": "Mass, z6m",
-   "default": "0"
+   "default": "0",
+   "values": "驾驶室右侧质量 0 (default) | scalar"
   },
   {
    "name": "Distance vector from front axle, z6R",
-   "default": "[1.25,-.5,.4]"
+   "default": "[1.25,-.5,.4]",
+   "values": "驾驶室右侧到前轴的距离 [1.25,-.5,.4] (default) | vector"
   },
   {
    "name": "Inertia tensor, z6I",
-   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0"
+   "default": "[5,-.1,-2;-2,9,.1;-.1,.1,6].*0",
+   "values": "驾驶室右侧惯性 [5,-.1,-2;-2,9,.1;-.1,.1,6].*0 (default) | array"
   },
   {
    "name": "Mass, z7m",
-   "default": "0"
+   "default": "0",
+   "values": "牵引车后部质量 0 (default) | scalar"
   },
   {
    "name": "Distance vector from front axle, z7R",
-   "default": "[2,0,.25]"
+   "default": "[2,0,.25]",
+   "values": "牵引车后部质量距前轴的距离 [2,0,.25] (default) | vector"
   },
   {
    "name": "Inertia tensor, z7I",
-   "default": "[1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0"
+   "default": "[1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0",
+   "values": "牵引车后部惯性 [1.4,-.2,.1;-.2,1.4,.1;.1,.1,2.25].*0 (default) | array"
   },
   {
    "name": "Longitudinal drag area, Af",
-   "default": "2"
+   "default": "2",
+   "values": "车辆横截面积 2 (default) | scalar"
   },
   {
    "name": "Longitudinal drag coefficient, Cd",
-   "default": ".3"
+   "default": ".3",
+   "values": "空气阻力系数 .3 (default) | scalar"
   },
   {
    "name": "Longitudinal lift coefficient, Cl",
-   "default": ".1"
+   "default": ".1",
+   "values": "空气升力系数 .1 (default) | scalar"
   },
   {
    "name": "Longitudinal drag pitch moment, Cpm",
-   "default": ".1"
+   "default": ".1",
+   "values": "俯仰阻力 .1 (default) | scalar"
   },
   {
    "name": "Relative wind angle vector, beta_w",
-   "default": "[0:0.001:0.01]"
+   "default": "[0:0.001:0.01]",
+   "values": "风向角 [0:0.001:0.01] (default) | vector"
   },
   {
    "name": "Side force coefficient vector, Cs",
-   "default": "[0:0.01:0.1]"
+   "default": "[0:0.01:0.1]",
+   "values": "侧向力阻力 [0:0.01:0.1] (default) | vector"
   },
   {
    "name": "Yaw moment coefficient vector, Cym",
-   "default": "[0:0.001:0.01]"
+   "default": "[0:0.001:0.01]",
+   "values": "横摆力矩阻力 [0:0.001:0.01] (default) | vector"
   },
   {
    "name": "Absolute air pressure, Pabs",
-   "default": "101325"
+   "default": "101325",
+   "values": "压力 101325 (default) | scalar"
   },
   {
    "name": "Air temperature, Tair",
-   "default": "273"
+   "default": "273",
+   "values": "环境空气温度 273 (default) | scalar"
   },
   {
    "name": "Gravitational acceleration, g",
-   "default": "9.81"
+   "default": "9.81",
+   "values": "重力 9.81 (default) | scalar"
   },
   {
    "name": "Longitudinal velocity tolerance, xdot_tol",
-   "default": ".1"
+   "default": ".1",
+   "values": "容差 .1 (default) | scalar"
   },
   {
    "name": "Geometric longitudinal offset from axle plane, longOff",
-   "default": "0"
+   "default": "0",
+   "values": "纵向偏移 0 (default) | scalar"
   },
   {
    "name": "Geometric lateral offset from center plane, latOff",
-   "default": "0"
+   "default": "0",
+   "values": "侧向偏移 0 (default) | scalar"
   },
   {
    "name": "Geometric vertical offset from axle plane, vertOff",
-   "default": "0"
+   "default": "0",
+   "values": "垂直偏移 0 (default) | scalar"
   },
   {
    "name": "Wrap Euler angles, wrapAng",
-   "default": "on"
+   "default": "on",
+   "values": "选择 on (default) | off"
   }
  ]
 }

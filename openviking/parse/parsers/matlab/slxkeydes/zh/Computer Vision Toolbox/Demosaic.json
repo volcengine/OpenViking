@@ -38,19 +38,23 @@
  "params": [
   {
    "name": "Interpolation algorithm",
-   "default": "Bilinear"
+   "default": "Bilinear",
+   "values": "Interpolation algorithm Bilinear (default) | Gradient-corrected linear"
   },
   {
    "name": "Sensor alignment",
-   "default": "RGGB"
+   "default": "RGGB",
+   "values": "R,G,B pixel alignment RGGB (default) | GRBG | GBRG | BGGR"
   },
   {
    "name": "Output image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "Dimensions of output image One multidimensional signal (default) | Separate color signals"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

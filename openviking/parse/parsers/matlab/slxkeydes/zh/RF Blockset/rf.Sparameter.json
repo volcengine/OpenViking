@@ -23,87 +23,108 @@
  "params": [
   {
    "name": "Data source",
-   "default": "file"
+   "default": "file",
+   "values": "用于对 RF 复基带 S 参数建模的数据源 file (default) | sparameters | rational"
   },
   {
    "name": "File",
-   "default": "unitygain.s2p"
+   "default": "unitygain.s2p",
+   "values": "二端口 Touchstone 数据文件 unitygain.s2p (default) | character vector"
   },
   {
    "name": "Sparameter object",
-   "default": "sparameters(’unitygain.s2p’)"
+   "default": "sparameters(’unitygain.s2p’)",
+   "values": "使用 sparameters 对象作为数据源 sparameters(’unitygain.s2p’) (default)"
   },
   {
    "name": "Rational object",
-   "default": "rational(’unitygain.s2p’,’TendsToZero’,false)"
+   "default": "rational(’unitygain.s2p’,’TendsToZero’,false)",
+   "values": "使用 rational 对象作为数据源 rational(’unitygain.s2p’,’TendsToZero’,false) (default)"
   },
   {
    "name": "Carrier frequency (Hz)",
-   "default": "1000000000"
+   "default": "1000000000",
+   "values": "对 S 参数建模时使用的载波频率 1000000000 (default) | positive real scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   },
   {
    "name": "Modeling domain",
-   "default": "step)"
+   "default": "step)",
+   "values": "建模域 Time (Fixed step) (default) | Time (Continuous) | Frequency (Digital filter)"
   },
   {
    "name": "Solver",
-   "default": "NDF2"
+   "default": "NDF2",
+   "values": "时域求解器 NDF2 (default) | Trapezoidal | Backward Euler | ode15s | ode23s | ode23t (trap) | ode23tb (trap+BE)"
   },
   {
    "name": "Pole fitting options",
-   "default": "poles"
+   "default": "poles",
+   "values": "Rational fit 拟合选项 Share all poles (default) | Fit individually | Share poles by columns"
   },
   {
    "name": "Rational arguments",
-   "default": "}"
+   "default": "}",
+   "values": "用于控制拟合的有理拟合参数 { ’Tolerance’,-40,’TendsToZero’,false,’MaxPoles’,48,’Qlimit’,inf } (default) | cell array"
   },
   {
    "name": "FIR filter length",
-   "default": "128"
+   "default": "128",
+   "values": "一维数字滤波器的滤波器长度 128 (default) | real positive integer"
   },
   {
    "name": "First plot type",
-   "default": "S21"
+   "default": "S21",
+   "values": "绘图类型 S21 (default) | Phase delay | Group delay | Impulse response | Step response"
   },
   {
    "name": "Impulse response arguments",
-   "default": "1e4]"
+   "default": "1e4]",
+   "values": "绘制冲激响应的输入参数 [ 1e-11, 1e4] (default) | two-element vector"
   },
   {
    "name": "Step response arguments",
-   "default": "]"
+   "default": "]",
+   "values": "绘制阶跃响应的输入参数 [ 1e-11, 1e4, 1e-10 ] (default) | three-element vector"
   },
   {
    "name": "First plot y-axis units",
-   "default": "(dB)"
+   "default": "(dB)",
+   "values": "第一个图的 Y 轴单位 Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
   },
   {
    "name": "Second Plot type",
-   "default": "None"
+   "default": "None",
+   "values": "第二个图的绘图类型 None (default) | S21 | Phase delay | Group delay | Impulse response | Step response"
   },
   {
    "name": "Second plot y-axis units",
-   "default": "(dB)"
+   "default": "(dB)",
+   "values": "第二个图的 Y 轴单位 Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
   },
   {
    "name": "X-axis frequency points (Hz)",
-   "default": "logspace(8,10,2001)"
+   "default": "logspace(8,10,2001)",
+   "values": "用于绘制 S 参数数据的频率点 logspace(8,10,2001) (default) | positive real vector"
   },
   {
    "name": "X-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "线性或对数 X 轴刻度 Linear (default) | Logarithmic"
   },
   {
    "name": "Y-axis scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "线性或对数 Y 轴刻度 Linear (default) | Logarithmic"
   },
   {
    "name": "Plot Sparameter characteristics",
-   "default": ""
+   "default": "",
+   "values": "绘制 S 参数数据 button"
   }
  ]
 }

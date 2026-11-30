@@ -12,19 +12,23 @@
  "params": [
   {
    "name": "Client port name",
-   "default": "OperationCycle"
+   "default": "OperationCycle",
+   "values": "AUTOSAR 组件用于调用 Dem 服务接口 OperationCycle 的客户端端口名称 OperationCycle (default) | character vector"
   },
   {
    "name": "Operation",
-   "default": "RestartOperationCycle"
+   "default": "RestartOperationCycle",
+   "values": "指定 Dem 服务接口 OperationCycle 中定义的操作 RestartOperationCycle (default) | SetOperationCycleState | GetOperationCycleState"
   },
   {
    "name": "Data type for CycleState",
-   "default": "Enum:Dem_OperationCycleStateType"
+   "default": "Enum:Dem_OperationCycleStateType",
+   "values": "指定启动或停止操作循环 Enum:Dem_OperationCycleStateType (default)"
   },
   {
    "name": "Sample time",
-   "default": "’-1’"
+   "default": "’-1’",
+   "values": "模块采样时间 ’-1’ (default) | scalar"
   }
  ]
 }

@@ -12,67 +12,83 @@
  "params": [
   {
    "name": "Source of conversion gain",
-   "default": "gain"
+   "default": "gain",
+   "values": "转换增益的源参数 Available power gain (default) | Open circuit voltage gain | Polynomial coefficients"
   },
   {
    "name": "Available power gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "混频器的线性增益 0 dB (default) | scalar"
   },
   {
    "name": "Open circuit voltage gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "开路电压增益 0 dB (default) | scalar"
   },
   {
    "name": "Polynomial coefficients",
-   "default": "1]"
+   "default": "1]",
+   "values": "多项式阶数 [0 1] (default) | vector"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "混频器的输入阻抗 50 (default) | scalar"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "混频器的输出阻抗 50 (default) | scalar"
   },
   {
    "name": "LO impedance (Ohm)",
-   "default": "inf"
+   "default": "inf",
+   "values": "混频器 LO 端口的阻抗 inf (default) | scalar"
   },
   {
    "name": "Noise figure (dB)",
-   "default": "dB"
+   "default": "dB",
+   "values": "混频器的单边带 IEEE 噪声系数 0 dB (default) | scalar"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   },
   {
    "name": "Nonlinear polynomial type",
-   "default": "order"
+   "default": "order",
+   "values": "多项式非线性 Even and odd order (default) | Odd order"
   },
   {
    "name": "Intercept points convention",
-   "default": "Output"
+   "default": "Output",
+   "values": "截点约定 Output (default) | Input"
   },
   {
    "name": "IP2",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "二阶截点 inf dBm (default) | scalar"
   },
   {
    "name": "IP3",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "三阶截点 inf dBm (default) | scalar"
   },
   {
    "name": "1-dB gain compression power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "1-dB gain compression power inf dBm (default) | scalar"
   },
   {
    "name": "Output saturation power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Output saturation power inf dBm (default) | scalar"
   },
   {
    "name": "Gain compression at saturation",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Gain compression at saturation inf dBm (default) | scalar"
   }
  ]
 }

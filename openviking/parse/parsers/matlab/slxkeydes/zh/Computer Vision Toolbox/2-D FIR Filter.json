@@ -43,47 +43,58 @@
  "params": [
   {
    "name": "Separable filter coefficients",
-   "default": "off"
+   "default": "off",
+   "values": "滤波器系数可分离 off (default) | on"
   },
   {
    "name": "Coefficient source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "滤波器系数的来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Coefficients",
-   "default": "-1]"
+   "default": "-1]",
+   "values": "滤波器系数 [1 0; 0 -1] (default) | numeric matrix"
   },
   {
    "name": "Vertical coefficients (across height)",
-   "default": "0]"
+   "default": "0]",
+   "values": "垂直滤波器系数 [4 0] (default) | numeric vector"
   },
   {
    "name": "Horizontal coefficients (across height)",
-   "default": "0]"
+   "default": "0]",
+   "values": "水平滤波器系数 [4 0] (default) | numeric vector"
   },
   {
    "name": "Output size",
-   "default": "Full"
+   "default": "Full",
+   "values": "滤波后图像的大小 Full (default) | Same as input port I | Valid"
   },
   {
    "name": "Padding options",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "填充方法 Constant (default) | Replicate | Symmetric | Circular"
   },
   {
    "name": "Pad value source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "填充值的来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Pad value",
-   "default": "0"
+   "default": "0",
+   "values": "填充值 0 (default) | numeric scalar"
   },
   {
    "name": "Filtering based on",
-   "default": "Convolution"
+   "default": "Convolution",
+   "values": "滤波方法 Convolution (default) | Correlation"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

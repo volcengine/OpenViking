@@ -28,39 +28,48 @@
  "params": [
   {
    "name": "Pulse width (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "脉冲持续时间 50e-6 (default) | positive scalar"
   },
   {
    "name": "Specify PRF as",
-   "default": "Property"
+   "default": "Property",
+   "values": "PRF 值的来源 Property (default) | Auto | Input port"
   },
   {
    "name": "Pulse repetition frequency (Hz)",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "脉冲重复频率 1e4 (default) | positive scalar"
   },
   {
    "name": "FM sweep slope (Hz/s)",
-   "default": "2e9"
+   "default": "2e9",
+   "values": "线性 FM 扫频的斜率 2e9 (default) | scalar"
   },
   {
    "name": "FM sweep interval",
-   "default": "Positive"
+   "default": "Positive",
+   "values": "FM 扫频方向 Positive (default) | Symmetric"
   },
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(’LightSpeed’)"
+   "default": "physconst(’LightSpeed’)",
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | real-valued positive scalar"
   },
   {
    "name": "Reference range (m)",
-   "default": "5000"
+   "default": "5000",
+   "values": "感兴趣距离的中心 5000 (default) | positive scalar"
   },
   {
    "name": "Reference span (m)",
-   "default": "500"
+   "default": "500",
+   "values": "感兴趣范围的跨度 500 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

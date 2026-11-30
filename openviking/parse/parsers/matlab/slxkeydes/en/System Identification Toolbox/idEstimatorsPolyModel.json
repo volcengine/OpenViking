@@ -68,115 +68,143 @@
  "params": [
   {
    "name": "Initial Estimate",
-   "default": "None"
+   "default": "None",
+   "values": "Source of initial parameter estimates None (default) | Internal | External"
   },
   {
    "name": "Number of Parameters in A(q) (na)",
-   "default": "1"
+   "default": "1",
+   "values": "Number of estimated parameters in the A ( q ) polynomial 1 (default) | non-negative integer"
   },
   {
    "name": "Number of Parameters in B(q) (nb)",
-   "default": "1"
+   "default": "1",
+   "values": "Number of estimated parameters in the B ( q ) polynomial 1 (default) | vector of positive integers"
   },
   {
    "name": "Number of Parameters in C(q) (nc)",
-   "default": "1"
+   "default": "1",
+   "values": "Number of estimated parameters in the C ( q ) polynomial 1 (default) | positive integer"
   },
   {
    "name": "Number of Parameters in D(q) (nd)",
-   "default": "1"
+   "default": "1",
+   "values": "Number of estimated parameters in the D ( q ) polynomial 1 (default) | positive integer"
   },
   {
    "name": "Number of Parameters in F(q) (nf)",
-   "default": "1"
+   "default": "1",
+   "values": "Number of estimated parameters in the F ( q ) polynomial 1 (default) | positive integer"
   },
   {
    "name": "Input Delay (nk)",
-   "default": "1"
+   "default": "1",
+   "values": "Input delay 1 (default) | vector of non-negative integers"
   },
   {
    "name": "Parameter Covariance Matrix",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "Initial parameter covariance 1e4 (default) | scalar | vector | matrix"
   },
   {
    "name": "Initial A(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "Initial values of the A ( q ) polynomial coefficients [1 eps] (default) | vector"
   },
   {
    "name": "Initial B(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "Initial values of the B ( q ) polynomial coefficients [0 eps] (default) | vector | matrix"
   },
   {
    "name": "Initial C(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "Initial values of the C ( q ) polynomial coefficients [1 eps] (default) | vector"
   },
   {
    "name": "Initial D(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "Initial values of the D ( q ) polynomial coefficients [1 eps] (default) | vector"
   },
   {
    "name": "Initial F(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "Initial values of the F ( q ) polynomial coefficients [1 eps] (default) | vector"
   },
   {
    "name": "Initial Inputs",
-   "default": "0"
+   "default": "0",
+   "values": "Initial values of the inputs buffer 0 (default) | matrix"
   },
   {
    "name": "Initial Outputs",
-   "default": "0"
+   "default": "0",
+   "values": "Initial values of the measured outputs buffer 0 (default) | vector"
   },
   {
    "name": "Input Processing",
-   "default": "Sample-based"
+   "default": "Sample-based",
+   "values": "Choose sample-based or frame-based processing Sample-based (default) | Frame-based"
   },
   {
    "name": "Sample Time",
-   "default": "–1"
+   "default": "–1",
+   "values": "Block sample time –1 (default) | positive scalar"
   },
   {
    "name": "History",
-   "default": "Infinite"
+   "default": "Infinite",
+   "values": "Choose infinite or finite data history Infinite (default) | Finite"
   },
   {
    "name": "Window Length",
-   "default": "200"
+   "default": "200",
+   "values": "Window size for finite sliding-window estimation 200 (default) | positive integer"
   },
   {
    "name": "Estimation Method",
-   "default": "Factor"
+   "default": "Factor",
+   "values": "Recursive estimation algorithm Forgetting Factor (default) | Kalman Filter | Normalized Gradient | Gradient"
   },
   {
    "name": "Forgetting Factor",
-   "default": "1"
+   "default": "1",
+   "values": "Discount old data using forgetting factor 1 (default) | positive scalar in (0 1] range"
   },
   {
    "name": "Process Noise Covariance",
-   "default": "1"
+   "default": "1",
+   "values": "Process noise covariance for Kalman filter estimation method 1 (default) | nonnegative scalar | vector of nonnegative scalars | symmetric positive semidefinite matrix"
   },
   {
    "name": "Adaptation Gain",
-   "default": "1"
+   "default": "1",
+   "values": "Adaptation gain specification for gradient estimation methods 1 (default) | positive scalar"
   },
   {
    "name": "Normalization Bias",
-   "default": "eps"
+   "default": "eps",
+   "values": "Bias for adaptation gain scaling for normalized gradient estimation method eps (default) | nonnegative scalar"
   },
   {
    "name": "Output estimation error",
-   "default": "off"
+   "default": "off",
+   "values": "Add Error outport to block off (default) | on"
   },
   {
    "name": "Output parameter covariance matrix",
-   "default": "off"
+   "default": "off",
+   "values": "Add covariance outport to block off (default) | on"
   },
   {
    "name": "Add enable port",
-   "default": "off"
+   "default": "off",
+   "values": "Add Enable inport to block off (default) | on"
   },
   {
    "name": "External reset",
-   "default": "None"
+   "default": "None",
+   "values": "Specify trigger for external reset None (default) | Rising | Falling | Either | Level | Level hold"
   }
  ]
 }

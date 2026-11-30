@@ -38,39 +38,48 @@
  "params": [
   {
    "name": "Loop filter proportional gain",
-   "default": "2"
+   "default": "2",
+   "values": "环路滤波器 K p 2 (default) | positive scalar"
   },
   {
    "name": "Loop filter integral gain",
-   "default": "20"
+   "default": "20",
+   "values": "环路滤波器 K i 20 (default) | positive scalar"
   },
   {
    "name": "Proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "控制器 K p 1 (default) | positive scalar"
   },
   {
    "name": "Integral gain",
-   "default": "1"
+   "default": "1",
+   "values": "控制器 K i 1 (default) | positive scalar"
   },
   {
    "name": "Thyristor pulse width (rad)",
-   "default": "5*pi/6"
+   "default": "5*pi/6",
+   "values": "脉冲宽度 5*pi/6 (default) | positive scalar"
   },
   {
    "name": "Pulse ordering",
-   "default": "order"
+   "default": "order",
+   "values": "脉冲排序规则 Sequential device order (default) | Natural order of commutation"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | positive scalar"
   },
   {
    "name": "Time constant voltage filter",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "直流电压滤波器 τ 0.001 (default) | positive scalar"
   },
   {
    "name": "Filter DC voltage",
-   "default": "on"
+   "default": "on",
+   "values": "直流电压滤波器选项 on (default) | off"
   }
  ]
 }

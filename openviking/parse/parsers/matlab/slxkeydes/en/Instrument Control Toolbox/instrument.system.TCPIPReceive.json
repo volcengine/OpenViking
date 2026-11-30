@@ -23,51 +23,63 @@
  "params": [
   {
    "name": "Remote address",
-   "default": ""
+   "default": "",
+   "values": "Remote host name or address remote host name or IP address"
   },
   {
    "name": "Port",
-   "default": "80"
+   "default": "80",
+   "values": "Remote host port 80 (default) | remote host port"
   },
   {
    "name": "Verify address and port connectivity",
-   "default": ""
+   "default": "",
+   "values": "Remote machine connection verification button"
   },
   {
    "name": "Data size",
-   "default": "[1,1]"
+   "default": "[1,1]",
+   "values": "Number of values read [1,1] (default) | numeric array"
   },
   {
    "name": "Source Data type",
-   "default": "uint8"
+   "default": "uint8",
+   "values": "Output data type uint8 (default) | single | double | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | ASCII"
   },
   {
    "name": "ASCII format string",
-   "default": "%f"
+   "default": "%f",
+   "values": "Format of string data %f (default) | numeric conversion specifiers"
   },
   {
    "name": "Terminator",
-   "default": "LF"
+   "default": "LF",
+   "values": "Terminator LF (default) | CR | CR/LF | LF/CR | Custom terminator"
   },
   {
    "name": "Custom Terminator",
-   "default": ""
+   "default": "",
+   "values": "Custom terminator numeric array | integer from 0 to 255"
   },
   {
    "name": "Byte order",
-   "default": "big-endian"
+   "default": "big-endian",
+   "values": "Sequential order of bytes big-endian (default) | little-endian"
   },
   {
    "name": "Enable blocking mode",
-   "default": "on"
+   "default": "on",
+   "values": "Simulation waits while receiving data on (default) | off"
   },
   {
    "name": "Timeout",
-   "default": "10"
+   "default": "10",
+   "values": "Allowed time to complete operations 10 (default) | positive scalar"
   },
   {
    "name": "Block sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Sampling time 0.01 (default) | positive numeric"
   }
  ]
 }

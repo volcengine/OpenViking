@@ -23,35 +23,43 @@
  "params": [
   {
    "name": "Sine and cosine computation",
-   "default": "lookup"
+   "default": "lookup",
+   "values": "Specify how the block computes the sine and cosine terms Table lookup (default) | Trigonometric fcn"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point representation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Specify overflow mode off (default) | on"
   },
   {
    "name": "Sine Table",
-   "default": "input"
+   "default": "input",
+   "values": "Data type of sine table Inherit: Same word length as input (default) | fixdt(1,16) |"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of product output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |"
   },
   {
    "name": "Accumulator",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0) |"
   },
   {
    "name": "Output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Data type override off (default) | on"
   }
  ]
 }

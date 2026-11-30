@@ -25,11 +25,13 @@
  "params": [
   {
    "name": "DAC 通道",
-   "default": "12"
+   "default": "12",
+   "values": "DAC 通道用于生成模拟输出 12 (默认)"
   },
   {
    "name": "Saturate on input overflow (>4095)",
-   "default": ""
+   "default": "",
+   "values": "输入溢出时，可以选择限制输入值。 off | on"
   }
  ]
 }

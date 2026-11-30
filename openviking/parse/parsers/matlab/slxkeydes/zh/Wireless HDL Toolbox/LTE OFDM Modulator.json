@@ -53,43 +53,53 @@
  "params": [
   {
    "name": "NDLRB source",
-   "default": "Property"
+   "default": "Property",
+   "values": "NDLRB 的来源 Property (default) | Input port"
   },
   {
    "name": "NDLRB",
-   "default": "6"
+   "default": "6",
+   "values": "下行资源块数 6 (default) | 15 | 25 | 50 | 75 | 100"
   },
   {
    "name": "Cyclic prefix source",
-   "default": "Property"
+   "default": "Property",
+   "values": "循环前缀来源 Property (default) | Input port"
   },
   {
    "name": "Cyclic prefix type",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "循环前缀类型 Normal (default) | Extended"
   },
   {
    "name": "Windowing",
-   "default": "off"
+   "default": "off",
+   "values": "频谱增长降低 off (default) | on"
   },
   {
    "name": "Window length per NDLRB",
-   "default": "]"
+   "default": "]",
+   "values": "NDRLB 窗口长度 [ 4, 6, 4, 6, 8, 8 ] (default) | row vector of NDLRB window lengths"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "重置信号 off (default) | on"
   },
   {
    "name": "Output data sample rate",
-   "default": "rate"
+   "default": "rate",
+   "values": "输出采样率 Use maximum output data sample rate (default) | Match output data sample rate to NDLRB"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "on"
+   "default": "on",
+   "values": "位宽控制 on (default) | off"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点计算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   }
  ]
 }

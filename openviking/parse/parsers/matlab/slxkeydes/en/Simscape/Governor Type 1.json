@@ -33,99 +33,123 @@
  "params": [
   {
    "name": "Speed reference (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "Speed reference 1 (default) | scalar"
   },
   {
    "name": "Initial torque (pu)",
-   "default": "0.45"
+   "default": "0.45",
+   "values": "Initial torque 0.45 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Block sample time -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Governor gain (1/droop), K (pu)",
-   "default": "20"
+   "default": "20",
+   "values": "Gain of governor 20 (default) | scalar"
   },
   {
    "name": "Lag time constant, T_1 (s)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Governor lag time constant 0.2 (default) | scalar"
   },
   {
    "name": "Lead time constant, T_2 (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Governor lead time constant 0 (default) | scalar"
   },
   {
    "name": "Valve position time constant, T_3 (s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Time constant of valve position 0.1 (default) | scalar"
   },
   {
    "name": "Maximum valve opening rate, U_o (pu/s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Maximum opening rate of the valve 0.1 (default) | scalar"
   },
   {
    "name": "Maximum valve closing rate, U_c (pu/s)",
-   "default": "-0.1"
+   "default": "-0.1",
+   "values": "Maximum closing rate of the valve -0.1 (default) | scalar"
   },
   {
    "name": "Maximum valve opening, on MW capability, P_max (pu)",
-   "default": "0.98"
+   "default": "0.98",
+   "values": "Maximum opening of the valve on MW capability 0.98 (default) | scalar"
   },
   {
    "name": "Minimum valve opening, on MW capability, P_min (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum opening of the valve, on MW capability 0 (default) | scalar"
   },
   {
    "name": "Time constant for steam inlet, T_4 (s)",
-   "default": "0.25"
+   "default": "0.25",
+   "values": "Time constant of the inlet steam 0.25 (default) | scalar"
   },
   {
    "name": "HP fraction, K_1",
-   "default": "0.22"
+   "default": "0.22",
+   "values": "Fraction of high-pressure shaft power 0.22 (default) | scalar"
   },
   {
    "name": "LP fraction, K2",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction of low-pressure shaft power 0 (default) | scalar"
   },
   {
    "name": "Time constant for second boiler pass, T_5 (s)",
-   "default": "4"
+   "default": "4",
+   "values": "Time constant for second boiler pass 4 (default) | scalar"
   },
   {
    "name": "HP fraction, K_3",
-   "default": "0.22"
+   "default": "0.22",
+   "values": "Fraction of high-pressure shaft power 0.22 (default) | scalar"
   },
   {
    "name": "LP fraction, K_4",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction of low-pressure shaft power 0 (default) | scalar"
   },
   {
    "name": "Time constant for third boiler pass, T_6 (s)",
-   "default": "4"
+   "default": "4",
+   "values": "Time constant for third boiler pass 4 (default) | scalar"
   },
   {
    "name": "HP fraction, K_5",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Fraction of high-pressure shaft power 0.3 (default) | scalar"
   },
   {
    "name": "LP fraction, K_6",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction of low-pressure shaft power 0 (default) | scalar"
   },
   {
    "name": "Time constant for fourth boiler pass, T_7 (s)",
-   "default": "0.4"
+   "default": "0.4",
+   "values": "Time constant for fourth boiler pass 0.4 (default) | scalar"
   },
   {
    "name": "HP fraction, K_7",
-   "default": "0.26"
+   "default": "0.26",
+   "values": "Fraction of high-pressure shaft power 0.26 (default) | scalar"
   },
   {
    "name": "LP fraction, K_8",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction of low-pressure shaft power 0 (default) | scalar"
   },
   {
    "name": "Deadband",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Deadband width 0.02 (default) | scalar"
   }
  ]
 }

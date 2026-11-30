@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Bind address",
-   "default": "0.0.0.0"
+   "default": "0.0.0.0",
+   "values": "用于接收多播数据的绑定 IP 地址 0.0.0.0 (default)"
   },
   {
    "name": "Local port",
-   "default": ""
+   "default": "",
+   "values": "用于接收数据的目标 UDP 端口 1–65535"
   },
   {
    "name": "Receive width",
-   "default": "16"
+   "default": "16",
+   "values": "Data 输出向量的宽度 16 (default) | 1–65504"
   },
   {
    "name": "Group address",
-   "default": "{}"
+   "default": "{}",
+   "values": "要加入的多播组 {} (default) | {’x.x.x.x’} | dotted decimal character vector"
   },
   {
    "name": "Group interface",
-   "default": "{}"
+   "default": "{}",
+   "values": "用于接收数据的本地 IP 接口 {} (default) | {’x.x.x.x’} | dotted decimal character vector"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块的采样时间 -1 (default) | numeric"
   }
  ]
 }

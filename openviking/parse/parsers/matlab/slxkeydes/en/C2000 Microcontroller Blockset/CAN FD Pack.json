@@ -30,59 +30,73 @@
  "params": [
   {
    "name": "Data input as",
-   "default": "data"
+   "default": "data",
+   "values": "Select your data signal raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals"
   },
   {
    "name": "Database file",
-   "default": ""
+   "default": "",
+   "values": "ARXML or CAN database file character vector"
   },
   {
    "name": "Message list",
-   "default": ""
+   "default": "",
+   "values": "CAN message list array of character vectors"
   },
   {
    "name": "Name",
-   "default": "Msg"
+   "default": "Msg",
+   "values": "CAN FD message name CAN Msg (default) | character vector"
   },
   {
    "name": "Protocol mode",
-   "default": "FD"
+   "default": "FD",
+   "values": "CAN FD message protocol CAN FD (default) | CAN"
   },
   {
    "name": "Identifier type",
-   "default": "identifier)"
+   "default": "identifier)",
+   "values": "CAN identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
   },
   {
    "name": "Identifier",
-   "default": "0"
+   "default": "0",
+   "values": "Message identifier 0 (default) | 0.. 536870911"
   },
   {
    "name": "Specify CAN identifier from input port",
-   "default": "off"
+   "default": "off",
+   "values": "CAN message ID value off (default) | on"
   },
   {
    "name": "Length (bytes)",
-   "default": "8"
+   "default": "8",
+   "values": "CAN FD message length 8 (default) | 0 to 64"
   },
   {
    "name": "Remote frame",
-   "default": "off"
+   "default": "off",
+   "values": "CAN message as remote frame off (default) | on"
   },
   {
    "name": "Bit Rate Switch (BRS)",
-   "default": "off"
+   "default": "off",
+   "values": "Enable bit rate switch off (default) | on"
   },
   {
    "name": "Add signal",
-   "default": ""
+   "default": "",
+   "values": "Add CAN FD signal"
   },
   {
    "name": "Delete signal",
-   "default": ""
+   "default": "",
+   "values": "Remove CAN FD signal"
   },
   {
    "name": "Signals",
-   "default": ""
+   "default": "",
+   "values": "Signals table table"
   }
  ]
 }

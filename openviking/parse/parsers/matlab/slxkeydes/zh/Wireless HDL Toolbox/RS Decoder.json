@@ -53,35 +53,43 @@
  "params": [
   {
    "name": "Codeword length (N)",
-   "default": "7"
+   "default": "7",
+   "values": "码字长度 7 (default) | range from 7 to 65,535"
   },
   {
    "name": "Message length (K)",
-   "default": "3"
+   "default": "3",
+   "values": "消息长度 3 (default) | integer in the range from 3 to ( Codeword length (N) – 2 )"
   },
   {
    "name": "Source of primitive polynomial",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "本原多项式来源 Auto (default) | Property"
   },
   {
    "name": "Primitive polynomial",
-   "default": "1]"
+   "default": "1]",
+   "values": "本原多项式 [1 0 1 1] (default) | binary row vector"
   },
   {
    "name": "Source of B, the starting power for roots of the primitive polynomial",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "本原多项式根的起始幂来源 Auto (default) | Property"
   },
   {
    "name": "B value",
-   "default": "1"
+   "default": "1",
+   "values": "根的起始幂 1 (default) | positive integer"
   },
   {
    "name": "Output number of corrected symbol errors",
-   "default": "off"
+   "default": "off",
+   "values": "已纠正符号错误数 off (default) | on"
   },
   {
    "name": "Enable erasure input port",
-   "default": "off"
+   "default": "off",
+   "values": "启用擦除输入端口 off (default) | on"
   }
  ]
 }

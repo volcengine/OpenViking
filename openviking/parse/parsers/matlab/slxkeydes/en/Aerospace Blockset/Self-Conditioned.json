@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "A-matrix",
-   "default": "-3]"
+   "default": "-3]",
+   "values": "A -matrix of the state-space implementation [-1 -0.2;0 -3] (default) | array"
   },
   {
    "name": "B-matrix",
-   "default": "[1;1]"
+   "default": "[1;1]",
+   "values": "B -matrix of the state-space implementation [1;1] (default) | array"
   },
   {
    "name": "C-matrix",
-   "default": "0]"
+   "default": "0]",
+   "values": "C -matrix of the state-space implementation [1 0] (default) | array"
   },
   {
    "name": "D-matrix",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "D -matrix of the state-space implementation 0.02 (default) | array | scalar"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0"
+   "default": "0",
+   "values": "Initial states 0 (default) | vector"
   },
   {
    "name": "Poles of A-H*C",
-   "default": "-2]"
+   "default": "-2]",
+   "values": "Desired poles [-5 -2] (default) | vector"
   }
  ]
 }

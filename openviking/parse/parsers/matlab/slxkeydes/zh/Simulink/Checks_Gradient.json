@@ -7,7 +7,7 @@
   "Simulink/Model Verification/Check_Discrete_Gradient.md",
   "HDL Coder/Model Verification/Check_Discrete_Gradient.md"
  ],
- "text": "检查离散信号相邻两拍之差是否小于你设定的值，输入 1 路、输出 1 路、无直接馈通；{Maximum gradient} 允许差值的最大值、{Enable assertion} 启用或禁用检查、{Simulation callback when assertion fails (optional)} 指定断言失败时要计算的表达式、{Stop simulation when assertion fails} 指定检查失败时是否停止仿真、{Output assertion signal} 指定创建输出信号、{Select icon type} 指定图标类型 graphic，按实例取值。",
+ "text": "检查离散信号相邻样本之差的绝对值小于指定值，输入 1 路、输出 1 路、无直接馈通；{Maximum gradient} 允许差值的最大值、{Enable assertion} 启用或禁用检查、{Simulation callback when assertion fails (optional)} 指定断言失败时要计算的表达式、{Stop simulation when assertion fails} 指定检查失败时是否停止仿真、{Output assertion signal} 指定创建输出信号、{Select icon type} 指定图标类型 graphic，按实例取值。",
  "variants": [],
  "ports": [
   {
@@ -24,27 +24,33 @@
  "params": [
   {
    "name": "Maximum gradient",
-   "default": "1"
+   "default": "1",
+   "values": "允许差值的最大值 1 (default) | scalar"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "启用或禁用检查 on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "\"\""
+   "default": "\"\"",
+   "values": "断言失败时要计算的表达式 \"\" (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "on"
+   "default": "on",
+   "values": "检查失败时是否停止仿真 on (default) | off"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "创建输出信号 off (default) | on"
   },
   {
    "name": "Select icon type",
-   "default": "graphic"
+   "default": "graphic",
+   "values": "选择图标类型 graphic (default) | text"
   }
  ]
 }

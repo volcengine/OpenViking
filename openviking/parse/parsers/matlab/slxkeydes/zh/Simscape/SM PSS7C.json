@@ -28,135 +28,168 @@
  "params": [
   {
    "name": "Power system stabilizer main gain, K_S1 (pu)",
-   "default": "50"
+   "default": "50",
+   "values": "电力系统稳定器前向通路增益 50 (default) | scalar"
   },
   {
    "name": "Power system stabilizer gain, K_S2 (pu)",
-   "default": "0.7052"
+   "default": "0.7052",
+   "values": "电力系统稳定器传感器增益 0.7052 (default) | scalar"
   },
   {
    "name": "Power system stabilizer gain, K_S3 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "电力系统稳定器增益 1 (default) | scalar"
   },
   {
    "name": "PSS transducer time constant, T_6 (s)",
-   "default": "0"
+   "default": "0",
+   "values": "传感器时间常数 6 0 (default) | scalar"
   },
   {
    "name": "PSS transducer time constant, T_7 (s)",
-   "default": "10"
+   "default": "10",
+   "values": "传感器时间常数 7 10 (default) | scalar"
   },
   {
    "name": "PSS washout time constant, T_w1 (s)",
-   "default": "10"
+   "default": "10",
+   "values": "Washout 时间常数 1 10 (default) | scalar"
   },
   {
    "name": "PSS washout time constant, T_w2 (s)",
-   "default": "10"
+   "default": "10",
+   "values": "Washout 时间常数 2 10 (default) | scalar"
   },
   {
    "name": "PSS washout time constant, T_w3 (s)",
-   "default": "10"
+   "default": "10",
+   "values": "Washout 时间常数 3 10 (default) | scalar"
   },
   {
    "name": "PSS washout time constant, T_w4 (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Washout 时间常数 4 0 (default) | scalar"
   },
   {
    "name": "PSS transducer time constant, T_8 (s)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "传感器时间常数 8 0.5 (default) | scalar"
   },
   {
    "name": "PSS washout time constant, T_9 (s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Washout 时间常数 9 0.1 (default) | scalar"
   },
   {
    "name": "Denominator exponent for ramp-track filter, M",
-   "default": "5"
+   "default": "5",
+   "values": "斜坡跟踪滤波器分母的指数 5 (default) | scalar"
   },
   {
    "name": "Overall exponent for ramp-track filter, N",
-   "default": "1"
+   "default": "1",
+   "values": "斜坡跟踪滤波器的总指数 1 (default) | scalar"
   },
   {
    "name": "PSS canonical gain 0, K_0 (pu)",
-   "default": "0.399"
+   "default": "0.399",
+   "values": "电力系统稳定器标准增益 0 0.399 (default) | scalar"
   },
   {
    "name": "PSS canonical gain 1, K_1 (pu)",
-   "default": "1.8462"
+   "default": "1.8462",
+   "values": "电力系统稳定器标准增益 1 1.8462 (default) | scalar"
   },
   {
    "name": "PSS canonical gain 2, K_2 (pu)",
-   "default": "0.4231"
+   "default": "0.4231",
+   "values": "电力系统稳定器标准增益 2 0.4231 (default) | scalar"
   },
   {
    "name": "PSS canonical gain 3, K_3 (pu)",
-   "default": "0.2104"
+   "default": "0.2104",
+   "values": "电力系统稳定器标准增益 3 0.2104 (default) | scalar"
   },
   {
    "name": "PSS canonical gain 4, K_4 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "电力系统稳定器标准增益 4 0 (default) | scalar"
   },
   {
    "name": "PSS third block gain, K_i3 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "电力系统稳定器第三个模块的增益 1 (default) | scalar"
   },
   {
    "name": "PSS fourth block gain, K_i4 (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "电力系统稳定器第四个模块的增益 0 (default) | scalar"
   },
   {
    "name": "PSS time constant (first block), T_i1 (s)",
-   "default": "0.03"
+   "default": "0.03",
+   "values": "电力系统稳定器第一个模块的时间常数 0.03 (default) | scalar"
   },
   {
    "name": "PSS time constant (second block), T_i2 (s)",
-   "default": "0.0293"
+   "default": "0.0293",
+   "values": "电力系统稳定器第二个模块的时间常数 0.0293 (default) | scalar"
   },
   {
    "name": "PSS time constant (third block), T_i3 (s)",
-   "default": "0.2804"
+   "default": "0.2804",
+   "values": "电力系统稳定器第三个模块的时间常数 0.2804 (default) | scalar"
   },
   {
    "name": "PSS time constant (fourth block), T_i4 (s)",
-   "default": "1"
+   "default": "1",
+   "values": "电力系统稳定器第四个模块的时间常数 1 (default) | scalar"
   },
   {
    "name": "Maximum PSS output, V_STmax (pu)",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "最大稳定 0.05 (default) | scalar"
   },
   {
    "name": "Minimum PSS output, V_STmin (pu)",
-   "default": "-0.05"
+   "default": "-0.05",
+   "values": "最小稳定 -0.05 (default) | scalar"
   },
   {
    "name": "Input signal #1 maximum limit, V_S1max (pu)",
-   "default": "2"
+   "default": "2",
+   "values": "第一个输入的最大限值 2 (default) | scalar"
   },
   {
    "name": "Input signal #1 minimum limit, V_S1min (pu)",
-   "default": "-2"
+   "default": "-2",
+   "values": "第一个输入的最小限值 -2 (default) | scalar"
   },
   {
    "name": "Input signal #2 maximum limit, V_S2max (pu)",
-   "default": "2"
+   "default": "2",
+   "values": "第二个输入的最大限值 2 (default) | scalar"
   },
   {
    "name": "Input signal #2 minimum limit, V_S2min (pu)",
-   "default": "-2"
+   "default": "-2",
+   "values": "第二个输入的最小限值 -2 (default) | scalar"
   },
   {
    "name": "Generator MW threshold for PSS activation, P_PSSon (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "电力系统稳定器激活的发电机阈值 0 (default) | scalar"
   },
   {
    "name": "Generator MW threshold for PSS de-activation, P_PSSoff (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "电力系统稳定器停用的发电机阈值 0 (default) | scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   }
  ]
 }

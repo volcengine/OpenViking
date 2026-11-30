@@ -24,23 +24,28 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "整数或位对输入指示符 Integer (default) | Bit"
   },
   {
    "name": "Constellation ordering",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "符号映射 Gray (default) | Binary"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "pi/4"
+   "default": "pi/4",
+   "values": "第 0 个点的相位偏移 pi/4 (default) | scalar"
   },
   {
    "name": "View constellation",
-   "default": ""
+   "default": "",
+   "values": "绘制参考星座的选项 button"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit via back propagation |"
   }
  ]
 }

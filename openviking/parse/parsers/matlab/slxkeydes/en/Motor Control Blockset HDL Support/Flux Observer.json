@@ -59,95 +59,118 @@
  "params": [
   {
    "name": "Motor selection",
-   "default": "PMSM"
+   "default": "PMSM",
+   "values": "Type of motor PMSM (default) | ACIM"
   },
   {
    "name": "Support 16-bit fixedpoint datatype",
-   "default": "off"
+   "default": "off",
+   "values": "Support the data type of 16-bit fixed-point off (default) | on"
   },
   {
    "name": "Input unit",
-   "default": "unit"
+   "default": "unit",
+   "values": "Unit of voltage and current inputs SI unit (default) | Per-unit"
   },
   {
    "name": "Base voltage (V)",
-   "default": "13.86"
+   "default": "13.86",
+   "values": "Nominal voltage corresponding to one per-unit 13.86 (default) | scalar"
   },
   {
    "name": "Base current (A)",
-   "default": "19.3"
+   "default": "19.3",
+   "values": "Nominal current corresponding to one per-unit 19.3 (default) | scalar"
   },
   {
    "name": "Block output",
-   "default": ""
+   "default": "",
+   "values": "Block output options Position | Flux | Torque"
   },
   {
    "name": "Pole pairs",
-   "default": "4"
+   "default": "4",
+   "values": "Number of pole pairs available in motor 4 (default) | scalar"
   },
   {
    "name": "Stator resistance (ohm)",
-   "default": "0.36"
+   "default": "0.36",
+   "values": "Stator winding resistance 0.36 (default) | scalar"
   },
   {
    "name": "Stator d-axis inductance (H)",
-   "default": "0.2e-3"
+   "default": "0.2e-3",
+   "values": "Stator winding inductance along d -axis 0.2e-3 (default) | scalar"
   },
   {
    "name": "Stator leakage inductance (H)",
-   "default": "0.0068"
+   "default": "0.0068",
+   "values": "Leakage inductance of stator winding 0.0068 (default) | scalar"
   },
   {
    "name": "Rotor leakage inductance (H)",
-   "default": "0.0068"
+   "default": "0.0068",
+   "values": "Leakage inductance of rotor winding 0.0068 (default) | scalar"
   },
   {
    "name": "Magnetizing inductance (H)",
-   "default": "0.0300"
+   "default": "0.0300",
+   "values": "Magnetizing inductance of induction motor 0.0300 (default) | scalar"
   },
   {
    "name": "Cutoff frequency (Hz)",
-   "default": "3.1863"
+   "default": "3.1863",
+   "values": "Cutoff frequency of internal highpass filter 3.1863 (default) | scalar"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "Interval between consecutive block executions 50e-6 (default) | scalar"
   },
   {
    "name": "Use input port for computed parameters (run-time motor swap)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable input port to accept computed parameters off (default) | on"
   },
   {
    "name": "Position unit",
-   "default": "Radians"
+   "default": "Radians",
+   "values": "Unit of electrical position output Radians (default) | Degrees | Per-unit"
   },
   {
    "name": "Position datatype",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of electrical position output single (default) | double | fixed point"
   },
   {
    "name": "Flux unit",
-   "default": "Weber"
+   "default": "Weber",
+   "values": "Unit of magnetic flux output Weber (default) | Per-unit"
   },
   {
    "name": "Per unit flux (Wb)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Flux corresponding to one per-unit 0.1 (default) | scalar"
   },
   {
    "name": "Flux datatype",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of magnetic flux output single (default) | double | fixed point"
   },
   {
    "name": "Torque unit",
-   "default": "Nm"
+   "default": "Nm",
+   "values": "Unit of electrical torque output Nm (default) | Per-unit"
   },
   {
    "name": "Per unit torque (Nm)",
-   "default": "100"
+   "default": "100",
+   "values": "Torque corresponding to one per-unit 100 (default) | scalar"
   },
   {
    "name": "Torque datatype",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of electrical torque output single (default) | double | fixed point"
   }
  ]
 }

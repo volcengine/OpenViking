@@ -18,43 +18,53 @@
  "params": [
   {
    "name": "Range Offset (m)",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "Range offset 0.0 (default) | positive scalar"
   },
   {
    "name": "Time Span (s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Time span of display 0.1 (default) | positive scalar"
   },
   {
    "name": "Range Resolution (m)",
-   "default": "1"
+   "default": "1",
+   "values": "Range difference between samples 1 (default) | positive scalar"
   },
   {
    "name": "Time Resolution (s)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Time difference between rows 0.001 (default) | positive scalar"
   },
   {
    "name": "Show Grid",
-   "default": "on"
+   "default": "on",
+   "values": "Show Cartesian grid overlay on (default) | off"
   },
   {
    "name": "Show Ticks",
-   "default": "on"
+   "default": "on",
+   "values": "Show tick value labels on (default) | off"
   },
   {
    "name": "Range Label",
-   "default": "(m)’"
+   "default": "(m)’",
+   "values": "Range axis label ’Range (m)’ (default) | string"
   },
   {
    "name": "Time Label",
-   "default": "(s)’"
+   "default": "(s)’",
+   "values": "Time axis label Time History (s)’ (default) | string"
   },
   {
    "name": "Title",
-   "default": "Time’"
+   "default": "Time’",
+   "values": "Window title ’Range vs. Time’ (default) | string"
   },
   {
    "name": "Colorbar Label",
-   "default": "’mag’"
+   "default": "’mag’",
+   "values": "Color bar ’mag’ (default) | string"
   }
  ]
 }

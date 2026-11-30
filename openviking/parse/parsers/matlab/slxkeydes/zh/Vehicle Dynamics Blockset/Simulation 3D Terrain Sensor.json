@@ -18,35 +18,43 @@
  "params": [
   {
    "name": "Sensor identifier, sensorId",
-   "default": "0"
+   "default": "0",
+   "values": "唯一传感器标识符 0 (default) | positive integer"
   },
   {
    "name": "Parent name, VehTag",
-   "default": "SimulinkVehicle1"
+   "default": "SimulinkVehicle1",
+   "values": "传感器所安装到的父级名称 SimulinkVehicle1 (default) | vehicle name"
   },
   {
    "name": "Ray origins, RayOrigins",
-   "default": "1]"
+   "default": "1]",
+   "values": "射线原点 [0 0 1] (default) | real-valued N -by-3 array"
   },
   {
    "name": "Ray directions, RayDirections",
-   "default": "-1]"
+   "default": "-1]",
+   "values": "归一化射线方向 [0 0 -1] (default) | real-valued N -by-3 array"
   },
   {
    "name": "Ray lengths, RayLengths",
-   "default": "20"
+   "default": "20",
+   "values": "长度 20 (default) | real-valued N -by-1 vector"
   },
   {
    "name": "Number of wheels on parent vehicle",
-   "default": "4"
+   "default": "4",
+   "values": "机轮数量 4 (default) | positive integer"
   },
   {
    "name": "Visualize trace line",
-   "default": "off"
+   "default": "off",
+   "values": "可视化射线追踪 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | scalar"
   }
  ]
 }

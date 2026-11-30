@@ -28,43 +28,53 @@
  "params": [
   {
    "name": "I2C Module",
-   "default": "I2C_A"
+   "default": "I2C_A",
+   "values": "Specific module used for I2C communication I2C_A (default)"
   },
   {
    "name": "I2C address",
-   "default": "0x76"
+   "default": "0x76",
+   "values": "I2C address to communicate with the BMP280 sensor 0x76 (default) | 0x77"
   },
   {
    "name": "Pressure (Pa)",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for reading pressure on (default) | off"
   },
   {
    "name": "Temperature (℃)",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for reading temperature on (default) | off"
   },
   {
    "name": "Status",
-   "default": "on"
+   "default": "on",
+   "values": "Set output port for obtaining status of selected outputs on (default) | off"
   },
   {
    "name": "Data type",
-   "default": "single"
+   "default": "single",
+   "values": "Output data type for values from BMP280 sensor single (default) | double | uint32"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Time interval to read data -1 (default) | positive integer"
   },
   {
    "name": "Filter coeffiecient",
-   "default": "0"
+   "default": "0",
+   "values": "Filter coefficient value 0 (default) | 2 | 4 | 8 | 16"
   },
   {
    "name": "Pressure sensitivity factor (Pa)",
-   "default": "2.62"
+   "default": "2.62",
+   "values": "Pressure sensitivity factor 2.62 (default) | 1.31 | 0.66 | 0.33 | 0.16"
   },
   {
    "name": "Temperature sensitivity factor (℃)",
-   "default": "0.005"
+   "default": "0.005",
+   "values": "Temperature sensitivity factor 0.005 (default) | 0.0025"
   }
  ]
 }

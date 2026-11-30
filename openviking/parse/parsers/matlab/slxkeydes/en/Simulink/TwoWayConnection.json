@@ -25,11 +25,13 @@
  "params": [
   {
    "name": "Number of inputs",
-   "default": "2"
+   "default": "2",
+   "values": "Number of input signals 2 (default) | scalar | vector | cell array | comma-separated list of signal names"
   },
   {
    "name": "Display option",
-   "default": "bar"
+   "default": "bar",
+   "values": "Block icon appearance bar (default) | signals | none"
   }
  ]
 }

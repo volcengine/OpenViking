@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Specify Current input as cell current(s)",
-   "default": "off"
+   "default": "off",
+   "values": "将电流输入端口指定为向量的选项 off (default) | on"
   },
   {
    "name": "Least square algorithm",
-   "default": "squares"
+   "default": "squares",
+   "values": "最小二乘算法 Ordinary least squares (default) | Recursive total least squares | Approximate total least squares"
   },
   {
    "name": "SOC change detection threshold",
-   "default": "0.03"
+   "default": "0.03",
+   "values": "检测 SOC 变化的阈值 0.03 (default) | scalar in the range (0,1)"
   },
   {
    "name": "Forgetting factor, gamma",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "遗忘因子 0.9 (default) | scalar in the range (0,1]"
   },
   {
    "name": "Variance of SOC, VarianceX",
-   "default": "2e-4"
+   "default": "2e-4",
+   "values": "SOC 的方差 2e-4 (default) | positive scalar"
   },
   {
    "name": "Variance of current measurement, VarianceY",
-   "default": "5e-7"
+   "default": "5e-7",
+   "values": "电流测量的方差 5e-7 (default) | positive scalar"
   },
   {
    "name": "Scaling factor k in VarianceX=k^2*VarianceY",
-   "default": "10"
+   "default": "10",
+   "values": "缩放因子 k 10 (default) | positive scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "模块采样时间 1 (default) | 0 | -1 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
   }
  ]
 }

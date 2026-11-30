@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Power invariant",
-   "default": "off"
+   "default": "off",
+   "values": "变换类型 off (default) | on"
   }
  ]
 }

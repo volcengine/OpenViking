@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Enable",
-   "default": "on"
+   "default": "on",
+   "values": "Specify whether the block is enabled on (default) | off"
   },
   {
    "name": "Values",
-   "default": ""
+   "default": "",
+   "values": "Specify the proof objective scalar | cell array"
   },
   {
    "name": "Diaplay values",
-   "default": "on"
+   "default": "on",
+   "values": "Display the contents of values parameter on (default) | off"
   },
   {
    "name": "Pass through style",
-   "default": "on"
+   "default": "on",
+   "values": "Specify the proof objective on (default) | off"
   },
   {
    "name": "Stop simulation when the property is violated",
-   "default": "on"
+   "default": "on",
+   "values": "Specify whether to stop the simulation on (default) | off"
   }
  ]
 }

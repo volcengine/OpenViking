@@ -18,39 +18,48 @@
  "params": [
   {
    "name": "Remote address",
-   "default": ""
+   "default": "",
+   "values": "Remote host name or address remote host name or IP address"
   },
   {
    "name": "Remote port",
-   "default": "9090"
+   "default": "9090",
+   "values": "Remote host port 9090 (default) | remote host port"
   },
   {
    "name": "Local address",
-   "default": "0.0.0.0"
+   "default": "0.0.0.0",
+   "values": "Local host name or IP address 0.0.0.0 (default) | local host name or IP address"
   },
   {
    "name": "Local port",
-   "default": "-1"
+   "default": "-1",
+   "values": "Port of local host for binding -1 (default) | local host port"
   },
   {
    "name": "Enable local port sharing",
-   "default": "off"
+   "default": "off",
+   "values": "Allow other UDP sockets to bind to same local port off (default) | on"
   },
   {
    "name": "Verify address and port connectivity",
-   "default": ""
+   "default": "",
+   "values": "Remote machine connection verification button"
   },
   {
    "name": "UDP packet size",
-   "default": "512"
+   "default": "512",
+   "values": "Maximum number of bytes written in datagram packet 512 (default) | numeric"
   },
   {
    "name": "Byte order",
-   "default": "big-endian"
+   "default": "big-endian",
+   "values": "Sequential order of bytes big-endian (default) | little-endian"
   },
   {
    "name": "Enable blocking mode",
-   "default": "on"
+   "default": "on",
+   "values": "Simulation waits while sending data on (default) | off"
   }
  ]
 }

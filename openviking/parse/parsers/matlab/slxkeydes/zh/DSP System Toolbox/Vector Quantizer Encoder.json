@@ -43,63 +43,78 @@
  "params": [
   {
    "name": "Source of codebook",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "码本来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Codebook",
-   "default": "8.8]"
+   "default": "8.8]",
+   "values": "码本值 [1.5 13.3 136.4 6.8; 2.5 14.3 137.4 7.8; 3.5 15.3 138.4 8.8] (default)"
   },
   {
    "name": "Distortion measure",
-   "default": "error"
+   "default": "error",
+   "values": "失真度量 Squared error (default) | Weighted squared error"
   },
   {
    "name": "Source of weighting factor",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "加权因子的来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Weighting factor",
-   "default": "1]"
+   "default": "1]",
+   "values": "加权因子 [1 1 1] (default) | vector"
   },
   {
    "name": "Tie-breaking rule",
-   "default": "index"
+   "default": "index",
+   "values": "打破平局规则 Choose the lower index (default) | Choose the higher index"
   },
   {
    "name": "Output codeword",
-   "default": "off"
+   "default": "off",
+   "values": "输出码字 off (default) | on"
   },
   {
    "name": "Output quantization error",
-   "default": "off"
+   "default": "off",
+   "values": "输出量化误差 off (default) | on"
   },
   {
    "name": "Index output data type",
-   "default": "int32"
+   "default": "int32",
+   "values": "索引输出数据类型 int32 (default) | int8 | uint8 | int16 | uint16 | uint32 | Inherit via back propagation"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "对整数溢出进行饱和 off (default) | on"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "乘积输出数据类型 Same as input (default) | Binary point scaling"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "乘积输出字长 16 (default) | positive integer in range [2,128]"
   },
   {
    "name": "Fraction length",
-   "default": "15"
+   "default": "15",
+   "values": "乘积输出小数长度 15 (default) | integer"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "累加器数据类型 Same as product output (default) | Same as input | Binary point scaling"
   }
  ]
 }

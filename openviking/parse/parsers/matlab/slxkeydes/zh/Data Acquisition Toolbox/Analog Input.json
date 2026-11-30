@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "要从中采集数据的设备"
   },
   {
    "name": "Acquisition Mode",
-   "default": ""
+   "default": "",
+   "values": "同步设置 Asynchronous | Synchronous"
   },
   {
    "name": "Channels",
-   "default": ""
+   "default": "",
+   "values": "设备通道选择和配置 options depend on device"
   },
   {
    "name": "Number of ports",
-   "default": ""
+   "default": "",
+   "values": "输出数据端口数 1 for all channels | 1 per channel"
   },
   {
    "name": "Input sample rate",
-   "default": ""
+   "default": "",
+   "values": "设备采样率 numeric value"
   },
   {
    "name": "Block size",
-   "default": ""
+   "default": "",
+   "values": "每个时间步的扫描数 integer value"
   },
   {
    "name": "Output relative timestamps",
-   "default": ""
+   "default": "",
+   "values": "添加时间戳输出端口"
   }
  ]
 }

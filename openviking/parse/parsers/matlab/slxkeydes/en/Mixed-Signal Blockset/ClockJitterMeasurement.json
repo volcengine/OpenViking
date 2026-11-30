@@ -33,27 +33,33 @@
  "params": [
   {
    "name": "Clock Frequency",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Frequency of input clock signal 1e6 (default) | positive real scalar"
   },
   {
    "name": "Threshold",
-   "default": "0"
+   "default": "0",
+   "values": "Threshold signal level 0 (default) | real scalar"
   },
   {
    "name": "Period Jitter",
-   "default": "on"
+   "default": "on",
+   "values": "RMS period jitter on (default) | off"
   },
   {
    "name": "Cycle-2-Cycle (C2C) Jitter",
-   "default": "off"
+   "default": "off",
+   "values": "RMS cycle-to-cycle jitter off (default) | on"
   },
   {
    "name": "Duty Cycle Distortion (DCD)",
-   "default": "off"
+   "default": "off",
+   "values": "Duty cycle distortion for each cycle off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Select simulation mode Code generation (default) | Interpreted execution"
   }
  ]
 }

@@ -33,7 +33,8 @@
  "params": [
   {
    "name": "Show ErrorCode output port",
-   "default": "off"
+   "default": "off",
+   "values": "启用错误代码输出端口 off (default) | on"
   }
  ]
 }

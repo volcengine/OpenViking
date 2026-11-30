@@ -38,55 +38,68 @@
  "params": [
   {
    "name": "Select initial machine learning model",
-   "default": "nbMdl"
+   "default": "nbMdl",
+   "values": "Initial incremental naive Bayes classification model nbMdl (default) | incrementalClassificationNaiveBayes model object"
   },
   {
    "name": "Add input port for observation weights",
-   "default": "off"
+   "default": "off",
+   "values": "Add second input port for observation weights off (default) | on"
   },
   {
    "name": "Add input port for resetting trained learner",
-   "default": "off"
+   "default": "off",
+   "values": "Add input port for resetting trained incremental learner off (default) | on"
   },
   {
    "name": "Sample time (–1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Option to specify sample time –1 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Internal states data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of internal states Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Internal states data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of internal states for range checking [] (default) | scalar"
   },
   {
    "name": "Internal states data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of internal states for range checking [] (default) | scalar"
   },
   {
    "name": "Prior data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of prior term double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Prior data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of prior term for range checking [] (default) | scalar"
   },
   {
    "name": "Prior data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of prior term for range checking [] (default) | scalar"
   }
  ]
 }

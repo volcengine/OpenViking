@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Show period as input",
-   "default": "off"
+   "default": "off",
+   "values": "Show period input port off (default) | on"
   },
   {
    "name": "Show phase as input",
-   "default": "off"
+   "default": "off",
+   "values": "Show phase input port off (default) | on"
   }
  ]
 }

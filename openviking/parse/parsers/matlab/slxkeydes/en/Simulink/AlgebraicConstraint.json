@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Constraint",
-   "default": "0"
+   "default": "0",
+   "values": "Constraint on input signal f(z) = 0 (default) | f(z) = z"
   },
   {
    "name": "Solver",
-   "default": "auto"
+   "default": "auto",
+   "values": "Algebraic Loop Solver auto (default) | Trust region | Line search"
   },
   {
    "name": "Tolerance",
-   "default": "auto"
+   "default": "auto",
+   "values": "Solver Tolerance auto (default) | positive scalar"
   },
   {
    "name": "Initial Guess",
-   "default": "0"
+   "default": "0",
+   "values": "Initial guess of solution value 0 (default) | scalar"
   }
  ]
 }

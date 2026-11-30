@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "File name",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "Path and name of MAT-file with messages untitled.mat (default) | file name"
   },
   {
    "name": "Variable name",
-   "default": "ans"
+   "default": "ans",
+   "values": "Variable in MAT-file holding messages ans (default) | variable"
   },
   {
    "name": "Number of times to replay messages",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Repeat value Inf (default) | integer"
   },
   {
    "name": "Replay messages to",
-   "default": "Bus"
+   "default": "Bus",
+   "values": "Specify output location CAN FD Bus (default) | Output port"
   },
   {
    "name": "Device",
-   "default": ""
+   "default": "",
+   "values": "CAN FD device and channel device list option"
   },
   {
    "name": "Sample time",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Block execution rate 0.01 (default) | numeric"
   }
  ]
 }

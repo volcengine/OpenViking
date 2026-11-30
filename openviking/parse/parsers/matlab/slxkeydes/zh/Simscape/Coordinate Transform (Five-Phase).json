@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "a 相轴对齐",
-   "default": "轴"
+   "default": "轴",
+   "values": "dqxy0 参考系对齐 Q 轴 (默认) | D 轴"
   }
  ]
 }

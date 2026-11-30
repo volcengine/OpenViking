@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Left base point a",
-   "default": "1"
+   "default": "1",
+   "values": "三角形的左底脚 1 (default) | scalar"
   },
   {
    "name": "Peak location b",
-   "default": "3"
+   "default": "3",
+   "values": "三角形峰值 3 (default) | scalar"
   },
   {
    "name": "Right base point c",
-   "default": "6"
+   "default": "6",
+   "values": "三角形的右底脚 6 (default) | scalar"
   }
  ]
 }

@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Estimation order",
-   "default": "6"
+   "default": "6",
+   "values": "Order of AR model 6 (default) | positive integer"
   },
   {
    "name": "Inherit FFT length from estimation order",
-   "default": "off"
+   "default": "off",
+   "values": "Inherit FFT length from estimation order off (default) | on"
   },
   {
    "name": "FFT length",
-   "default": "256"
+   "default": "256",
+   "values": "FFT length 256 (default) | positive integer greater than or equal to 2"
   },
   {
    "name": "Inherit sample time from input",
-   "default": "on"
+   "default": "on",
+   "values": "Inherit sample time from input on (default) | off"
   },
   {
    "name": "Sample time of original time series",
-   "default": "1"
+   "default": "1",
+   "values": "Sample time of original time-domain signal 1 (default) | positive scalar"
   }
  ]
 }

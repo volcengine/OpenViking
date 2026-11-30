@@ -33,51 +33,63 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "Register a board < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "Delete the current board (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "Set up the board (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of block 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
   },
   {
    "name": "Block output data types",
-   "default": "’double’"
+   "default": "’double’",
+   "values": "Output type and grouping of data sent to the block outputs ’double’ (default) | character vector | cell array of character vector"
   },
   {
    "name": "Format string",
-   "default": "’%f’"
+   "default": "’%f’",
+   "values": "Format of data items being read from the stream ’%f’ (default) | character vector"
   },
   {
    "name": "Message termination",
-   "default": "’\\n’}"
+   "default": "’\\n’}",
+   "values": "Specify end of message {’\\r’, ’\\n’} (default) | character vector | cell array of character vector | integer"
   },
   {
    "name": "Show “Data Ready” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Add port Data Ready that signals 1 when data is available ’off’ (default) | ’on’"
   },
   {
    "name": "Show “Data Error” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Add port Data Error that signals 1 if error occurs ’off’ (default) | ’on’"
   }
  ]
 }

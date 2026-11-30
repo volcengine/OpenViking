@@ -24,75 +24,93 @@
  "params": [
   {
    "name": "Show Plot",
-   "default": ""
+   "default": "",
+   "values": "Open plot window button"
   },
   {
    "name": "Show plot on block open",
-   "default": "off"
+   "default": "off",
+   "values": "Double-click block to open plot off (default) | on"
   },
   {
    "name": "Response Optimization",
-   "default": ""
+   "default": "",
+   "values": "Open Response Optimizer button"
   },
   {
    "name": "Include step response bound in assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Check that signal satisfies step response bounds on (default) | off"
   },
   {
    "name": "Step time",
-   "default": "0"
+   "default": "0",
+   "values": "Time when step response bounds start 0 (default) | nonnegative scalar"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "Signal value before step 0 (default) | scalar"
   },
   {
    "name": "Final value",
-   "default": "1"
+   "default": "1",
+   "values": "Signal value after step 1 (default) | scalar"
   },
   {
    "name": "Rise time",
-   "default": "5"
+   "default": "5",
+   "values": "Time taken to reach specified percentage of step range 5 (default) | positive scalar"
   },
   {
    "name": "% Rise",
-   "default": "80"
+   "default": "80",
+   "values": "Percentage of step range value for rise time 80 (default) | scalar in range 0–100"
   },
   {
    "name": "Settling time (seconds)",
-   "default": "7"
+   "default": "7",
+   "values": "Time taken to reach settling range 7 (default) | positive scalar"
   },
   {
    "name": "% Settling",
-   "default": "1"
+   "default": "1",
+   "values": "Settling range around final value 1 (default) | scalar in range 0–100"
   },
   {
    "name": "% Overshoot",
-   "default": "10"
+   "default": "10",
+   "values": "Amount by which signal can exceed final value 10 (default) | scalar in range 0–100"
   },
   {
    "name": "% Undershoot",
-   "default": "1"
+   "default": "1",
+   "values": "Amount by which signal can undershoot initial value 1 (default) | scalar in range 0–100"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Evaluate model at bound edges on (default) | off"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Enable or disable check on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "’’"
+   "default": "’’",
+   "values": "Expression to evaluate when assertion fails ’’ (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "Halt simulation when assertion fails off (default) | on"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "Create output signal off (default) | on"
   }
  ]
 }

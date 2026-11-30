@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Deadband compensation (s)",
-   "default": "30e-12"
+   "default": "30e-12",
+   "values": "在零相位偏移附近为有效输出添加的延迟 30e-12 (default) | positive real scalar"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "启用增加的缓冲区大小 off (default) | on"
   },
   {
    "name": "Buffer size",
-   "default": "10"
+   "default": "10",
+   "values": "仿真期间可用的输入缓冲样本数 10 (default) | positive integer scalar"
   },
   {
    "name": "Enable impairments",
-   "default": "on"
+   "default": "on",
+   "values": "向仿真添加电路损伤 on (default) | off"
   },
   {
    "name": "Output step size calculation",
-   "default": "Default"
+   "default": "Default",
+   "values": "确定如何计算输出步长 Default (default) | Advanced"
   },
   {
    "name": "Maximum frequency of interest (Hz)",
-   "default": "10e9"
+   "default": "10e9",
+   "values": "输出端感兴趣的最大频率 10e9 (default) | positive real scalar"
   },
   {
    "name": "Rise/fall time (s)",
-   "default": "3e-11"
+   "default": "3e-11",
+   "values": "PFD 的 up 输出端口的 20% – 80% 上升/下降时间 3e-11 (default) | positive real scalar"
   },
   {
    "name": "Propagation Delay (s)",
-   "default": "50e-12"
+   "default": "50e-12",
+   "values": "PFD 从输入端口到输出端口的延迟 50e-12 (default) | positive real scalar"
   }
  ]
 }

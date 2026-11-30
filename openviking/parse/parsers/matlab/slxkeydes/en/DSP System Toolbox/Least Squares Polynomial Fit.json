@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Control points (X)",
-   "default": "(0:31)/31"
+   "default": "(0:31)/31",
+   "values": "Control points (0:31)/31 (default) | vector"
   },
   {
    "name": "Polynomial order (N)",
-   "default": "3"
+   "default": "3",
+   "values": "Polynomial order 3 (default) | positive integer"
   }
  ]
 }

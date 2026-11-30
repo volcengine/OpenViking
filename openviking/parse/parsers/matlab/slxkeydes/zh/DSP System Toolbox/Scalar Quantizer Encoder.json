@@ -48,55 +48,68 @@
  "params": [
   {
    "name": "Source of quantizer parameters",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "量化器参数来源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Partitioning",
-   "default": "Bounded"
+   "default": "Bounded",
+   "values": "分区方法 Bounded (default) | Unbounded"
   },
   {
    "name": "Boundary points",
-   "default": "[1:10]"
+   "default": "[1:10]",
+   "values": "Boundary points [1:10] (default) | vector"
   },
   {
    "name": "Searching method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "搜索方法 Linear (default) | Binary"
   },
   {
    "name": "Tie-breaking rule",
-   "default": "index"
+   "default": "index",
+   "values": "输入值与边界点相同时的操作 Choose the lower index (default) | Choose the higher index"
   },
   {
    "name": "Output codeword",
-   "default": "off"
+   "default": "off",
+   "values": "输出码字 off (default) | on"
   },
   {
    "name": "Output quantization error",
-   "default": "off"
+   "default": "off",
+   "values": "输出量化误差 off (default) | on"
   },
   {
    "name": "Codebook",
-   "default": "[1.5:9.5]"
+   "default": "[1.5:9.5]",
+   "values": "量化输出值 [1.5:9.5] (default) | vector"
   },
   {
    "name": "Output clipping status",
-   "default": "off"
+   "default": "off",
+   "values": "输出裁剪状态 off (default) | on"
   },
   {
    "name": "Action for out of range input",
-   "default": ""
+   "default": "",
+   "values": "输入超出范围时的操作 Clip | Clip and warn | Error"
   },
   {
    "name": "Index output data type",
-   "default": "int32"
+   "default": "int32",
+   "values": "索引输出数据类型 int32 (default) | int8 | uint8 | int16 | uint16 | int32 | uint32 | Inherit via back propagation"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "对整数溢出进行饱和 off (default) | on"
   }
  ]
 }

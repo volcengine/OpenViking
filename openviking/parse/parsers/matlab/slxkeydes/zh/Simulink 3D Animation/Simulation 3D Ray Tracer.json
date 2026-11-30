@@ -39,59 +39,73 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "1"
+   "default": "1",
+   "values": "唯一传感器标识符 1 (default) | positive integer"
   },
   {
    "name": "Parent name",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "父级名称 Scene Origin (default)"
   },
   {
    "name": "Coordinate system",
-   "default": "Default"
+   "default": "Default",
+   "values": "用于参与者变换的坐标系 Default (default) | MATLAB | ISO8855 | AERO | VRML | SAE"
   },
   {
    "name": "Mounting location",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |..."
   },
   {
    "name": "Specify offset",
-   "default": "off"
+   "default": "off",
+   "values": "指定相对于安装位置的偏移 off (default) | on"
   },
   {
    "name": "Relative translation [X, Y, Z]",
-   "default": "0]"
+   "default": "0]",
+   "values": "相对于安装位置的平移偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw]",
-   "default": "0]"
+   "default": "0]",
+   "values": "相对于安装位置的旋转偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Ray origins",
-   "default": "zeros(10,3)"
+   "default": "zeros(10,3)",
+   "values": "射线原点 zeros(10,3) (default) | real-valued N -by-3 array"
   },
   {
    "name": "Ray directions",
-   "default": "ones(10,3)"
+   "default": "ones(10,3)",
+   "values": "归一化射线方向 ones(10,3) (default) | real-valued N -by-3 array"
   },
   {
    "name": "Max ray lengths",
-   "default": "ones(10,1)*10"
+   "default": "ones(10,1)*10",
+   "values": "最大射线总长度 ones(10,1)*10 (default) | real-valued N -by-1 vector"
   },
   {
    "name": "Number of bounces",
-   "default": "2"
+   "default": "2",
+   "values": "每条射线的反弹次数 2 (default) | positive integer"
   },
   {
    "name": "Visualize trace line",
-   "default": "on"
+   "default": "on",
+   "values": "可视化射线追踪 on (default) | off"
   },
   {
    "name": "Enable optimization",
-   "default": "on"
+   "default": "on",
+   "values": "启用优化 on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样时间 -1 (default) | positive scalar"
   }
  ]
 }

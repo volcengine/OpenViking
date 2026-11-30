@@ -6,7 +6,7 @@
  "source_docs": [
   "DSP System Toolbox/Filtering/Adaptive Filters/RLS_Filter.md"
  ],
- "text": "输入信号与期望信号进来，输出滤波结果、滤波器误差和更新后的权重，更新律取 RLS 自适应滤波算法，输入 5 路、输出 3 路；按 {Initial input variance estimate} 指定初始输入协方差估计；{Filter length} 指定 FIR 滤波器系数向量的长度、{Specify forgetting factor via} 指定遗忘因子、{Forgetting factor (0 to 1)} 指定 RLS 遗忘因子、{Initial value of filter weights} 指定 FIR 滤波器权重的初始值、{Adapt port} 启用 Adapt 端口、{Reset port} 启用 Reset 端口、{Output filter weights} 输出滤波器权重，按实例取值。",
+ "text": "使用 RLS 自适应滤波器算法，针对给定输入和期望信号计算滤波输出、滤波器误差和滤波器权重，输入 5 路、输出 3 路；按 {Initial input variance estimate} 指定初始输入协方差估计；{Filter length} 指定 FIR 滤波器系数向量的长度、{Specify forgetting factor via} 指定遗忘因子、{Forgetting factor (0 to 1)} 指定 RLS 遗忘因子、{Initial value of filter weights} 指定 FIR 滤波器权重的初始值、{Adapt port} 启用 Adapt 端口、{Reset port} 启用 Reset 端口、{Output filter weights} 输出滤波器权重，按实例取值。",
  "variants": [],
  "ports": [
   {
@@ -53,35 +53,43 @@
  "params": [
   {
    "name": "Filter length",
-   "default": "32"
+   "default": "32",
+   "values": "FIR 滤波器系数向量的长度 32 (default) | positive integer"
   },
   {
    "name": "Specify forgetting factor via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "指定遗忘因子 Dialog (default) | Input port"
   },
   {
    "name": "Forgetting factor (0 to 1)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "RLS 遗忘因子 1.0 (default) | scalar in the range [0,1]"
   },
   {
    "name": "Initial value of filter weights",
-   "default": "0"
+   "default": "0",
+   "values": "FIR 滤波器权重的初始值 0 (default) | vector"
   },
   {
    "name": "Initial input variance estimate",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "初始输入协方差估计 0.1 (default) | scalar | square matrix"
   },
   {
    "name": "Adapt port",
-   "default": "off"
+   "default": "off",
+   "values": "启用 Adapt 端口 off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "启用 Reset 端口 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Output filter weights",
-   "default": "on"
+   "default": "on",
+   "values": "输出滤波器权重 on (default) | off"
   }
  ]
 }

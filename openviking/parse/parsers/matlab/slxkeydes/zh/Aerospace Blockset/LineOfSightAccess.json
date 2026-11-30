@@ -98,115 +98,143 @@
  "params": [
   {
    "name": "Units",
-   "default": "(m)"
+   "default": "(m)",
+   "values": "参数和端口单位 Metric (m) (default) | Metric (km) | English (ft) | English (M)"
   },
   {
    "name": "Time source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Time source method Dialog (default) | Port (Julian date) | Port (T0 and elapsed Julian time)"
   },
   {
    "name": "Start date/time (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "仿真的初始开始日期和时间 juliandate(2020, 1, 1) (default) | valid scalar Julian date"
   },
   {
    "name": "Access calculation type",
-   "default": "Cumulative"
+   "default": "Cumulative",
+   "values": "控制访问类型的方法 Cumulative (default) | Element-wise"
   },
   {
    "name": "Output access status for each occulting body",
-   "default": "off"
+   "default": "off",
+   "values": "为每个掩星体输出访问状态 off (default) | on"
   },
   {
    "name": "Ephemeris model",
-   "default": "DE405"
+   "default": "DE405",
+   "values": "星历模型 DE405 (default) | DE421 | DE423 | DE430 | DE432t"
   },
   {
    "name": "Limit ephemerides date range",
-   "default": "on"
+   "default": "on",
+   "values": "用于启用星历数据范围起始和结束的选项 on (default) | off"
   },
   {
    "name": "Start date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "星历日期范围的起始日期 juliandate(2020, 1, 1) (default) | Julian date"
   },
   {
    "name": "End date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "星历日期范围的结束日期 juliandate(2035, 1, 1) (default) | Julian date"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "超出范围时的模块行为 Warning (default) | Error | None"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "off"
+   "default": "off",
+   "values": "启用过零检测 off (default) | on"
   },
   {
    "name": "Central body",
-   "default": "Earth"
+   "default": "Earth",
+   "values": "用于源位置的天体中心天体 Earth (default) | Moon | Mercury | Venus | Mars | Jupiter | Saturn | Uranus | Neptune | Sun | Custom"
   },
   {
    "name": "Include Moon",
-   "default": "off"
+   "default": "off",
+   "values": "包含 Moon 的选项 off (default) | on"
   },
   {
    "name": "Include Earth",
-   "default": "off"
+   "default": "off",
+   "values": "包含 Earth 的选项 off (default) | on"
   },
   {
    "name": "Position coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "位置坐标系 ICRF (default) | Fixed-frame | Latitude, Longitude, Altitude"
   },
   {
    "name": "Minimum elevation angle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "最小仰角 0 (default) | double scalar | vector"
   },
   {
    "name": "Input Moon libration angles",
-   "default": "off"
+   "default": "off",
+   "values": "月球天平动 off (default) | on"
   },
   {
    "name": "Use Earth orientation parameters (EOPs)",
-   "default": "on"
+   "default": "on",
+   "values": "用于使用地球定向参数的选项 on (default) | off"
   },
   {
    "name": "IERS EOP data file",
-   "default": "aeroiersdata.mat"
+   "default": "aeroiersdata.mat",
+   "values": "地球定向数据 aeroiersdata.mat (default) | MAT file"
   },
   {
    "name": "Equatorial radius",
-   "default": "3.3962e6"
+   "default": "3.3962e6",
+   "values": "自定义赤道半径 3.3962e6 (default) | double scalar"
   },
   {
    "name": "Use field of view (FOV)",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定视场的选项 off (default) | on"
   },
   {
    "name": "FOV half angle (deg)",
-   "default": "22.5"
+   "default": "22.5",
+   "values": "视场半角 22.5 (default) | double scalar"
   },
   {
    "name": "Attitude representation",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "姿态表示 Quaternion (default) | Euler angles"
   },
   {
    "name": "FOV orientation source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "视场方向来源方法 Dialog (default) | Port"
   },
   {
    "name": "FOV orientation",
-   "default": ""
+   "default": "",
+   "values": "视场方向 4-element vector | 3-element vector"
   },
   {
    "name": "Attitude reference coordinate frame",
-   "default": ""
+   "default": "",
+   "values": "姿态参考坐标系 ICRF | Fixed-frame | NED"
   },
   {
    "name": "Angle rotation order",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "角度旋转顺序 ZYX (default) | ZYX | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
   },
   {
    "name": "Use same central body as Source",
-   "default": "on"
+   "default": "on",
+   "values": "用于使用与为源天体指定的相同中心天体的选项 on (default) | off"
   }
  ]
 }

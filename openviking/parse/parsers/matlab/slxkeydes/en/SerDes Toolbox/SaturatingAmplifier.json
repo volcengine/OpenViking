@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Mode",
-   "default": "On"
+   "default": "On",
+   "values": "Amplifier operating mode On (default) | Off"
   },
   {
    "name": "Specification",
-   "default": "Gain’"
+   "default": "Gain’",
+   "values": "Input specification for limiting amplifier output ’Limit and Linear Gain’ (default) | ’VinVout’"
   },
   {
    "name": "Limit",
-   "default": "1.2"
+   "default": "1.2",
+   "values": "Clipping voltage for the limiting amplifier 1.2 (default) | real positive scalar"
   },
   {
    "name": "LinearGain",
-   "default": "1"
+   "default": "1",
+   "values": "Amplifier gain in the linear region 1 (default) | real positive scalar"
   },
   {
    "name": "VinVout",
-   "default": ""
+   "default": "",
+   "values": "Input and corresponding output voltage responses N ×2 matrix | N ×2× M matrix"
   },
   {
    "name": "Slice select",
-   "default": "0"
+   "default": "0",
+   "values": "Select which corner of 3D GPZ matrix to use 0 (default) | nonegative scalar integer"
   },
   {
    "name": "Visualize Response",
-   "default": ""
+   "default": "",
+   "values": "Plot input vs output voltage response button"
   }
  ]
 }

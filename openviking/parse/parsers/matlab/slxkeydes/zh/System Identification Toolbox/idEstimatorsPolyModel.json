@@ -68,115 +68,143 @@
  "params": [
   {
    "name": "Initial Estimate",
-   "default": "None"
+   "default": "None",
+   "values": "初始参数估计的来源 None (default) | Internal | External"
   },
   {
    "name": "Number of Parameters in A(q) (na)",
-   "default": "1"
+   "default": "1",
+   "values": "A ( q ) 多项式中的估计参数数量 1 (default) | non-negative integer"
   },
   {
    "name": "Number of Parameters in B(q) (nb)",
-   "default": "1"
+   "default": "1",
+   "values": "B ( q ) 多项式中的估计参数数量 1 (default) | vector of positive integers"
   },
   {
    "name": "Number of Parameters in C(q) (nc)",
-   "default": "1"
+   "default": "1",
+   "values": "C ( q ) 多项式中估计参数的数量 1 (default) | positive integer"
   },
   {
    "name": "Number of Parameters in D(q) (nd)",
-   "default": "1"
+   "default": "1",
+   "values": "D ( q ) 多项式中估计参数的数量 1 (default) | positive integer"
   },
   {
    "name": "Number of Parameters in F(q) (nf)",
-   "default": "1"
+   "default": "1",
+   "values": "F ( q ) 多项式中估计参数的数量 1 (default) | positive integer"
   },
   {
    "name": "Input Delay (nk)",
-   "default": "1"
+   "default": "1",
+   "values": "输入延迟 1 (default) | vector of non-negative integers"
   },
   {
    "name": "Parameter Covariance Matrix",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "初始参数协方差 1e4 (default) | scalar | vector | matrix"
   },
   {
    "name": "Initial A(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "A ( q ) 多项式系数的初始值 [1 eps] (default) | vector"
   },
   {
    "name": "Initial B(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "B ( q ) 多项式系数的初始值 [0 eps] (default) | vector | matrix"
   },
   {
    "name": "Initial C(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "C ( q ) 多项式系数的初始值 [1 eps] (default) | vector"
   },
   {
    "name": "Initial D(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "D ( q ) 多项式系数的初始值 [1 eps] (default) | vector"
   },
   {
    "name": "Initial F(q)",
-   "default": "eps]"
+   "default": "eps]",
+   "values": "F ( q ) 多项式系数的初始值 [1 eps] (default) | vector"
   },
   {
    "name": "Initial Inputs",
-   "default": "0"
+   "default": "0",
+   "values": "输入缓冲区的初始值 0 (default) | matrix"
   },
   {
    "name": "Initial Outputs",
-   "default": "0"
+   "default": "0",
+   "values": "测量输出缓冲区的初始值 0 (default) | vector"
   },
   {
    "name": "Input Processing",
-   "default": "Sample-based"
+   "default": "Sample-based",
+   "values": "选择基于样本或基于帧的处理 Sample-based (default) | Frame-based"
   },
   {
    "name": "Sample Time",
-   "default": "–1"
+   "default": "–1",
+   "values": "模块采样时间 –1 (default) | positive scalar"
   },
   {
    "name": "History",
-   "default": "Infinite"
+   "default": "Infinite",
+   "values": "选择无限或有限数据历史 Infinite (default) | Finite"
   },
   {
    "name": "Window Length",
-   "default": "200"
+   "default": "200",
+   "values": "有限滑动窗口估计的窗口大小 200 (default) | positive integer"
   },
   {
    "name": "Estimation Method",
-   "default": "Factor"
+   "default": "Factor",
+   "values": "递归估计算法 Forgetting Factor (default) | Kalman Filter | Normalized Gradient | Gradient"
   },
   {
    "name": "Forgetting Factor",
-   "default": "1"
+   "default": "1",
+   "values": "使用遗忘因子对旧数据进行折减 1 (default) | positive scalar in (0 1] range"
   },
   {
    "name": "Process Noise Covariance",
-   "default": "1"
+   "default": "1",
+   "values": "Kalman 滤波器估计方法的过程噪声协方差 1 (default) | nonnegative scalar | vector of nonnegative scalars | symmetric positive semidefinite matrix"
   },
   {
    "name": "Adaptation Gain",
-   "default": "1"
+   "default": "1",
+   "values": "梯度估计方法的自适应增益指定 1 (default) | positive scalar"
   },
   {
    "name": "Normalization Bias",
-   "default": "eps"
+   "default": "eps",
+   "values": "归一化梯度估计方法中自适应增益缩放的偏置 eps (default) | nonnegative scalar"
   },
   {
    "name": "Output estimation error",
-   "default": "off"
+   "default": "off",
+   "values": "为模块添加 Error 输出端口 off (default) | on"
   },
   {
    "name": "Output parameter covariance matrix",
-   "default": "off"
+   "default": "off",
+   "values": "为模块添加协方差输出端口 off (default) | on"
   },
   {
    "name": "Add enable port",
-   "default": "off"
+   "default": "off",
+   "values": "为模块添加 Enable 输入端口 off (default) | on"
   },
   {
    "name": "External reset",
-   "default": "None"
+   "default": "None",
+   "values": "指定外部复位的触发方式 None (default) | Rising | Falling | Either | Level | Level hold"
   }
  ]
 }

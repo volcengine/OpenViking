@@ -34,11 +34,13 @@
  "params": [
   {
    "name": "Capacity",
-   "default": "inf"
+   "default": "inf",
+   "values": "Specify the capacity of the block inf (default) | scalar"
   },
   {
    "name": "Output number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of delayed entities present in the block off (default) | on"
   }
  ]
 }

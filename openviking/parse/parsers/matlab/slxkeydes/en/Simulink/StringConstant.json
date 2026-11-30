@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "String",
-   "default": "\"Hello!\""
+   "default": "\"Hello!\"",
+   "values": "Input string \"Hello!\" (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "string"
+   "default": "string",
+   "values": "Output data type string (default) |"
   },
   {
    "name": "Mode",
-   "default": "string"
+   "default": "string",
+   "values": "Category of data string (default) | scalar"
   }
  ]
 }

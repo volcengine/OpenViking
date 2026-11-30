@@ -23,19 +23,23 @@
  "params": [
   {
    "name": "Uncertain system variable (uss)",
-   "default": "ss(ureal(’a’,-5),5,1,1)"
+   "default": "ss(ureal(’a’,-5),5,1,1)",
+   "values": "Uncertain system ss(ureal(’a’,-5),5,1,1) (default) | uss model | model or element that can be converted to uss"
   },
   {
    "name": "Uncertainty value (struct or [] to use nominal value)",
-   "default": "[]"
+   "default": "[]",
+   "values": "Values to substitute for uncertain variables [] (default) | structure"
   },
   {
    "name": "Initial states (nominal dynamics)",
-   "default": "[]"
+   "default": "[]",
+   "values": "Initial state values of nominal system [] (default) | vector"
   },
   {
    "name": "Initial states (uncertain dynamics)",
-   "default": ""
+   "default": "",
+   "values": "Initial state values for uncertain dynamics [] | vector"
   }
  ]
 }

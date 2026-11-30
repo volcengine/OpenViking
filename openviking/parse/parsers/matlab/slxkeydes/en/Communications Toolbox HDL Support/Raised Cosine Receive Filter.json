@@ -24,79 +24,98 @@
  "params": [
   {
    "name": "Filter shape",
-   "default": "root"
+   "default": "root",
+   "values": "Filter shape Square root (default) | Normal"
   },
   {
    "name": "Rolloff factor",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Roll-off factor 0.2 (default) | scalar"
   },
   {
    "name": "Filter span in symbols",
-   "default": "10"
+   "default": "10",
+   "values": "Filter span in symbols 10 (default) | even positive integer"
   },
   {
    "name": "Input samples per symbol",
-   "default": "8"
+   "default": "8",
+   "values": "Number of input samples per symbol 8 (default) | integer greater than 1"
   },
   {
    "name": "Decimation factor",
-   "default": "8"
+   "default": "8",
+   "values": "Decimation factor for input signal 8 (default) | positive integer"
   },
   {
    "name": "Decimation offset",
-   "default": "0"
+   "default": "0",
+   "values": "Decimation offset in samples 0 (default)"
   },
   {
    "name": "Linear amplitude filter gain",
-   "default": "1"
+   "default": "1",
+   "values": "Linear filter gain 1 (default) | positive scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Block processing rate Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Export filter coefficients to workspace",
-   "default": "off"
+   "default": "off",
+   "values": "Export filter coefficients off (default) | on"
   },
   {
    "name": "Coefficient variable name",
-   "default": "rcRxFilt"
+   "default": "rcRxFilt",
+   "values": "Name of coefficient variable rcRxFilt (default)"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "Open Filter Visualization Tool button"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow mode for fixed-point operations off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "Coefficient data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "Product output data type Inherit: Same as input (default) | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "Accumulator data type Inherit: Same as product output (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

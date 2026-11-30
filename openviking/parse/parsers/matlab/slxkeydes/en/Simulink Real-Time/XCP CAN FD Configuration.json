@@ -13,27 +13,33 @@
  "params": [
   {
    "name": "Config name",
-   "default": "FD_Config1’"
+   "default": "FD_Config1’",
+   "values": "Specify XCP CAN FD session name ’CAN FD_Config1’ (default)"
   },
   {
    "name": "A2L File",
-   "default": ""
+   "default": "",
+   "values": "Select an A2L file file name"
   },
   {
    "name": "Enable seed/key security",
-   "default": "off"
+   "default": "off",
+   "values": "Select that key required to establish connection off (default) | on"
   },
   {
    "name": "File (*.DLL)",
-   "default": ""
+   "default": "",
+   "values": "Select file for seed and key security file name"
   },
   {
    "name": "User-defined connect mode",
-   "default": "off"
+   "default": "off",
+   "values": "Allow special connect mode off (default) | on"
   },
   {
    "name": "Output connection status",
-   "default": "off"
+   "default": "off",
+   "values": "Display connection status off (default) | on"
   }
  ]
 }

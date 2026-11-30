@@ -40,119 +40,148 @@
  "params": [
   {
    "name": "Drive cycle source",
-   "default": "FTP75"
+   "default": "FTP75",
+   "values": "Select the drive cycle source FTP75 (default) | Wide Open Throttle (WOT) | Workspace variable |.mat,.xls,.xlsx or.txt file"
   },
   {
    "name": "From workspace",
-   "default": ""
+   "default": "",
+   "values": "Workspace variable"
   },
   {
    "name": "Drive cycle source file",
-   "default": ""
+   "default": "",
+   "values": "File name .mat,.xls,.xlsx or.txt"
   },
   {
    "name": "Repeat cyclically",
-   "default": "off"
+   "default": "off",
+   "values": "Repeat drive cycle off (default) | on"
   },
   {
    "name": "Output acceleration",
-   "default": "off"
+   "default": "off",
+   "values": "Output the acceleration off (default)"
   },
   {
    "name": "Output gear shift data",
-   "default": "off"
+   "default": "off",
+   "values": "Output the gear off (default) | on"
   },
   {
    "name": "Start time, t_wot1",
-   "default": "5"
+   "default": "5",
+   "values": "Drive cycle start time 5 (default) | scalar"
   },
   {
    "name": "Initial reference speed, xdot_woto",
-   "default": "0"
+   "default": "0",
+   "values": "Speed 0 (default) | scalar"
   },
   {
    "name": "Nominal reference speed, xdot_wot1",
-   "default": "30"
+   "default": "30",
+   "values": "Speed 30 (default) | scalar"
   },
   {
    "name": "Time to start deceleration, t_wot2",
-   "default": "20"
+   "default": "20",
+   "values": "Time 20 (default) | scalar"
   },
   {
    "name": "Final reference speed, xdot_wot2",
-   "default": "0"
+   "default": "0",
+   "values": "Speed 0 (default) | scalar"
   },
   {
    "name": "WOT simulation time, t_wotend",
-   "default": "30"
+   "default": "30",
+   "values": "Time duration of simulation 30 (default) | scalar"
   },
   {
    "name": "Source velocity units",
-   "default": "m/s"
+   "default": "m/s",
+   "values": "Specify velocity units m/s (default)"
   },
   {
    "name": "Output velocity units",
-   "default": "m/s"
+   "default": "m/s",
+   "values": "Specify velocity units m/s (default)"
   },
   {
    "name": "Output acceleration units",
-   "default": "m/s^2"
+   "default": "m/s^2",
+   "values": "Specify acceleration units m/s^2 (default)"
   },
   {
    "name": "Output sample period (0 for continuous), dt",
-   "default": "0"
+   "default": "0",
+   "values": "Period between samples 0 (default) | scalar"
   },
   {
    "name": "Enable fault tracking",
-   "default": "off"
+   "default": "off",
+   "values": "Enable fault tracking off (default) | on"
   },
   {
    "name": "Speed tolerance, velBnd",
-   "default": "2.0"
+   "default": "2.0",
+   "values": "Drive cycle speed tolerance 2.0 (default) | scalar"
   },
   {
    "name": "Speed tolerance units, velBndUnit",
-   "default": "mph"
+   "default": "mph",
+   "values": "Set units mph (default)"
   },
   {
    "name": "Velocity feedback units, inUnit",
-   "default": "m/s"
+   "default": "m/s",
+   "values": "Set velocity feedback units m/s (default)"
   },
   {
    "name": "Time tolerance, timeBnd",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Time tolerance 1.0 (default) | scalar"
   },
   {
    "name": "Enable Failure Tracking",
-   "default": "off"
+   "default": "off",
+   "values": "Enable failure tracking off (default) | on"
   },
   {
    "name": "Stop simulation when trace fails",
-   "default": "off"
+   "default": "off",
+   "values": "Stop simulation when trace fails off (default) | on"
   },
   {
    "name": "Maximum number of faults, maxFaultCnt",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum number of faults allowed 10 (default) | scalar"
   },
   {
    "name": "Maximum single fault time, maxFaultTime",
-   "default": "2.0"
+   "default": "2.0",
+   "values": "Maximum allowed duration of single fault 2.0 (default) | scalar"
   },
   {
    "name": "Maximum total fault time, maxTotFaultTime",
-   "default": "15.0"
+   "default": "15.0",
+   "values": "Maximum total fault time 15.0 (default) | scalar"
   },
   {
    "name": "Display simulation trace",
-   "default": "off"
+   "default": "off",
+   "values": "Display velocity trace off (default) | on"
   },
   {
    "name": "Simulation trace update rate, dtTrace",
-   "default": "1"
+   "default": "1",
+   "values": "Trace update period 1 (default) | scalar"
   },
   {
    "name": "Simulation trace display window, traceWindow",
-   "default": "10"
+   "default": "10",
+   "values": "Trace window update rate 10 (default) | scalar"
   }
  ]
 }

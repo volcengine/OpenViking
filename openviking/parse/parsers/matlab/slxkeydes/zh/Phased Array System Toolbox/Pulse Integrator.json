@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Integration method",
-   "default": "Coherent"
+   "default": "Coherent",
+   "values": "积累方法 Coherent (default) | Noncoherent"
   },
   {
    "name": "Number of pulses to integrate",
-   "default": "10"
+   "default": "10",
+   "values": "要积累的脉冲数 10 (default)"
   },
   {
    "name": "Integration overlap (in pulses)",
-   "default": "0"
+   "default": "0",
+   "values": "积累重叠 0 (default)"
   }
  ]
 }

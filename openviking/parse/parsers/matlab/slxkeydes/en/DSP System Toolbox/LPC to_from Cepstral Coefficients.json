@@ -38,27 +38,33 @@
  "params": [
   {
    "name": "Type of conversion",
-   "default": "coefficients"
+   "default": "coefficients",
+   "values": "Type of conversion LPCs to cepstral coefficients (default) | Cepstral coefficients to LPCs"
   },
   {
    "name": "Specify P",
-   "default": "1"
+   "default": "1",
+   "values": "Method of specifying prediction error power P assume P equals 1 (default) | via input port"
   },
   {
    "name": "Output P",
-   "default": "off"
+   "default": "off",
+   "values": "Output prediction error power P off (default) | on"
   },
   {
    "name": "Output size same as input size",
-   "default": "off"
+   "default": "off",
+   "values": "Output size same as input size off (default) | on"
   },
   {
    "name": "Length of output cepstral coefficients vector",
-   "default": "10"
+   "default": "10",
+   "values": "Length of output cepstral coefficients 10 (default) | positive integer"
   },
   {
    "name": "If first input value is not 1",
-   "default": "1"
+   "default": "1",
+   "values": "Action to take if first input value is not 1 Replace it with 1 (default) | Normalize | Normalize and warn | Error"
   }
  ]
 }

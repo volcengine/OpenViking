@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Desired amplitude gain (dB)",
-   "default": "10"
+   "default": "10",
+   "values": "Desired amplitude gain in dB 10 (default) | scalar"
   },
   {
    "name": "Polynomial type",
-   "default": "polynomial"
+   "default": "polynomial",
+   "values": "Polynomial type Memory polynomial (default) | Cross-term memory polynomial"
   },
   {
    "name": "Degree",
-   "default": "5"
+   "default": "5",
+   "values": "Memory-polynomial degree 5 (default) | positive integer"
   },
   {
    "name": "Memory depth",
-   "default": "3"
+   "default": "3",
+   "values": "Memory-polynomial depth 3 (default) | positive integer"
   },
   {
    "name": "Algorithm",
-   "default": "squares"
+   "default": "squares",
+   "values": "Estimation algorithm Least squares (default) | Recursive least squares"
   },
   {
    "name": "Forgetting factor source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of forgetting factor Property (default) | Input port"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.99"
+   "default": "0.99",
+   "values": "Forgetting factor 0.99 (default) | scalar in the range (0, 1]"
   },
   {
    "name": "Initial coefficient estimate",
-   "default": "[]"
+   "default": "[]",
+   "values": "Initial coefficient estimate [] (default) | matrix"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

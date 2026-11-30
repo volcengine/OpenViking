@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Number of input ports",
-   "default": "2"
+   "default": "2",
+   "values": "指定要合并的消息线数量 2 (default) | scalar"
   }
  ]
 }

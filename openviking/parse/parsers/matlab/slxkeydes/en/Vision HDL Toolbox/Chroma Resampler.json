@@ -33,31 +33,38 @@
  "params": [
   {
    "name": "Resampling",
-   "default": "4:2:2"
+   "default": "4:2:2",
+   "values": "Type of resampling 4:4:4 to 4:2:2 (default) | 4:2:2 to 4:4:4"
   },
   {
    "name": "Antialiasing filter",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Lowpass filter to follow downsample operation Auto (default) | Property | None"
   },
   {
    "name": "Horizontal filter coefficients",
-   "default": "0.2]"
+   "default": "0.2]",
+   "values": "Coefficients for the antialiasing filter [0.2 0.6 0.2] (default) | vector"
   },
   {
    "name": "Interpolation",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Interpolation method for an upsample operation Linear (default) | Pixel replication"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Overflow action for internal fixed-point calculations off (default) | on"
   },
   {
    "name": "Filter coefficients",
-   "default": "fixdt(1,16,15)"
+   "default": "fixdt(1,16,15)",
+   "values": "Data type for antialiasing filter coefficients fixdt(1,16,15) (default) | data type expression"
   }
  ]
 }

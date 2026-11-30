@@ -53,91 +53,113 @@
  "params": [
   {
    "name": "Number of forward taps",
-   "default": "5"
+   "default": "5",
+   "values": "Number of forward equalizer taps 5 (default) | positive integer"
   },
   {
    "name": "Number of feedback taps",
-   "default": "3"
+   "default": "3",
+   "values": "Number of feedback equalizer taps 3 (default) | positive integer"
   },
   {
    "name": "Signal constellation",
-   "default": "pskmod(0:3,4,pi/4)"
+   "default": "pskmod(0:3,4,pi/4)",
+   "values": "Signal constellation pskmod(0:3,4,pi/4) (default) | vector"
   },
   {
    "name": "Number of input samples per symbol",
-   "default": "1"
+   "default": "1",
+   "values": "Number of input samples per symbol 1 (default) | positive integer"
   },
   {
    "name": "Adaptive algorithm",
-   "default": "LMS"
+   "default": "LMS",
+   "values": "Adaptive algorithm LMS (default) | RLS | CMA"
   },
   {
    "name": "Step size",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "Step size 0.01 (default) | positive scalar"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.99"
+   "default": "0.99",
+   "values": "Forgetting factor 0.99 (default) | scalar in the range (0, 1]"
   },
   {
    "name": "Initial inverse correlation matrix",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Initial inverse correlation matrix 0.1 (default) | scalar | matrix"
   },
   {
    "name": "Reference tap",
-   "default": "3"
+   "default": "3",
+   "values": "Reference tap 3 (default) | positive integer"
   },
   {
    "name": "Input signal delay (samples)",
-   "default": "0"
+   "default": "0",
+   "values": "Input signal delay 0 (default) | nonnegative integer"
   },
   {
    "name": "Source of adapt weights flag",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of adapt tap weights request Property (default) | Input port"
   },
   {
    "name": "Adapt tap weights",
-   "default": "on"
+   "default": "on",
+   "values": "Adapt tap weights on (default) | off"
   },
   {
    "name": "Initial tap weights source",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Source for initial tap weights Auto (default) | Property"
   },
   {
    "name": "Initial weights",
-   "default": "[0;0;1;0;0]"
+   "default": "[0;0;1;0;0]",
+   "values": "Initial tap weights 0 or [0;0;1;0;0] (default) | scalar | column vector"
   },
   {
    "name": "Tap weight update period (symbols)",
-   "default": "1"
+   "default": "1",
+   "values": "Tap weight update period 1 (default) | positive integer"
   },
   {
    "name": "Enable training control input",
-   "default": "off"
+   "default": "off",
+   "values": "Enable training control input off (default) | on"
   },
   {
    "name": "Update tap weights when not training",
-   "default": "on"
+   "default": "on",
+   "values": "Update tap weights when not training on (default) | off"
   },
   {
    "name": "Enable reset input",
-   "default": "off"
+   "default": "off",
+   "values": "Enable reset input off (default) | on"
   },
   {
    "name": "Info",
-   "default": ""
+   "default": "",
+   "values": "Decision feedback equalizer information button"
   },
   {
    "name": "Output error signal",
-   "default": "off"
+   "default": "off",
+   "values": "Enable error signal output off (default) | on"
   },
   {
    "name": "Output taps weights",
-   "default": "off"
+   "default": "off",
+   "values": "Enable tap weights output off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

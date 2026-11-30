@@ -38,63 +38,78 @@
  "params": [
   {
    "name": "Type of motor",
-   "default": "PMSM"
+   "default": "PMSM",
+   "values": "Type of PMSM Interior PMSM (default) | Surface PMSM"
   },
   {
    "name": "Number of pole pairs",
-   "default": "4"
+   "default": "4",
+   "values": "Number of available pole pairs 4 (default) | scalar"
   },
   {
    "name": "Stator resistance per phase (Ohm)",
-   "default": "0.36"
+   "default": "0.36",
+   "values": "Resistance of stator phase winding (ohms) 0.36 (default) | scalar"
   },
   {
    "name": "Stator d-axis inductance (H)",
-   "default": "0.2e-3"
+   "default": "0.2e-3",
+   "values": "d -axis stator winding inductance 0.2e-3 (default) | scalar"
   },
   {
    "name": "Stator q-axis inductance (H)",
-   "default": "0.4e-3"
+   "default": "0.4e-3",
+   "values": "q -axis stator winding inductance 0.4e-3 (default) | scalar"
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
-   "default": "6.4e-3"
+   "default": "6.4e-3",
+   "values": "Magnetic flux linkage of permanent magnets 6.4e-3 (default) | scalar"
   },
   {
    "name": "Max current (A)",
-   "default": "7.1"
+   "default": "7.1",
+   "values": "Maximum phase current limit for motor (amperes) 7.1 (default) | scalar"
   },
   {
    "name": "Vdc input method",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "Input method for Vdc Specify via dialog (default) | Input port"
   },
   {
    "name": "DC voltage (V)",
-   "default": "24"
+   "default": "24",
+   "values": "DC bus voltage (volts) 24 (default) | scalar"
   },
   {
    "name": "Input signal units",
-   "default": "(PU)"
+   "default": "(PU)",
+   "values": "Unit of block input values Per-Unit (PU) (default) | SI Units"
   },
   {
    "name": "Base speed (rpm)",
-   "default": "4107"
+   "default": "4107",
+   "values": "Base speed of motor (rpm) 4107 (default) | scalar"
   },
   {
    "name": "Base current (A)",
-   "default": "19.3"
+   "default": "19.3",
+   "values": "Base current for per-unit conversion (amperes) 19.3 (default) | scalar"
   },
   {
    "name": "Base torque (Nm)",
-   "default": "0.74112"
+   "default": "0.74112",
+   "values": "Base torque for per-unit conversion (Nm) 0.74112 (default) | scalar"
   },
   {
    "name": "Base voltage (V)",
-   "default": "24/sqrt(3)"
+   "default": "24/sqrt(3)",
+   "values": "Base voltage for per-unit conversion (volts) 24/sqrt(3) (default) | scalar"
   },
   {
    "name": "Prioritise execution time",
-   "default": "on"
+   "default": "on",
+   "values": "Scale down computations to reduce algorithm execution time on (default) | off"
   }
  ]
 }

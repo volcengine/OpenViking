@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Lower limit of histogram",
-   "default": "0"
+   "default": "0",
+   "values": "Lower limit of lowest-valued bin 0 (default) | real-valued scalar"
   },
   {
    "name": "Upper limit of histogram",
-   "default": "1"
+   "default": "1",
+   "values": "Upper limit of highest-valued bin 1 (default) | real-valued scalar"
   },
   {
    "name": "Number of bins",
-   "default": "256"
+   "default": "256",
+   "values": "Number of bins in histogram 256 (default) | real-valued scalar"
   },
   {
    "name": "Find the histogram over",
-   "default": "input"
+   "default": "input",
+   "values": "Dimension along which to compute histogram Entire input (default) | Each column"
   },
   {
    "name": "Normalized",
-   "default": "off"
+   "default": "off",
+   "values": "Normalize histogram output off (default) | on"
   },
   {
    "name": "Running histogram",
-   "default": "off"
+   "default": "off",
+   "values": "Frequency distribution for successive inputs off (default) | on"
   },
   {
    "name": "Trigger type",
-   "default": "None"
+   "default": "None",
+   "values": "Reset condition of running histogram None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

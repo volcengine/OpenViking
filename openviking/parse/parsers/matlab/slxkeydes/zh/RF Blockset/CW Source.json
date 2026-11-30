@@ -12,59 +12,73 @@
  "params": [
   {
    "name": "Source type",
-   "default": "voltage"
+   "default": "voltage",
+   "values": "波类型 Ideal voltage (default) | Ideal current | Power"
   },
   {
    "name": "Constant in-phase value",
-   "default": "V"
+   "default": "V",
+   "values": "载波频率的同相调制 0 V (default) | vector of real numbers | V | mV | kV"
   },
   {
    "name": "Constant quadrature value",
-   "default": "V"
+   "default": "V",
+   "values": "载波频率的正交调制 0 V (default) | vector of real numbers | V | mV | kV"
   },
   {
    "name": "Source impedance(Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "源的输入阻抗 50 (default) | positive real number | complex number"
   },
   {
    "name": "Available power",
-   "default": "W"
+   "default": "W",
+   "values": "载波频率的可用功率 0 W (default) | vector of real numbers | W | mW | dBW | dBm"
   },
   {
    "name": "Angle(degrees)",
-   "default": "0"
+   "default": "0",
+   "values": "功率波的相位角 0 (default) | vector of real numbers"
   },
   {
    "name": "Carrier frequencies",
-   "default": "0"
+   "default": "0",
+   "values": "载波频率 0 (default) | vector of real positive numbers | Hz | kHz | MHz | GHz"
   },
   {
    "name": "Add phase noise",
-   "default": "off"
+   "default": "off",
+   "values": "添加相位噪声 off (default) | on"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "相位噪声频率偏移 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "相位噪声电平 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on"
+   "default": "on",
+   "values": "自动估计冲激响应持续时间 on (default) | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "冲激响应持续时间 1e-10 s (default) | scalar"
   },
   {
    "name": "Plot phase noise characteristics",
-   "default": ""
+   "default": "",
+   "values": "相位噪声幅值响应 button"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "RF 电路端子接地 on (default) | off"
   }
  ]
 }

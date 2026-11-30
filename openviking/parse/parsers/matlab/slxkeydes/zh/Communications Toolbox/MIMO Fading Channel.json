@@ -44,123 +44,153 @@
  "params": [
   {
    "name": "Inherit sample rate from input",
-   "default": "on"
+   "default": "on",
+   "values": "用于从输入继承采样率的选项 on (default) | off"
   },
   {
    "name": "Sample rate (Hz)",
-   "default": "1"
+   "default": "1",
+   "values": "输入信号采样率 1 (default) | positive scalar"
   },
   {
    "name": "Discrete path delays (s)",
-   "default": "0"
+   "default": "0",
+   "values": "每个离散路径的延迟 0 (default) | nonnegative scalar | row vector"
   },
   {
    "name": "Average path gains (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "每个离散路径的平均增益 0 (default) | scalar | row vector"
   },
   {
    "name": "Normalize average path gains to 0 dB",
-   "default": "on"
+   "default": "on",
+   "values": "用于将平均路径增益归一化为 0 dB 的选项 on (default) | off"
   },
   {
    "name": "Fading distribution",
-   "default": "Rayleigh"
+   "default": "Rayleigh",
+   "values": "信道的衰落分布 Rayleigh (default) | Rician"
   },
   {
    "name": "K-factors",
-   "default": "3"
+   "default": "3",
+   "values": "Rician 衰落信道的 K 因子 3 (default) | positive scalar | row vector of nonnegative values"
   },
   {
    "name": "LOS path Doppler shifts (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "视距分量的多普勒频移 0 (default) | scalar | row vector"
   },
   {
    "name": "LOS path initial phases (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "视距分量的初始相位 0 (default) | scalar | row vector"
   },
   {
    "name": "Maximum Doppler shift (Hz)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "所有信道路径的最大多普勒频移 0.001 (default) | nonnegative scalar"
   },
   {
    "name": "Doppler spectrum",
-   "default": "doppler(’Jakes’)"
+   "default": "doppler(’Jakes’)",
+   "values": "所有信道路径的多普勒频谱形状 doppler(’Jakes’) (default) | doppler(’Flat’) | doppler(’Rounded’,...) | doppler(’Bell’,...) | doppler(’Asymmetric Jakes’,...) | doppler(’Restricted Jakes’,...) | doppler(’Gaussian’,...) | doppler(’BiGaussian’,...)"
   },
   {
    "name": "Specify spatial correlation",
-   "default": "None"
+   "default": "None",
+   "values": "空间相关模式 None (default) | Separate Tx Rx | Combined"
   },
   {
    "name": "Number of transmit antennas",
-   "default": "2"
+   "default": "2",
+   "values": "发射天线数量 2 (default) | positive integer"
   },
   {
    "name": "Number of receive antennas",
-   "default": "2"
+   "default": "2",
+   "values": "接收天线数量 2 (default) | positive integer"
   },
   {
    "name": "Transmit spatial correlation",
-   "default": "1]"
+   "default": "1]",
+   "values": "发射机的空间相关 [1 0; 0 1] (default) | matrix | 3-D array"
   },
   {
    "name": "Receive spatial correlation",
-   "default": "1]"
+   "default": "1]",
+   "values": "接收机的空间相关 [1 0; 0 1] (default) | matrix | 3-D array"
   },
   {
    "name": "Combined spatial correlation",
-   "default": "1]"
+   "default": "1]",
+   "values": "组合空间相关矩阵 [1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1] (default) | matrix | 3-D array"
   },
   {
    "name": "Normalize outputs by number of receive antennas",
-   "default": "on"
+   "default": "on",
+   "values": "归一化信道输出 on (default) | off"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "编译类型 Interpreted execution (default) | Code generation"
   },
   {
    "name": "Antenna selection scheme",
-   "default": "Off"
+   "default": "Off",
+   "values": "天线选择方案 Off (default) | Tx | Rx | Tx and Rx"
   },
   {
    "name": "Technique for generating fading samples",
-   "default": "noise"
+   "default": "noise",
+   "values": "信道建模技术 Filtered Gaussian noise (default) | Sum of sinusoids"
   },
   {
    "name": "Number of sinusoids",
-   "default": "48"
+   "default": "48",
+   "values": "使用的正弦波数量 48 (default) | positive integer"
   },
   {
    "name": "Initial time source",
-   "default": "Property"
+   "default": "Property",
+   "values": "初始时间偏移的来源 Property (default) | Input port"
   },
   {
    "name": "Initial time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "初始时间偏移 0 (default) | nonnegative scalar"
   },
   {
    "name": "Initial seed",
-   "default": "73"
+   "default": "73",
+   "values": "随机数生成器初始种子 73 (default) | nonnegative integer"
   },
   {
    "name": "Output channel path gains",
-   "default": "off"
+   "default": "off",
+   "values": "用于输出信道路径增益的选项 off (default) | on"
   },
   {
    "name": "Channel visualization",
-   "default": "Off"
+   "default": "Off",
+   "values": "选择信道可视化 Off (default) | Impulse response | Frequency response | Doppler spectrum | Impulse and frequency responses"
   },
   {
    "name": "Antenna pair to display",
-   "default": "[1,1]"
+   "default": "[1,1]",
+   "values": "要显示的发射-接收天线对 [1,1] (default) | vector"
   },
   {
    "name": "Percentage of samples to display",
-   "default": "25%"
+   "default": "25%",
+   "values": "要显示的样本百分比 25% (default) | 10% | 50% | 100%"
   },
   {
    "name": "Path for Doppler spectrum display",
-   "default": "1"
+   "default": "1",
+   "values": "显示 Doppler 频谱的路径 1 (default) | positive integer"
   }
  ]
 }

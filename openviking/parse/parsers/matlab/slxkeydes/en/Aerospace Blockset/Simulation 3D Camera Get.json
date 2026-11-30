@@ -20,43 +20,53 @@
  "params": [
   {
    "name": "Sensor identifier",
-   "default": "0"
+   "default": "0",
+   "values": "Number to identify unique sensor 0 (default) | positive integer"
   },
   {
    "name": "Parent name",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "Name of parent Scene Origin (default) | character vector"
   },
   {
    "name": "Mounting location",
-   "default": "Origin"
+   "default": "Origin",
+   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center"
   },
   {
    "name": "Specify offset",
-   "default": "off"
+   "default": "off",
+   "values": "Specify offset from mounting location off (default) | on"
   },
   {
    "name": "Relative translation [X, Y, Z]",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "Translation offset from mounting location [0,0,0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw]",
-   "default": "[0,0,0]"
+   "default": "[0,0,0]",
+   "values": "Rotational offset from mounting location [0,0,0] (default) | real-valued 1-by-3 vector"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | positive scalar"
   },
   {
    "name": "Horizontal resolution",
-   "default": "uint32(1280)"
+   "default": "uint32(1280)",
+   "values": "Pixels uint32(1280) (default) | scalar"
   },
   {
    "name": "Vertical resolution",
-   "default": "uint32(720)"
+   "default": "uint32(720)",
+   "values": "Pixels uint32(720) (default) | scalar"
   },
   {
    "name": "Horizontal field of view",
-   "default": "single(60)"
+   "default": "single(60)",
+   "values": "Field of view single(60) (default) | scalar"
   }
  ]
 }

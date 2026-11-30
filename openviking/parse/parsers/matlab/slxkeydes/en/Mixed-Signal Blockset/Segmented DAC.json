@@ -28,79 +28,98 @@
  "params": [
   {
    "name": "Input polarity",
-   "default": "Unipolar"
+   "default": "Unipolar",
+   "values": "Define DAC input data polarity Unipolar (default) | Bipolar"
   },
   {
    "name": "Use external start clock",
-   "default": "on"
+   "default": "on",
+   "values": "Connect to external start conversion clock on (default) | off"
   },
   {
    "name": "Conversion start frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Frequency of internal start conversion clock 1e6 (default) | real scalar"
   },
   {
    "name": "Reference (V)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "DAC output reference magnitude 0.5 (default) | real scalar"
   },
   {
    "name": "Bias (V)",
-   "default": "0"
+   "default": "0",
+   "values": "Difference between analog output for code zero and analog zero 0 (default) | real scalar"
   },
   {
    "name": "Settling time (s)",
-   "default": "2e-7"
+   "default": "2e-7",
+   "values": "Time required for output to settle 2e-7 (default) | nonnegative real scalar"
   },
   {
    "name": "Settling time tolerance (LSB)",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar"
   },
   {
    "name": "Bit width",
-   "default": ""
+   "default": "",
+   "values": "Number of physical input bits for DAC segment integer scalar greater than or equal to 2"
   },
   {
    "name": "Bits",
-   "default": ""
+   "default": "",
+   "values": "Bit ranges of each segment vector"
   },
   {
    "name": "Topology",
-   "default": "Weighted"
+   "default": "Weighted",
+   "values": "Topology of base DAC segment Binary Weighted (default)"
   },
   {
    "name": "Offset error",
-   "default": "0"
+   "default": "0",
+   "values": "Shift quantization steps 0 (default) | real scalar"
   },
   {
    "name": "Offset error unit",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Unit of offset error LSB (default) | FS | %FS"
   },
   {
    "name": "Gain error",
-   "default": "0"
+   "default": "0",
+   "values": "Error in slope of DAC transfer curve 0 (default) | real scalar"
   },
   {
    "name": "Gain error unit",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "Unit of gain error LSB (default) | FS | %FS"
   },
   {
    "name": "Move selected segment up",
-   "default": ""
+   "default": "",
+   "values": "Move selected segment up one row button"
   },
   {
    "name": "Move selected segment down",
-   "default": ""
+   "default": "",
+   "values": "Move selected segment down one row button"
   },
   {
    "name": "New Segment",
-   "default": ""
+   "default": "",
+   "values": "Add new DAC segment button"
   },
   {
    "name": "Duplicate Selected",
-   "default": ""
+   "default": "",
+   "values": "Duplicate selected segment button"
   },
   {
    "name": "Delete Selected",
-   "default": ""
+   "default": "",
+   "values": "Delete selected segment button"
   }
  ]
 }

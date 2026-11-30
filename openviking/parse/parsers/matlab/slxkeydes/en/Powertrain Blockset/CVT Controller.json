@@ -43,27 +43,33 @@
  "params": [
   {
    "name": "Maximum variator primary pulley radius, rp_max",
-   "default": ".08"
+   "default": ".08",
+   "values": "Radius .08 (default) | scalar"
   },
   {
    "name": "Maximum variator secondary pulley radius, rs_max",
-   "default": ".07"
+   "default": ".07",
+   "values": "Radius .07 (default) | scalar"
   },
   {
    "name": "Minimum variator primary pulley radius, rp_min",
-   "default": ".03"
+   "default": ".03",
+   "values": "Radius .03 (default) | scalar"
   },
   {
    "name": "Minimum variator secondary pulley radius, rs_min",
-   "default": ".03"
+   "default": ".03",
+   "values": "Radius .03 (default) | scalar"
   },
   {
    "name": "Gap distance between variator pulleys, rgap",
-   "default": ".025"
+   "default": ".025",
+   "values": "Specify crown wheel connection .025 (default) | scalar"
   },
   {
    "name": "Variator wedge angle, thetawedge",
-   "default": "11"
+   "default": "11",
+   "values": "Specify crown wheel connection 11 (default) | scalar"
   }
  ]
 }

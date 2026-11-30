@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "Numerator source",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of FIR filter coefficients Property (default) | Input port"
   },
   {
    "name": "Numerator",
-   "default": "]"
+   "default": "]",
+   "values": "Time-domain FIR filter coefficients [ 0.5 0.5; 0.75 0.25 ] (default) | row vector | matrix"
   },
   {
    "name": "Number of propagation paths",
-   "default": "1"
+   "default": "1",
+   "values": "Number of propagation paths between each input and output channel pair 1 (default) | positive integer"
   },
   {
    "name": "Sum filtered output contributions from all input channels",
-   "default": "on"
+   "default": "on",
+   "values": "Option to sum filtered output contributions from all input channels on (default) | off"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View Filter Response button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

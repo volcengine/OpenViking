@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Remote IP address (255.255.255.255 for broadcast)",
-   "default": "192.168.1.10"
+   "default": "192.168.1.10",
+   "values": "IP address of receiving UDP host 192.168.1.10 (default) | 255.255.255.255"
   },
   {
    "name": "Remote IP Port",
-   "default": "25000"
+   "default": "25000",
+   "values": "IP port on receiving UDP host 25000 (default) | positive integer in the range [1,65535]"
   },
   {
    "name": "Local IP Port (-1 for automatic port assignment)",
-   "default": "-1"
+   "default": "-1",
+   "values": "IP port on sending UDP host -1 (default) |"
   },
   {
    "name": "Enable variable length",
-   "default": "off"
+   "default": "off",
+   "values": "Variable length off (default) | on"
   },
   {
    "name": "Wait until previous packet transmitted",
-   "default": "off"
+   "default": "off",
+   "values": "Wait to sent new packets off (default) | on"
   }
  ]
 }

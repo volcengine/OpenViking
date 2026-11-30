@@ -6,7 +6,7 @@
  "source_docs": [
   "DSP System Toolbox/Math Functions/Polynomial Functions/Polynomial_Stability_Test.md"
  ],
- "text": "用 Schur-Cohn 算法判断输入多项式的全部根是否落在单位圆内，输入 1 路、输出 1 路；{Simulate using} 指定要运行的仿真类型 Interpreted，按实例取值。",
+ "text": "使用 Schur-Cohn 算法确定输入多项式的所有根是否在单位圆内，输入 1 路、输出 1 路；{Simulate using} 指定要运行的仿真类型 Interpreted，按实例取值。",
  "variants": [],
  "ports": [
   {
@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

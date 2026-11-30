@@ -37,47 +37,58 @@
  "params": [
   {
    "name": "Criteria for passing first input",
-   "default": "Threshold"
+   "default": "Threshold",
+   "values": "Selection criteria to pass first data input u2 > Threshold (default) | u2 >= Threshold | u2 ~= 0"
   },
   {
    "name": "Threshold",
-   "default": "0"
+   "default": "0",
+   "values": "Threshold used in criteria 0 (default) | scalar"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Enable zero-crossing detection on (default) | off"
   },
   {
    "name": "Require all data port inputs to have the same data type",
-   "default": "off"
+   "default": "off",
+   "values": "Require data ports to have the same data type off (default) | on"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first input | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) | string | Enum: | | Simulink.ImageType(480,640,3)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Allow different data input sizes",
-   "default": "off"
+   "default": "off",
+   "values": "Allow different data input sizes off (default) | on"
   }
  ]
 }

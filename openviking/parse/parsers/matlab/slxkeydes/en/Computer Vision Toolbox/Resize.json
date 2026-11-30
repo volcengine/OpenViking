@@ -33,39 +33,48 @@
  "params": [
   {
    "name": "Specify",
-   "default": "size"
+   "default": "size",
+   "values": "Aspects of image to resize Output size as a percentage of input size (default) | Number of output columns and preserve aspect ratio | Number of output rows and preserve aspect ratio | Number of output rows and columns"
   },
   {
    "name": "Resize factor in percentage",
-   "default": "150]"
+   "default": "150]",
+   "values": "Percentage factor for input image transformation [200 150] (default) | scalar | two-element vector"
   },
   {
    "name": "Number of output columns",
-   "default": "25"
+   "default": "25",
+   "values": "Number of columns in output image 25 (default) | scalar"
   },
   {
    "name": "Number of output rows",
-   "default": "25"
+   "default": "25",
+   "values": "Number of rows in output image 25 (default) | scalar"
   },
   {
    "name": "Number of output rows and columns",
-   "default": "35]"
+   "default": "35]",
+   "values": "Number of rows and columns in output image [25 35] (default) | two-element vector"
   },
   {
    "name": "Interpolation method",
-   "default": "Bilinear"
+   "default": "Bilinear",
+   "values": "Interpolation method Bilinear (default) | Nearest neighbor | Bicubic | Lanczos2 | Lanczos3"
   },
   {
    "name": "Perform antialiasing when resize factor is between 0 and 100",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent aliasing when shrinking image off (default) | on"
   },
   {
    "name": "Enable ROI processing",
-   "default": "off"
+   "default": "off",
+   "values": "Enable ROI input off (default) | on"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
-   "default": "off"
+   "default": "off",
+   "values": "Enable flag indicating if specified ROI is outside input image region off (default) | on"
   }
  ]
 }

@@ -18,63 +18,78 @@
  "params": [
   {
    "name": "要创建和编辑场景，请打开信号编辑器用户界面",
-   "default": ""
+   "default": "",
+   "values": "打开信号编辑器工具的选项 按钮"
   },
   {
    "name": "文件名",
-   "default": "untitled.mat"
+   "default": "untitled.mat",
+   "values": "数据集文件 untitled.mat (默认) | 字符向量"
   },
   {
    "name": "激活场景",
-   "default": "Scenario"
+   "default": "Scenario",
+   "values": "激活场景 Scenario (默认) | 字符向量"
   },
   {
    "name": "使用来自以下源的属性",
-   "default": "对话框参数"
+   "default": "对话框参数",
+   "values": "信号属性源 对话框参数 (默认) | MAT 文件中的信号数据"
   },
   {
    "name": "活动信号",
-   "default": "1"
+   "default": "1",
+   "values": "要配置的信号 Signal 1 (默认) | 字符向量"
   },
   {
    "name": "将信号属性应用于所有场景",
-   "default": "on"
+   "default": "on",
+   "values": "用于将指定的信号属性应用于活动信号的选项 on (默认) | off"
   },
   {
    "name": "将信号属性应用于所有信号",
-   "default": "off"
+   "default": "off",
+   "values": "用于将信号属性应用于所有信号的选项 off (默认) | on"
   },
   {
    "name": "输出总线信号",
-   "default": "off"
+   "default": "off",
+   "values": "将信号配置为总线 off (默认) | on"
   },
   {
    "name": "选择总线对象",
-   "default": "BusObject"
+   "default": "BusObject",
+   "values": "总线对象 Bus: BusObject (默认) | 总线对象名称"
   },
   {
    "name": "模式",
-   "default": "总线对象"
+   "default": "总线对象",
+   "values": "总线对象模式 总线对象 (默认) | 总线对象数据类型"
   },
   {
    "name": "单位",
-   "default": "inherit"
+   "default": "inherit",
+   "values": "物理单位 inherit (默认) | 支持的物理单位"
   },
   {
    "name": "采样时间",
-   "default": "0"
+   "default": "0",
+   "values": "采样时间间隔 0 (默认) | -1 | 采样时间（秒）"
   },
   {
    "name": "数据插值",
-   "default": "on"
+   "default": "on",
+   "values": "数据线性插值 on (默认) | off"
   },
   {
    "name": "启用过零检测",
-   "default": "off"
+   "default": "off",
+   "values": "检测过零点 off (默认) | on"
   },
   {
    "name": "最终数据值之后的输出",
-   "default": "设置为零"
+   "default": "设置为零",
+   "values": "数据可用的最后一个时间点后的模块输出 设置为零 (默认) | 外插 | 保持最终值"
   }
  ]
 }

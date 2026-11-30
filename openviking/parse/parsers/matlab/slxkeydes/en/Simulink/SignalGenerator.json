@@ -20,63 +20,78 @@
  "params": [
   {
    "name": "Constant value",
-   "default": ""
+   "default": "",
+   "values": "Constant output value scalar | vector | matrix | N-D array"
   },
   {
    "name": "Interpret vector parameters as 1-D",
-   "default": "on"
+   "default": "on",
+   "values": "Treat vectors as 1-D on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "inf"
+   "default": "inf",
+   "values": "Sampling interval inf (default) | scalar | vector"
   },
   {
    "name": "Output minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value for range checking [] (default) | scalar"
   },
   {
    "name": "Output data type",
-   "default": "value’"
+   "default": "value’",
+   "values": "Output data type Inherit: Inherit from ’Constant value’ (default) | Inherit: Inherit via back propagation | double | single | half | int8 | int16 |..."
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding Output data type off (default) | on"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Category of data to specify Inherit (default) | Built in | Fixed point | Enumerated | Bus object | Value type | Expression"
   },
   {
    "name": "Data type override",
-   "default": ""
+   "default": "",
+   "values": "Specify data type override mode for this signal Inherit | Off"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "Specify signed or unsigned Signed (default) | Unsigned"
   },
   {
    "name": "Scaling",
-   "default": "precision"
+   "default": "precision",
+   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer"
   },
   {
    "name": "Slope",
-   "default": "2^0"
+   "default": "2^0",
+   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar"
   },
   {
    "name": "Bias",
-   "default": "0"
+   "default": "0",
+   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar"
   }
  ]
 }

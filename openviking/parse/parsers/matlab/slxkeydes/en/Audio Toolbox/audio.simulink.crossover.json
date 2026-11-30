@@ -83,43 +83,53 @@
  "params": [
   {
    "name": "Number of crossovers",
-   "default": "1"
+   "default": "1",
+   "values": "Number of magnitude response band crossings 1 (default) | 2 | 3 | 4"
   },
   {
    "name": "Crossover frequency (Hz)",
-   "default": "100"
+   "default": "100",
+   "values": "Intersections of magnitude response bands 100 (default) | real scalar in the range 20 to 20000"
   },
   {
    "name": "Crossover order",
-   "default": "2"
+   "default": "2",
+   "values": "Order of individual crossover filters 2 (default) | integer in the range [0, 8]"
   },
   {
    "name": "View filter response",
-   "default": ""
+   "default": "",
+   "values": "Open plot of magnitude response of each filter band button"
   },
   {
    "name": "Variable name",
-   "default": "myFilt"
+   "default": "myFilt",
+   "values": "Variable name of exported filter myFilt (default) | valid variable name"
   },
   {
    "name": "Overwrite variable if it already exists",
-   "default": "on"
+   "default": "on",
+   "values": "Overwrite variable if it already exists on (default) | off"
   },
   {
    "name": "Export filter to workspace",
-   "default": ""
+   "default": "",
+   "values": "Export filter to workspace button"
   },
   {
    "name": "Inherit sample rate from input",
-   "default": "off"
+   "default": "off",
+   "values": "Specify source of input sample rate off (default) | on"
   },
   {
    "name": "Input sample rate (Hz)",
-   "default": "44100"
+   "default": "44100",
+   "values": "Sample rate of input 44100 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

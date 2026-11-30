@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Mode",
-   "default": "Upper"
+   "default": "Upper",
+   "values": "Whether matrix is upper triangular or lower triangular Upper (default) | Lower"
   }
  ]
 }

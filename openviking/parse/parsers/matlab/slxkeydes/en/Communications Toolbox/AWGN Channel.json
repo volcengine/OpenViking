@@ -28,59 +28,73 @@
  "params": [
   {
    "name": "Mode",
-   "default": "(SNR)"
+   "default": "(SNR)",
+   "values": "Variance mode Signal to noise ratio (SNR) (default) | Signal to noise ratio (Eb/No) | Signal to noise ratio (Es/No) | Variance"
   },
   {
    "name": "SNR (dB)",
-   "default": "10"
+   "default": "10",
+   "values": "Ratio of signal power to noise power 10 (default) | scalar | vector"
   },
   {
    "name": "Eb/No (dB)",
-   "default": "10"
+   "default": "10",
+   "values": "Ratio of information bit energy per symbol to noise power spectral density 10 (default) | scalar | vector"
   },
   {
    "name": "Es/No (dB)",
-   "default": "10"
+   "default": "10",
+   "values": "Ratio of information symbol energy per symbol to noise power spectral density 10 (default) | scalar | vector"
   },
   {
    "name": "Number of bits per symbol",
-   "default": "1"
+   "default": "1",
+   "values": "Number of bits in each input symbol 1 (default) | scalar | vector"
   },
   {
    "name": "Input signal power, referenced to 1 ohm (watts)",
-   "default": "1"
+   "default": "1",
+   "values": "Mean square power of input 1 (default) | scalar | vector"
   },
   {
    "name": "Specify symbol duration in seconds",
-   "default": "off"
+   "default": "off",
+   "values": "Specify symbol duration in seconds off (default) | on"
   },
   {
    "name": "Samples per symbol",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per symbol 1 (default) | positive integer | vector of positive integers"
   },
   {
    "name": "Symbol period (s)",
-   "default": "4]"
+   "default": "4]",
+   "values": "Symbol period in seconds [1 2 4] (default) | positive scalar | vector"
   },
   {
    "name": "Noise variance source",
-   "default": "Parameter"
+   "default": "Parameter",
+   "values": "Noise variance source Parameter (default) | Input port"
   },
   {
    "name": "Noise variance",
-   "default": "1"
+   "default": "1",
+   "values": "Variance of white Gaussian noise 1 (default) | scalar | vector"
   },
   {
    "name": "Random number source",
-   "default": "stream"
+   "default": "stream",
+   "values": "Random number source Global stream (default) | mt19937ar with seed"
   },
   {
    "name": "Initial seed",
-   "default": "67"
+   "default": "67",
+   "values": "Noise generator initial seed 67 (default) | nonnegative integer"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

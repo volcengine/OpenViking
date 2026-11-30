@@ -34,39 +34,48 @@
  "params": [
   {
    "name": "Number of output dimensions",
-   "default": "1"
+   "default": "1",
+   "values": "Number of dimensions of the output signal 1 (default) | integer"
   },
   {
    "name": "Index mode",
-   "default": "One-based"
+   "default": "One-based",
+   "values": "Index mode One-based (default) | Zero-based"
   },
   {
    "name": "Index Option",
-   "default": "(dialog)"
+   "default": "(dialog)",
+   "values": "Index method for elements Index vector (dialog) (default) | Assign all | Index vector (port) | Starting index (dialog) | Starting index (port)"
   },
   {
    "name": "Index",
-   "default": "1"
+   "default": "1",
+   "values": "Index of elements 1 (default) | integer"
   },
   {
    "name": "Output Size",
-   "default": "1"
+   "default": "1",
+   "values": "Width of block output signal 1 (default) | integer"
   },
   {
    "name": "Initialize output (Y)",
-   "default": "<Y0>"
+   "default": "<Y0>",
+   "values": "How to initialize output signal Initialize using input port <Y0> (default) | Specify size for each dimension in the table"
   },
   {
    "name": "Action if any output element is not assigned",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Option to produce warning or error Warning (default) | Error | None"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Check for out-of-range index in accelerated simulation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to check for out-of-range index values in accelerator and rapid accelerator simulation modes off (default) | on"
   }
  ]
 }

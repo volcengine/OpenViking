@@ -18,23 +18,28 @@
  "params": [
   {
    "name": "Code length",
-   "default": "7"
+   "default": "7",
+   "values": "所生成码的长度 7 (default) | 1 | 2 | 3 | 4 | 5 | 11 | 13"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "输出采样时间 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per output frame 1 (default) | positive integer"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | int8"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

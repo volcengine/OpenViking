@@ -48,51 +48,63 @@
  "params": [
   {
    "name": "Coefficient source",
-   "default": "Property"
+   "default": "Property",
+   "values": "滤波器系数的来源 Property (default) | Input port (Parallel interface)"
   },
   {
    "name": "Coefficients",
-   "default": "fir1(35,0.4)"
+   "default": "fir1(35,0.4)",
+   "values": "FIR 滤波器系数 fir1(35,0.4) (default) | real- or complex-valued vector"
   },
   {
    "name": "Coefficients prototype",
-   "default": "[]"
+   "default": "[]",
+   "values": "原型滤波器系数 [] (default) | real or complex vector"
   },
   {
    "name": "Filter structure",
-   "default": "systolic"
+   "default": "systolic",
+   "values": "HDL 滤波器架构 Direct form systolic (default) | Direct form transposed"
   },
   {
    "name": "Interpolation factor",
-   "default": "2"
+   "default": "2",
+   "values": "插值因子 2 (default) | integer greater than two"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
-   "default": "1"
+   "default": "1",
+   "values": "输入时序的串行化要求 1 (default) | positive integer"
   },
   {
    "name": "Optimize symmetric coefficients",
-   "default": "on"
+   "default": "on",
+   "values": "共享对称系数的乘法器 on (default) | off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "对输出进行类型转换的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "对输出进行类型转换的溢出处理 off (default) | on"
   },
   {
    "name": "Output",
-   "default": "rule"
+   "default": "rule",
+   "values": "滤波器输出的数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same word length as input |"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "启用复位输入端口的选项 off (default) | on"
   },
   {
    "name": "Use HDL global reset",
-   "default": "off"
+   "default": "off",
+   "values": "将数据路径寄存器连接到生成的 HDL 全局复位信号的选项 off (default) | on"
   }
  ]
 }

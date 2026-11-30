@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Associated block",
-   "default": "Parent"
+   "default": "Parent",
+   "values": "关联模块 Parent (default) | Parent reference block"
   },
   {
    "name": "Library block name",
-   "default": ""
+   "default": "",
+   "values": "模块名称 Block name"
   },
   {
    "name": "Transferred power",
-   "default": "on"
+   "default": "on",
+   "values": "模块之间传输的功率 on (default) | off"
   },
   {
    "name": "Not transferred power",
-   "default": "on"
+   "default": "on",
+   "values": "跨越模块边界的功率 on (default) | off"
   },
   {
    "name": "Stored power",
-   "default": "on"
+   "default": "on",
+   "values": "储能变化率 on (default) | off"
   },
   {
    "name": "Signal name",
-   "default": ""
+   "default": "",
+   "values": "信号名称 char"
   },
   {
    "name": "Associated Port",
-   "default": ""
+   "default": "",
+   "values": "传递功率的端口名称 {’PortA’,’PortB’,’PortC’}"
   },
   {
    "name": "Description",
-   "default": ""
+   "default": "",
+   "values": "信号描述 char"
   }
  ]
 }

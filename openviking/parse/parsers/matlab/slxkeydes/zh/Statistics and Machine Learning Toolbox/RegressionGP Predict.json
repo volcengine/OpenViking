@@ -33,103 +33,128 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "gpMdl"
+   "default": "gpMdl",
+   "values": "高斯过程回归模型 gpMdl (default) | RegressionGP | CompactRegressionGP"
   },
   {
    "name": "Add output port for estimated standard deviation",
-   "default": "off"
+   "default": "off",
+   "values": "用于标准差的可选输出端口 off (default) | on"
   },
   {
    "name": "Add output port for prediction intervals",
-   "default": "off"
+   "default": "off",
+   "values": "用于预测区间的可选输出端口 off (default) | on"
   },
   {
    "name": "Alpha",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "显著性水平 0.05 (default) | scalar in [0 1]"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "溢出操作的方法 off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "yfit 输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 yfit 输出最小值 [] (default) | scalar"
   },
   {
    "name": "Output data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 yfit 输出最大值 [] (default) | scalar"
   },
   {
    "name": "Output standard deviation data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "ysd 输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output standard deviation data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 ysd 输出最小值 [] (default) | scalar"
   },
   {
    "name": "Output standard deviation data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 ysd 输出最大值 [] (default) | scalar"
   },
   {
    "name": "Output prediction intervals data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "yint 输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Output prediction intervals data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 yint 输出最小值 [] (default) | scalar"
   },
   {
    "name": "Output prediction intervals data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "用于范围检查的 yint 输出最大值 [] (default) | scalar"
   },
   {
    "name": "Kernel data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "核函数的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Kernel data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "核函数的最小值 [] (default) | scalar"
   },
   {
    "name": "Kernel data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "核函数的最大值 [] (default) | scalar"
   },
   {
    "name": "Distance data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "计算核距离的方法的数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Distance data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "核距离的最小值 [] (default) | scalar"
   },
   {
    "name": "Distance data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "核距离的最大值 [] (default) | scalar"
   },
   {
    "name": "Basis data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "基函数的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Basis data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "基函数的最小值 [] (default) | scalar"
   },
   {
    "name": "Basis data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "基函数的最大值 [] (default) | scalar"
   }
  ]
 }

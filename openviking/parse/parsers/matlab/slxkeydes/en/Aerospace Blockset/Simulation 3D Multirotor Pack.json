@@ -133,87 +133,108 @@
  "params": [
   {
    "name": "Rotor 1 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor1_T input port off (default) | on"
   },
   {
    "name": "Rotor 2 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor2_T input port off (default) | on"
   },
   {
    "name": "Rotor 3 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor3_T input port off (default) | on"
   },
   {
    "name": "Rotor 4 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor4_T input port off (default) | on"
   },
   {
    "name": "Rotor 5 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor5_T input port off (default) | on"
   },
   {
    "name": "Rotor 6 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor6_T input port off (default) | on"
   },
   {
    "name": "Rotor 7 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor7_T input port off (default) | on"
   },
   {
    "name": "Rotor 8 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor8_T input port off (default) | on"
   },
   {
    "name": "Rotor 1 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor1_R input port off (default) | on"
   },
   {
    "name": "Rotor 2 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor2_R input port off (default) | on"
   },
   {
    "name": "Rotor 3 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor3_R input port off (default) | on"
   },
   {
    "name": "Rotor 4 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor4_R input port off (default) | on"
   },
   {
    "name": "Rotor 5 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor5_R input port off (default) | on"
   },
   {
    "name": "Rotor 6 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor6_R input port off (default) | on"
   },
   {
    "name": "Rotor 7 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor7_R input port off (default) | on"
   },
   {
    "name": "Rotor 8 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Rotor8_R input port off (default) | on"
   },
   {
    "name": "Sensor 1 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Sensor1_T input port off (default) | on"
   },
   {
    "name": "Sensor 2 translation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Sensor2_T input port off (default) | on"
   },
   {
    "name": "Sensor 1 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Sensor1_R input port off (default) | on"
   },
   {
    "name": "Sensor 2 rotation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable Sensor2_R input port off (default) | on"
   },
   {
    "name": "Select input coordinate frame",
-   "default": "NED"
+   "default": "NED",
+   "values": "Input coordinate frame NED (default) | Fixed-frame | ICRF"
   }
  ]
 }

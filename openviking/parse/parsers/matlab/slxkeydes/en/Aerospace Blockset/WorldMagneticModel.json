@@ -58,51 +58,63 @@
  "params": [
   {
    "name": "WMM coefficients",
-   "default": "(2025-2030)"
+   "default": "(2025-2030)",
+   "values": "World Magnetic Model coefficient file WMM2025 (2025-2030) (default) | WMM2020 (2020-2025) | WMM2015 V2 (2015-2020) | WMM2000 (2000-2005) | WMM2005 (2005-2010) | WMM2010 (2010-2015) | WMM2015 V1 (2015-2020) | Custom"
   },
   {
    "name": "Custom.COF file",
-   "default": "’WMM2025COF’"
+   "default": "’WMM2025COF’",
+   "values": "Custom World Magnetic Model coefficient file ’WMM2025COF’ (default) | any coefficient file name"
   },
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Input and output units Metric (MKS) (default) | English"
   },
   {
    "name": "Input decimal year",
-   "default": "on"
+   "default": "on",
+   "values": "Input decimal year on (default) | off"
   },
   {
    "name": "Month",
-   "default": "January"
+   "default": "January",
+   "values": "Input month January (default) | February | March | April | May | June | July | August | September | October | November | December"
   },
   {
    "name": "Day",
-   "default": "1"
+   "default": "1",
+   "values": "Input day 1 (default) | 1 to 31"
   },
   {
    "name": "Year",
-   "default": "2025"
+   "default": "2025",
+   "values": "Input year 2025 (default) | any year"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Error"
+   "default": "Error",
+   "values": "Out-of-range action Error (default) | Warning | None"
   },
   {
    "name": "Output horizontal intensity",
-   "default": "on"
+   "default": "on",
+   "values": "Output horizontal intensity on (default) | off"
   },
   {
    "name": "Output declination",
-   "default": "on"
+   "default": "on",
+   "values": "Output declination on (default) | off"
   },
   {
    "name": "Output inclination",
-   "default": "on"
+   "default": "on",
+   "values": "Output inclination on (default) | off"
   },
   {
    "name": "Output total intensity",
-   "default": "on"
+   "default": "on",
+   "values": "Output total intensity on (default) | off"
   }
  ]
 }

@@ -18,43 +18,53 @@
  "params": [
   {
    "name": "Port configuration",
-   "default": "Torque"
+   "default": "Torque",
+   "values": "Select port configuration Torque (default) | Speed"
   },
   {
    "name": "Sample Time (Ts)",
-   "default": "1e-6"
+   "default": "1e-6",
+   "values": "Sample time after which block executes again 1e-6 (default) | scalar"
   },
   {
    "name": "Number of pole pairs",
-   "default": "2"
+   "default": "2",
+   "values": "Pole pairs 2 (default) | scalar"
   },
   {
    "name": "Stator resistance (Ohm)",
-   "default": "1.77"
+   "default": "1.77",
+   "values": "Stator resistance 1.77 (default) | scalar"
   },
   {
    "name": "Leakage inductance (H)",
-   "default": "0.0139"
+   "default": "0.0139",
+   "values": "Stator leakage inductance 0.0139 (default) | scalar"
   },
   {
    "name": "Rotor resistance (Ohm)",
-   "default": "1.34"
+   "default": "1.34",
+   "values": "Rotor resistance 1.34 (default) | scalar"
   },
   {
    "name": "Magnetizing inductance (H)",
-   "default": "0.3876"
+   "default": "0.3876",
+   "values": "Inductance 0.3876 (default) | scalar"
   },
   {
    "name": "Physical Inertia (kg*m^2)",
-   "default": "0.001"
+   "default": "0.001",
+   "values": "Physical inertia 0.001 (default) | scalar"
   },
   {
    "name": "Viscous damping (N*m/rad/s)",
-   "default": "0"
+   "default": "0",
+   "values": "Viscous damping 0 (default) | scalar"
   },
   {
    "name": "Static friction (N*m)",
-   "default": "0"
+   "default": "0",
+   "values": "Static friction 0 (default) | scalar"
   }
  ]
 }

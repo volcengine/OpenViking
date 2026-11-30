@@ -23,27 +23,33 @@
  "params": [
   {
    "name": "Function prototype",
-   "default": "y=f(u)"
+   "default": "y=f(u)",
+   "values": "Specify function prototype y=f(u) (default) | character vector | string"
   },
   {
    "name": "Function name",
-   "default": "f"
+   "default": "f",
+   "values": "Qualified function name f (default) | character vector | string"
   },
   {
    "name": "Input argument specifications",
-   "default": "example>"
+   "default": "example>",
+   "values": "Specify input argument data type, dimensions, and complexity <Enter example> (default) | MATLAB expression"
   },
   {
    "name": "Output argument specifications",
-   "default": "example>"
+   "default": "example>",
+   "values": "Specify output argument data type, dimensions, and complexity <Enter example> (default) | MATLAB expression"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Time interval between function calls -1 (default) | scalar | vector"
   },
   {
    "name": "Execute function call asynchronously",
-   "default": "off"
+   "default": "off",
+   "values": "Option to execute function calls asynchronously off (default) | on"
   }
  ]
 }

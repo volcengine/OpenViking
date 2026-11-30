@@ -6,7 +6,7 @@
  "source_docs": [
   "HDL Coder/Discrete/Tapped_Delay_Enabled_Synchronous.md"
  ],
- "text": "把标量信号缓存若干采样周期并输出每份延迟副本，只在外部 Enable 有效时动作，输入 2 路、输出 1 路；按 {Sample time} 指定采样之间的时间；{Initial condition} 指定初始输出、{Number of delays} 指定离散时间算子数、{Order output vector starting with} 输出顺序 Oldest、{Include current input in output vector} 指定在输出向量中包含当前输入，按实例取值。",
+ "text": "当外部使能信号为 true 时，将标量信号延迟多个采样周期并输出所有延迟版本，输入 2 路、输出 1 路；按 {Sample time} 指定采样之间的时间；{Initial condition} 指定初始输出、{Number of delays} 指定离散时间算子数、{Order output vector starting with} 输出顺序 Oldest、{Include current input in output vector} 指定在输出向量中包含当前输入，按实例取值。",
  "variants": [],
  "ports": [
   {
@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Initial condition",
-   "default": "0.0"
+   "default": "0.0",
+   "values": "初始输出 0.0 (default) | scalar"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间 -1 (default) | scalar | vector"
   },
   {
    "name": "Number of delays",
-   "default": "4"
+   "default": "4",
+   "values": "离散时间算子数 4 (default) | positive scalar | -1 (for inherited)"
   },
   {
    "name": "Order output vector starting with",
-   "default": "Oldest"
+   "default": "Oldest",
+   "values": "输出顺序 Oldest (default) | Newest"
   },
   {
    "name": "Include current input in output vector",
-   "default": "off"
+   "default": "off",
+   "values": "在输出向量中包含当前输入 off (default) | on"
   }
  ]
 }

@@ -47,35 +47,43 @@
  "params": [
   {
    "name": "Module",
-   "default": "I2C_A"
+   "default": "I2C_A",
+   "values": "Module for communication I2C_A (default) | I2C_B"
   },
   {
    "name": "Addressing format",
-   "default": "addressing"
+   "default": "addressing",
+   "values": "Address format for communication 7–Bit addressing (default) | 10–Bit addressing | Free data format"
   },
   {
    "name": "peripheral address source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "peripheral address source of I2C peripheral Specify via dialog (default) | Input port"
   },
   {
    "name": "Peripheral address register",
-   "default": "80"
+   "default": "80",
+   "values": "Peripheral address register value 80 (default) | scalar"
   },
   {
    "name": "Bit count",
-   "default": "8"
+   "default": "8",
+   "values": "Bit count for communication 8 (default) | integer in [1 8]"
   },
   {
    "name": "Enable stop condition",
-   "default": "off"
+   "default": "off",
+   "values": "Send stop bit to indicate that data transmission is complete off (default) | on"
   },
   {
    "name": "Enable repeat mode",
-   "default": "off"
+   "default": "off",
+   "values": "Retransmit data until stop or start condition is detected off (default) | on"
   },
   {
    "name": "Output transmitting status",
-   "default": "off"
+   "default": "off",
+   "values": "Indicates when I2C transmit block transmits message off (default) | on"
   }
  ]
 }

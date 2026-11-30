@@ -48,35 +48,43 @@
  "params": [
   {
    "name": "Maximum longitudinal acceleration (m/s^2)",
-   "default": "3"
+   "default": "3",
+   "values": "Maximum longitudinal acceleration of vehicle 3 (default) | positive real scalar"
   },
   {
    "name": "Maximum longitudinal deceleration (m/s^2)",
-   "default": "6"
+   "default": "6",
+   "values": "Maximum longitudinal deceleration of vehicle 6 (default) | positive real scalar"
   },
   {
    "name": "Maximum allowable speed (m/s)",
-   "default": "10"
+   "default": "10",
+   "values": "Maximum allowable speed along path 10 (default) | positive real scalar"
   },
   {
    "name": "Maximum longitudinal jerk (m/s^3)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum longitudinal jerk 1 (default) | positive real scalar"
   },
   {
    "name": "Maximum lateral acceleration (m/s^2)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum lateral acceleration 1 (default) | positive real scalar"
   },
   {
    "name": "Show Times output port",
-   "default": "off"
+   "default": "off",
+   "values": "Output times of arrival for velocity profile off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | positive real scalar"
   },
   {
    "name": "Simulate using",
-   "default": "Generation"
+   "default": "Generation",
+   "values": "Type of simulation to run Code Generation (default) | Interpreted Execution"
   }
  ]
 }

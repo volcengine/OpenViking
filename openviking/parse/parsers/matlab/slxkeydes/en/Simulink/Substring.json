@@ -33,15 +33,18 @@
  "params": [
   {
    "name": "Inherit maximum length from input",
-   "default": "on"
+   "default": "on",
+   "values": "Use same maximum length as input string on (default) | off"
   },
   {
    "name": "Output data type",
-   "default": "string"
+   "default": "string",
+   "values": "Output data type string (default) |"
   },
   {
    "name": "Output string from ’idx’ to end",
-   "default": "off"
+   "default": "off",
+   "values": "Extract string from idx to end off (default) | on"
   }
  ]
 }

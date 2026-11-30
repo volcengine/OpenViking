@@ -38,103 +38,128 @@
  "params": [
   {
    "name": "Unique identifier of sensor",
-   "default": "1"
+   "default": "1",
+   "values": "Unique sensor identifier 1 (default) | positive integer"
   },
   {
    "name": "Required interval between sensor updates (s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Required time interval between sensor updates 0.1 (default) | positive scalar"
   },
   {
    "name": "Sensor model to choose typical values",
-   "default": "Custom"
+   "default": "Custom",
+   "values": "Name of sensor model Custom (default) | HDL64E | HDL32E | VLP16 | VLP32C | VLS128 | PuckLITE | PuckHiRes | OS0-32 | OS0-64 | OS0-128 | OS1Gen1-32 | OS1Gen1-64 | OS1Gen1-128 | OS1Gen2-32 | OS1Gen2-64 | OS1Gen2-128 | OS2-32 | OS2-64 | OS2-128"
   },
   {
    "name": "Position [X Y Height] (m)",
-   "default": "1.6]"
+   "default": "1.6]",
+   "values": "Sensor center position [1.5 0 1.6] (default) | three-element vector of form [ X Y Height ]"
   },
   {
    "name": "Orientation [Roll Pitch Yaw] (deg)",
-   "default": "0]"
+   "default": "0]",
+   "values": "Sensor orientation [0 0 0] (default) | three-element vector"
   },
   {
    "name": "MATLAB or Model workspace Actor profiles variable name",
-   "default": "actor_profiles"
+   "default": "actor_profiles",
+   "values": "Variable name for actor profiles actor_profiles (default) | valid variable name"
   },
   {
    "name": "ActorID of the host vehicle",
-   "default": "1"
+   "default": "1",
+   "values": "Actor ID of ego vehicle 1 (default) | positive integer"
   },
   {
    "name": "Coordinate system to report point cloud data",
-   "default": "World"
+   "default": "World",
+   "values": "Coordinate system of reported detections World (default) | Sensor | Host"
   },
   {
    "name": "Maximum detection range of sensor (m)",
-   "default": "120"
+   "default": "120",
+   "values": "Maximum detection range 120 (default) | positive scalar"
   },
   {
    "name": "Azimuth limits (deg)",
-   "default": "180]"
+   "default": "180]",
+   "values": "Azimuth limits of lidar sensor [-180 180] (default) | two-element vector"
   },
   {
    "name": "Azimuth resolution (deg)",
-   "default": "0.16"
+   "default": "0.16",
+   "values": "Azimuthal resolution of lidar sensor 0.16 (default) | positive scalar"
   },
   {
    "name": "Use elevation angles",
-   "default": "off"
+   "default": "off",
+   "values": "Use custom elevation angles off (default) | on"
   },
   {
    "name": "Elevation angles (deg)",
-   "default": ""
+   "default": "",
+   "values": "Elevation angles of lidar sensor N -element real-valued vector"
   },
   {
    "name": "Elevation limits (deg)",
-   "default": "20]"
+   "default": "20]",
+   "values": "Elevation limits of lidar sensor [-20 20] (default) | two element vector of form [ min, max ]"
   },
   {
    "name": "Elevation resolution (deg)",
-   "default": "1.25"
+   "default": "1.25",
+   "values": "Elevation resolution of lidar sensor 1.25 (default) | positive scalar"
   },
   {
    "name": "Add noise to measurements",
-   "default": "on"
+   "default": "on",
+   "values": "Add noise to measurements on (default) | off"
   },
   {
    "name": "Range accuracy (m)",
-   "default": "0.002"
+   "default": "0.002",
+   "values": "Accuracy of sensor range measurement 0.002 (default) | positive scalar"
   },
   {
    "name": "Fog visibility in meters",
-   "default": "1000"
+   "default": "1000",
+   "values": "Visible distance in fog 1000 (default) | positive scalar"
   },
   {
    "name": "Rainrate in mm/hour",
-   "default": "0"
+   "default": "0",
+   "values": "Rate of rainfall 0 (default) | positive scalar"
   },
   {
    "name": "Simulate Motion Distortion",
-   "default": "off"
+   "default": "off",
+   "values": "Simulate motion distortion off (default) | on"
   },
   {
    "name": "Laser firing time (s)",
-   "default": "[]"
+   "default": "[]",
+   "values": "Firing times of lasers in lidar sensor [] (default) | positive scalar | positive numeric vector"
   },
   {
    "name": "Material attribute information in JSON format",
-   "default": ""
+   "default": "",
+   "values": "Material attribute information in JSON format string scalar | character vector"
   },
   {
    "name": "Edit JSON text to add, remove, or modify material attributes",
-   "default": "off"
+   "default": "off",
+   "values": "Edit JSON text to add, remove, or modify material attributes off (default) | on"
   },
   {
    "name": "Output intensity port",
-   "default": "on"
+   "default": "on",
+   "values": "Output intensity values of points on (default) | off"
   },
   {
    "name": "Output clusters port",
-   "default": "on"
+   "default": "on",
+   "values": "Output segmentation values of points on (default) | off"
   }
  ]
 }

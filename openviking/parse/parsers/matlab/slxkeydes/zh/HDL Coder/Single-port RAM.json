@@ -33,11 +33,13 @@
  "params": [
   {
    "name": "Address port width",
-   "default": "8"
+   "default": "8",
+   "values": "地址位宽 8 (default)"
   },
   {
    "name": "Output data during write",
-   "default": "data"
+   "default": "data",
+   "values": "控制输出数据 New data (default) | Old data"
   }
  ]
 }

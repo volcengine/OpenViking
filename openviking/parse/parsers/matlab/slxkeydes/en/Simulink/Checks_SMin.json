@@ -24,31 +24,38 @@
  "params": [
   {
    "name": "Lower bound",
-   "default": ""
+   "default": "",
+   "values": "Lower boundary value scalar | vector | matrix"
   },
   {
    "name": "Inclusive boundary",
-   "default": "on"
+   "default": "on",
+   "values": "Include the lower bound in range on (default) | off"
   },
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Enable or disable check on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
-   "default": "\"\""
+   "default": "\"\"",
+   "values": "Expression to evaluate when assertion fails \"\" (default) | MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "on"
+   "default": "on",
+   "values": "Whether to stop simulation when check fails on (default) | off"
   },
   {
    "name": "Output assertion signal",
-   "default": "off"
+   "default": "off",
+   "values": "Create output signal off (default) | on"
   },
   {
    "name": "Select icon type",
-   "default": "graphic"
+   "default": "graphic",
+   "values": "Select icon type graphic (default) | text"
   }
  ]
 }

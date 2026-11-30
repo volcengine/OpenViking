@@ -58,63 +58,78 @@
  "params": [
   {
    "name": "Comparator module",
-   "default": "CMPSS1_COMPH"
+   "default": "CMPSS1_COMPH",
+   "values": "Indicates which module to use CMPSS1_COMPH (default) | CMPSSx_COMPL | CMPSSx_COMPH | where x ranges from 1 to 8"
   },
   {
    "name": "Second input",
-   "default": "pin"
+   "default": "pin",
+   "values": "Source of second input pin External pin (default) | Internal DAC"
   },
   {
    "name": "DAC source select",
-   "default": "module"
+   "default": "module",
+   "values": "Source of internal DAC DAC module (default) | RAMP module"
   },
   {
    "name": "Specify DAC/RAMP parameter(s) via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Configure source DAC/RAMP value source Dialog (default) | Input port"
   },
   {
    "name": "DAC value (DACH)",
-   "default": "0"
+   "default": "0",
+   "values": "Specify DAC value 0 (default)"
   },
   {
    "name": "DAC initial value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify DAC initial value 0 (default)"
   },
   {
    "name": "RAMP reference value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify RAMP reference value 0 (default)"
   },
   {
    "name": "RAMP decrement value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify RAMP decrement value 0 (default)"
   },
   {
    "name": "RAMP delay value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify RAMP delay value 0 (default)"
   },
   {
    "name": "RAMP initial reference value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify RAMP initial reference value 0 (default)"
   },
   {
    "name": "RAMP initial decrement value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify RAMP decrement value 0 (default)"
   },
   {
    "name": "RAMP initial delay value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify RAMP delay value 0 (default)"
   },
   {
    "name": "Enable latch output",
-   "default": "off"
+   "default": "off",
+   "values": "Comparator latch output off (default) | on"
   },
   {
    "name": "Enable latch clear",
-   "default": "off"
+   "default": "off",
+   "values": "Clear comparator latch value off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Frequency at which data is read from comparator 0.1 (default)"
   }
  ]
 }

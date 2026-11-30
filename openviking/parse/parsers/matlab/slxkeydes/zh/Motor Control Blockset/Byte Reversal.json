@@ -24,7 +24,8 @@
  "params": [
   {
    "name": "Number of inputs",
-   "default": "1"
+   "default": "1",
+   "values": "模块输入数 1 (default) | integer"
   }
  ]
 }

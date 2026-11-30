@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Lidar Sensors",
-   "default": ""
+   "default": "",
+   "values": "激光雷达传感器及其可视化列表 table"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "采样时间 0.1 (default)"
   }
  ]
 }

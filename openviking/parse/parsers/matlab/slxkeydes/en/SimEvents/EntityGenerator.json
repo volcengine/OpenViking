@@ -43,63 +43,78 @@
  "params": [
   {
    "name": "Generation method",
-   "default": "Time-based"
+   "default": "Time-based",
+   "values": "Select the method of entity generation Time-based (default) | Event-based"
   },
   {
    "name": "Time source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Select the source of the intergeneration time Dialog (default) | Signal port | MATLAB action"
   },
   {
    "name": "Period",
-   "default": "1"
+   "default": "1",
+   "values": "Define the period between the generation of entities 1 (default) | scalar"
   },
   {
    "name": "Intergeneration time action",
-   "default": "rand(1,1)"
+   "default": "rand(1,1)",
+   "values": "Specify the time between entity generations dt = rand(1,1) (default) | MATLAB code"
   },
   {
    "name": "Generate entity at simulation start",
-   "default": "on"
+   "default": "on",
+   "values": "Generate an entity at the start of the simulation on (default) | off"
   },
   {
    "name": "Entity type",
-   "default": "Structured"
+   "default": "Structured",
+   "values": "Choose the type of entity to generate Structured (default) | Anonymous | Bus object"
   },
   {
    "name": "Entity priority",
-   "default": "300"
+   "default": "300",
+   "values": "Specify the priority of the generated entity 300 (default) | scalar"
   },
   {
    "name": "Entity type name",
-   "default": "Entity"
+   "default": "Entity",
+   "values": "Specify the name of the generated entity Entity (default) | character vector"
   },
   {
    "name": "Data initial value",
-   "default": "0"
+   "default": "0",
+   "values": "Specify the initial value of anonymous entity data 0 (default) | scalar | vector | matrix"
   },
   {
    "name": "Attribute Name",
-   "default": "Attribute1"
+   "default": "Attribute1",
+   "values": "Define the name of the generated entity attribute Attribute1 (default) | character vector"
   },
   {
    "name": "Attribute Initial Value",
-   "default": "1"
+   "default": "1",
+   "values": "Define the generated entity attribute initial value 1 (default) | scalar"
   },
   {
    "name": "Event actions",
-   "default": "Generate"
+   "default": "Generate",
+   "values": "Specify the behavior of the entity on certain events Generate (default) | Exit"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have departed the block off (default) | on"
   },
   {
    "name": "Pending entity present in block, pe",
-   "default": "off"
+   "default": "off",
+   "values": "Pending entities off (default) | on"
   },
   {
    "name": "Average intergeneration time, w",
-   "default": "off"
+   "default": "off",
+   "values": "Average time between generation of entities off (default) | on"
   }
  ]
 }

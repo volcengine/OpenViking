@@ -53,35 +53,43 @@
  "params": [
   {
    "name": "Waypoint source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "路点来源 Internal (default) | External"
   },
   {
    "name": "Waypoints",
-   "default": ""
+   "default": "",
+   "values": "沿轨迹的路点位置 n -by- p matrix"
   },
   {
    "name": "Time points",
-   "default": ""
+   "default": "",
+   "values": "轨迹路点的时间点 p -element vector"
   },
   {
    "name": "Method",
-   "default": "Polynomial"
+   "default": "Polynomial",
+   "values": "轨迹生成方法 Cubic Polynomial (default) | Quintic Polynomial | B-Spline"
   },
   {
    "name": "Parameter source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "路点来源 Internal (default) | External"
   },
   {
    "name": "Velocity boundary conditions",
-   "default": "zeroes(2,5)"
+   "default": "zeroes(2,5)",
+   "values": "路点的速度边界条件 zeroes(2,5) (default) | n -by- p matrix"
   },
   {
    "name": "Acceleration boundary conditions",
-   "default": ""
+   "default": "",
+   "values": "轨迹的加速度边界条件 n -by- p matrix"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

@@ -23,51 +23,63 @@
  "params": [
   {
    "name": "Input type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Input type Integer (default) | Bit"
   },
   {
    "name": "Symbol mapping",
-   "default": "Gray"
+   "default": "Gray",
+   "values": "Signal constellation bit mapping Gray (default) | Binary | custom 4-element numeric vector of integers with values from 0 to 3"
   },
   {
    "name": "Phase offset (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Phase of zeroth point of signal constellation 0 (default) | scalar"
   },
   {
    "name": "View Constellation",
-   "default": ""
+   "default": "",
+   "values": "Option to plot reference constellation button"
   },
   {
    "name": "Pulse shape",
-   "default": "sine"
+   "default": "sine",
+   "values": "Filtering pulse shape Half sine (default) | Normal raised cosine | Root raised cosine | Custom"
   },
   {
    "name": "Rolloff factor",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Raised cosine filter rolloff factor 0.2 (default) | scalar"
   },
   {
    "name": "Filter span (in symbols)",
-   "default": "10"
+   "default": "10",
+   "values": "Filter length 10 (default) | scalar"
   },
   {
    "name": "Filter numerator",
-   "default": "0.7071]"
+   "default": "0.7071]",
+   "values": "Filter numerator [0.7071 0.7071] (default) | row vector"
   },
   {
    "name": "Filter Denominator",
-   "default": "1"
+   "default": "1",
+   "values": "Filter denominator 1 (default) | row vector"
   },
   {
    "name": "Samples per symbol",
-   "default": "4"
+   "default": "4",
+   "values": "Number of samples per symbol 4 (default) | positive even integer"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Processing rate option Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Output data type double (default) | single"
   }
  ]
 }

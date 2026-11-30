@@ -48,59 +48,73 @@
  "params": [
   {
    "name": "Conveyor length",
-   "default": "100"
+   "default": "100",
+   "values": "表面长度 100 (default) | numeric"
   },
   {
    "name": "Conveyor speed",
-   "default": "1000"
+   "default": "1000",
+   "values": "输送机表面的速度 1000 (default) | numeric"
   },
   {
    "name": "Minimum distance between entities",
-   "default": "0"
+   "default": "0",
+   "values": "最小物理间距 0 (default) | numeric"
   },
   {
    "name": "Entity length source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "实体长度来源 Dialog (default) | Attribute"
   },
   {
    "name": "Entity length value",
-   "default": "1"
+   "default": "1",
+   "values": "实体长度 1 (default) | numeric"
   },
   {
    "name": "Entity length attribute name",
-   "default": "Length"
+   "default": "Length",
+   "values": "实体长度属性名称 Length (default) | character vector"
   },
   {
    "name": "Blocked output behavior",
-   "default": "Accumulate"
+   "default": "Accumulate",
+   "values": "输出阻塞时的行为 Accumulate (default) | Pause | Error"
   },
   {
    "name": "Error if conveyor full",
-   "default": "on"
+   "default": "on",
+   "values": "达到最大实体数量时的输送机行为 on (default) | off"
   },
   {
    "name": "Variable conveyor speed",
-   "default": "off"
+   "default": "off",
+   "values": "恒定或可变输送机速度 off (default) | on"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "已离开实体数量 off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "现有实体数量 off (default) | on"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off"
+   "default": "off",
+   "values": "待处理实体 off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "从该模块中提取的实体数 off (default) | on"
   },
   {
    "name": "Conveyor speed, s",
-   "default": "off"
+   "default": "off",
+   "values": "仿真持续期间的传送带速度 off (default) | on"
   }
  ]
 }

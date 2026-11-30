@@ -23,7 +23,8 @@
  "params": [
   {
    "name": "Multicast tag",
-   "default": "A"
+   "default": "A",
+   "values": "指定用于广播实体的标签 A (default) | character vector"
   }
  ]
 }

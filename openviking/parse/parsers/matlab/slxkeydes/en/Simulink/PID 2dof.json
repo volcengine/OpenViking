@@ -116,163 +116,203 @@
  "params": [
   {
    "name": "Controller",
-   "default": "PID"
+   "default": "PID",
+   "values": "Controller type PID (default) | PI | PD"
   },
   {
    "name": "Form",
-   "default": "Parallel"
+   "default": "Parallel",
+   "values": "Controller structure Parallel (default) | Ideal"
   },
   {
    "name": "Time domain",
-   "default": "Continuous-time"
+   "default": "Continuous-time",
+   "values": "Specify continuous-time or discrete-time controller Continuous-time (default) | Discrete-time"
   },
   {
    "name": "PID Controller is inside a conditionally executed subsystem",
-   "default": "off"
+   "default": "off",
+   "values": "Enable the discrete-integrator time port off (default) | on"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "–1"
+   "default": "–1",
+   "values": "Discrete interval between samples –1 (default) | positive scalar"
   },
   {
    "name": "Integrator method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "Method for computing integral in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Filter method",
-   "default": "Euler"
+   "default": "Euler",
+   "values": "Method for computing derivative in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal"
   },
   {
    "name": "Source",
-   "default": "internal"
+   "default": "internal",
+   "values": "Source for controller gains and filter coefficient internal (default) | external"
   },
   {
    "name": "Proportional (P)",
-   "default": "1"
+   "default": "1",
+   "values": "Proportional gain 1 (default) | scalar | vector"
   },
   {
    "name": "Integral (I)",
-   "default": "1"
+   "default": "1",
+   "values": "Integral gain 1 (default) | scalar | vector"
   },
   {
    "name": "Integral (I*Ts)",
-   "default": "1"
+   "default": "1",
+   "values": "Integral gain multiplied by sample time 1 (default) | scalar | vector"
   },
   {
    "name": "Use I*Ts",
-   "default": "off"
+   "default": "off",
+   "values": "Use integral gain multiplied by sample time off (default) | on"
   },
   {
    "name": "Derivative (D)",
-   "default": "0"
+   "default": "0",
+   "values": "Derivative gain 0 (default) | scalar | vector"
   },
   {
    "name": "Use externally sourced derivative",
-   "default": "off"
+   "default": "off",
+   "values": "Specify derivative at block input port off (default) | on"
   },
   {
    "name": "Use filtered derivative",
-   "default": "on"
+   "default": "on",
+   "values": "Apply filter to derivative term on (default) | off"
   },
   {
    "name": "Filter coefficient (N)",
-   "default": "100"
+   "default": "100",
+   "values": "Derivative filter coefficient 100 (default) | scalar | vector"
   },
   {
    "name": "Setpoint weight (b)",
-   "default": "1"
+   "default": "1",
+   "values": "Proportional setpoint weight 1 (default) | scalar | vector"
   },
   {
    "name": "Setpoint weight (c)",
-   "default": "1"
+   "default": "1",
+   "values": "Derivative setpoint weight 1 (default) | scalar | vector"
   },
   {
    "name": "Select tuning method",
-   "default": "App)"
+   "default": "App)",
+   "values": "Tool for automatic tuning of controller coefficients Transfer Function Based (PID Tuner App) (default) | Frequency Response Based"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Detect zero crossings on reset and on entering or leaving a saturation state on (default) | off"
   },
   {
    "name": "Integrator",
-   "default": "0"
+   "default": "0",
+   "values": "Integrator initial condition 0 (default) | scalar | vector"
   },
   {
    "name": "Filter",
-   "default": "0"
+   "default": "0",
+   "values": "Filter initial condition 0 (default) | scalar | vector"
   },
   {
    "name": "Differentiator",
-   "default": "0"
+   "default": "0",
+   "values": "Initial condition for unfiltered derivative 0 (default) | scalar | vector"
   },
   {
    "name": "Initial condition setting",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Location at which initial condition is applied Auto (default) | Output"
   },
   {
    "name": "External reset",
-   "default": "none"
+   "default": "none",
+   "values": "Trigger for resetting integrator and filter values none (default) | rising | falling | either | level"
   },
   {
    "name": "Ignore reset when linearizing",
-   "default": "off"
+   "default": "off",
+   "values": "Force linearization to ignore reset off (default) | on"
   },
   {
    "name": "Enable tracking mode",
-   "default": "off"
+   "default": "off",
+   "values": "Activate signal tracking off (default) | on"
   },
   {
    "name": "Tracking coefficient (Kt)",
-   "default": "1"
+   "default": "1",
+   "values": "Gain of signal-tracking feedback loop 1 (default) | scalar"
   },
   {
    "name": "Limit Output",
-   "default": "off"
+   "default": "off",
+   "values": "Limit block output to specified saturation values off (default) | on"
   },
   {
    "name": "Upper limit",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Upper saturation limit for block output Inf (default) | scalar"
   },
   {
    "name": "Lower limit",
-   "default": "-Inf"
+   "default": "-Inf",
+   "values": "Lower saturation limit for block output -Inf (default) | scalar"
   },
   {
    "name": "Ignore saturation when linearizing",
-   "default": "off"
+   "default": "off",
+   "values": "Force linearization to ignore output limits off (default) | on"
   },
   {
    "name": "Anti-windup method",
-   "default": "none"
+   "default": "none",
+   "values": "Integrator anti-windup method none (default) | back-calculation | clamping | external"
   },
   {
    "name": "Back-calculation coefficient (Kb)",
-   "default": "1"
+   "default": "1",
+   "values": "Gain coefficient of anti-windup feedback loop 1 (default) | scalar"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "State name (e.g., ’position’)",
-   "default": "’’"
+   "default": "’’",
+   "values": "Name for continuous-time filter and integrator states ’’ (default) | character vector"
   },
   {
    "name": "State name",
-   "default": "string"
+   "default": "string",
+   "values": "Names for discrete-time filter and integrator states empty string (default) | string | character vector"
   },
   {
    "name": "State name must resolve to Simulink signal object",
-   "default": "off"
+   "default": "off",
+   "values": "Require that state name resolve to a signal object off (default) | on"
   }
  ]
 }

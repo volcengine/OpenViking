@@ -43,63 +43,78 @@
  "params": [
   {
    "name": "Smooth tuned filter parameters",
-   "default": "off"
+   "default": "off",
+   "values": "Smooth filter parameters when tuning off (default) | on"
   },
   {
    "name": "Smoothing factor",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "Smoothing factor for tuned parameters 0.6 (default) | scalar in range [0,1)"
   },
   {
    "name": "Maximum filter order",
-   "default": "2"
+   "default": "2",
+   "values": "Maximum filter order 2 (default) | positive even integer"
   },
   {
    "name": "Specify filter order from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify filter order off (default) | on"
   },
   {
    "name": "Filter order",
-   "default": "2"
+   "default": "2",
+   "values": "Filter order 2 (default) | positive even integer"
   },
   {
    "name": "Specify gain from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify gain off (default) | on"
   },
   {
    "name": "Gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Gain (dB) 0 (default) | real scalar"
   },
   {
    "name": "Specify normalized center frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify normalized center frequency off (default) | on"
   },
   {
    "name": "Normalized center frequency",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Normalized center frequency 0.2 (default) | scalar in range [0,1]"
   },
   {
    "name": "Specify normalized bandwidth from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify normalized bandwidth off (default) | on"
   },
   {
    "name": "Normalized bandwidth",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Normalized bandwidth 0.1 (default) | scalar in range [0,1]"
   },
   {
    "name": "Filter cascade sections form",
-   "default": "sections"
+   "default": "sections",
+   "values": "Form of cascaded filter sections Second-order sections (default) | Fourth-order sections"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of output coefficients double (default) | single"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

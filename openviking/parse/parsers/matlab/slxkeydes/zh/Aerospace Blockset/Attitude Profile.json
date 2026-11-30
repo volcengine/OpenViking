@@ -75,47 +75,58 @@
  "params": [
   {
    "name": "Output rotation from current to updated attitude",
-   "default": "on"
+   "default": "on",
+   "values": "输出旋转 on (default) | off"
   },
   {
    "name": "Output attitude",
-   "default": "off"
+   "default": "off",
+   "values": "输出更新后的姿态 off (default) | on"
   },
   {
    "name": "Port coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "位置、速度和姿态端口的坐标系 ICRF (default) | Fixed-frame"
   },
   {
    "name": "Pointing mode",
-   "default": "nadir"
+   "default": "nadir",
+   "values": "主矢量对准指向模式 Point at nadir (default) | Point at celestial body | Point at LatLonAlt | Custom"
   },
   {
    "name": "Allow pointing mode change during run",
-   "default": "off"
+   "default": "off",
+   "values": "允许在运行期间更改指向模式 off (default) | on"
   },
   {
    "name": "Celestial target",
-   "default": "Sun"
+   "default": "Sun",
+   "values": "天体 Sun (default) | Mercury | Venus | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter"
   },
   {
    "name": "Primary alignment (body-frame)",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "主对准向量 Dialog (default) | Port"
   },
   {
    "name": "Secondary alignment (body-frame)",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "次对准向量 Dialog (default) | Port"
   },
   {
    "name": "Constraint coordinate frame, CCF",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "约束坐标系 ICRF (default) | Fixed-frame | LVLH | NED | Body-fixed"
   },
   {
    "name": "Primary constraint (CCF)",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "主约束 Dialog (default) | Port"
   },
   {
    "name": "Secondary constraint (CCF)",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "次约束 Dialog (default) | Port"
   }
  ]
 }

@@ -58,195 +58,243 @@
  "params": [
   {
    "name": "Control mode",
-   "default": "control"
+   "default": "control",
+   "values": "控制模式策略 Velocity control (default) | Torque control"
   },
   {
    "name": "Nominal dc-link voltage (V)",
-   "default": "V"
+   "default": "V",
+   "values": "额定直流电压 300 V (default) | positive number"
   },
   {
    "name": "Maximum power (W)",
-   "default": "W"
+   "default": "W",
+   "values": "最大功率 60000 W (default) | positive number"
   },
   {
    "name": "Maximum torque (N*m)",
-   "default": "N*m"
+   "default": "N*m",
+   "values": "最大转矩 250 N*m (default) | positive number"
   },
   {
    "name": "Maximum field current (A)",
-   "default": "A"
+   "default": "A",
+   "values": "最大励磁电流 25 A (default) | positive number"
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
-   "default": "V"
+   "default": "V",
+   "values": "直流母线电压阈值 100 V (default) | positive number"
   },
   {
    "name": "Number of rotor pole pairs",
-   "default": "4"
+   "default": "4",
+   "values": "极对数 4 (default) | positive integer"
   },
   {
    "name": "Fundamental sample time (s)",
-   "default": "5e-6"
+   "default": "5e-6",
+   "values": "模块采样时间 5e-6 (default) | positive number"
   },
   {
    "name": "Control Type",
-   "default": "control"
+   "default": "control",
+   "values": "控制类型策略 PI control (default) | P control | P-PI control"
   },
   {
    "name": "Controller proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "PI 控制器的比例增益 1 (default) | positive number"
   },
   {
    "name": "Controller integral gain",
-   "default": "1"
+   "default": "1",
+   "values": "PI 控制器的积分增益 1 (default) | positive number"
   },
   {
    "name": "P controller proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "P 控制器的比例增益 1 (default) | positive number"
   },
   {
    "name": "Integral anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Current references",
-   "default": "control"
+   "default": "control",
+   "values": "电流参考策略 Zero d-axis control (default) | Lookup-table based"
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
-   "default": "rpm"
+   "default": "rpm",
+   "values": "转子转速查找向量 [0, 3000] rpm (default) | positive monotonically increasing vector"
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
-   "default": "N*m"
+   "default": "N*m",
+   "values": "转矩参考查找向量 [-100, 0, 100] N*m (default) | positive monotonically increasing vector"
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
-   "default": "V"
+   "default": "V",
+   "values": "直流母线电压查找向量 [300, 350] V (default) | positive monotonically increasing vector"
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc) (A)",
-   "default": "A"
+   "default": "A",
+   "values": "参考 d 轴电流值 zeros(2,3,2) A (default) | real matrix"
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc) (A)",
-   "default": "A"
+   "default": "A",
+   "values": "参考 q 轴电流值 zeros(2,3,2) A (default) | real matrix"
   },
   {
    "name": "Field current reference matrix, if(wMechanical,TqRef,Vdc), (A)",
-   "default": "A"
+   "default": "A",
+   "values": "励磁电流参考值 zeros(2,3,2) A (default) | real matrix"
   },
   {
    "name": "Torque constant",
-   "default": "N*m/A"
+   "default": "N*m/A",
+   "values": "电机转矩常数 0.04 N*m/A (default) | positive scalar"
   },
   {
    "name": "D-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "D 轴比例增益 1 (default) | positive number"
   },
   {
    "name": "D-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "D 轴积分增益 100 (default) | positive number"
   },
   {
    "name": "D-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "D 轴抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Q-axis current proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Q 轴比例增益 1 (default) | positive number"
   },
   {
    "name": "Q-axis current integral gain",
-   "default": "100"
+   "default": "100",
+   "values": "Q 轴积分增益 100 (default) | positive number"
   },
   {
    "name": "Q-axis current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "Q 轴抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Field current proportional gain",
-   "default": "10"
+   "default": "10",
+   "values": "励磁绕组比例增益 10 (default) | positive number"
   },
   {
    "name": "Field current integral gain",
-   "default": "1000"
+   "default": "1000",
+   "values": "励磁绕组积分增益 1000 (default) | positive number"
   },
   {
    "name": "Field current anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "励磁绕组抗积分饱和增益 1 (default) | positive number"
   },
   {
    "name": "Axis prioritization",
-   "default": "q-axis"
+   "default": "q-axis",
+   "values": "电压限幅器的轴优先级 q-axis (default) | d-axis | d-q equivalence"
   },
   {
    "name": "Enable zero cancellation",
-   "default": "off"
+   "default": "off",
+   "values": "前馈零消去 off (default) | on"
   },
   {
    "name": "Enable pre-control voltage",
-   "default": "on"
+   "default": "on",
+   "values": "预控制电压 on (default) | off"
   },
   {
    "name": "Machine parameters",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "电机参数化 Constant parameters (default) | Lookup table based parameters"
   },
   {
    "name": "D-axis inductance (H)",
-   "default": "0.00024"
+   "default": "0.00024",
+   "values": "前馈 d 轴电感 0.00024 (default) | positive scalar"
   },
   {
    "name": "Q-axis inductance (H)",
-   "default": "0.00029"
+   "default": "0.00029",
+   "values": "前馈 q 轴电感 0.00029 (default) | positive scalar"
   },
   {
    "name": "Mutual field armature inductance (H)",
-   "default": "0.007"
+   "default": "0.007",
+   "values": "励磁绕组与电枢之间的互感 0.007 (default)"
   },
   {
    "name": "D-axis current vector, id (A)",
-   "default": "A"
+   "default": "A",
+   "values": "D 轴电流断点向量 [-200,0,200] A (default) | monotonically increasing vector"
   },
   {
    "name": "Q-axis current vector, iq (A)",
-   "default": "A"
+   "default": "A",
+   "values": "Q 轴电流断点向量 [-200,0,200] A (default) | monotonically increasing vector"
   },
   {
    "name": "Field current vector, if (A)",
-   "default": "A"
+   "default": "A",
+   "values": "励磁绕组电流向量 [0,20] A (default) | monotonically increasing vector"
   },
   {
    "name": "Ld matrix, Ld(id,iq) (H)",
-   "default": "H"
+   "default": "H",
+   "values": "D 轴电感查找表数据 0.0002 * ones(3, 3) H (default) | positive matrix"
   },
   {
    "name": "Lq matrix, Lq(id,iq) (H)",
-   "default": "H"
+   "default": "H",
+   "values": "Q 轴电感查找表数据 0.0002 * ones(3, 3) H (default) | positive matrix"
   },
   {
    "name": "Lmf matrix, Lmf(id,iq,if), (H)",
-   "default": "H"
+   "default": "H",
+   "values": "励磁绕组-电枢互感查找表 0.007 * ones(2,2,2) H (default) | positive matrix"
   },
   {
    "name": "PWM method",
-   "default": "modulation"
+   "default": "modulation",
+   "values": "脉宽调制方法 SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
   },
   {
    "name": "Sampling mode",
-   "default": "Natural"
+   "default": "Natural",
+   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "开关速率 1000 Hz (default) | positive integer"
   },
   {
    "name": "Chopper type",
-   "default": "chopper"
+   "default": "chopper",
+   "values": "DC-DC 斩波器类型 First and fourth quadrant chopper (default) | Four-quadrant chopper"
   },
   {
    "name": "Switching frequency excitation (Hz)",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "励磁系统开关频率 1000 Hz (default) | positive integer"
   }
  ]
 }

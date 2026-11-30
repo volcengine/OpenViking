@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "Code length",
-   "default": "64"
+   "default": "64",
+   "values": "码长度 64 (default) | positive integer"
   },
   {
    "name": "Code index",
-   "default": "60"
+   "default": "60",
+   "values": "OVSF 码矩阵的行索引 60 (default) | integer"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "采样时间，以秒为单位 1 (default) | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "输出的 OVSF 码片数 1 (default) | positive integer"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出类型 double (default) | int8"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

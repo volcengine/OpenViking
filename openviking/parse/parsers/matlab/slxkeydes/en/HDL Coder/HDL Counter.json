@@ -48,63 +48,78 @@
  "params": [
   {
    "name": "Counter type",
-   "default": "running"
+   "default": "running",
+   "values": "Counter behavior Free running (default) | Count limited | Modulo"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "Counter value after reset 0 (default)"
   },
   {
    "name": "Step value",
-   "default": "1"
+   "default": "1",
+   "values": "Step value for count 1 (default)"
   },
   {
    "name": "Count to value",
-   "default": "25"
+   "default": "25",
+   "values": "Threshold count value 25 (default)"
   },
   {
    "name": "Count from",
-   "default": "value"
+   "default": "value",
+   "values": "Criteria for count from value Initial value (default) | Specify"
   },
   {
    "name": "Count from value",
-   "default": "0"
+   "default": "0",
+   "values": "Initial value to count from 0 (default)"
   },
   {
    "name": "Local reset port",
-   "default": "off"
+   "default": "off",
+   "values": "Local port to reset counter off (default) | on"
   },
   {
    "name": "Load ports",
-   "default": "off"
+   "default": "off",
+   "values": "Port for load value off (default) | on"
   },
   {
    "name": "Count enable port",
-   "default": "off"
+   "default": "off",
+   "values": "Port to enable counting off (default) | on"
   },
   {
    "name": "Count direction port",
-   "default": "off"
+   "default": "off",
+   "values": "Port for count direction off (default) | on"
   },
   {
    "name": "Count hit output port",
-   "default": "off"
+   "default": "off",
+   "values": "Port for count limit off (default) | on"
   },
   {
    "name": "Counter output data is",
-   "default": "Unsigned"
+   "default": "Unsigned",
+   "values": "Output data type signedness Unsigned (default) | Signed"
   },
   {
    "name": "Word length",
-   "default": "8"
+   "default": "8",
+   "values": "Counter word length 8 (default)"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "Counter fraction length 0 (default)"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Counter sample time 1 (default)"
   }
  ]
 }

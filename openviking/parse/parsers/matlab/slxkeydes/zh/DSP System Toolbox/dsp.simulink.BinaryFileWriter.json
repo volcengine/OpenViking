@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "File name",
-   "default": "’Untitled.bin’"
+   "default": "’Untitled.bin’",
+   "values": "文件名 ’Untitled.bin’ (default) | character vector"
   },
   {
    "name": "File header",
-   "default": "struct([])"
+   "default": "struct([])",
+   "values": "文件头大小 struct([]) (default) | structure"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

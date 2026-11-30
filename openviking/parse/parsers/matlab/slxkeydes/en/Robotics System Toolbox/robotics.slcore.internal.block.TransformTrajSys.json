@@ -58,39 +58,48 @@
  "params": [
   {
    "name": "Waypoint source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "Source for waypoints Internal (default) | External"
   },
   {
    "name": "Initial transform",
-   "default": "-1])"
+   "default": "-1])",
+   "values": "Initial transformation matrix trvec2tform([1 10 -1]) (default) | 4-by-4 homogeneous transformation"
   },
   {
    "name": "Final transform",
-   "default": "pi/2])"
+   "default": "pi/2])",
+   "values": "Final transformation matrix eul2tform([0 pi pi/2]) (default) | 4-by-4 homogeneous transformation"
   },
   {
    "name": "Time interval",
-   "default": ""
+   "default": "",
+   "values": "Start and end times for trajectory [2 3] | two-element vector"
   },
   {
    "name": "Use custom time scaling",
-   "default": "off"
+   "default": "off",
+   "values": "Enable custom time scaling off (default) | on"
   },
   {
    "name": "Parameter source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "Source for waypoints Internal (default) | External"
   },
   {
    "name": "Time scaling time",
-   "default": "2:0.1:3"
+   "default": "2:0.1:3",
+   "values": "Time scaling time points 2:0.1:3 (default) | scalar | p -element vector"
   },
   {
    "name": "Time scaling values",
-   "default": "zeros(1,11)]"
+   "default": "zeros(1,11)]",
+   "values": "Time scaling vector and first two derivatives [0:0.1:1; ones(1,11); zeros(1,11)] (default) | three-element vector | 3-by- m matrix"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

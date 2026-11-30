@@ -29,31 +29,38 @@
  "params": [
   {
    "name": "Downsample factor source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "Source of downsample factor Dialog parameter (default) | Input port"
   },
   {
    "name": "Downsample factor, M",
-   "default": "2"
+   "default": "2",
+   "values": "Downsampling factor 2 (default) | positive integer"
   },
   {
    "name": "Sample offset (0 to M−1)",
-   "default": "0"
+   "default": "0",
+   "values": "Sample offset 0 (default) | integer"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process input Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Enforce single-rate or allow multirate processing Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "on"
+   "default": "on",
+   "values": "Allow arbitrary frame length for fixed-size input signals on (default) | off"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial value 0 (default) | real scalar | array"
   }
  ]
 }

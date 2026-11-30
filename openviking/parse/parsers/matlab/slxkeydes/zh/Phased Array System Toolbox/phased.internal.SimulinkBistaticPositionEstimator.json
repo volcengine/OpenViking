@@ -53,15 +53,18 @@
  "params": [
   {
    "name": "Range Measurement",
-   "default": "range"
+   "default": "range",
+   "values": "距离测量类型 Bistatic range (default) | Range sum"
   },
   {
    "name": "Enable known variance input",
-   "default": "on"
+   "default": "on",
+   "values": "启用已知方差输入 on (default) | off"
   },
   {
    "name": "Output covariances of position estimates",
-   "default": "off"
+   "default": "off",
+   "values": "输出位置估计的协方差 off (default) | on"
   }
  ]
 }

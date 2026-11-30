@@ -19,27 +19,33 @@
  "params": [
   {
    "name": "Clock frequency (Hz)",
-   "default": "1"
+   "default": "1",
+   "values": "Frequency of all clock signals 1 (default) | positive scalar"
   },
   {
    "name": "Number of phases, N",
-   "default": "4"
+   "default": "4",
+   "values": "Number of phases in output vector 4 (default) | positive integer"
   },
   {
    "name": "Starting phase (1 to N)",
-   "default": "1"
+   "default": "1",
+   "values": "Vector index for starting phase 1 (default) | integer from 1 to N"
   },
   {
    "name": "Number of phase intervals over which clock is active (1 to N-1)",
-   "default": "3"
+   "default": "3",
+   "values": "Duration of active level for each output 3 (default) | integer from 1 to N -1"
   },
   {
    "name": "Active level (polarity)",
-   "default": "(1)"
+   "default": "(1)",
+   "values": "Active level High (1) (default) | Low (0)"
   },
   {
    "name": "Output data type",
-   "default": "Logical"
+   "default": "Logical",
+   "values": "Output data type Logical (default) | Boolean"
   }
  ]
 }

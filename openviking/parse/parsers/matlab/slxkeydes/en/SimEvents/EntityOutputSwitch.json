@@ -33,23 +33,28 @@
  "params": [
   {
    "name": "Number of output ports",
-   "default": "2"
+   "default": "2",
+   "values": "Specify the number of output ports 2 (default) | scalar"
   },
   {
    "name": "Switching criterion",
-   "default": "blocked"
+   "default": "blocked",
+   "values": "Choose the switching criterion First port that is not blocked (default) | Round robin | From control port | From attribute | Equiprobable"
   },
   {
    "name": "Initial port selection",
-   "default": "1"
+   "default": "1",
+   "values": "Specify the output port at the start of the simulation 1 (default) | scalar"
   },
   {
    "name": "Switch Attribute name",
-   "default": "Attribute1"
+   "default": "Attribute1",
+   "values": "Specify the attribute that determines the output port Attribute1 (default) | character vector"
   },
   {
    "name": "Seed",
-   "default": "34567"
+   "default": "34567",
+   "values": "Specify the seed 34567 (default) | scalar"
   }
  ]
 }

@@ -33,43 +33,53 @@
  "params": [
   {
    "name": "Neighborhood size",
-   "default": "3×3"
+   "default": "3×3",
+   "values": "用于求平均的图像区域大小 3×3 (default) | 5×5 | 7×7 | 9×9 | 11×11 | 13×13 | 15×15"
   },
   {
    "name": "Spatial standard deviation",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "空间标准差目标 0.5 (default) | positive real number"
   },
   {
    "name": "Intensity standard deviation",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "强度标准差目标值 0.5 (default) | positive real number"
   },
   {
    "name": "Padding method",
-   "default": "Constant"
+   "default": "Constant",
+   "values": "填充输入图像边界的方法 Constant (default) | Replicate | Symmetric | Reflection | None"
   },
   {
    "name": "Padding value",
-   "default": "0"
+   "default": "0",
+   "values": "用于填充输入图像边界的值 0 (default) | integer"
   },
   {
    "name": "Line buffer size",
-   "default": "2048"
+   "default": "2048",
+   "values": "行存储缓冲区的大小 2048 (default) | positive integer"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点计算的舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "on"
+   "default": "on",
+   "values": "内部定点计算的溢出模式 on (default) | off"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "确定滤波器系数数据类型的方法 Inherit: Same as first input (default) | fixdt(1,16,0) | data type expression"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "确定输出像素数据类型的方法 Inherit: Same as first input (default) | fixdt(1,16,0) | data type expression"
   }
  ]
 }

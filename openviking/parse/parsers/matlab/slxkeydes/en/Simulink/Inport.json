@@ -21,7 +21,7 @@
   "HDL Coder/Ports & Subsystems/In1.md",
   "HDL Coder/Sources/In1.md"
  ],
- "text": "Open an input port for a subsystem or for an external input, 1 output, no direct feedthrough, {Port dimensions (-1 for inherited)} sets Port dimensions; {Port number} sets the position of port on parent block, {Icon display}, {Latch input by delaying outside signal} sets the option to latch signal by delay, {Latch input for feedback signals of function-call subsystem outputs} sets the latch signal from changing, {Connect Inputs} sets the option to open Root Inport Mapper tool, {Output function call} sets the option to produce function-call event, {Minimum}, {Maximum}, {Data type} sets the output data type Inherit, {Lock output data type setting against changes by the fixed-point tools} sets the option to prevent fixed-point tools from overriding data, {Output as nonvirtual bus} sets the option to specify virtuality of bus output, {Unit (e.g., m, m/s^2, N*m)} sets the physical unit of the input signal to the block, {Variable-size signal} sets the option to allow or disallow variable-size signals, {Signal type} sets the output signal type, {Sample time (-1 for inherited)} sets the option to specify sample time, {Interpolate data} sets the option to linearly interpolate output data and {Events} sets the option to trigger model partition based on flow of data into port cell array of event trigger. Values come from the instance.",
+ "text": "Create input port for subsystem or external input, 1 output, no direct feedthrough, {Port dimensions (-1 for inherited)} sets Port dimensions; {Port number} sets the position of port on parent block, {Icon display}, {Latch input by delaying outside signal} sets the option to latch signal by delay, {Latch input for feedback signals of function-call subsystem outputs} sets the latch signal from changing, {Connect Inputs} sets the option to open Root Inport Mapper tool, {Output function call} sets the option to produce function-call event, {Minimum}, {Maximum}, {Data type} sets the output data type Inherit, {Lock output data type setting against changes by the fixed-point tools} sets the option to prevent fixed-point tools from overriding data, {Output as nonvirtual bus} sets the option to specify virtuality of bus output, {Unit (e.g., m, m/s^2, N*m)} sets the physical unit of the input signal to the block, {Variable-size signal} sets the option to allow or disallow variable-size signals, {Signal type} sets the output signal type, {Sample time (-1 for inherited)} sets the option to specify sample time, {Interpolate data} sets the option to linearly interpolate output data and {Events} sets the option to trigger model partition based on flow of data into port cell array of event trigger. Values come from the instance.",
  "variants": [],
  "ports": [
   {
@@ -33,75 +33,93 @@
  "params": [
   {
    "name": "Port number",
-   "default": "1"
+   "default": "1",
+   "values": "Position of port on parent block 1 (default) | real integer"
   },
   {
    "name": "Icon display",
-   "default": "number"
+   "default": "number",
+   "values": "Icon display Port number (default) | Signal name | Port number and signal name"
   },
   {
    "name": "Latch input by delaying outside signal",
-   "default": "off"
+   "default": "off",
+   "values": "Option to latch signal by delay off (default) | on"
   },
   {
    "name": "Latch input for feedback signals of function-call subsystem outputs",
-   "default": "off"
+   "default": "off",
+   "values": "Latch signal from changing off (default) | on"
   },
   {
    "name": "Connect Inputs",
-   "default": ""
+   "default": "",
+   "values": "Option to open Root Inport Mapper tool button"
   },
   {
    "name": "Output function call",
-   "default": "off"
+   "default": "off",
+   "values": "Option to produce function-call event off (default) | on"
   },
   {
    "name": "Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum output value [] (default) | scalar"
   },
   {
    "name": "Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum output value [] (default) | scalar"
   },
   {
    "name": "Data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Output data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 |..."
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Option to prevent fixed-point tools from overriding data types off (default) | on"
   },
   {
    "name": "Output as nonvirtual bus",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify virtuality of bus output off (default) | on"
   },
   {
    "name": "Unit (e.g., m, m/s^2, N*m)",
-   "default": "inherit"
+   "default": "inherit",
+   "values": "Physical unit of the input signal to the block inherit (default) | <Enter unit>"
   },
   {
    "name": "Port dimensions (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Port dimensions -1 (default) | integer | [integer integer]"
   },
   {
    "name": "Variable-size signal",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Option to allow or disallow variable-size signals Inherit (default) | No | Yes"
   },
   {
    "name": "Signal type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Output signal type auto (default) | real | complex"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Option to specify sample time -1 (default) | scalar"
   },
   {
    "name": "Interpolate data",
-   "default": "on"
+   "default": "on",
+   "values": "Option to linearly interpolate output data on (default) | off"
   },
   {
    "name": "Events",
-   "default": ""
+   "default": "",
+   "values": "Option to trigger model partition based on flow of data into port cell array of event trigger objects"
   }
  ]
 }

@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Source",
-   "default": ""
+   "default": "",
+   "values": "Source for specifying service name Select from ROS network | Specify your own"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "Service name character vector"
   },
   {
    "name": "Type",
-   "default": ""
+   "default": "",
+   "values": "Service type character vector"
   },
   {
    "name": "Connection timeout",
-   "default": "5"
+   "default": "5",
+   "values": "Timeout for service server connection 5 (default) | positive numeric scalar"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on"
+   "default": "on",
+   "values": "Enable error code output port on (default) | off"
   },
   {
    "name": "History",
-   "default": "last"
+   "default": "last",
+   "values": "Mode of storing requests in the queue Keep last (default) | Keep all"
   },
   {
    "name": "Depth",
-   "default": "1"
+   "default": "1",
+   "values": "Size of the request queue 1 (default) | positive scalar"
   },
   {
    "name": "Reliability",
-   "default": "Reliable"
+   "default": "Reliable",
+   "values": "Delivery guarantee of requests Reliable (default) | Best effort"
   },
   {
    "name": "Durability",
-   "default": "Volatile"
+   "default": "Volatile",
+   "values": "Persistence of requests Volatile (default) | Transient local"
   },
   {
    "name": "Deadline",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Maximum amount of time allowed between sending service request and receiving response Inf (default) | positive scalar"
   },
   {
    "name": "Lifespan",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Length of time a service request is considered valid Inf (default) | positive scalar"
   },
   {
    "name": "Liveliness",
-   "default": "automatic"
+   "default": "automatic",
+   "values": "Level of liveliness reporting provided by the block and expected from service server automatic (default)"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "Maximum amount of time before which connected service server has to assert liveliness Inf (default) | positive scalar"
   }
  ]
 }

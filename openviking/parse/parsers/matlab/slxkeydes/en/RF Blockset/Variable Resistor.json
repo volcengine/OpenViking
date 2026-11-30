@@ -19,7 +19,8 @@
  "params": [
   {
    "name": "Simulate noise",
-   "default": "on"
+   "default": "on",
+   "values": "Simulate thermal noise on (default) | off"
   }
  ]
 }

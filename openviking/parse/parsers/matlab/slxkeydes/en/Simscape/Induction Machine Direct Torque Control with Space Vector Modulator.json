@@ -53,55 +53,68 @@
  "params": [
   {
    "name": "Stator resistance (Ohm)",
-   "default": "0.25"
+   "default": "0.25",
+   "values": "Resistance 0.25 (default) | positive scalar"
   },
   {
    "name": "Number of pole pairs",
-   "default": "1"
+   "default": "1",
+   "values": "Pole number 1 (default) | positive integer"
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
-   "default": "300"
+   "default": "300",
+   "values": "Voltage 300 (default) | positive scalar"
   },
   {
    "name": "Fundamental sample time (s)",
-   "default": "5e-6"
+   "default": "5e-6",
+   "values": "SVM sample time 5e-6 (default) | positive scalar less than the control sample time"
   },
   {
    "name": "Control sample time (s)",
-   "default": "5e-5"
+   "default": "5e-5",
+   "values": "PI sample time 5e-5 (default) | positive scalar greater than the fundamental sample time"
   },
   {
    "name": "Switching frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "Switching rate 1000 (default) | positive scalar"
   },
   {
    "name": "Flux controller proportional gain",
-   "default": "150"
+   "default": "150",
+   "values": "Flux PI proportional gain 150 (default) | positive scalar"
   },
   {
    "name": "Flux controller integral gain",
-   "default": "3000"
+   "default": "3000",
+   "values": "Flux PI integral gain 3000 (default) | positive scalar"
   },
   {
    "name": "Flux controller anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "Flux PI anti-windup gain 1 (default) | positive scalar"
   },
   {
    "name": "Torque controller proportional gain",
-   "default": "1"
+   "default": "1",
+   "values": "Torque PI proportional gain 1 (default) | positive scalar"
   },
   {
    "name": "Torque controller integral gain",
-   "default": "50"
+   "default": "50",
+   "values": "Torque PI integral gain 50 (default) | positive scalar"
   },
   {
    "name": "Torque controller anti-windup gain",
-   "default": "1"
+   "default": "1",
+   "values": "Torque PI anti-windup gain 1 (default) | positive scalar"
   },
   {
    "name": "Axis prioritization",
-   "default": "Q-axis"
+   "default": "Q-axis",
+   "values": "Axis prioritization for voltage limiter Q-axis (default) | D-axis | D-Q equivalence"
   }
  ]
 }

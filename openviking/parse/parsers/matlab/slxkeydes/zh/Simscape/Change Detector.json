@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Change detection",
-   "default": "edge"
+   "default": "edge",
+   "values": "变化条件 Rising edge (default) | Falling edge | Either edge"
   },
   {
    "name": "Initial condition",
-   "default": "0"
+   "default": "0",
+   "values": "初始布尔值 0 (default) | 1"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   }
  ]
 }

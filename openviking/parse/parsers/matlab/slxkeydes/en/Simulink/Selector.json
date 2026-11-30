@@ -31,35 +31,43 @@
  "params": [
   {
    "name": "Number of input dimensions",
-   "default": "1"
+   "default": "1",
+   "values": "Number of dimensions of input signal 1 (default) | integer"
   },
   {
    "name": "Index mode",
-   "default": "One-based"
+   "default": "One-based",
+   "values": "Index mode One-based (default) | Zero-based"
   },
   {
    "name": "Index Option",
-   "default": "(dialog)"
+   "default": "(dialog)",
+   "values": "Index method for elements Index vector (dialog) (default) | Select all | Index vector (port) | Starting index (dialog) | Starting index (port) | Starting and ending indices (port)"
   },
   {
    "name": "Index",
-   "default": "3]"
+   "default": "3]",
+   "values": "Index of elements [1 3] (default) | integer"
   },
   {
    "name": "Output Size",
-   "default": "1"
+   "default": "1",
+   "values": "Width of block output signal 1 (default) | integer"
   },
   {
    "name": "Input port size",
-   "default": "3"
+   "default": "3",
+   "values": "Width of input signal 3 (default) | integer"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "Interval between samples -1 (default) | scalar | vector"
   },
   {
    "name": "Check for out-of-range index in accelerated simulation",
-   "default": "off"
+   "default": "off",
+   "values": "Option to check for out-of-range index values in accelerator and rapid accelerator simulation modes off (default) | on"
   }
  ]
 }

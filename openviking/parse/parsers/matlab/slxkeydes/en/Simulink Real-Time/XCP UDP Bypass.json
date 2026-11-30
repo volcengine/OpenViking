@@ -19,11 +19,13 @@
  "params": [
   {
    "name": "Task Priority",
-   "default": "191"
+   "default": "191",
+   "values": "Task priority in QNX Neutrino scheduler 191 (default) | integer"
   },
   {
    "name": "Sample Time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | double"
   }
  ]
 }

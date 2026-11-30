@@ -58,59 +58,73 @@
  "params": [
   {
    "name": "Block output",
-   "default": "position"
+   "default": "position",
+   "values": "Select output ports Speed and position (default) | Speed | Position"
   },
   {
    "name": "Counter size",
-   "default": "bits"
+   "default": "bits",
+   "values": "Size of external counter register 32 bits (default) | 8 bits | 16 bits"
   },
   {
    "name": "Counter clock frequency (Hz)",
-   "default": "90e6"
+   "default": "90e6",
+   "values": "Clock frequency of external counter 90e6 (default) | scalar"
   },
   {
    "name": "Discrete step size (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "Sample time after which block executes again 50e-6 (default) | scalar"
   },
   {
    "name": "Number of pole pairs",
-   "default": "8"
+   "default": "8",
+   "values": "Number of pole pairs available in motor 8 (default) | scalar"
   },
   {
    "name": "Minimum detectable speed (RPM)",
-   "default": "20"
+   "default": "20",
+   "values": "Minimum speed that block can detect 20 (default) | scalar"
   },
   {
    "name": "Speed measurement interval",
-   "default": "Degrees"
+   "default": "Degrees",
+   "values": "Interval over which block measures speed Every 180 Degrees (default) | Every 60 Degrees"
   },
   {
    "name": "Speed unit",
-   "default": "Radians/sec"
+   "default": "Radians/sec",
+   "values": "Unit of rotor angular speed output Radians/sec (default) | Degrees/sec | RPM | Per unit"
   },
   {
    "name": "Speed datatype",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of rotor angular speed output single (default) | double | fixed point"
   },
   {
    "name": "Expected hall sequence in positive direction",
-   "default": "ABC"
+   "default": "ABC",
+   "values": "Sequence indicating positive direction ABC (default) | CBA | Custom sequence"
   },
   {
    "name": "Sequence",
-   "default": "[5,4,6,2,3,1]"
+   "default": "[5,4,6,2,3,1]",
+   "values": "Custom sequence indicating positive direction [5,4,6,2,3,1] (default) | scalar"
   },
   {
    "name": "Order of extrapolation of position",
-   "default": "Order"
+   "default": "Order",
+   "values": "Indicates precision in position computation 1st Order (default) | 2nd Order"
   },
   {
    "name": "Position unit",
-   "default": "Radians"
+   "default": "Radians",
+   "values": "Unit of angular position output Radians (default) | Degrees | Per unit"
   },
   {
    "name": "Position datatype",
-   "default": "single"
+   "default": "single",
+   "values": "Data type of angular position output single (default) | double | fixed point"
   }
  ]
 }

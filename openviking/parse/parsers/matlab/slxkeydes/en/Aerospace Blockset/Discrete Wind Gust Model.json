@@ -23,31 +23,38 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
   },
   {
    "name": "Gust in u-axis",
-   "default": "on"
+   "default": "on",
+   "values": "Wind gust to u -axis on (default) | off"
   },
   {
    "name": "Gust in v-axis",
-   "default": "on"
+   "default": "on",
+   "values": "Wind gust to v -axis on (default) | off"
   },
   {
    "name": "Gust in w-axis",
-   "default": "on"
+   "default": "on",
+   "values": "Wind gust to w -axis on (default) | off"
   },
   {
    "name": "Gust start time (sec)",
-   "default": "5"
+   "default": "5",
+   "values": "Gust start time 5 (default) | scalar"
   },
   {
    "name": "Gust length [dx dy dz] (m)",
-   "default": "80]"
+   "default": "80]",
+   "values": "Gust length [120 120 80] (default)"
   },
   {
    "name": "Gust amplitude [ug vg wg] (m/s)",
-   "default": "3.0]"
+   "default": "3.0]",
+   "values": "Gust amplitude [3.5 3.5 3.0] (default)"
   }
  ]
 }

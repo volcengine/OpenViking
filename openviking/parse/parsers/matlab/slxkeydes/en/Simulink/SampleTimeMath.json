@@ -24,59 +24,73 @@
  "params": [
   {
    "name": "Operation",
-   "default": "+"
+   "default": "+",
+   "values": "Math operation + (default) | - | * | / | Ts Only | 1/Ts Only"
   },
   {
    "name": "Weight value",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Weight for sample time 1.0 (default) | real-valued scalar"
   },
   {
    "name": "Implement using",
-   "default": "Calculations"
+   "default": "Calculations",
+   "values": "Method for adjusting sample time Online Calculations (default) | Offline Scaling Adjustment"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Data type of output signal Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0) | fixdt(1,16,2 0,0) |"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Mode",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Data type mode Inherit (default) | Built in | Fixed point | Expression"
   },
   {
    "name": "Signedness",
-   "default": "Signed"
+   "default": "Signed",
+   "values": "Signedness of fixed-point data Signed (default) | Unsigned"
   },
   {
    "name": "Scaling",
-   "default": "precision"
+   "default": "precision",
+   "values": "Method for scaling fixed-point data Best precision (default) | Binary point"
   },
   {
    "name": "Word length",
-   "default": "16"
+   "default": "16",
+   "values": "Bit size of word that holds quantized integer 16 (default) | integer from 2 to 128"
   },
   {
    "name": "Fraction length",
-   "default": "0"
+   "default": "0",
+   "values": "Fraction length for fixed-point data type 0 (default) | integer scalar"
   },
   {
    "name": "Slope",
-   "default": "2^0"
+   "default": "2^0",
+   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar"
   },
   {
    "name": "Bias",
-   "default": "0"
+   "default": "0",
+   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar"
   },
   {
    "name": "Data type override",
-   "default": "Inherit"
+   "default": "Inherit",
+   "values": "Data type override mode Inherit (default) | Off"
   }
  ]
 }

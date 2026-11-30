@@ -12,7 +12,8 @@
  "params": [
   {
    "name": "State control",
-   "default": "Synchronous"
+   "default": "Synchronous",
+   "values": "选择状态控制类型 Synchronous (default) | Classic"
   }
  ]
 }

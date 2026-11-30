@@ -12,63 +12,78 @@
  "params": [
   {
    "name": "Y-Parameters",
-   "default": "0.0200]"
+   "default": "0.0200]",
+   "values": "二端口无源网络的 Y 参数 [0.0200,0;-0.0400, 0.0200] (default) | 2-by-2-by- M array"
   },
   {
    "name": "Frequency (Hz)",
-   "default": "2.0e9"
+   "default": "2.0e9",
+   "values": "Y 参数的频率 2.0e9 (default) | M -element vector"
   },
   {
    "name": "Interpolation method",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "对网络参数进行插值的方法。 Linear (default) | Spline | Cubic"
   },
   {
    "name": "Source of frequency data",
-   "default": "Y-Parameters"
+   "default": "Y-Parameters",
+   "values": "频率数据源 Same as the Y-Parameters (default) | User-specified"
   },
   {
    "name": "Frequency data (Hz)",
-   "default": "[1.9e9:1.0e6:2.2e9]"
+   "default": "[1.9e9:1.0e6:2.2e9]",
+   "values": "频率数据范围 [1.9e9:1.0e6:2.2e9] (default) | vector"
   },
   {
    "name": "Plot type",
-   "default": "plane"
+   "default": "plane",
+   "values": "数据绘图类型 X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
   },
   {
    "name": "Y parameter1",
-   "default": "S11"
+   "default": "S11",
+   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
   },
   {
    "name": "Y parameter2",
-   "default": "S11"
+   "default": "S11",
+   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
   },
   {
    "name": "Y format1",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "Y format2",
-   "default": "(decibels)"
+   "default": "(decibels)",
+   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
   },
   {
    "name": "X parameter",
-   "default": "Freq"
+   "default": "Freq",
+   "values": "频率图 Freq (default)"
   },
   {
    "name": "X format",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "频率图格式 Hz (default) | Auto | kHz | MHz | GHz | THz"
   },
   {
    "name": "Y scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Y 轴刻度 Linear (default) | Log"
   },
   {
    "name": "X scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "X 轴刻度 Linear (default) | Log"
   },
   {
    "name": "Plot",
-   "default": ""
+   "default": "",
+   "values": "绘制指定数据 button"
   }
  ]
 }

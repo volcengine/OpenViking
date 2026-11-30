@@ -28,51 +28,63 @@
  "params": [
   {
    "name": "Multiply input along",
-   "default": "product)"
+   "default": "product)",
+   "values": "Dimension to multiply input along Channels (running product) (default) | Columns | Rows"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Input processing Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Reset type None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Saturate on integer overflow off (default) | on"
   },
   {
    "name": "Intermediate product",
-   "default": "input"
+   "default": "input",
+   "values": "Intermediate product Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "Product output Inherit: Same as input (default) | fixdt([],16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "input"
+   "default": "input",
+   "values": "Accumulator Inherit: Same as input (default) | Inherit: Same as product output | fixdt([],16,0)"
   },
   {
    "name": "Output",
-   "default": "input"
+   "default": "input",
+   "values": "Output Inherit: Same as input (default) | Inherit: Same as product output | fixdt([],16,0)"
   },
   {
    "name": "Output Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum [] (default)"
   },
   {
    "name": "Output Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum [] (default)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

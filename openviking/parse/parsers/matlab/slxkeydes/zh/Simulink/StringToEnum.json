@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "输出数据类型",
-   "default": "SlDemoSign"
+   "default": "SlDemoSign",
+   "values": "输出数据类型 SlDemoSign (默认) |"
   },
   {
    "name": "模式",
-   "default": "Enumerated"
+   "default": "Enumerated",
+   "values": "数据类别 Enumerated (默认) |"
   }
  ]
 }

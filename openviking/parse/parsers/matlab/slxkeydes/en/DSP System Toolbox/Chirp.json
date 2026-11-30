@@ -18,43 +18,53 @@
  "params": [
   {
    "name": "Frequency sweep",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "Type of frequency sweep Linear (default) | Swept cosine | Logarithmic | Quadratic"
   },
   {
    "name": "Sweep mode",
-   "default": "Unidirectional"
+   "default": "Unidirectional",
+   "values": "Sweep mode Unidirectional (default) | Bidirectional"
   },
   {
    "name": "Initial frequency (Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "Initial frequency 1000 (default) | scalar"
   },
   {
    "name": "Target frequency (Hz)",
-   "default": "4000"
+   "default": "4000",
+   "values": "Target frequency 4000 (default) | scalar"
   },
   {
    "name": "Target time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Target time of sweep 1 (default) | scalar"
   },
   {
    "name": "Sweep time (s)",
-   "default": "1"
+   "default": "1",
+   "values": "Sweep time 1 (default) | scalar"
   },
   {
    "name": "Initial phase (rad)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial phase of cosine output 0 (default) | scalar"
   },
   {
    "name": "Sample time",
-   "default": "1/8000"
+   "default": "1/8000",
+   "values": "Output sample period 1/8000 (default) | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame 1 (default) | positive integer"
   },
   {
    "name": "Output data type",
-   "default": "Double"
+   "default": "Double",
+   "values": "Output data type Double (default) | Single"
   }
  ]
 }

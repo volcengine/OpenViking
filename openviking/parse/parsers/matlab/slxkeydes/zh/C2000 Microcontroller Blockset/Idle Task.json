@@ -23,15 +23,18 @@
  "params": [
   {
    "name": "Task numbers",
-   "default": "double"
+   "default": "double",
+   "values": "按编号标识创建的任务 double (default) | single | int8 | int16 | int32 | int64 | int64 | uint8 | uint16 | uint32 | uint64 | uint64 | Boolean | bus"
   },
   {
    "name": "Preemption flags",
-   "default": "1"
+   "default": "1",
+   "values": "存储缓冲区数量 1 (default) | positive integer"
   },
   {
    "name": "Enable simulation port",
-   "default": "off"
+   "default": "off",
+   "values": "为模块启用外设仿真端口 off (default) | on"
   }
  ]
 }

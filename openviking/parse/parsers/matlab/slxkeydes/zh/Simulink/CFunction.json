@@ -23,71 +23,88 @@
  "params": [
   {
    "name": "Configure custom code settings",
-   "default": ""
+   "default": "",
+   "values": "用于指定自定义代码位置的选项 button"
   },
   {
    "name": "Port and Parameter Symbols",
-   "default": ""
+   "default": "",
+   "values": "符号和符号属性 table"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样周期 -1 (default) | scalar | vector"
   },
   {
    "name": "Block specified custom code supports multiple instances",
-   "default": "off"
+   "default": "off",
+   "values": "用于在多个 C Function 模块中本地指定相同自定义代码的选项 off (default) | on"
   },
   {
    "name": "Output",
-   "default": ""
+   "default": "",
+   "values": "输出代码 no default"
   },
   {
    "name": "Start",
-   "default": ""
+   "default": "",
+   "values": "初始化代码 no default"
   },
   {
    "name": "Initialize Conditions",
-   "default": ""
+   "default": "",
+   "values": "重新初始化代码 no default"
   },
   {
    "name": "Terminate",
-   "default": ""
+   "default": "",
+   "values": "终止代码 no default"
   },
   {
    "name": "Headers",
-   "default": ""
+   "default": "",
+   "values": "本地指定自定义代码的头文件 no default"
   },
   {
    "name": "Sources",
-   "default": ""
+   "default": "",
+   "values": "本地指定自定义代码的源文件 no default"
   },
   {
    "name": "Libraries",
-   "default": ""
+   "default": "",
+   "values": "本地指定静态库或共享库的列表 no default"
   },
   {
    "name": "Search Directories",
-   "default": ""
+   "default": "",
+   "values": "本地指定包含自定义代码头文件和源文件的目录 no default"
   },
   {
    "name": "Defines",
-   "default": ""
+   "default": "",
+   "values": "本地指定要添加到编译器命令行的预处理器宏定义 no default"
   },
   {
    "name": "Compiler Flags",
-   "default": ""
+   "default": "",
+   "values": "本地指定要添加到编译器命令行的附加标志 no default"
   },
   {
    "name": "Linker Flags",
-   "default": ""
+   "default": "",
+   "values": "本地指定要添加到链接器命令行的附加标志 no default"
   },
   {
    "name": "Use same code as simulation",
-   "default": "on"
+   "default": "on",
+   "values": "用于选择对仿真和代码生成使用相同代码还是不同代码的选项 on (default) | off"
   },
   {
    "name": "Generate code as - is (optimizations off)",
-   "default": "on"
+   "default": "on",
+   "values": "允许对代码生成代码进行解析的选项 on (default) | off"
   }
  ]
 }

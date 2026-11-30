@@ -33,95 +33,118 @@
  "params": [
   {
    "name": "Select trained machine learning model",
-   "default": "ecocMdl"
+   "default": "ecocMdl",
+   "values": "ECOC classification model ecocMdl (default) | ClassificationECOC object | CompactClassificationECOC object"
   },
   {
    "name": "Add output port for predicted class scores (negated average binary losses)",
-   "default": "off"
+   "default": "off",
+   "values": "Add second output port off (default) | on"
   },
   {
    "name": "Add output port for positive-class scores of binary learners",
-   "default": "off"
+   "default": "off",
+   "values": "Add third output port off (default) | on"
   },
   {
    "name": "Binary learner loss function",
-   "default": "hinge"
+   "default": "hinge",
+   "values": "Binary learner loss function hinge (default) | binodeviance | exponential | hamming | linear | logit | quadratic"
   },
   {
    "name": "Decoding scheme",
-   "default": "lossweighted"
+   "default": "lossweighted",
+   "values": "Decoding scheme lossweighted (default) | lossbased"
   },
   {
    "name": "Integer rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
   },
   {
    "name": "Label data type",
-   "default": ""
+   "default": "",
+   "values": "Data type of label output Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |"
   },
   {
    "name": "Label data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of label output for range checking [] (default) | scalar"
   },
   {
    "name": "Label data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of label output for range checking [] (default) | scalar"
   },
   {
    "name": "Score data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Data type of score output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Score data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of score output for range checking [] (default) | scalar"
   },
   {
    "name": "Score data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of score output for range checking [] (default) | scalar"
   },
   {
    "name": "Positive-class score data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Positive-class score data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Positive-class score data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum value of pbscore output for range checking [] (default) | scalar"
   },
   {
    "name": "Positive-class score data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum value of pbscore output for range checking [] (default) | scalar"
   },
   {
    "name": "Kernel data type",
-   "default": "double"
+   "default": "double",
+   "values": "Binary learner kernel computation data type double (default) | single | half | int8 | uint8 | int16 | uint16 | int32 | int64 | uint64 | uint32 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Kernel data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum kernel computation value for range checking [] (default) | scalar"
   },
   {
    "name": "Kernel data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum kernel computation value for range checking [] (default) | scalar"
   },
   {
    "name": "Inner product data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Inner product data type for binary learners Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
   },
   {
    "name": "Inner product data type Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Minimum of inner product term for range checking [] (default) | scalar"
   },
   {
    "name": "Inner product data type Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Maximum of inner product term for range checking [] (default) | scalar"
   }
  ]
 }

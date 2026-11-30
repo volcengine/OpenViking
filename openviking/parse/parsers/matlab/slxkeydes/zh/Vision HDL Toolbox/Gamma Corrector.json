@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Operation",
-   "default": "Gamma"
+   "default": "Gamma",
+   "values": "像素值调整方向 Gamma (default) | De-gamma"
   },
   {
    "name": "Gamma",
-   "default": "2.2"
+   "default": "2.2",
+   "values": "目标伽马值 2.2 (default) | scalar greater than or equal to 1"
   },
   {
    "name": "Linear segment",
-   "default": "on"
+   "default": "on",
+   "values": "在伽马曲线中包含线性段 on (default) | off"
   },
   {
    "name": "Break point",
-   "default": "0.018"
+   "default": "0.018",
+   "values": "伽马曲线与线性段的交汇点 0.018 (default) | scalar between 0 and 1"
   }
  ]
 }

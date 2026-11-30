@@ -30,27 +30,33 @@
  "params": [
   {
    "name": "Repetition count source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "Mode of specifying repetition count Dialog parameter (default) | Input port"
   },
   {
    "name": "Repetition count, L",
-   "default": "5"
+   "default": "5",
+   "values": "Repetition count 5 (default) | positive integer"
   },
   {
    "name": "Maximum repetition factor, Lmax",
-   "default": "16"
+   "default": "16",
+   "values": "Maximum repetition count 16 (default) | positive integer ≥ 1"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "Method by which block upsamples input Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Initial conditions",
-   "default": "0"
+   "default": "0",
+   "values": "Initial conditions 0 (default) | scalar | matrix"
   }
  ]
 }

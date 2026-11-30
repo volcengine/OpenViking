@@ -55,67 +55,83 @@
  "params": [
   {
    "name": "Algorithm",
-   "default": "LMS"
+   "default": "LMS",
+   "values": "Select algorithm LMS (default) | Normalized LMS | Sign-Error LMS | Sign-Data LMS | Sign-Sign LMS"
   },
   {
    "name": "Filter length",
-   "default": "32"
+   "default": "32",
+   "values": "Filter length 32 (default) | scalar"
   },
   {
    "name": "Specify step size via",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Specify step size via Dialog (default) | Input port"
   },
   {
    "name": "Step size (mu)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Step size 0.1 (default) | positive scalar"
   },
   {
    "name": "Leakage factor (0 to 1)",
-   "default": "1.0"
+   "default": "1.0",
+   "values": "Leakage factor 1.0 (default) | scalar"
   },
   {
    "name": "Initial value of filter weights",
-   "default": "0"
+   "default": "0",
+   "values": "Initial value of filter weights 0 (default) | vector | scalar"
   },
   {
    "name": "Adapt port",
-   "default": "off"
+   "default": "off",
+   "values": "Enable Adapt port off (default) | on"
   },
   {
    "name": "Reset port",
-   "default": "None"
+   "default": "None",
+   "values": "Reset port None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
   },
   {
    "name": "Output filter weights",
-   "default": "on"
+   "default": "on",
+   "values": "Output filter weights on (default) | off"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Method of overflow action off (default) | on"
   },
   {
    "name": "Parameters",
-   "default": "input"
+   "default": "input",
+   "values": "Parameters Same word length as first input (default) | Specify word length | Binary point scaling"
   },
   {
    "name": "Weights",
-   "default": "input"
+   "default": "input",
+   "values": "Word and fraction length of filter weights Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Product and quotient",
-   "default": "input"
+   "default": "input",
+   "values": "Word and fraction length of product and quotient Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Accumulator",
-   "default": "input"
+   "default": "input",
+   "values": "Word and fraction lengths of accumulators Same as first input (default) | Binary point scaling"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
   }
  ]
 }

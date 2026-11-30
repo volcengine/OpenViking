@@ -43,31 +43,38 @@
  "params": [
   {
    "name": "Units",
-   "default": "(MKS)"
+   "default": "(MKS)",
+   "values": "输入和输出单位 Metric (MKS) (default) | English"
   },
   {
    "name": "Initial thrust source",
-   "default": "Internal"
+   "default": "Internal",
+   "values": "初始推力来源 Internal (default) | External"
   },
   {
    "name": "Initial thrust",
-   "default": "0"
+   "default": "0",
+   "values": "初始 0 (default) | scalar"
   },
   {
    "name": "Maximum sea-level static thrust",
-   "default": "45000"
+   "default": "45000",
+   "values": "海平面最大推力 45000 (default) | scalar"
   },
   {
    "name": "Fastest engine time constant at sea-level static (sec)",
-   "default": "1"
+   "default": "1",
+   "values": "海平面最快发动机时间 1 (default) | scalar"
   },
   {
    "name": "Sea-level static thrust specific fuel consumption",
-   "default": "0.35"
+   "default": "0.35",
+   "values": "海平面推力比油耗 0.35 (default) | scalar"
   },
   {
    "name": "Ratio of installed thrust to uninstalled thrust",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "表示损失的系数 0.9 (default) | scalar"
   }
  ]
 }

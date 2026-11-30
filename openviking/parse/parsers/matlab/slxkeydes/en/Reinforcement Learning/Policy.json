@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Policy block data MAT file",
-   "default": "blockAgentData.mat"
+   "default": "blockAgentData.mat",
+   "values": "Policy block data MAT file blockAgentData.mat (default) | file name"
   },
   {
    "name": "Policy parameter inputs",
-   "default": "off"
+   "default": "off",
+   "values": "Add policy parameters input ports and create bus object and parameter structure off (default) | on"
   },
   {
    "name": "Policy parameter bus name",
-   "default": "policy_param_bus"
+   "default": "policy_param_bus",
+   "values": "Name of policy parameters bus object policy_param_bus (default) | file name"
   },
   {
    "name": "Generate IC blocks",
-   "default": ""
+   "default": "",
+   "values": "Generate blocks containing initial conditions for the policy parameters button"
   }
  ]
 }

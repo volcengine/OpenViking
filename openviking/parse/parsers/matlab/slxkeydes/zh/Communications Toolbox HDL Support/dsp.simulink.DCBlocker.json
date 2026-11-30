@@ -27,79 +27,98 @@
  "params": [
   {
    "name": "Filter shape",
-   "default": "root"
+   "default": "root",
+   "values": "滤波器形状 Square root (default) | Normal"
   },
   {
    "name": "Rolloff factor",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "滚降因子 0.2 (default) | scalar"
   },
   {
    "name": "Filter span in symbols",
-   "default": "10"
+   "default": "10",
+   "values": "滤波器跨度（以符号为单位） 10 (default) | even positive integer"
   },
   {
    "name": "Input samples per symbol",
-   "default": "8"
+   "default": "8",
+   "values": "每个符号的输入样本数 8 (default) | integer greater than 1"
   },
   {
    "name": "Decimation factor",
-   "default": "8"
+   "default": "8",
+   "values": "输入信号的抽取因子 8 (default) | positive integer"
   },
   {
    "name": "Decimation offset",
-   "default": "0"
+   "default": "0",
+   "values": "抽取偏移（以样本为单位） 0 (default)"
   },
   {
    "name": "Linear amplitude filter gain",
-   "default": "1"
+   "default": "1",
+   "values": "线性滤波器增益 1 (default) | positive scalar"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "输入处理控制 Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "Rate options",
-   "default": "processing"
+   "default": "processing",
+   "values": "模块处理速率 Enforce single-rate processing (default) | Allow multirate processing"
   },
   {
    "name": "Export filter coefficients to workspace",
-   "default": "off"
+   "default": "off",
+   "values": "导出滤波器系数 off (default) | on"
   },
   {
    "name": "Coefficient variable name",
-   "default": "rcRxFilt"
+   "default": "rcRxFilt",
+   "values": "系数变量名称 rcRxFilt (default)"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "打开滤波器可视化工具 button"
   },
   {
    "name": "Rounding mode",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "定点运算的溢出模式 off (default) | on"
   },
   {
    "name": "Coefficients",
-   "default": "input"
+   "default": "input",
+   "values": "系数数据类型 Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
   },
   {
    "name": "Product output",
-   "default": "input"
+   "default": "input",
+   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt(1,16,0)"
   },
   {
    "name": "Accumulator",
-   "default": "output"
+   "default": "output",
+   "values": "累加器数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Output",
-   "default": "accumulator"
+   "default": "accumulator",
+   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt(1,16,0)"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
-   "default": "off"
+   "default": "off",
+   "values": "防止定点工具覆盖数据类型 off (default) | on"
   }
  ]
 }

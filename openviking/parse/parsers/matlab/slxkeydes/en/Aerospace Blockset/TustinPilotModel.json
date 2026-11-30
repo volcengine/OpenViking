@@ -28,15 +28,18 @@
  "params": [
   {
    "name": "Pilot gain",
-   "default": "1"
+   "default": "1",
+   "values": "Pilot gain 1 (default) | scalar"
   },
   {
    "name": "Pilot time delay(s)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Pilot time delay 0.1 (default) | scalar"
   },
   {
    "name": "Pilot lead constant",
-   "default": "5"
+   "default": "5",
+   "values": "Pilot lead constant 5 (default) | scalar"
   }
  ]
 }

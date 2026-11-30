@@ -28,7 +28,8 @@
  "params": [
   {
    "name": "Entity message type",
-   "default": "geometry_msgs/QuaternionStamped"
+   "default": "geometry_msgs/QuaternionStamped",
+   "values": "输入实体消息的类型 geometry_msgs/QuaternionStamped (default) | geometry_msgs/Vector3Stamped | geometry_msgs/PointStamped | geometry_msgs/PoseStamped"
   }
  ]
 }

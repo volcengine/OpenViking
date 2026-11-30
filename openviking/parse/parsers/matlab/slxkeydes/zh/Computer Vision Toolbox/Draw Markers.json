@@ -68,51 +68,63 @@
  "params": [
   {
    "name": "Marker shape",
-   "default": "Circle"
+   "default": "Circle",
+   "values": "标记形状 Circle (default) | X-mark | Plus | Star | Square"
   },
   {
    "name": "Marker size",
-   "default": "3"
+   "default": "3",
+   "values": "标记大小 3 (default) | positive integer"
   },
   {
    "name": "Filled",
-   "default": "off"
+   "default": "off",
+   "values": "填充标记 off (default) | on"
   },
   {
    "name": "Border color source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "标记边框的颜色源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Border color",
-   "default": "Black"
+   "default": "Black",
+   "values": "标记的颜色值 Black (default) | White | User-specified value"
   },
   {
    "name": "Fill color source",
-   "default": "dialog"
+   "default": "dialog",
+   "values": "填充标记的颜色源 Specify via dialog (default) | Input port"
   },
   {
    "name": "Fill color",
-   "default": "Black"
+   "default": "Black",
+   "values": "填充标记的颜色值 Black (default) | White | User-specified value"
   },
   {
    "name": "Opacity factor (between 0 and 1)",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "不透明度因子 0.6 (default) | scalar in range [ 0, 1 ] | K -element vector"
   },
   {
    "name": "Color value(s)",
-   "default": "100]"
+   "default": "100]",
+   "values": "用户指定的颜色值 [200 255 100] (default) | scalar | P -element vector | K -by- P matrix"
   },
   {
    "name": "Draw Markers in",
-   "default": "image"
+   "default": "image",
+   "values": "标记区域 Entire image (default) | Specify region of interest via port"
   },
   {
    "name": "Use antialiasing",
-   "default": "off"
+   "default": "off",
+   "values": "平滑算法 off (default) | on"
   },
   {
    "name": "Image signal",
-   "default": "signal"
+   "default": "signal",
+   "values": "RGB 图像的端口配置 One multidimensional signal (default) | Separate color signals"
   }
  ]
 }

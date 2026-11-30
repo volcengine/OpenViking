@@ -12,175 +12,218 @@
  "params": [
   {
    "name": "Source of conversion gain",
-   "default": "gain"
+   "default": "gain",
+   "values": "Source parameter of conversion gain Available power gain (default) | Open circuit voltage gain | Polynomial coefficients"
   },
   {
    "name": "Available power gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "Ratio of power of SSB at output to input power at I 0 dB (default) | scalar in dB or a unitless ratio"
   },
   {
    "name": "Open circuit voltage gain",
-   "default": "dB"
+   "default": "dB",
+   "values": "Open circuit voltage gain 0 dB (default) | scalar in dB or a unitless ratio"
   },
   {
    "name": "Polynomial coefficients",
-   "default": "1]"
+   "default": "1]",
+   "values": "Coefficients of polynomial specifying voltage gain [0 1] (default) | vector"
   },
   {
    "name": "Local oscillator frequency",
-   "default": "Hz"
+   "default": "Hz",
+   "values": "Local oscillator (LO) frequency 0 Hz (default) | scalar"
   },
   {
    "name": "Input impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Input impedance of IQ modulator 50 (default) | scalar"
   },
   {
    "name": "Output impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Output impedance of IQ modulator 50 (default) | scalar"
   },
   {
    "name": "Add Image Reject filters",
-   "default": "off"
+   "default": "off",
+   "values": "Image reject (IR) filter parameters off (default) | on"
   },
   {
    "name": "Add Channel Select filter",
-   "default": "off"
+   "default": "off",
+   "values": "Channel select (CS) filter parameters off (default) | on"
   },
   {
    "name": "Ground and hide negative terminals",
-   "default": "on"
+   "default": "on",
+   "values": "Ground and hide terminals on (default) | off"
   },
   {
    "name": "Edit System",
-   "default": ""
+   "default": "",
+   "values": "Break IQ modulator block links and replace internal variables by appropriate values button"
   },
   {
    "name": "I/Q gain mismatch",
-   "default": "dB"
+   "default": "dB",
+   "values": "Gain difference between I and Q branches 0 dB (default) | scalar"
   },
   {
    "name": "I/Q phase mismatch",
-   "default": "degrees"
+   "default": "degrees",
+   "values": "Phase difference between I and Q branches 0 degrees (default) | scalar in degrees or radians"
   },
   {
    "name": "LO to RF isolation",
-   "default": "dB"
+   "default": "dB",
+   "values": "Ratio of magnitude between LO voltage to leaked RF voltage inf dB (default) | scalar"
   },
   {
    "name": "Noise floor (dBm/Hz)",
-   "default": "-inf"
+   "default": "-inf",
+   "values": "Single-sided noise power spectral distribution -inf (default) | scalar in dBm/Hz"
   },
   {
    "name": "Add phase noise",
-   "default": "off"
+   "default": "off",
+   "values": "Add phase noise off (default) | on"
   },
   {
    "name": "Phase noise frequency offset (Hz)",
-   "default": "1"
+   "default": "1",
+   "values": "Phase noise frequency offset 1 (default) | scalar | vector | matrix"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
-   "default": "-Inf"
+   "default": "-Inf",
+   "values": "Phase noise level -Inf (default) | scalar | vector | matrix"
   },
   {
    "name": "Automatically estimate impulse response duration",
-   "default": "on"
+   "default": "on",
+   "values": "Automatically estimate impulse response duration on (default) | off"
   },
   {
    "name": "Impulse response duration",
-   "default": "s"
+   "default": "s",
+   "values": "Impulse response duration 1e-10 s (default) | scalar"
   },
   {
    "name": "Plot phase noise characteristics",
-   "default": ""
+   "default": "",
+   "values": "Phase noise magnitude response button"
   },
   {
    "name": "Nonlinear polynomial type",
-   "default": "order"
+   "default": "order",
+   "values": "Polynomial nonlinearity Even and odd order (default) | Odd order"
   },
   {
    "name": "Intercept points convention",
-   "default": "Output"
+   "default": "Output",
+   "values": "Intercept points convention Output (default) | Input"
   },
   {
    "name": "IP2",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Second-order intercept point inf dBm (default) | scalar"
   },
   {
    "name": "IP3",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Third-order intercept point inf dBm (default) | scalar"
   },
   {
    "name": "1-dB gain compression power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "1-dB gain compression power inf dBm (default) | scalar"
   },
   {
    "name": "Output saturation power",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Output saturation power inf dBm (default) | scalar"
   },
   {
    "name": "Gain compression at saturation",
-   "default": "dBm"
+   "default": "dBm",
+   "values": "Gain compression at saturation inf dBm (default) | scalar"
   },
   {
    "name": "Design method",
-   "default": "Ideal"
+   "default": "Ideal",
+   "values": "Simulation type Ideal (default) | Butterworth | Chebyshev"
   },
   {
    "name": "Filter type",
-   "default": "Lowpass"
+   "default": "Lowpass",
+   "values": "Filter type Lowpass (default) | Highpass | Bandpass | Bandstop"
   },
   {
    "name": "Implementation",
-   "default": ""
+   "default": "",
+   "values": "Implementation LC Tee | LC Pi | Transfer function | Constant per carrier | Frequency Domain"
   },
   {
    "name": "Passband edge frequency",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Passband edge frequency 2 GHz (default) | scalar"
   },
   {
    "name": "Implement using filter order",
-   "default": "on"
+   "default": "on",
+   "values": "Implement using filter order on (default) | off"
   },
   {
    "name": "Filter order",
-   "default": "3"
+   "default": "3",
+   "values": "Filter order 3 (default) | scalar"
   },
   {
    "name": "Passband frequency",
-   "default": ""
+   "default": "",
+   "values": "Passband frequency for lowpass and highpass filters scalar"
   },
   {
    "name": "Passband frequencies",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Passband frequencies for bandpass filters [2 3] GHz (default) | 2-tuple vector"
   },
   {
    "name": "Passband attenuation (dB)",
-   "default": "10*log10(2)"
+   "default": "10*log10(2)",
+   "values": "Passband attenuation 10*log10(2) (default) | scalar"
   },
   {
    "name": "Stopband frequencies",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Stopband frequencies for bandstop filters [2.1 2.9] GHz (default) | 2-tuple vector"
   },
   {
    "name": "Stopband edge frequencies",
-   "default": "GHz"
+   "default": "GHz",
+   "values": "Stopband edge frequencies for ideal bandstop filters [2.1 2.9] GHz (default) | 2-tuple vector"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "40"
+   "default": "40",
+   "values": "Stopband attenuation 40 (default) | scalar"
   },
   {
    "name": "Source impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Input source resistance 50 (default) | scalar"
   },
   {
    "name": "Load impedance (Ohm)",
-   "default": "50"
+   "default": "50",
+   "values": "Output load resistance 50 (default) | scalar"
   },
   {
    "name": "Export",
-   "default": ""
+   "default": "",
+   "values": "Save filter design to a file button"
   }
  ]
 }

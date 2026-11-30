@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Internal allpass structure",
-   "default": "multiplier"
+   "default": "multiplier",
+   "values": "Filter structure Minimum multiplier (default) | Wave Digital Filter | Lattice"
   },
   {
    "name": "Specify coefficients from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Flag to specify allpass polynomial coefficients off (default) | on"
   },
   {
    "name": "Allpass polynomial coefficients",
-   "default": "]"
+   "default": "]",
+   "values": "Coefficients in minimum multiplier form [ -2^(-1/2), 1/2 ] (default) | N -by-1 matrix | N -by-2 matrix | N -by-4 matrix"
   },
   {
    "name": "Wave Digital Filter allpass coefficients",
-   "default": "]"
+   "default": "]",
+   "values": "Coefficients in wave digital filter form [ 1/2, -2^(1/2)/3 ] (default) | N -by-1 matrix | N -by-2 matrix"
   },
   {
    "name": "Indicate if last section is first order",
-   "default": "off"
+   "default": "off",
+   "values": "Is last section first order off (default) | on"
   },
   {
    "name": "Lattice allpass coefficients",
-   "default": "1/2]"
+   "default": "1/2]",
+   "values": "Coefficients in lattice form [-2^(1/2)/3, 1/2] (default) | N -by-1 column vector | 1-by- N row vector"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "Visualize filter response button"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

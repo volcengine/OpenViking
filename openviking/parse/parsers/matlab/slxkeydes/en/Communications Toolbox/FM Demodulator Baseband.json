@@ -23,11 +23,13 @@
  "params": [
   {
    "name": "Frequency deviation (Hz)",
-   "default": "75e3"
+   "default": "75e3",
+   "values": "Frequency deviation of demodulator 75e3 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
   }
  ]
 }

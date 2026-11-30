@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Time constant for voltage change smoothing (s)",
-   "default": "10"
+   "default": "10",
+   "values": "Time constant for voltage change smoothing 10 (default) | positive scalar"
   },
   {
    "name": "Threshold for voltage change detection (dV/dt)",
-   "default": "5e-4"
+   "default": "5e-4",
+   "values": "Threshold for voltage change detection 5e-4 (default) | positive scalar"
   },
   {
    "name": "Allowed voltage change peak-to-average ratio",
-   "default": "0.02"
+   "default": "0.02",
+   "values": "Allowed peak-to-average ratio of voltage change 0.02 (default) | positive scalar"
   },
   {
    "name": "Cumulative error threshold",
-   "default": "1e-4"
+   "default": "1e-4",
+   "values": "Cumulative error threshold for contact loss symptom 1e-4 (default) | positive scalar"
   },
   {
    "name": "Qualification time (s)",
-   "default": "20"
+   "default": "20",
+   "values": "Time to qualify contact loss error 20 (default) | positive scalar"
   },
   {
    "name": "Disqualification time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "Time to disqualify contact loss error 0 (default) | nonnegative scalar"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "1"
+   "default": "1",
+   "values": "Block sample time 1 (default) | 0 | -1 | positive integer"
   },
   {
    "name": "Algorithm data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
   }
  ]
 }

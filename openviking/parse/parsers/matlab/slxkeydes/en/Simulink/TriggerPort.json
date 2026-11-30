@@ -19,107 +19,133 @@
  "params": [
   {
    "name": "Trigger type",
-   "default": "rising"
+   "default": "rising",
+   "values": "Select the type of control signal rising (default) | falling | either | function-call | message"
   },
   {
    "name": "Treat as Simulink function",
-   "default": "off"
+   "default": "off",
+   "values": "Create Simulink Function block off (default) | on"
   },
   {
    "name": "Execute function call asynchronously",
-   "default": "off"
+   "default": "off",
+   "values": "Whether caller request to call function can wait for service execution off (default) | on"
   },
   {
    "name": "Function name",
-   "default": "f"
+   "default": "f",
+   "values": "Specify function name for Simulink Function block f (default) | function name"
   },
   {
    "name": "Function visibility",
-   "default": "scoped"
+   "default": "scoped",
+   "values": "Select scope visibility of function scoped (default) | global | port"
   },
   {
    "name": "Scope to port",
-   "default": "’’"
+   "default": "’’",
+   "values": "Specify name of exporting function port ’’ (default) | character vector"
   },
   {
    "name": "Enable variant condition",
-   "default": "off"
+   "default": "off",
+   "values": "Controls activating the variant control (condition) off (default) | on"
   },
   {
    "name": "Variant control",
-   "default": "(inherit)"
+   "default": "(inherit)",
+   "values": "Specify variant control (condition) expression (inherit) (default) | logical expression"
   },
   {
    "name": "Generate preprocessor conditionals",
-   "default": "off"
+   "default": "off",
+   "values": "Control enclosing variant choices off (default) | on"
   },
   {
    "name": "States when enabling",
-   "default": "held"
+   "default": "held",
+   "values": "Select how to set block state values held (default) | reset | inherit"
   },
   {
    "name": "Propagate sizes of variable-size signals",
-   "default": "execution"
+   "default": "execution",
+   "values": "Select when to propagate variable-size signals During execution (default) | Only when enabling"
   },
   {
    "name": "Show output port",
-   "default": "off"
+   "default": "off",
+   "values": "Control display of output port off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Select output port data type auto (default) | double | int8"
   },
   {
    "name": "Sample time type",
-   "default": "triggered"
+   "default": "triggered",
+   "values": "Select calling rate triggered (default) | periodic"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "Specify time interval 1 (default) | Ts | [Ts, To] | -1"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "on"
+   "default": "on",
+   "values": "Control zero-crossing detection on (default) | off"
   },
   {
    "name": "Initial trigger signal state",
-   "default": "evaluation)"
+   "default": "evaluation)",
+   "values": "Select the initial state of the trigger signal compatibility (no trigger on first evaluation) (default) | zero | positive | negative"
   },
   {
    "name": "Trigger time",
-   "default": "available"
+   "default": "available",
+   "values": "Specify when message input triggers execution of subsystem on message available (default) | on sample time hit"
   },
   {
    "name": "Schedule as aperiodic partition",
-   "default": "on"
+   "default": "on",
+   "values": "Specify immediate mode or scheduled mode for execution on (default) | off"
   },
   {
    "name": "Port dimensions",
-   "default": "1"
+   "default": "1",
+   "values": "Specify dimensions for the trigger signal 1 (default) | [n] | [m n] | -1"
   },
   {
    "name": "Trigger signal sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Specify time interval -1 (default) | Ts | [Ts, To]"
   },
   {
    "name": "Minimum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Specify minimum output value for the trigger signal [] (default) | real scalar"
   },
   {
    "name": "Maximum",
-   "default": "[]"
+   "default": "[]",
+   "values": "Specify maximum output value for the trigger signal [] (default) | real scalar"
   },
   {
    "name": "Data type",
-   "default": "auto"
+   "default": "auto",
+   "values": "Select output data type for the trigger signal Inherit: auto (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^,0) |"
   },
   {
    "name": "Mode",
-   "default": "in"
+   "default": "in",
+   "values": "Select data type category Built in (default) | Fixed point | Expression"
   },
   {
    "name": "Interpolate data",
-   "default": "on"
+   "default": "on",
+   "values": "Control how missing workspace data is estimated on (default) | off"
   }
  ]
 }

@@ -28,35 +28,43 @@
  "params": [
   {
    "name": "Method",
-   "default": "window"
+   "default": "window",
+   "values": "Moving RMS method Sliding window (default) | Exponential weighting"
   },
   {
    "name": "Specify window length",
-   "default": "on"
+   "default": "on",
+   "values": "Flag to specify window length on (default) | off"
   },
   {
    "name": "Window length",
-   "default": "4"
+   "default": "4",
+   "values": "Length of sliding window 4 (default) | positive scalar integer"
   },
   {
    "name": "Overlap length",
-   "default": "3"
+   "default": "3",
+   "values": "Overlap length between windows 3 (default) | nonnegative integer"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
-   "default": "off"
+   "default": "off",
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
   },
   {
    "name": "Specify forgetting factor from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Flag to specify forgetting factor off (default) | on"
   },
   {
    "name": "Forgetting factor",
-   "default": "0.9"
+   "default": "0.9",
+   "values": "Exponential weighting factor 0.9 (default) | non-negative real scalar in the range [0,1]"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

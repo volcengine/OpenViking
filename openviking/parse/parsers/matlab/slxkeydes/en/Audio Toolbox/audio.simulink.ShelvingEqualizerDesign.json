@@ -43,55 +43,68 @@
  "params": [
   {
    "name": "Smooth tuned filter parameters",
-   "default": "off"
+   "default": "off",
+   "values": "Smooth filter parameters when tuning off (default) | on"
   },
   {
    "name": "Smoothing factor",
-   "default": "0.6"
+   "default": "0.6",
+   "values": "Smoothing factor for tuned parameters 0.6 (default) | scalar in range [0,1)"
   },
   {
    "name": "Specify peak gain from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify gain off (default) | on"
   },
   {
    "name": "Peak gain (dB)",
-   "default": "0"
+   "default": "0",
+   "values": "Peak gain (dB) 0 (default) | real scalar"
   },
   {
    "name": "Specify slope coefficient from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify slope coefficient off (default) | on"
   },
   {
    "name": "Slope coefficient",
-   "default": "1.5"
+   "default": "1.5",
+   "values": "Slope coefficient 1.5 (default) | positive scalar"
   },
   {
    "name": "Specify normalized cutoff frequency from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify normalized cutoff frequency off (default) | on"
   },
   {
    "name": "Normalized cutoff frequency",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Normalized cutoff frequency 0.1 (default) | scalar in range [0,1]"
   },
   {
    "name": "Specify filter type from input port",
-   "default": "off"
+   "default": "off",
+   "values": "Use additional input port to specify filter type off (default) | on"
   },
   {
    "name": "Filter type",
-   "default": "low"
+   "default": "low",
+   "values": "Type of shelving equalizer low (default) | high"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "Data type of output coefficients double (default) | single"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time of block -1 (default) | positive scalar"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
   }
  ]
 }

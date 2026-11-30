@@ -33,19 +33,23 @@
  "params": [
   {
    "name": "Full mass",
-   "default": "2"
+   "default": "2",
+   "values": "Mass 2 (default) | scalar"
   },
   {
    "name": "Empty mass",
-   "default": "1"
+   "default": "1",
+   "values": "Empty mass 1 (default) | scalar"
   },
   {
    "name": "Full inertia matrix",
-   "default": "eye(3)"
+   "default": "eye(3)",
+   "values": "Full inertia matrix eye(3) (default) | 3-element matrix"
   },
   {
    "name": "Empty inertia matrix",
-   "default": "eye(3)/2"
+   "default": "eye(3)/2",
+   "values": "Empty inertia matrix eye(3)/2 (default) | scalar"
   }
  ]
 }

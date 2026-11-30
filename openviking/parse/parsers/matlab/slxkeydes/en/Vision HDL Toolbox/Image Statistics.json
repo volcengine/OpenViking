@@ -43,15 +43,18 @@
  "params": [
   {
    "name": "Enable mean output",
-   "default": "on"
+   "default": "on",
+   "values": "Calculate the mean of each input frame on (default) | off"
   },
   {
    "name": "Enable variance output",
-   "default": "on"
+   "default": "on",
+   "values": "Calculate the variance of each input frame on (default) | off"
   },
   {
    "name": "Enable std. deviation",
-   "default": "on"
+   "default": "on",
+   "values": "Calculate the standard deviation of each input frame on (default) | off"
   }
  ]
 }

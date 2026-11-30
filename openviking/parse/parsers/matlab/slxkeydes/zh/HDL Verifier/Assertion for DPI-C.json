@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "启用或禁用断言 on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails",
-   "default": ""
+   "default": "",
+   "values": "断言失败时要计算的表达式 MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "断言失败时停止 Simulink 仿真 off (default) | on"
   },
   {
    "name": "Severity",
-   "default": "error"
+   "default": "error",
+   "values": "断言失败的严重性 error (default) | warning | custom"
   },
   {
    "name": "Assertion fail message",
-   "default": ""
+   "default": "",
+   "values": "断言失败时的自定义消息 no default"
   },
   {
    "name": "Assertion custom command",
-   "default": ""
+   "default": "",
+   "values": "断言失败时要执行的自定义命令 SystemVerilog command"
   }
  ]
 }

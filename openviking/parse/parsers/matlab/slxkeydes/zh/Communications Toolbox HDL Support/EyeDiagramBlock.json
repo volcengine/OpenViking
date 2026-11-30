@@ -21,143 +21,178 @@
  "params": [
   {
    "name": "Display mode",
-   "default": "plot"
+   "default": "plot",
+   "values": "显示模式 Line plot (default) | 2D color Histogram"
   },
   {
    "name": "Enable measurements",
-   "default": "off"
+   "default": "off",
+   "values": "启用测量 off (default) | on"
   },
   {
    "name": "Show horizontal (jitter) histogram",
-   "default": "off"
+   "default": "off",
+   "values": "显示抖动直方图 off (default) | on"
   },
   {
    "name": "Show vertical (noise) histogram",
-   "default": "off"
+   "default": "off",
+   "values": "显示噪声直方图 off (default) | on"
   },
   {
    "name": "Do not show horizontal or vertical histogram",
-   "default": "on"
+   "default": "on",
+   "values": "不显示水平或垂直直方图 on (default) | off"
   },
   {
    "name": "Show horizontal bathtub curve",
-   "default": "off"
+   "default": "off",
+   "values": "显示水平浴盆曲线 off (default) | on"
   },
   {
    "name": "Show vertical bathtub curve",
-   "default": "off"
+   "default": "off",
+   "values": "显示垂直浴盆曲线 off (default) | on"
   },
   {
    "name": "Eye diagram to display",
-   "default": "only"
+   "default": "only",
+   "values": "要显示的眼图 Real only (default) | Real and imaginary"
   },
   {
    "name": "Color fading",
-   "default": "off"
+   "default": "off",
+   "values": "颜色渐隐 off (default) | on"
   },
   {
    "name": "Samples per symbol",
-   "default": "8"
+   "default": "8",
+   "values": "每符号样本数 8 (default) | positive integer"
   },
   {
    "name": "Sample offset",
-   "default": "0"
+   "default": "0",
+   "values": "采样偏移 0 (default) | nonnegative integer"
   },
   {
    "name": "Symbols per trace",
-   "default": "2"
+   "default": "2",
+   "values": "每条轨迹的符号数 2 (default) | positive integer"
   },
   {
    "name": "Traces to display",
-   "default": "40"
+   "default": "40",
+   "values": "要显示的轨迹数 40 (default) | positive integer"
   },
   {
    "name": "Title",
-   "default": "None"
+   "default": "None",
+   "values": "标题标签 None (default)"
   },
   {
    "name": "Show grid",
-   "default": "on"
+   "default": "on",
+   "values": "切换示波器网格 on (default) | off"
   },
   {
    "name": "Y-limits (Minimum)",
-   "default": "-1.1"
+   "default": "-1.1",
+   "values": "y 轴的下限 -1.1 (default) | scalar"
   },
   {
    "name": "Y-limits (Maximum)",
-   "default": "1.1"
+   "default": "1.1",
+   "values": "y 轴的上限 1.1 (default) | scalar"
   },
   {
    "name": "Real axis label",
-   "default": "Amplitude"
+   "default": "Amplitude",
+   "values": "实轴标签 Real Amplitude (default)"
   },
   {
    "name": "Imaginary axis label",
-   "default": "Amplitude"
+   "default": "Amplitude",
+   "values": "虚轴标签 Imaginary Amplitude (default)"
   },
   {
    "name": "Oversampling method",
-   "default": "None"
+   "default": "None",
+   "values": "过采样方法 None (default) | Input interpolation | Histogram interpolation"
   },
   {
    "name": "Color scale",
-   "default": "Linear"
+   "default": "Linear",
+   "values": "颜色刻度 Linear (default) | Logarithmic"
   },
   {
    "name": "Export measurements, histograms and bathtub curves",
-   "default": "Off"
+   "default": "Off",
+   "values": "导出测量值、直方图和浴盆曲线 Off (default) | off"
   },
   {
    "name": "Variable name",
-   "default": "EyeData"
+   "default": "EyeData",
+   "values": "变量名称 EyeData (default)"
   },
   {
    "name": "Figure color",
-   "default": "black"
+   "default": "black",
+   "values": "图窗颜色 black (default)"
   },
   {
    "name": "Axes colors",
-   "default": "gray"
+   "default": "gray",
+   "values": "坐标轴颜色 black | gray (default)"
   },
   {
    "name": "Line",
-   "default": "yellow"
+   "default": "yellow",
+   "values": "线图的线型、粗细和颜色 continuous | 0.5 | yellow (default)"
   },
   {
    "name": "Marker",
-   "default": "None"
+   "default": "None",
+   "values": "数据点标记 None (default) |..."
   },
   {
    "name": "Colormap",
-   "default": "Hot"
+   "default": "Hot",
+   "values": "直方图的颜色图 Hot (default) | Parula | Jet | HSV | Cool | Spring Summer | Autumn | Winter | Gray | Bone | Copper | Pink | Lines | Custom"
   },
   {
    "name": "Eye level boundaries",
-   "default": "60]"
+   "default": "60]",
+   "values": "计算眼图电平的时间范围 [40 60] (default) | two-element vector"
   },
   {
    "name": "Decision boundary",
-   "default": "0"
+   "default": "0",
+   "values": "幅度电平阈值 0 (default) | scalar"
   },
   {
    "name": "Rise/Fall thresholds",
-   "default": "90]"
+   "default": "90]",
+   "values": "上升和下降过渡的幅度电平 [10 90] (default) | two-element vector"
   },
   {
    "name": "Hysteresis",
-   "default": "0"
+   "default": "0",
+   "values": "水平交叉的幅度容差 0 (default) | scalar"
   },
   {
    "name": "BER threshold",
-   "default": "1e-12"
+   "default": "1e-12",
+   "values": "用于眼图测量的 BER 1e-12 (default) | nonnegative scalar from 0 to 0.5"
   },
   {
    "name": "Bathtub BERs",
-   "default": "1e-12]"
+   "default": "1e-12]",
+   "values": "用于计算浴盆曲线开口的 BER 值 [0.5 0.1 0.01 0.001 0.0001 1e-05 1e-06 1e-07 1e-08 1e-09 1e-10 1e-11 1e-12] (default) | vector"
   },
   {
    "name": "Measurement delay",
-   "default": "0"
+   "default": "0",
+   "values": "从测量中丢弃的初始数据的持续时间 0 (default) | nonnegative scalar"
   }
  ]
 }

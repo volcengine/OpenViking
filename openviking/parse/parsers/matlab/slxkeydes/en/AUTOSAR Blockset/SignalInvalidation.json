@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Signal invalidation policy",
-   "default": "Keep"
+   "default": "Keep",
+   "values": "Invalidation policy Keep (default) | Replace | DontInvalidate"
   },
   {
    "name": "Initial value",
-   "default": "0"
+   "default": "0",
+   "values": "Data element initial value 0 (default) | double"
   }
  ]
 }

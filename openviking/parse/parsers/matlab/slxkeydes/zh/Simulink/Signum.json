@@ -25,11 +25,13 @@
  "params": [
   {
    "name": "启用过零检测",
-   "default": "on"
+   "default": "on",
+   "values": "启用过零检测 on (默认) | off"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   }
  ]
 }

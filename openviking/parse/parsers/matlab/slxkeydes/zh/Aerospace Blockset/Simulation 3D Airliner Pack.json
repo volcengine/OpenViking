@@ -88,51 +88,63 @@
  "params": [
   {
    "name": "Left engine rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Engine_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right engine rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Engine_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Rudder rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Rudder_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Elevator rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Elevator_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left aileron rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Aileron_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right aileron rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Aileron_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Flaps rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Flaps_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Nose wheel strut rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Nose_Wheel_Strut_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Nose wheel rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Nose_Wheel_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Left wheel rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Left_Wheel_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Right wheel rotation",
-   "default": "off"
+   "default": "off",
+   "values": "用于启用 Right_Wheel_R 输入端口的选项 off (default) | on"
   },
   {
    "name": "Select input coordinate frame",
-   "default": "NED"
+   "default": "NED",
+   "values": "输入坐标系 NED (default) | Fixed-frame | ICRF"
   }
  ]
 }

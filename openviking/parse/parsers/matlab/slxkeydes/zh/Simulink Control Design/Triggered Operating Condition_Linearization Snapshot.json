@@ -18,7 +18,8 @@
  "params": [
   {
    "name": "触发器类型",
-   "default": "rising"
+   "default": "rising",
+   "values": "控制信号的类型 rising (默认) | falling | either | function-call"
   }
  ]
 }

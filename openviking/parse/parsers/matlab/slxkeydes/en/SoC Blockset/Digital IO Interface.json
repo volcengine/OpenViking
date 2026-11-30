@@ -38,27 +38,33 @@
  "params": [
   {
    "name": "IO direction",
-   "default": "Input"
+   "default": "Input",
+   "values": "Configure block as digital input or output Input (default) | Output"
   },
   {
    "name": "Low input voltage",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "Low input voltage threshold 0.2 (default) | nonnegative scalar"
   },
   {
    "name": "High input voltage",
-   "default": "2.5"
+   "default": "2.5",
+   "values": "High input voltage threshold 2.5 (default) | nonnegative scalar"
   },
   {
    "name": "Enable event",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable event generation on (default) | off"
   },
   {
    "name": "Condition",
-   "default": "edge"
+   "default": "edge",
+   "values": "Condition on when to trigger event Rising edge (default) | Falling edge | Both"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | positive scalar"
   }
  ]
 }

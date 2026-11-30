@@ -33,55 +33,68 @@
  "params": [
   {
    "name": "Install new board",
-   "default": ">"
+   "default": ">",
+   "values": "Register a board < no board selected > (default)"
   },
   {
    "name": "Delete current board",
-   "default": ""
+   "default": "",
+   "values": "Delete the current board (button)"
   },
   {
    "name": "Board setup",
-   "default": ""
+   "default": "",
+   "values": "Set up the board (button)"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time of block 0.1 (default) | double"
   },
   {
    "name": "Maximum missed ticks",
-   "default": "10"
+   "default": "10",
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
   },
   {
    "name": "Show “Missed Ticks” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
   },
   {
    "name": "Yield CPU when waiting",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
   },
   {
    "name": "Input port sizes",
-   "default": "1"
+   "default": "1",
+   "values": "Specify number and width of ports 1 (default) | vector"
   },
   {
    "name": "Format string",
-   "default": "’%g’"
+   "default": "’%g’",
+   "values": "Format of data items being written to the stream ’%g’ (default) | character vector"
   },
   {
    "name": "Show “Data Ready” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Add port Data Ready that signals 1 when the block can accept new data ’off’ (default) | ’on’"
   },
   {
    "name": "Show “Data Error” port",
-   "default": "’off’"
+   "default": "’off’",
+   "values": "Add port Data Error that signals 1 if error occurs ’off’ (default) | ’on’"
   },
   {
    "name": "Initial string",
-   "default": ""
+   "default": "",
+   "values": "Data to send when simulation begins character vector"
   },
   {
    "name": "Final string",
-   "default": ""
+   "default": "",
+   "values": "Data to send when simulation ends character vector"
   }
  ]
 }

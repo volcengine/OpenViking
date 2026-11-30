@@ -35,31 +35,38 @@
  "params": [
   {
    "name": "输入",
-   "default": "幅值"
+   "default": "幅值",
+   "values": "输入类型 幅值 (默认) | 角度 | 幅值和角度"
   },
   {
    "name": "角度",
-   "default": "0"
+   "default": "0",
+   "values": "输出的相位角 0 (默认) | 实数值标量、向量或矩阵"
   },
   {
    "name": "幅值",
-   "default": "0"
+   "default": "0",
+   "values": "输出的幅值 0 (默认) | 实数值标量、向量或矩阵"
   },
   {
    "name": "逼近方法",
-   "default": "无"
+   "default": "无",
+   "values": "CORDIC 或无 无 (默认) | CORDIC"
   },
   {
    "name": "迭代次数",
-   "default": "11"
+   "default": "11",
+   "values": "CORDIC 算法的迭代次数 11 (默认) | 正整数，小于或等于定点输入的字长"
   },
   {
    "name": "按增益因子的倒数缩放输出",
-   "default": "on"
+   "default": "on",
+   "values": "缩放复数输出的实部和虚部 on (默认) | off"
   },
   {
    "name": "采样时间(-1 表示继承)",
-   "default": "-1"
+   "default": "-1",
+   "values": "采样之间的时间间隔 -1 (默认) | 标量 | 向量"
   }
  ]
 }

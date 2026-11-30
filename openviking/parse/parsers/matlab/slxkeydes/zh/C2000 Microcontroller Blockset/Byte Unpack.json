@@ -25,15 +25,18 @@
  "params": [
   {
    "name": "Output port dimensions (cell array)",
-   "default": "{[1]}"
+   "default": "{[1]}",
+   "values": "模块输出信号的维度 {[1]} (default) | cell array of data dimension specifications"
   },
   {
    "name": "Output port data types (cell array)",
-   "default": "{’double’}"
+   "default": "{’double’}",
+   "values": "模块输出信号的数据类型 {’double’} (default) | cell array of Simulink data types"
   },
   {
    "name": "Byte Alignment",
-   "default": "1"
+   "default": "1",
+   "values": "用于数据类型对齐的字节边界 1 (default) | 2 | 4 | 8"
   }
  ]
 }

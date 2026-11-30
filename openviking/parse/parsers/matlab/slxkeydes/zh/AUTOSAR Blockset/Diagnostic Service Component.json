@@ -12,31 +12,38 @@
  "params": [
   {
    "name": "ID (RTE tab)",
-   "default": "1"
+   "default": "1",
+   "values": "标识服务事件、操作周期或带抑制条件的函数的 ID 1 (default) | scalar"
   },
   {
    "name": "Increment step size",
-   "default": "1"
+   "default": "1",
+   "values": "当 PREFAIL 事件到达时用于递增事件 ID 计数器的固定步长值 1 (default) | scalar (1 to 32767)"
   },
   {
    "name": "Decrement step size",
-   "default": "1"
+   "default": "1",
+   "values": "当 PREPASS 事件到达时用于递减事件 ID 计数器的固定步长值 1 (default) | scalar (1 to 32767)"
   },
   {
    "name": "Failed threshold",
-   "default": "2"
+   "default": "2",
+   "values": "表示失败状态的 Dem 事件 ID 计数器阈值 2 (default) | scalar (1 to 32767)"
   },
   {
    "name": "Passed threshold",
-   "default": "-1"
+   "default": "-1",
+   "values": "表示通过状态的 Dem 事件 ID 计数器阈值 -1 (default) | scalar (-32768 to -1)"
   },
   {
    "name": "ID (FiM tab)",
-   "default": "1"
+   "default": "1",
+   "values": "抑制条件 ID 1 (default) | scalar"
   },
   {
    "name": "Mask",
-   "default": ""
+   "default": "",
+   "values": "抑制条件掩码 LAST_FAILED | NOT_TESTED | TESTED | TESTED_AND_FAILED"
   }
  ]
 }

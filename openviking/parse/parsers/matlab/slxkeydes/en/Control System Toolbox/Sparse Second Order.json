@@ -23,39 +23,48 @@
  "params": [
   {
    "name": "M (mass)",
-   "default": "1"
+   "default": "1",
+   "values": "Mass matrix 1 (default) | scalar | Nq -by- Nq sparse matrix"
   },
   {
    "name": "C (damping)",
-   "default": "0"
+   "default": "0",
+   "values": "Damping matrix 0 (default) | scalar | Nq -by- Nq sparse matrix"
   },
   {
    "name": "K (stiffness)",
-   "default": "1"
+   "default": "1",
+   "values": "Stiffness matrix 1 (default) | scalar | Nq -by- Nq sparse matrix"
   },
   {
    "name": "B",
-   "default": "1"
+   "default": "1",
+   "values": "Input-to-state matrix 1 (default) | scalar | Nq -by- Nu sparse matrix"
   },
   {
    "name": "F",
-   "default": "1"
+   "default": "1",
+   "values": "Displacement-to-output matrix 1 (default) | scalar | Ny -by- Nq sparse matrix"
   },
   {
    "name": "G",
-   "default": "0"
+   "default": "0",
+   "values": "Velocity-to-output matrix 0 (default) | scalar | Ny -by- Nq sparse matrix"
   },
   {
    "name": "D",
-   "default": "0"
+   "default": "0",
+   "values": "Input-to-output matrix 0 (default) | scalar | Ny -by- Nu sparse matrix"
   },
   {
    "name": "Initial position q(0)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial values for displacement vector 0 (default) | scalar | vector of doubles"
   },
   {
    "name": "Initial velocity q’(0)",
-   "default": "0"
+   "default": "0",
+   "values": "Initial values for velocity vector 0 (default) | scalar | vector of doubles"
   }
  ]
 }

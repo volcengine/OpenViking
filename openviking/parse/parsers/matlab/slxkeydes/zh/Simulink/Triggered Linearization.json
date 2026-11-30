@@ -18,11 +18,13 @@
  "params": [
   {
    "name": "Trigger type",
-   "default": ""
+   "default": "",
+   "values": "触发线性模型生成的信号类型 rising | falling | either | function-call"
   },
   {
    "name": "Sample time (of linearized model)",
-   "default": "0"
+   "default": "0",
+   "values": "采样时间 0 (default) | scalar | vector"
   }
  ]
 }

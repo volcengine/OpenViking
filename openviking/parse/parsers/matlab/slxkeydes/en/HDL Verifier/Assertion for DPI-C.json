@@ -18,27 +18,33 @@
  "params": [
   {
    "name": "Enable assertion",
-   "default": "on"
+   "default": "on",
+   "values": "Enable or disable assertion on (default) | off"
   },
   {
    "name": "Simulation callback when assertion fails",
-   "default": ""
+   "default": "",
+   "values": "Expression to evaluate when assertion fails MATLAB expression"
   },
   {
    "name": "Stop simulation when assertion fails",
-   "default": "off"
+   "default": "off",
+   "values": "Stop Simulink simulation when assertion fails off (default) | on"
   },
   {
    "name": "Severity",
-   "default": "error"
+   "default": "error",
+   "values": "Severity of assertion failure error (default) | warning | custom"
   },
   {
    "name": "Assertion fail message",
-   "default": ""
+   "default": "",
+   "values": "Custom message when assertion fails no default"
   },
   {
    "name": "Assertion custom command",
-   "default": ""
+   "default": "",
+   "values": "Custom command to execute when assertion fails SystemVerilog command"
   }
  ]
 }

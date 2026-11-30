@@ -98,115 +98,143 @@
  "params": [
   {
    "name": "Units",
-   "default": "(m)"
+   "default": "(m)",
+   "values": "Parameter and port units Metric (m) (default) | Metric (km) | English (ft) | English (M)"
   },
   {
    "name": "Time source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Time source method Dialog (default) | Port (Julian date) | Port (T0 and elapsed Julian time)"
   },
   {
    "name": "Start date/time (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "Initial start date and time for simulation juliandate(2020, 1, 1) (default) | valid scalar Julian date"
   },
   {
    "name": "Access calculation type",
-   "default": "Cumulative"
+   "default": "Cumulative",
+   "values": "Method to control access type Cumulative (default) | Element-wise"
   },
   {
    "name": "Output access status for each occulting body",
-   "default": "off"
+   "default": "off",
+   "values": "Output access status for each occulting body off (default) | on"
   },
   {
    "name": "Ephemeris model",
-   "default": "DE405"
+   "default": "DE405",
+   "values": "Ephemeris model DE405 (default) | DE421 | DE423 | DE430 | DE432t"
   },
   {
    "name": "Limit ephemerides date range",
-   "default": "on"
+   "default": "on",
+   "values": "Option to enable start and end of range of ephemeris data on (default) | off"
   },
   {
    "name": "Start date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "Start date of ephemerides date range juliandate(2020, 1, 1) (default) | Julian date"
   },
   {
    "name": "End date (JD)",
-   "default": "1)"
+   "default": "1)",
+   "values": "End date of ephemerides date range juliandate(2035, 1, 1) (default) | Julian date"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "Warning"
+   "default": "Warning",
+   "values": "Out-of-range block behavior Warning (default) | Error | None"
   },
   {
    "name": "Enable zero-crossing detection",
-   "default": "off"
+   "default": "off",
+   "values": "Enable zero-crossing detection off (default) | on"
   },
   {
    "name": "Central body",
-   "default": "Earth"
+   "default": "Earth",
+   "values": "Celestial central body for source position Earth (default) | Moon | Mercury | Venus | Mars | Jupiter | Saturn | Uranus | Neptune | Sun | Custom"
   },
   {
    "name": "Include Moon",
-   "default": "off"
+   "default": "off",
+   "values": "Option to include Moon off (default) | on"
   },
   {
    "name": "Include Earth",
-   "default": "off"
+   "default": "off",
+   "values": "Option to include Earth off (default) | on"
   },
   {
    "name": "Position coordinate frame",
-   "default": "ICRF"
+   "default": "ICRF",
+   "values": "Position coordinate frame ICRF (default) | Fixed-frame | Latitude, Longitude, Altitude"
   },
   {
    "name": "Minimum elevation angle (deg)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum elevation angle 0 (default) | double scalar | vector"
   },
   {
    "name": "Input Moon libration angles",
-   "default": "off"
+   "default": "off",
+   "values": "Moon libration off (default) | on"
   },
   {
    "name": "Use Earth orientation parameters (EOPs)",
-   "default": "on"
+   "default": "on",
+   "values": "Option to use Earth orientation parameters on (default) | off"
   },
   {
    "name": "IERS EOP data file",
-   "default": "aeroiersdata.mat"
+   "default": "aeroiersdata.mat",
+   "values": "Earth orientation data aeroiersdata.mat (default) | MAT file"
   },
   {
    "name": "Equatorial radius",
-   "default": "3.3962e6"
+   "default": "3.3962e6",
+   "values": "Custom equatorial radius 3.3962e6 (default) | double scalar"
   },
   {
    "name": "Use field of view (FOV)",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify field of view off (default) | on"
   },
   {
    "name": "FOV half angle (deg)",
-   "default": "22.5"
+   "default": "22.5",
+   "values": "Field of view half angle 22.5 (default) | double scalar"
   },
   {
    "name": "Attitude representation",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "Attitude representation Quaternion (default) | Euler angles"
   },
   {
    "name": "FOV orientation source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Field of view orientation source method Dialog (default) | Port"
   },
   {
    "name": "FOV orientation",
-   "default": ""
+   "default": "",
+   "values": "Field of view orientation 4-element vector | 3-element vector"
   },
   {
    "name": "Attitude reference coordinate frame",
-   "default": ""
+   "default": "",
+   "values": "Attitude reference coordinate frame ICRF | Fixed-frame | NED"
   },
   {
    "name": "Angle rotation order",
-   "default": "ZYX"
+   "default": "ZYX",
+   "values": "Angle rotation order ZYX (default) | ZYX | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
   },
   {
    "name": "Use same central body as Source",
-   "default": "on"
+   "default": "on",
+   "values": "Option to use same central body as specified for source body on (default) | off"
   }
  ]
 }

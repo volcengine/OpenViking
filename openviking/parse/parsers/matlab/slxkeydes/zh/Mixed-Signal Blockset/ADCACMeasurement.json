@@ -28,47 +28,58 @@
  "params": [
   {
    "name": "Distortion measurement type",
-   "default": "Harmonic"
+   "default": "Harmonic",
+   "values": "要测量的失真类型 Harmonic (default) | Intermodulation"
   },
   {
    "name": "Analog stimulus frequency (Hz)",
-   "default": ""
+   "default": "",
+   "values": "ADC 模拟输入信号的频率 positive real scalar | positive real valued vector"
   },
   {
    "name": "Spectrum estimation method",
-   "default": "Welch"
+   "default": "Welch",
+   "values": "频谱估计方法 Welch (default) | Filter bank"
   },
   {
    "name": "Resolution bandwidth (Hz)",
-   "default": ""
+   "default": "",
+   "values": "分辨率带宽 positive real scalar"
   },
   {
    "name": "Start conversion frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "ADC 启动转换时钟的频率 1e6 (default) | positive real scalar"
   },
   {
    "name": "Hold off time (s)",
-   "default": "0"
+   "default": "0",
+   "values": "延迟测量分析以避免瞬态破坏 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Recommended min. simulation stop time (s)",
-   "default": ""
+   "default": "",
+   "values": "仿真必须运行以获得有意义结果的最短时间 positive real scalar"
   },
   {
    "name": "Set as model stop time",
-   "default": ""
+   "default": "",
+   "values": "自动将推荐的最小仿真停止时间设置为模型停止时间 button"
   },
   {
    "name": "Output result to base workspace",
-   "default": "off"
+   "default": "off",
+   "values": "将详细测试结果存储到基础工作区 off (default) | on"
   },
   {
    "name": "Workspace variable name",
-   "default": "adc_ac_out"
+   "default": "adc_ac_out",
+   "values": "存储详细测试结果的变量名称 adc_ac_out (default) | character string"
   },
   {
    "name": "Show spectrum analyzer during simulation",
-   "default": "off"
+   "default": "off",
+   "values": "在仿真期间显示频谱分析仪 off (default) | on"
   }
  ]
 }

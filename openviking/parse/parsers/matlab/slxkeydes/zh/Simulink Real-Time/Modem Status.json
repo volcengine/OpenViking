@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "CTS",
-   "default": "on"
+   "default": "on",
+   "values": "启用清除发送状态输出 on (default) | off"
   },
   {
    "name": "DSR",
-   "default": "on"
+   "default": "on",
+   "values": "启用数据集就绪状态输出 on (default) | off"
   },
   {
    "name": "DCD",
-   "default": "on"
+   "default": "on",
+   "values": "启用数据载波检测状态输出 on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块的采样时间 -1 (default) | numeric"
   },
   {
    "name": "Serial port",
-   "default": "1"
+   "default": "1",
+   "values": "正在访问的端口 Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8"
   }
  ]
 }

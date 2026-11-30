@@ -12,7 +12,8 @@
  "params": [
   {
    "name": "Phase shift",
-   "default": "deg"
+   "default": "deg",
+   "values": "Phase shift angle 90 deg (default) | non-negative scalar integer"
   }
  ]
 }

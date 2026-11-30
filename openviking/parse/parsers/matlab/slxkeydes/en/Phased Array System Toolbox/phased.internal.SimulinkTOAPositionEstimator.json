@@ -38,15 +38,18 @@
  "params": [
   {
    "name": "Signal propagation speed (m/s)",
-   "default": "physconst(\"LightSpeed\")"
+   "default": "physconst(\"LightSpeed\")",
+   "values": "Signal propagation speed physconst(\"LightSpeed\") (default) | positive real scalar"
   },
   {
    "name": "Output covariance of TOA position estimate",
-   "default": "(0)"
+   "default": "(0)",
+   "values": "Output covariance of TDOA position estimates false (0) (default) | true (1)"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

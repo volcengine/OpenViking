@@ -38,71 +38,88 @@
  "params": [
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar"
   },
   {
    "name": "Method to specify pulse duration",
-   "default": "width"
+   "default": "width",
+   "values": "Pulse duration as time or duty cycle Pulse width (default) | Duty cycle"
   },
   {
    "name": "Pulse width (s)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "Time duration of pulse 50e-6 (default) | positive scalar"
   },
   {
    "name": "Duty cycle",
-   "default": "0.5"
+   "default": "0.5",
+   "values": "Waveform duty cycle 0.5 (default) | scalar in the range [0,1]"
   },
   {
    "name": "Pulse repetition frequency (Hz)",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "Pulse repetition frequency 1e4 (default) | positive scalar"
   },
   {
    "name": "Enable PRF selection input",
-   "default": "off"
+   "default": "off",
+   "values": "Select predefined PRF off (default) | on"
   },
   {
    "name": "Frequency step (Hz)",
-   "default": "2e4"
+   "default": "2e4",
+   "values": "Linear frequency step size 2e4 (default) | positive scalar"
   },
   {
    "name": "Number of frequency steps",
-   "default": "5"
+   "default": "5",
+   "values": "Number of frequency steps in pulse 5 (default) | positive integer"
   },
   {
    "name": "Source of simulation sample time",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Source of simulation sample time Derive from waveform parameters (default) | Inherit from Simulink engine"
   },
   {
    "name": "Source of Frequency Offset",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source of frequency offset Property (default) | Input port"
   },
   {
    "name": "Frequency Offset (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "Frequency offset 0 (default) | scalar"
   },
   {
    "name": "Output signal format",
-   "default": "Pulses"
+   "default": "Pulses",
+   "values": "Format of the output signal Pulses (default) | Samples"
   },
   {
    "name": "Number of samples in output",
-   "default": "100"
+   "default": "100",
+   "values": "Number of samples in output 100 (default) | positive integer"
   },
   {
    "name": "Number of pulses in output",
-   "default": "1"
+   "default": "1",
+   "values": "Number of pulses in output 1 (default) | positive integer"
   },
   {
    "name": "Enable PRF Output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output of PRF off (default) | on"
   },
   {
    "name": "Enable Matched Filter Coefficients Output",
-   "default": "off"
+   "default": "off",
+   "values": "Enable output of matched filter coefficients off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
   }
  ]
 }

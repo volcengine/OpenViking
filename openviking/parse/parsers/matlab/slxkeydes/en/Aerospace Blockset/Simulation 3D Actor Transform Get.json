@@ -30,15 +30,18 @@
  "params": [
   {
    "name": "Tag for actor in 3D scene, ActorTag",
-   "default": "SimulinkActor1"
+   "default": "SimulinkActor1",
+   "values": "Name SimulinkActor1 (default) | character vector"
   },
   {
    "name": "Number of parts per actor to get, NumberOfParts",
-   "default": "1"
+   "default": "1",
+   "values": "Name 1 (default) | scalar"
   },
   {
    "name": "Sample time",
-   "default": "-1"
+   "default": "-1",
+   "values": "Sample time -1 (default) | scalar"
   }
  ]
 }

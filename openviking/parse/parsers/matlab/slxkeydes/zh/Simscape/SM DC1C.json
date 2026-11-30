@@ -63,95 +63,118 @@
  "params": [
   {
    "name": "Initial field voltage, Efd0 (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "初始输出电压 1 (default) | real number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "补偿电阻 0 (default) | positive number"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
-   "default": "0"
+   "default": "0",
+   "values": "补偿电抗 0 (default) | positive number"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
-   "default": "0"
+   "default": "0",
+   "values": "调节器时间常数 0 (default) | positive number"
   },
   {
    "name": "Regulator output gain, K_A (pu)",
-   "default": "46"
+   "default": "46",
+   "values": "调节器增益 46 (default) | positive number"
   },
   {
    "name": "Regulator time constant, T_A (s)",
-   "default": "0.06"
+   "default": "0.06",
+   "values": "调节器时间常数 0.06 (default) | positive number"
   },
   {
    "name": "Regulator denominator (lag) time constant, T_B (s)",
-   "default": "0"
+   "default": "0",
+   "values": "调节器滞后时间常数 0 (default) | positive number"
   },
   {
    "name": "Regulator numerator (lead) time constant, T_C (s)",
-   "default": "0"
+   "default": "0",
+   "values": "调节器超前时间常数 0 (default) | positive number"
   },
   {
    "name": "Rate feedback gain, K_F (pu)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "速率反馈增益 0.1 (default) | positive number"
   },
   {
    "name": "Rate feedback time constant, T_F (s)",
-   "default": "1"
+   "default": "1",
+   "values": "速率反馈时间常数 1 (default) | positive number"
   },
   {
    "name": "Maximum controller output, V_Rmax (pu)",
-   "default": "1"
+   "default": "1",
+   "values": "控制器输出上限 1 (default) | real number"
   },
   {
    "name": "Minimum controller output, V_Rmin (pu)",
-   "default": "-0.9"
+   "default": "-0.9",
+   "values": "控制器输出下限 -0.9 (default) | real number"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "过励限制器输入位置 Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "欠励限制器输入位置 Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
-   "default": "Unused"
+   "default": "Unused",
+   "values": "定子电流限制器输入位置 Unused (default) | Summation point | Take-over"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "励磁机磁场增益 0.05 (default) | positive number"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
-   "default": "0.46"
+   "default": "0.46",
+   "values": "励磁机磁场时间常数 0.46 (default) | positive number"
   },
   {
    "name": "Lower limit, E_FDmin (pu)",
-   "default": "-99"
+   "default": "-99",
+   "values": "励磁电压下限 -99 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
-   "default": "3.1"
+   "default": "3.1",
+   "values": "第一饱和输出电压 3.1 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
-   "default": "0.33"
+   "default": "0.33",
+   "values": "第一饱和查表电压 0.33 (default) | positive number"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
-   "default": "2.3"
+   "default": "2.3",
+   "values": "第二饱和输出电压 2.3 (default) | positive number"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
-   "default": "0.10"
+   "default": "0.10",
+   "values": "第二饱和查表电压 0.10 (default) | positive number"
   }
  ]
 }

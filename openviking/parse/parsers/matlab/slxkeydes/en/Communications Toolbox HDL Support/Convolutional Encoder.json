@@ -40,51 +40,63 @@
  "params": [
   {
    "name": "Trellis structure",
-   "default": "133])"
+   "default": "133])",
+   "values": "Trellis description of convolutional code poly2trellis(7, [171 133]) (default)"
   },
   {
    "name": "numInputSymbols",
-   "default": ""
+   "default": "",
+   "values": "Number of symbols input to encoder 2 K"
   },
   {
    "name": "numOutputSymbols",
-   "default": ""
+   "default": "",
+   "values": "Number of symbols output from encoder 2 N"
   },
   {
    "name": "numStates",
-   "default": ""
+   "default": "",
+   "values": "Number of states in encoder power of 2"
   },
   {
    "name": "nextStates",
-   "default": ""
+   "default": "",
+   "values": "Next states matrix of integers"
   },
   {
    "name": "outputs",
-   "default": ""
+   "default": "",
+   "values": "Outputs matrix of octal numbers"
   },
   {
    "name": "Operation mode",
-   "default": "Continuous"
+   "default": "Continuous",
+   "values": "Termination method of encoded frame Continuous (default) | Truncated (reset every frame) | Terminate trellis by appending bits | Reset on nonzero input via port"
   },
   {
    "name": "Delay reset action to next time step",
-   "default": "off"
+   "default": "off",
+   "values": "Option to delay reset action until next time step off (default) | on"
   },
   {
    "name": "Specify initial state via input port",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify initial state via input port off (default) | on"
   },
   {
    "name": "Output final state",
-   "default": "off"
+   "default": "off",
+   "values": "Option to output final register state off (default) | on"
   },
   {
    "name": "Puncture code",
-   "default": "off"
+   "default": "off",
+   "values": "Option to enable the code puncturing off (default) | on"
   },
   {
    "name": "Puncture vector",
-   "default": "1]"
+   "default": "1]",
+   "values": "Puncture pattern [1; 1; 0; 1; 0; 1] (default) | vector"
   }
  ]
 }

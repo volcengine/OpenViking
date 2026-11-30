@@ -18,87 +18,108 @@
  "params": [
   {
    "name": "极对数",
-   "default": "4"
+   "default": "4",
+   "values": "电机极对数 4 (默认) | scalar"
   },
   {
    "name": "额定转速(RPM)",
-   "default": "4000"
+   "default": "4000",
+   "values": "电机额定转速 4000 (默认) | scalar"
   },
   {
    "name": "额定电机电流(A)",
-   "default": "7"
+   "default": "7",
+   "values": "电机额定电流 7 (默认) | scalar"
   },
   {
    "name": "最大逆变器电流(A)",
-   "default": "21"
+   "default": "21",
+   "values": "最大可测量电流 21 (默认) | scalar"
   },
   {
    "name": "板电阻(欧姆)",
-   "default": "0.0043"
+   "default": "0.0043",
+   "values": "逆变器电桥电阻 0.0043 (默认) | scalar"
   },
   {
    "name": "电流感测增益(A/ADC 计数)",
-   "default": "0.0105"
+   "default": "0.0105",
+   "values": "每个 ADC 计数的电流 0.0105 (默认) | scalar"
   },
   {
    "name": "电压感测增益(V/ADC 计数)",
-   "default": "0.0098"
+   "default": "0.0098",
+   "values": "每个 ADC 计数的电压 0.0098 (默认) | scalar"
   },
   {
    "name": "最高频率(Hz)",
-   "default": "1000"
+   "default": "1000",
+   "values": "频率扫描的最大注入频率 1000 (默认) | scalar"
   },
   {
    "name": "最低频率(Hz)",
-   "default": "400"
+   "default": "400",
+   "values": "频率扫描的最小注入频率 400 (默认) | scalar"
   },
   {
    "name": "频率扫描步长(Hz)",
-   "default": "100"
+   "default": "100",
+   "values": "频率扫描的步长 100 (默认) | scalar"
   },
   {
    "name": "估计时所用频率步长(Hz)",
-   "default": "10"
+   "default": "10",
+   "values": "L d 和 L q 估计的频率步长 10 (默认) | scalar"
   },
   {
    "name": "估计时所用频率数",
-   "default": "10"
+   "default": "10",
+   "values": "为 L d 和 L q 估计注入的频率数 10 (默认) | scalar"
   },
   {
    "name": "电流测量延迟(秒)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "电流测量延迟 2 * 50e-6 (默认) | scalar"
   },
   {
    "name": "反电动势估计时间(秒)",
-   "default": "5"
+   "default": "5",
+   "values": "估计反电动势时的电机运行持续时间 5 (默认) | scalar"
   },
   {
    "name": "反电动势估计最大转速限值(RPM)",
-   "default": "3500"
+   "default": "3500",
+   "values": "估计反电动势时的电机转速 3500 (默认) | scalar"
   },
   {
    "name": "Iq 参考电流(相对于电机额定电流的比率)",
-   "default": "0.2"
+   "default": "0.2",
+   "values": "估计 K e 、 J 和 B 时 FOC 的基电流 0.2 (默认) | scalar"
   },
   {
    "name": "指定电流控制器增益",
-   "default": "off"
+   "default": "off",
+   "values": "指定 PI 电流控制器增益 off (默认) | on"
   },
   {
    "name": "比例增益",
-   "default": "1"
+   "default": "1",
+   "values": "PI 控制器的比例增益 1 (默认) | scalar"
   },
   {
    "name": "积分增益",
-   "default": "1000"
+   "default": "1000",
+   "values": "PI 控制器的积分增益 1000 (默认) | scalar"
   },
   {
    "name": "惯量估计的转速下限(RPM)",
-   "default": "1000"
+   "default": "1000",
+   "values": "减速期间的转速下限 1000 (默认) | scalar"
   },
   {
    "name": "参数估计采样时间(秒)",
-   "default": "50e-6"
+   "default": "50e-6",
+   "values": "参数估计的采样时间 50e-6 (默认) | scalar"
   }
  ]
 }

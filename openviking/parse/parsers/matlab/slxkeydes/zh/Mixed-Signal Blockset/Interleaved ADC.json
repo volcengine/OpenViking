@@ -43,71 +43,88 @@
  "params": [
   {
    "name": "Number of bits",
-   "default": "8"
+   "default": "8",
+   "values": "所有 ADC 内核的物理输出位数 8 (default) | scalar | vector"
   },
   {
    "name": "Input range",
-   "default": "1]"
+   "default": "1]",
+   "values": "ADC 动态范围 [-1 1] (default) | 2-element row vector | [ NADCs x 2] matrix"
   },
   {
    "name": "Linearly interpolate analog input to find sampled value",
-   "default": "off"
+   "default": "off",
+   "values": "使用正弦转换启动信号的子样本插值 off (default) | on"
   },
   {
    "name": "Number of ADCs (N)",
-   "default": "4"
+   "default": "4",
+   "values": "要交织的 ADC 内核数 4 (default) | positive real integer"
   },
   {
    "name": "Match output to input scale",
-   "default": "off"
+   "default": "off",
+   "values": "从输入继承输出极性和数据类型 off (default) | on"
   },
   {
    "name": "Output polarity",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "定义 ADC 输出极性 Auto (default) | Bipolar | Unipolar"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "定义 ADC 输出数据类型 double (default) | single | (u)int8 | (u)int16 | (u)int32 | fixdt(OutputPolarity,NBits)"
   },
   {
    "name": "Convert the output to scalar",
-   "default": "on"
+   "default": "on",
+   "values": "将输出转换为标量 on (default) | off"
   },
   {
    "name": "Sample time",
-   "default": "6.25e-12"
+   "default": "6.25e-12",
+   "values": "固定步长采样率 6.25e-12 (default) | positive real scalar"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "定义如何仿真 ADC Code generation (default) | Interpreted execution"
   },
   {
    "name": "Enable linearity impairments",
-   "default": "off"
+   "default": "off",
+   "values": "在 ADC 仿真中启用线性度损伤 off (default) | on"
   },
   {
    "name": "Offset error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "按特定值移动量化步长 0 LSB (default) | real scalar"
   },
   {
    "name": "Gain error",
-   "default": "LSB"
+   "default": "LSB",
+   "values": "ADC 转换曲线斜率的误差 0 LSB (default) | real scalar"
   },
   {
    "name": "Enable timing impairments",
-   "default": "off"
+   "default": "off",
+   "values": "在 ADC 仿真中启用时序损伤 off (default) | on"
   },
   {
    "name": "Conversion delay (seconds)",
-   "default": "0"
+   "default": "0",
+   "values": "ADC 延迟 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Enable offset calibration port",
-   "default": "off"
+   "default": "off",
+   "values": "启用偏移校准端口 off (default) | on"
   },
   {
    "name": "Enable gain calibration port",
-   "default": "off"
+   "default": "off",
+   "values": "启用增益校准端口 off (default) | on"
   }
  ]
 }

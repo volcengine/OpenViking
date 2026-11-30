@@ -43,71 +43,88 @@
  "params": [
   {
    "name": "Nominal dc-link voltage (V)",
-   "default": "V"
+   "default": "V",
+   "values": "额定直流电压 300 V (default) | positive number"
   },
   {
    "name": "Maximum power (W)",
-   "default": "W"
+   "default": "W",
+   "values": "额定功率 30000 W (default) | positive number"
   },
   {
    "name": "Maximum torque (N*m)",
-   "default": "N*m"
+   "default": "N*m",
+   "values": "额定转矩 250 N*m (default) | positive number"
   },
   {
    "name": "Sample time (-1 for inherited)",
-   "default": "-1"
+   "default": "-1",
+   "values": "模块采样时间 -1 (default) | -1 or positive number"
   },
   {
    "name": "Current references",
-   "default": "control"
+   "default": "control",
+   "values": "电流参考策略 Zero d-axis control (default) | Lookup-table based | Automatically generated lookup-table"
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
-   "default": "rpm"
+   "default": "rpm",
+   "values": "转子转速查找向量 [0, 3000] rpm (default) | positive monotonically increasing vector"
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
-   "default": "N*m"
+   "default": "N*m",
+   "values": "转矩参考查找向量 [-100, 0, 100] N*m (default) | positive monotonically increasing vector"
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
-   "default": "V"
+   "default": "V",
+   "values": "直流母线电压查找向量 [300, 350] V (default) | positive monotonically increasing vector"
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc) (A)",
-   "default": "A"
+   "default": "A",
+   "values": "参考 d 轴电流值 zeros(2,3,2) A (default) | real matrix"
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc) (A)",
-   "default": "A"
+   "default": "A",
+   "values": "参考 q 轴电流值 zeros(2,3,2) A (default) | real matrix"
   },
   {
    "name": "PWM method",
-   "default": "modulation"
+   "default": "modulation",
+   "values": "脉宽调制方法 SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
   },
   {
    "name": "Modulation factor",
-   "default": "1"
+   "default": "1",
+   "values": "调制因子 1 (default) | positive scalar"
   },
   {
    "name": "Number of pole pairs",
-   "default": "8"
+   "default": "8",
+   "values": "极对数 8 (default) | positive integer"
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
-   "default": "Wb"
+   "default": "Wb",
+   "values": "永磁体磁链 0.04 Wb (default) | positive scalar"
   },
   {
    "name": "D-axis inductance (H)",
-   "default": "0.00024"
+   "default": "0.00024",
+   "values": "d 轴电感 0.00024 (default) | positive scalar"
   },
   {
    "name": "Q-axis inductance (H)",
-   "default": "0.00029"
+   "default": "0.00029",
+   "values": "q 轴电感 0.00029 (default) | positive scalar"
   },
   {
    "name": "Stator resistance (Ohm)",
-   "default": "0.01"
+   "default": "0.01",
+   "values": "定子电阻 0.01 (default) | positive scalar"
   }
  ]
 }

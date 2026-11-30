@@ -28,31 +28,38 @@
  "params": [
   {
    "name": "InterpolationFactor",
-   "default": "bands"
+   "default": "bands",
+   "values": "插值因子 Number of frequency bands (default) | positive integer"
   },
   {
    "name": "Polyphase filter specification",
-   "default": "attenuation"
+   "default": "attenuation",
+   "values": "滤波器设计参数或系数 Number of taps per band and stopband attenuation (default) | Coefficients"
   },
   {
    "name": "Number of filter taps per frequency band",
-   "default": "12"
+   "default": "12",
+   "values": "每个频带的滤波器系数数量 12 (default) | positive integer"
   },
   {
    "name": "Stopband attenuation (dB)",
-   "default": "80"
+   "default": "80",
+   "values": "阻带衰减 80 (default) | positive real scalar"
   },
   {
    "name": "Specify coefficients from input port",
-   "default": "off"
+   "default": "off",
+   "values": "用于指定低通滤波器系数的标志 off (default) | on"
   },
   {
    "name": "Prototype lowpass filter coefficients",
-   "default": "rcosdesign(0.25,6,8,’sqrt’)"
+   "default": "rcosdesign(0.25,6,8,’sqrt’)",
+   "values": "原型低通滤波器的系数 rcosdesign(0.25,6,8,’sqrt’) (default) | row vector"
   },
   {
    "name": "Simulate using",
-   "default": "execution"
+   "default": "execution",
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
   }
  ]
 }

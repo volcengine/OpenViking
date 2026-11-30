@@ -12,27 +12,33 @@
  "params": [
   {
    "name": "Zeros",
-   "default": "[1]"
+   "default": "[1]",
+   "values": "Matrix of zeros [1] (default) | vector | matrix"
   },
   {
    "name": "Poles",
-   "default": "-1]"
+   "default": "-1]",
+   "values": "Vector of poles [0 -1] (default) | vector"
   },
   {
    "name": "Gain",
-   "default": "[1]"
+   "default": "[1]",
+   "values": "Vector of gains [1] (default) | vector"
   },
   {
    "name": "Parameter tunability",
-   "default": "Auto"
+   "default": "Auto",
+   "values": "Tunable representation of block parameters in code Auto (default) | Optimized | Unconstrained"
   },
   {
    "name": "Absolute tolerance",
-   "default": "auto"
+   "default": "auto",
+   "values": "Absolute tolerance for computing block states auto (default) | scalar | vector"
   },
   {
    "name": "State Name (e.g., ''''position'''')",
-   "default": "''''''''"
+   "default": "''''''''",
+   "values": "Option to assign unique names to states '''''''' (default) | character vector | cell array of character vectors | MATLAB® variable | ..."
   }
  ]
 }

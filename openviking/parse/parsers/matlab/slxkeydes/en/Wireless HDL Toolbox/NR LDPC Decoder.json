@@ -73,35 +73,43 @@
  "params": [
   {
    "name": "Algorithm",
-   "default": "Min-sum"
+   "default": "Min-sum",
+   "values": "Type of algorithm Min-sum (default) | Normalized min-sum"
   },
   {
    "name": "Scaling factor",
-   "default": "0.75"
+   "default": "0.75",
+   "values": "Scaling factor 0.75 (default) | values in the range from 0.5 to 1, incremented by 0.0625"
   },
   {
    "name": "Decoding termination criteria",
-   "default": "Max"
+   "default": "Max",
+   "values": "Termination criteria Max (default) | Early"
   },
   {
    "name": "Source for number of iterations",
-   "default": "Property"
+   "default": "Property",
+   "values": "Source selection for number of iterations Property (default) | Input port"
   },
   {
    "name": "Number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Number of iterations 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Maximum number of iterations",
-   "default": "8"
+   "default": "8",
+   "values": "Maximum number of iterations 8 (default) | integer in the range from 1 to 63"
   },
   {
    "name": "Enable multiple code rates",
-   "default": "off"
+   "default": "off",
+   "values": "Multiple code rates off (default) | on"
   },
   {
    "name": "Enable parity check output port",
-   "default": "off"
+   "default": "off",
+   "values": "Parity check status off (default) | on"
   }
  ]
 }

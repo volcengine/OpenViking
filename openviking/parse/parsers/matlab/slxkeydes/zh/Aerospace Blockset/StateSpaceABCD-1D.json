@@ -28,27 +28,33 @@
  "params": [
   {
    "name": "A-matrix(v)",
-   "default": "A1"
+   "default": "A1",
+   "values": "状态空间实现的 A 矩阵 A1 (default) | array"
   },
   {
    "name": "B-matrix(v)",
-   "default": "B1"
+   "default": "B1",
+   "values": "状态空间实现的 B 矩阵 B1 (default) | array"
   },
   {
    "name": "C-matrix(v)",
-   "default": "C1"
+   "default": "C1",
+   "values": "状态空间实现的 C 矩阵 C1 (default) | array"
   },
   {
    "name": "D-matrix(v)",
-   "default": "D1"
+   "default": "D1",
+   "values": "D D1 (default) | array"
   },
   {
    "name": "Scheduling variable breakpoints",
-   "default": "v_vec"
+   "default": "v_vec",
+   "values": "调度变量的断点 v_vec (default) | vector"
   },
   {
    "name": "Initial state, x_initial",
-   "default": "0"
+   "default": "0",
+   "values": "初始状态 0 (default) | vector"
   }
  ]
 }

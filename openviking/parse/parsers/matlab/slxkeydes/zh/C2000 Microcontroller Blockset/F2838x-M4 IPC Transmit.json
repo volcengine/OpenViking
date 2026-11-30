@@ -18,15 +18,18 @@
  "params": [
   {
    "name": "目标",
-   "default": "(CPU1/CPU2)/CPU1"
+   "default": "(CPU1/CPU2)/CPU1",
+   "values": "已选择数据发送目的地 C28x (CPU1/CPU2)/CPU1 (默认) | ARM Cortex-M4 (CM)/CPU2"
   },
   {
    "name": "通道",
-   "default": "0"
+   "default": "0",
+   "values": "选择用于传输数据的信道 0 (默认) | 0–31"
   },
   {
    "name": "启用阻塞",
-   "default": "off"
+   "default": "off",
+   "values": "指定 Core 是否必须等待直到读取已发送的数据。 off (默认) | on"
   }
  ]
 }

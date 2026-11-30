@@ -38,35 +38,43 @@
  "params": [
   {
    "name": "Filter structure",
-   "default": "transposed"
+   "default": "transposed",
+   "values": "Filter structure Direct form II transposed (default) | Direct form I | Direct form I transposed | Direct form II"
   },
   {
    "name": "Coefficient source",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "Filter coefficient source Dialog parameters (default) | Input ports"
   },
   {
    "name": "Numerator",
-   "default": "]"
+   "default": "]",
+   "values": "Numerator coefficients of filter [ 0.0975 0.195 0.0975 ] (default) | P -by-3 matrix"
   },
   {
    "name": "Denominator",
-   "default": "]"
+   "default": "]",
+   "values": "Denominator coefficients of filter [ 1 -0.9428 0.3333 ] (default) | P -by-3 matrix | P -by-2 matrix"
   },
   {
    "name": "Specify scale values",
-   "default": "off"
+   "default": "off",
+   "values": "Specify if filter has scale values for each section off (default) | on"
   },
   {
    "name": "Scale Values",
-   "default": "]"
+   "default": "]",
+   "values": "Scale values for each second-order section [ 1 1 ] (default) | scalar | vector"
   },
   {
    "name": "Input processing",
-   "default": "based)"
+   "default": "based)",
+   "values": "Method to process input Columns as channels (frame based) (default) | Elements as channels (sample based)"
   },
   {
    "name": "View Filter Response",
-   "default": ""
+   "default": "",
+   "values": "View filter response button"
   }
  ]
 }

@@ -53,43 +53,53 @@
  "params": [
   {
    "name": "NDLRB source",
-   "default": "Property"
+   "default": "Property",
+   "values": "NDLRB 的来源 Property (default) | Input port"
   },
   {
    "name": "NDLRB",
-   "default": "6"
+   "default": "6",
+   "values": "下行资源块数 6 (default) | 15 | 25 | 50 | 75 | 100"
   },
   {
    "name": "Cyclic prefix source",
-   "default": "Property"
+   "default": "Property",
+   "values": "循环前缀类型的来源 Property (default) | Input port"
   },
   {
    "name": "Cyclic prefix type",
-   "default": "Normal"
+   "default": "Normal",
+   "values": "循环前缀类型 Normal (default) | Extended"
   },
   {
    "name": "CP fraction",
-   "default": "0.55"
+   "default": "0.55",
+   "values": "要移除的循环前缀百分比 0.55 (default) | value from 0 to 1"
   },
   {
    "name": "Remove DC subcarrier",
-   "default": "off"
+   "default": "off",
+   "values": "排除或包含 DC 子载波 off (default) | on"
   },
   {
    "name": "Enable reset input port",
-   "default": "off"
+   "default": "off",
+   "values": "重置信号 off (default) | on"
   },
   {
    "name": "Input data sample rate",
-   "default": "rate"
+   "default": "rate",
+   "values": "输入采样率 Use maximum input data sample rate (default) | Match input data sample rate to NDLRB"
   },
   {
    "name": "Divide butterfly outputs by two",
-   "default": "off"
+   "default": "off",
+   "values": "将 FFT 蝶形输出除以 2 off (default) | on"
   },
   {
    "name": "Rounding Method",
-   "default": "Floor"
+   "default": "Floor",
+   "values": "内部定点计算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
   }
  ]
 }

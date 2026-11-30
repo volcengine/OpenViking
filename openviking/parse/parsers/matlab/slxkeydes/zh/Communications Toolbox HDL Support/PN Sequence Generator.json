@@ -39,59 +39,73 @@
  "params": [
   {
    "name": "Generator polynomial",
-   "default": "1’"
+   "default": "1’",
+   "values": "生成多项式 ’z^6 + z + 1’ (default) | character vector | string scalar | binary row vector | integer vector"
   },
   {
    "name": "Initial states",
-   "default": "1]"
+   "default": "1]",
+   "values": "初始移位寄存器状态 [0 0 0 0 0 1] (default) | binary row vector"
   },
   {
    "name": "Output mask source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "输出掩码源 Dialog parameter (default) | Input port"
   },
   {
    "name": "Output mask vector (or scalar shift value)",
-   "default": "0"
+   "default": "0",
+   "values": "输出掩码向量或标量移位值 0 (default) | integer scalar | binary vector"
   },
   {
    "name": "Output variable-size signals",
-   "default": "off"
+   "default": "off",
+   "values": "输出可变长度信号的选项 off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "1"
+   "default": "1",
+   "values": "输出采样时间 1 (default) | -1 | positive scalar"
   },
   {
    "name": "Samples per frame",
-   "default": "1"
+   "default": "1",
+   "values": "Samples per frame 1 (default) | positive integer"
   },
   {
    "name": "Maximum output size source",
-   "default": "parameter"
+   "default": "parameter",
+   "values": "最大输出大小来源 Dialog parameter (default) | Inherit from reference port"
   },
   {
    "name": "Maximum output size",
-   "default": "1]"
+   "default": "1]",
+   "values": "最大输出大小 [10 1] (default) | vector of the form [ n 1]"
   },
   {
    "name": "Reset on nonzero input",
-   "default": "off"
+   "default": "off",
+   "values": "非零输入时重置 off (default) | on"
   },
   {
    "name": "Enable bit-packed outputs",
-   "default": "off"
+   "default": "off",
+   "values": "启用位打包输出 off (default) | on"
   },
   {
    "name": "Number of packed bits",
-   "default": "8"
+   "default": "8",
+   "values": "打包位数 8 (default) | integer in the range [1, 32]"
   },
   {
    "name": "Interpret bit-packed values as signed",
-   "default": "off"
+   "default": "off",
+   "values": "将位打包值解释为有符号 off (default) | on"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | boolean | Smallest unsigned integer"
   }
  ]
 }

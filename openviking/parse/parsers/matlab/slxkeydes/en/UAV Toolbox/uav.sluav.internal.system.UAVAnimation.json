@@ -38,43 +38,53 @@
  "params": [
   {
    "name": "Number of UAVs",
-   "default": "1"
+   "default": "1",
+   "values": "Number of UAV to display 1 (default) | positive integer"
   },
   {
    "name": "Enable dynamic UAV mesh configuration",
-   "default": "off"
+   "default": "off",
+   "values": "Dynamic UAV mesh configuration off (default) | on"
   },
   {
    "name": "UAV Type",
-   "default": "Multirotor"
+   "default": "Multirotor",
+   "values": "Type of UAV mesh to display Multirotor (default) | FixedWing"
   },
   {
    "name": "UAV size",
-   "default": "1"
+   "default": "1",
+   "values": "Size of frames and attached meshes 1 (default) | positive numeric scalar"
   },
   {
    "name": "UAV mesh color",
-   "default": "0]"
+   "default": "0]",
+   "values": "Color of UAV meshes [1 0 0] (default) | RGB triplet"
   },
   {
    "name": "UAV mesh and trajectory alpha",
-   "default": "1"
+   "default": "1",
+   "values": "Transparency of UAV mesh and trajectory 1 (default) | positive numeric scalar"
   },
   {
    "name": "Inertial frame z-axis direction",
-   "default": "Down"
+   "default": "Down",
+   "values": "Direction of positive z -axis of inertial frame Down (default) | Up"
   },
   {
    "name": "Rotation format",
-   "default": "Quaternion"
+   "default": "Quaternion",
+   "values": "Format of rotation input Quaternion (default) | Euler ZYX"
   },
   {
    "name": "Draw marker",
-   "default": "off"
+   "default": "off",
+   "values": "Enable markers off (default) | on"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "Interval between outputs –1 (default) | scalar"
   }
  ]
 }

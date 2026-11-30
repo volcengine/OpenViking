@@ -28,11 +28,13 @@
  "params": [
   {
    "name": "Show receive status",
-   "default": "off"
+   "default": "off",
+   "values": "显示是否接收到 DDS 样本 off (default) | on"
   },
   {
    "name": "Connect to live network",
-   "default": "off"
+   "default": "off",
+   "values": "将 DDS 仿真连接到实时网络 off (default) | on"
   }
  ]
 }

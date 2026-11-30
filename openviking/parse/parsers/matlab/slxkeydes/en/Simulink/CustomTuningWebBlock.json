@@ -22,87 +22,108 @@
  "params": [
   {
    "name": "Connection",
-   "default": ""
+   "default": "",
+   "values": "Block parameter value to connect parameter value connection options"
   },
   {
    "name": "Minimum",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum tick mark value 0 (default) | scalar"
   },
   {
    "name": "Maximum",
-   "default": "100"
+   "default": "100",
+   "values": "Maximum tick mark value 100 (default) | scalar"
   },
   {
    "name": "Tick Interval",
-   "default": "auto"
+   "default": "auto",
+   "values": "Interval between major tick marks auto (default) | scalar"
   },
   {
    "name": "Scale Direction",
-   "default": "right’"
+   "default": "right’",
+   "values": "Direction of increasing scale values ’Left to right’ (default) | ’Right to left’"
   },
   {
    "name": "Label",
-   "default": "Hide"
+   "default": "Hide",
+   "values": "Position of label displaying name of connected element Hide (default) | Bottom | Top"
   },
   {
    "name": "Lock Aspect Ratio",
-   "default": "on"
+   "default": "on",
+   "values": "Option to maintain block aspect ratio on (default) | off"
   },
   {
    "name": "Origin",
-   "default": "auto"
+   "default": "auto",
+   "values": "Value on scale from which handle moves and value bar grows auto (default) | scalar"
   },
   {
    "name": "X Offset",
-   "default": ""
+   "default": "",
+   "values": "Horizontal offset of left edge of scale bounding box from left edge of block scalar"
   },
   {
    "name": "Y Offset",
-   "default": ""
+   "default": "",
+   "values": "Vertical offset of top edge of scale bounding box from top edge of block scalar"
   },
   {
    "name": "Width",
-   "default": ""
+   "default": "",
+   "values": "Scale width scalar"
   },
   {
    "name": "Height",
-   "default": ""
+   "default": "",
+   "values": "Scale height scalar"
   },
   {
    "name": "Tick Color",
-   "default": ""
+   "default": "",
+   "values": "Color of scale tick marks, span line, and block name [r g b] vector"
   },
   {
    "name": "Label Color",
-   "default": ""
+   "default": "",
+   "values": "Scale label font color [r g b] vector"
   },
   {
    "name": "Label Offset",
-   "default": "0.3"
+   "default": "0.3",
+   "values": "Vertical distance of scale labels from free end of scale tick marks 0.3 (default) | scalar"
   },
   {
    "name": "Offset from Scale",
-   "default": "0"
+   "default": "0",
+   "values": "Distance of top edge of value bar from span line 0 (default) | scalar"
   },
   {
    "name": "Size",
-   "default": ""
+   "default": "",
+   "values": "Value bar thickness scalar"
   },
   {
    "name": "Use Background Color",
-   "default": "off"
+   "default": "off",
+   "values": "Option to specify solid block background color off (default) | on"
   },
   {
    "name": "Color",
-   "default": ""
+   "default": "",
+   "values": "Block background color [r g b] vector"
   },
   {
    "name": "Opacity",
-   "default": "1"
+   "default": "1",
+   "values": "Block background opacity 1 (default) | scalar"
   },
   {
    "name": "Corner Radius",
-   "default": ""
+   "default": "",
+   "values": "Corner radius of area with block background color scalar"
   }
  ]
 }

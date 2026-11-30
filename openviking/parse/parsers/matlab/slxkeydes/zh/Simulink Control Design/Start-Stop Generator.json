@@ -33,35 +33,43 @@
  "params": [
   {
    "name": "Sample time (Ts)",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "采样时间 0.1 (default) | positive scalar"
   },
   {
    "name": "Data Type",
-   "default": "double"
+   "default": "double",
+   "values": "浮点精度 double (default) | single"
   },
   {
    "name": "Source of start time points",
-   "default": "vector"
+   "default": "vector",
+   "values": "启动时间点来源 External time vector (default) | Time after reaching steady-state"
   },
   {
    "name": "Duration (sec)",
-   "default": "10"
+   "default": "10",
+   "values": "启动-停止信号持续时间 10 (default) | scalar"
   },
   {
    "name": "Number of samples after reaching steady-state to generate start-stop signal",
-   "default": "2"
+   "default": "2",
+   "values": "开始信号生成的延迟 2 (default) | nonnegative integer"
   },
   {
    "name": "Settling time upper bounds",
-   "default": "3.1]"
+   "default": "3.1]",
+   "values": "调节时间上界 [1.1 2.1 3.1] (default) | vector"
   },
   {
    "name": "Settling time lower bounds",
-   "default": "2.9]"
+   "default": "2.9]",
+   "values": "调节时间下界 [0.9 1.9 2.9] (default) | vector"
   },
   {
    "name": "Settling time interval",
-   "default": "5"
+   "default": "5",
+   "values": "调节时间区间 5 (default) | scalar | vector"
   }
  ]
 }

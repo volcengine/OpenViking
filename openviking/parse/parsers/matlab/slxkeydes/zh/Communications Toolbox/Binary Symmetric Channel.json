@@ -28,23 +28,28 @@
  "params": [
   {
    "name": "Error probability",
-   "default": "0.05"
+   "default": "0.05",
+   "values": "错误发生概率 0.05 (default) | scalar"
   },
   {
    "name": "Output error vector",
-   "default": "on"
+   "default": "on",
+   "values": "输出错误位置的选项 on (default) | off"
   },
   {
    "name": "Output data type",
-   "default": "double"
+   "default": "double",
+   "values": "输出数据类型 double (default) | single | boolean"
   },
   {
    "name": "Initial seed",
-   "default": "71"
+   "default": "71",
+   "values": "初始种子 71 (default) | integer"
   },
   {
    "name": "Simulate using",
-   "default": "generation"
+   "default": "generation",
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
   }
  ]
 }

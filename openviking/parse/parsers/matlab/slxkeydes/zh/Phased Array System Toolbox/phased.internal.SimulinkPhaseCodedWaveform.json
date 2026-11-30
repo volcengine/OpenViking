@@ -38,71 +38,88 @@
  "params": [
   {
    "name": "Sample rate (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "输出波形的采样率 1e6 (default) | positive scalar"
   },
   {
    "name": "Phase code",
-   "default": "Frank"
+   "default": "Frank",
+   "values": "用于相位调制的码类型 Frank (default)"
   },
   {
    "name": "Custom phase code",
-   "default": "[1,-1]"
+   "default": "[1,-1]",
+   "values": "自定义相位码 [1,-1] (default) | M -length vector of complex values"
   },
   {
    "name": "Chip width (s)",
-   "default": "1e-5"
+   "default": "1e-5",
+   "values": "码片持续时间 1e-5 (default) | positive scalar"
   },
   {
    "name": "Number of chips",
-   "default": "4"
+   "default": "4",
+   "values": "波形中的码片数 4 (default) | positive integer"
   },
   {
    "name": "Zadoff-Chu sequence index",
-   "default": "1"
+   "default": "1",
+   "values": "Zadoff-Chu 代码类型的序列索引 1 (default) | positive integer"
   },
   {
    "name": "Pulse repetition frequency (Hz)",
-   "default": "1e4"
+   "default": "1e4",
+   "values": "脉冲重复频率 1e4 (default) | positive scalar"
   },
   {
    "name": "Enable PRF selection input",
-   "default": "off"
+   "default": "off",
+   "values": "选择预定义 PRF off (default) | on"
   },
   {
    "name": "Source of Frequency Offset",
-   "default": "Property"
+   "default": "Property",
+   "values": "频率偏移源 Property (default) | Input port"
   },
   {
    "name": "Frequency Offset (Hz)",
-   "default": "0"
+   "default": "0",
+   "values": "频率偏移 0 (default) | scalar"
   },
   {
    "name": "Source of simulation sample time",
-   "default": "parameters"
+   "default": "parameters",
+   "values": "仿真采样时间的来源 Derive from waveform parameters (default) | Inherit from Simulink engine"
   },
   {
    "name": "Output signal format",
-   "default": "Pulses"
+   "default": "Pulses",
+   "values": "输出信号的格式 Pulses (default) | Samples"
   },
   {
    "name": "Number of samples in output",
-   "default": "100"
+   "default": "100",
+   "values": "输出中的样本数 100 (default) | positive integer"
   },
   {
    "name": "Number of pulses in output",
-   "default": "1"
+   "default": "1",
+   "values": "输出中的脉冲数 1 (default) | positive integer"
   },
   {
    "name": "Enable PRF Output",
-   "default": "off"
+   "default": "off",
+   "values": "启用 PRF 输出 off (default) | on"
   },
   {
    "name": "Enable Matched Filter Coefficients Output",
-   "default": "off"
+   "default": "off",
+   "values": "启用匹配滤波器系数输出 off (default) | on"
   },
   {
    "name": "Simulate using",
-   "default": "Execution"
+   "default": "Execution",
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
   }
  ]
 }

@@ -28,55 +28,68 @@
  "params": [
   {
    "name": "Source",
-   "default": ""
+   "default": "",
+   "values": "指定服务名称的来源 Select from ROS network | Specify your own"
   },
   {
    "name": "Name",
-   "default": ""
+   "default": "",
+   "values": "服务名称 character vector"
   },
   {
    "name": "Type",
-   "default": ""
+   "default": "",
+   "values": "服务类型 character vector"
   },
   {
    "name": "Connection timeout",
-   "default": "5"
+   "default": "5",
+   "values": "服务服务器连接超时 5 (default) | positive numeric scalar"
   },
   {
    "name": "Show ErrorCode output port",
-   "default": "on"
+   "default": "on",
+   "values": "启用错误代码输出端口 on (default) | off"
   },
   {
    "name": "History",
-   "default": "last"
+   "default": "last",
+   "values": "在队列中存储请求的模式 Keep last (default) | Keep all"
   },
   {
    "name": "Depth",
-   "default": "1"
+   "default": "1",
+   "values": "请求队列的大小 1 (default) | positive scalar"
   },
   {
    "name": "Reliability",
-   "default": "Reliable"
+   "default": "Reliable",
+   "values": "请求的传递保证 Reliable (default) | Best effort"
   },
   {
    "name": "Durability",
-   "default": "Volatile"
+   "default": "Volatile",
+   "values": "请求的持久性 Volatile (default) | Transient local"
   },
   {
    "name": "Deadline",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "发送服务请求与接收响应之间允许的最长时间 Inf (default) | positive scalar"
   },
   {
    "name": "Lifespan",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "服务请求被视为有效的时间长度 Inf (default) | positive scalar"
   },
   {
    "name": "Liveliness",
-   "default": "automatic"
+   "default": "automatic",
+   "values": "模块提供的并且期望服务服务器提供的活跃性报告级别 automatic (default)"
   },
   {
    "name": "Lease Duration",
-   "default": "Inf"
+   "default": "Inf",
+   "values": "连接的服务服务器必须在此之前声明活跃性的最大时间量 Inf (default) | positive scalar"
   }
  ]
 }

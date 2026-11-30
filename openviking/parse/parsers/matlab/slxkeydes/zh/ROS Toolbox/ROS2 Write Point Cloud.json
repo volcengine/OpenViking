@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Select color field",
-   "default": "none"
+   "default": "none",
+   "values": "点云图像的颜色字段 none (default) | rgb | rgba"
   },
   {
    "name": "Write to Intensity field",
-   "default": "off"
+   "default": "off",
+   "values": "写入强度值 off (default) | on"
   }
  ]
 }

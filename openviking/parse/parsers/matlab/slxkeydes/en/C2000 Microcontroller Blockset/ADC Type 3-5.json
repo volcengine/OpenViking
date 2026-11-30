@@ -35,59 +35,73 @@
  "params": [
   {
    "name": "ADC Module",
-   "default": "A"
+   "default": "A",
+   "values": "Select module to use A (default) | B | A and B"
   },
   {
    "name": "ADC Resolution",
-   "default": "input)"
+   "default": "input)",
+   "values": "Select 12 bit or 16 bit resolution 12-bit (Single-ended input) (default) | 16-bit (Differential inputs)"
   },
   {
    "name": "ADC mode",
-   "default": "input"
+   "default": "input",
+   "values": "Select ADC mode Single-ended input (default) | Differential inputs"
   },
   {
    "name": "Sampling mode",
-   "default": "Single"
+   "default": "Single",
+   "values": "Select sampling type Single (default) | Simultaneous"
   },
   {
    "name": "SOC trigger number",
-   "default": "SOC0"
+   "default": "SOC0",
+   "values": "Start of conversion number SOC0 (default) | SOC1 | SOC2 | …"
   },
   {
    "name": "SOCx acquisition window",
-   "default": "7"
+   "default": "7",
+   "values": "Length of the acquisition period 7 (default) | 8 |..."
   },
   {
    "name": "SOCx trigger source",
-   "default": "Software"
+   "default": "Software",
+   "values": "Source that triggers the start of conversion Software (default) | EVA | External pin"
   },
   {
    "name": "ADCINT will trigger SOCx",
-   "default": "ADCINT"
+   "default": "ADCINT",
+   "values": "Use ADC interrupt to trigger SOC No ADCINT (default) | ADCINT1 | ADCINT2"
   },
   {
    "name": "Sample time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Interval at which block reads data 0.1 (default)"
   },
   {
    "name": "Data type",
-   "default": "uint16"
+   "default": "uint16",
+   "values": "Select the output data type uint16 (default) | double | single | int8 | uint8 | int16 | int32 | uint32"
   },
   {
    "name": "Post interrupt at EOC trigger",
-   "default": "Off"
+   "default": "Off",
+   "values": "Post interrupts when ADC triggers Off (default) | on"
   },
   {
    "name": "Interrupt selection",
-   "default": "ADCINT1"
+   "default": "ADCINT1",
+   "values": "ADC interrupt selection ADCINT1 (default) | ADCINT2"
   },
   {
    "name": "ADC# continuous mode",
-   "default": "ADCINT1"
+   "default": "ADCINT1",
+   "values": "Generate ADC interrupt ADCINT1 (default) | ADCINT2"
   },
   {
    "name": "Conversions channel",
-   "default": "ADCINA0"
+   "default": "ADCINA0",
+   "values": "Select ADC channel to which this ADC conversion applies ADCINA0 (default) | ADCINA1 | ADCINA2 | …"
   }
  ]
 }

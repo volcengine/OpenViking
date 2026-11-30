@@ -12,7 +12,8 @@
  "params": [
   {
    "name": "Partition struct",
-   "default": "[]"
+   "default": "[]",
+   "values": "Name of structure [] (default)"
   }
  ]
 }

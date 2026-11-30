@@ -38,15 +38,18 @@
  "params": [
   {
    "name": "Automatically select CORDIC maximum shift value based on input word length",
-   "default": "on"
+   "default": "on",
+   "values": "基于输入字长自动选择 CORDIC 最大移位值 on (default) | off"
   },
   {
    "name": "CORDIC maximum shift value",
-   "default": "10"
+   "default": "10",
+   "values": "双曲向量模式 CORDIC 的最大移位值 10 (default) | positive integer-valued scalar"
   },
   {
    "name": "Number of iterations per pipeline register",
-   "default": "1"
+   "default": "1",
+   "values": "在流水线级中执行的 CORDIC 迭代次数 1 (default) | positive integer-valued scalar"
   }
  ]
 }

@@ -23,23 +23,28 @@
  "params": [
   {
    "name": "Topic source",
-   "default": ""
+   "default": "",
+   "values": "用于指定话题名称的来源 Select from ROS network | Specify your own"
   },
   {
    "name": "Topic",
-   "default": ""
+   "default": "",
+   "values": "要订阅的话题名称 string"
   },
   {
    "name": "Message type",
-   "default": ""
+   "default": "",
+   "values": "ROS 消息类型 string"
   },
   {
    "name": "Sample time",
-   "default": "–1"
+   "default": "–1",
+   "values": "输出之间的间隔 –1 (default) | scalar"
   },
   {
    "name": "Length of subscribe callback queue",
-   "default": "1"
+   "default": "1",
+   "values": "消息队列长度 1 (default) | integer"
   }
  ]
 }

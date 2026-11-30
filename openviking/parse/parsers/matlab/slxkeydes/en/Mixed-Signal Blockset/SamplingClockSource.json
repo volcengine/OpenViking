@@ -18,47 +18,58 @@
  "params": [
   {
    "name": "Clock type",
-   "default": "wave"
+   "default": "wave",
+   "values": "Output clock signal shape Square wave (default) | Sine wave"
   },
   {
    "name": "Clock frequency (Hz)",
-   "default": "1e6"
+   "default": "1e6",
+   "values": "Desired frequency of output clock signal 1e6 (default) | scalar"
   },
   {
    "name": "Min (V)",
-   "default": "0"
+   "default": "0",
+   "values": "Minimum clock output voltage 0 (default) | real scalar"
   },
   {
    "name": "Max (V)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum clock output voltage 1 (default) | real scalar"
   },
   {
    "name": "RMS aperture jitter (s)",
-   "default": "1e-12"
+   "default": "1e-12",
+   "values": "Standard deviation of clock edge locations 1e-12 (default) | real nonnegative scalar"
   },
   {
    "name": "Specify custom seed",
-   "default": "off"
+   "default": "off",
+   "values": "Specify seed off (default) | on"
   },
   {
    "name": "Seed",
-   "default": "0"
+   "default": "0",
+   "values": "Seed for generating clock signal 0 (default) | nonnegative real scalar"
   },
   {
    "name": "Specify custom initial output",
-   "default": "off"
+   "default": "off",
+   "values": "Specify initial output off (default) | on"
   },
   {
    "name": "Initial output",
-   "default": "1"
+   "default": "1",
+   "values": "Initial output of sampling clock 1 (default) | real scalar"
   },
   {
    "name": "Enable increased buffer size",
-   "default": "off"
+   "default": "off",
+   "values": "Enable increased buffer size off (default) | on"
   },
   {
    "name": "Buffer size",
-   "default": "50"
+   "default": "50",
+   "values": "Number of samples of the input buffering available during simulation 50 (default) | positive integer scalar"
   }
  ]
 }

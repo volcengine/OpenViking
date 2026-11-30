@@ -18,43 +18,53 @@
  "params": [
   {
    "name": "Sensor name",
-   "default": "’UAV/Lidar’"
+   "default": "’UAV/Lidar’",
+   "values": "Lidar sensor name ’UAV/Lidar’ (default) | string"
   },
   {
    "name": "Max range",
-   "default": "120"
+   "default": "120",
+   "values": "Max range of lidar 120 (default) | double"
   },
   {
    "name": "Range Accuracy",
-   "default": "0.002"
+   "default": "0.002",
+   "values": "Range accuracy of lidar 0.002 (default) | double"
   },
   {
    "name": "Azimuthal limits",
-   "default": "180]"
+   "default": "180]",
+   "values": "Azimuthal limits of lidar [-180, 180] (default) | two-element vector"
   },
   {
    "name": "Azimuthal resolution",
-   "default": "0.16"
+   "default": "0.16",
+   "values": "Azimuthal resolution 0.16 (default) | double"
   },
   {
    "name": "Elevation limits",
-   "default": "20]"
+   "default": "20]",
+   "values": "Elevation limits of lidar [-20, 20] (default) | two-element vector"
   },
   {
    "name": "Elevation resolution",
-   "default": "1.25"
+   "default": "1.25",
+   "values": "Elevation resolution 1.25 (default) | double"
   },
   {
    "name": "Add noise to measurement",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "Add noise to measurement ’on’ (default) | ’off’"
   },
   {
    "name": "Output organized point cloud locations",
-   "default": "’on’"
+   "default": "’on’",
+   "values": "Output point cloud locations ’on’ (default) | ’off’"
   },
   {
    "name": "Sample Time",
-   "default": "0.1"
+   "default": "0.1",
+   "values": "Sample time 0.1 (default) | double"
   }
  ]
 }

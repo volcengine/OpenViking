@@ -38,11 +38,13 @@
  "params": [
   {
    "name": "Message length (k)",
-   "default": "223"
+   "default": "223",
+   "values": "Length of message 223 (default) | 239"
   },
   {
    "name": "Interleaving depth (I)",
-   "default": "1"
+   "default": "1",
+   "values": "Depth of interleaving 1 (default) | 2 | 3 | 4 | 5 | 8"
   }
  ]
 }

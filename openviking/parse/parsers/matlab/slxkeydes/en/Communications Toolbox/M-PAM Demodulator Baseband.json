@@ -23,55 +23,68 @@
  "params": [
   {
    "name": "M-ary number",
-   "default": "4"
+   "default": "4",
+   "values": "Modulation order 4 (default) | positive, even integer"
   },
   {
    "name": "Output type",
-   "default": "Integer"
+   "default": "Integer",
+   "values": "Output type Integer (default) | Bit"
   },
   {
    "name": "Constellation ordering",
-   "default": "Binary"
+   "default": "Binary",
+   "values": "Mapping order of symbols Binary (default) | Gray"
   },
   {
    "name": "Normalization method",
-   "default": "symbols"
+   "default": "symbols",
+   "values": "Scaling method for the constellation Min. distance between symbols (default) | Average Power | Peak Power"
   },
   {
    "name": "Minimum distance",
-   "default": "2"
+   "default": "2",
+   "values": "Distance between two nearest constellation points 2 (default) | positive scalar"
   },
   {
    "name": "Average power, referenced to 1 ohm (watts)",
-   "default": "1"
+   "default": "1",
+   "values": "Average power 1 (default) | positive scalar"
   },
   {
    "name": "Peak power, referenced to 1 ohm (watts)",
-   "default": "1"
+   "default": "1",
+   "values": "Maximum power 1 (default) | positive scalar"
   },
   {
    "name": "Output data type",
-   "default": "rule"
+   "default": "rule",
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
   },
   {
    "name": "Denormalization factor",
-   "default": "input"
+   "default": "input",
+   "values": "Denormalization factor data type Inherit: Same word length as input (default) | fixdt(1,16) |"
   },
   {
    "name": "Product output",
-   "default": "rule"
+   "default": "rule",
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | fixdt(1,16) |"
   },
   {
    "name": "Rounding mode",
-   "default": "Wrap"
+   "default": "Wrap",
+   "values": "Rounding mode for fixed-point operations Wrap (default) | Saturate"
   },
   {
    "name": "Saturate on integer overflow",
-   "default": "off"
+   "default": "off",
+   "values": "Option to saturate on integer overflow off (default) | on"
   },
   {
    "name": "Sum",
-   "default": "rule"
+   "default": "rule",
+   "values": "Sum data type Inherit: Inherit via internal rule (default) | Inherit: Same as product output | fixdt(1,16) |"
   }
  ]
 }

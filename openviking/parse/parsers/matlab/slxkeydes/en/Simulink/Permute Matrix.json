@@ -28,19 +28,23 @@
  "params": [
   {
    "name": "Permute",
-   "default": "Columns"
+   "default": "Columns",
+   "values": "Permute method Columns (default) | Rows"
   },
   {
    "name": "Index mode",
-   "default": "One-based"
+   "default": "One-based",
+   "values": "Index mode One-based (default) | Zero-based"
   },
   {
    "name": "Invalid permutation index",
-   "default": "index"
+   "default": "index",
+   "values": "Response to an invalid index value Clip index (default) | Clip and warn | Generate error"
   },
   {
    "name": "Error when length of P is not equal to Permute dimension size",
-   "default": "off"
+   "default": "off",
+   "values": "Error message for P length off (default) | on"
   }
  ]
 }

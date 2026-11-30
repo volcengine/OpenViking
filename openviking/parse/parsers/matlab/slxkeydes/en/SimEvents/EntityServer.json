@@ -68,79 +68,98 @@
  "params": [
   {
    "name": "Capacity",
-   "default": "1"
+   "default": "1",
+   "values": "Specify the capacity of the server 1 (default) | scalar"
   },
   {
    "name": "Service time source",
-   "default": "Dialog"
+   "default": "Dialog",
+   "values": "Choose the source to specify the service time Dialog (default) | Signal port | Attribute | MATLAB action"
   },
   {
    "name": "Service time attribute name",
-   "default": "ServiceTime"
+   "default": "ServiceTime",
+   "values": "Specify service time source attribute name ServiceTime (default) | character vector"
   },
   {
    "name": "Service time value",
-   "default": "1"
+   "default": "1",
+   "values": "Specify the value of the service time 1 (default) | scalar"
   },
   {
    "name": "Service time action",
-   "default": "rand(1,1)"
+   "default": "rand(1,1)",
+   "values": "Specify service time dt = rand(1,1) (default) | MATLAB code"
   },
   {
    "name": "Event action",
-   "default": "Entry"
+   "default": "Entry",
+   "values": "Specify the behavior of the entity in certain events Entry (default) | Service complete | Exit | Blocked | Preempt"
   },
   {
    "name": "Permit preemption based on attribute",
-   "default": "off"
+   "default": "off",
+   "values": "Enable preemption of entities off (default) | on"
   },
   {
    "name": "Sorting attribute name",
-   "default": ""
+   "default": "",
+   "values": "Specify the name of the attribute used to determine the priority entity | entitySys.priority | character vector"
   },
   {
    "name": "Sorting direction",
-   "default": "Ascending"
+   "default": "Ascending",
+   "values": "Choose the direction of sorting the entities Ascending (default) | Descending"
   },
   {
    "name": "Write residual time to attribute",
-   "default": "off"
+   "default": "off",
+   "values": "Save the residual service time from a preempted entity to an attribute off (default) | on"
   },
   {
    "name": "Residual time attribute name",
-   "default": "ResidualTime"
+   "default": "ResidualTime",
+   "values": "Specify the name of the attribute to contain the residual service time of a preempted entity ResidualTime (default) | character vector"
   },
   {
    "name": "Number of entities departed, d",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities that have departed the block off (default) | on"
   },
   {
    "name": "Number of entities in block, n",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of entities present in the block, that are yet to depart off (default) | on"
   },
   {
    "name": "Pending entity in block, pe",
-   "default": "off"
+   "default": "off",
+   "values": "Pending entities off (default) | on"
   },
   {
    "name": "Number of pending entities, np",
-   "default": "off"
+   "default": "off",
+   "values": "Number of Pending entities off (default) | on"
   },
   {
    "name": "Average wait, w",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the average wait time off (default) | on"
   },
   {
    "name": "Utilization, util",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the average time the server is occupied off (default) | on"
   },
   {
    "name": "Number of entities preempted, p",
-   "default": "off"
+   "default": "off",
+   "values": "Outputs the number of preempted entities off (default) | on"
   },
   {
    "name": "Number of entities extracted, ex",
-   "default": "off"
+   "default": "off",
+   "values": "Number of entities extracted from this block off (default) | on"
   }
  ]
 }

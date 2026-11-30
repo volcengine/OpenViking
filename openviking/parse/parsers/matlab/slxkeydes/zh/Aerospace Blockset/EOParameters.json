@@ -48,23 +48,28 @@
  "params": [
   {
    "name": "IERS data file",
-   "default": "aeroiersdata.mat"
+   "default": "aeroiersdata.mat",
+   "values": "地球定向数据 aeroiersdata.mat (default) | MAT-file"
   },
   {
    "name": "Output parameter error",
-   "default": "off"
+   "default": "off",
+   "values": "启用输出端口以返回误差 off (default) | on"
   },
   {
    "name": "Action for out-of-range input",
-   "default": "None"
+   "default": "None",
+   "values": "超出范围时的模块行为 None (default) | Warning | Error"
   },
   {
    "name": "IERS data URL",
-   "default": "http://maia.usno.navy.mil/ser7/finals2000A.data"
+   "default": "http://maia.usno.navy.mil/ser7/finals2000A.data",
+   "values": "网站或地球定向数据文件 http://maia.usno.navy.mil/ser7/finals2000A.data (default) | web site address | file name"
   },
   {
    "name": "Destination folder",
-   "default": "Folder"
+   "default": "Folder",
+   "values": "IERS 数据文件文件夹 current Folder (default)"
   }
  ]
 }
