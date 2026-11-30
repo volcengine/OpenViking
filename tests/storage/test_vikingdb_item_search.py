@@ -92,6 +92,32 @@ def test_item_queries_use_platform_grouping(api_key, keywords):
     assert item["entity_attrs"] == ["asset_id=V1"]
 
 
+def test_ordinary_writes_do_not_fetch_catalog_rows():
+    collection = VolcengineApiKeyCollection("test-key", host="unused.invalid")
+    collection.data_client = Mock()
+
+    assert collection.catalog_execute(
+        {
+            "op": "validate_resource_update",
+            "scope": "a",
+            "uri": "/resources/a",
+            "uris": ["/resources/a/removed"],
+            "as_item": False,
+        }
+    )["valid"]
+    skill = collection.catalog_execute(
+        {
+            "op": "declare_item",
+            "scope": "a",
+            "uri": "/agent/skills/a",
+            "item_uuids": ["new-item"],
+            "new_skill": True,
+        }
+    )
+    assert (skill["item_uuid"], skill["index_with_root"]) == ("new-item", True)
+    collection.data_client.do_req.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("effective_ids", "stored_ids"),
     [(None, None), (["ancestor"], None), (["skill"], ["skill"])],

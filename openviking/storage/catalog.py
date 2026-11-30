@@ -78,6 +78,7 @@ async def declare_item(
     item_attrs: Any = ITEM_ATTRS_OMITTED,
     is_dir: bool,
     existing_only: bool = False,
+    new_skill: bool = False,
 ) -> dict[str, Any] | None:
     """Replay a root declaration, proposing a UUID only when creation is allowed."""
     normalized_attrs = validate_item_declaration(as_item, item_attrs, is_dir=is_dir)
@@ -95,6 +96,8 @@ async def declare_item(
         request: dict[str, Any] = {"op": "declare_item", "uri": uri}
         if not existing_only:
             request["item_uuids"] = [str(uuid.uuid4())]
+        if new_skill:
+            request["new_skill"] = True
         if normalized_attrs is not None:
             request["item_attrs"] = encode_item_attrs(normalized_attrs)
         result = await storage.catalog_execute(request, ctx=ctx)
@@ -140,7 +143,7 @@ async def validate_resource_item_update(
         if as_item:
             raise UnimplementedError("Item declarations require Catalog support")
         return
-    request: dict[str, Any] = {"op": "validate_resource_update", "uri": uri}
+    request: dict[str, Any] = {"op": "validate_resource_update", "uri": uri, "as_item": as_item}
     if is_dir is not None:
         request["node_type"] = "dir" if is_dir else "file"
     if directory_uris:

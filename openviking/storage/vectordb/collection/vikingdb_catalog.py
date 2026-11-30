@@ -215,6 +215,9 @@ class VikingDBCatalog:
         ):
             # The ordinary vector lifecycle already moves and deletes Item roots.
             raise NotImplementedError(f"VikingDB Catalog operation is not supported: {op}")
+        if op == "validate_resource_update" and request.get("as_item") is False:
+            # The ordinary update plan removes the L0 records of deleted directories.
+            return {"valid": True}
         mode = self._schema_mode()
         scope = request.get("scope")
         if not isinstance(scope, str) or not scope or "\0" in scope:
@@ -224,7 +227,13 @@ class VikingDBCatalog:
         uri = _uri(request["uri"])
         record_id = _id(scope, uri)
         if op == "declare_item":
-            own = self._fetch(scope, [record_id]).get(record_id, {})
+            # A new Skill seeds its identity in the normal L0 merge, which already
+            # reads the stored record and keeps any existing declaration.
+            own = (
+                {}
+                if request.get("new_skill")
+                else self._fetch(scope, [record_id]).get(record_id, {})
+            )
             existing = own.get("item_uuids") or []
             attrs = _attrs(request["item_attrs"]) if "item_attrs" in request else None
             if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
