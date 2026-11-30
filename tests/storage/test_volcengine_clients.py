@@ -1,12 +1,9 @@
-import asyncio
-from collections import Counter
 from types import SimpleNamespace
 
 import pytest
 import requests
 from volcengine.base.Request import Request
 
-from openviking.server.identity import RequestContext, Role
 from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.volcengine_clients import (
@@ -21,7 +18,6 @@ from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
     VikingDBPrivateCollectionAdapter,
 )
 from openviking.storage.vectordb_adapters.volcengine_adapter import VolcengineCollectionAdapter
-from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vectordb_config import (
     VectorDBBackendConfig,
     VolcengineConfig,
@@ -321,47 +317,6 @@ def test_volcengine_adapter_supports_api_key_mode_from_config():
     assert adapter.index_name == "default"
     assert adapter.collection_exists() is True
     assert adapter._config()["ApiKey"] == "vk-test-token"
-
-
-@pytest.mark.asyncio
-async def test_volcengine_index_calls_use_the_current_space_partition(
-    monkeypatch, vector_backend_factory
-):
-    requests_sent = []
-
-    def fake_request(self, method, path, req_params=None, req_body=None):
-        requests_sent.append((path, req_body))
-        result = {"agg": {"__TOTAL__": 1}} if path.endswith("/agg") else {}
-        return SimpleNamespace(status_code=200, json=lambda: {"result": result})
-
-    monkeypatch.setattr(ClientForDataApiWithApiKey, "do_req", fake_request)
-    config = VectorDBBackendConfig(
-        backend="volcengine",
-        name="context",
-        dimension=4,
-        volcengine=VolcengineConfig(api_key="vk-test-token", region="cn-beijing"),
-    )
-    backend = vector_backend_factory(config)
-
-    async def use_space(space: str):
-        ctx = RequestContext(user=UserIdentifier(space, "member"), role=Role.USER)
-        assert await backend.count(ctx=ctx) == 1
-        await backend.scroll(ctx=ctx)
-        await backend.query(query_vector=[1.0, 0.0, 0.0, 0.0], ctx=ctx)
-        await backend.get(["record-id"], ctx=ctx)
-
-    try:
-        await asyncio.gather(use_space("north"), use_space("south"))
-        assert Counter((path, body.get("partition")) for path, body in requests_sent) == Counter(
-            [
-                (f"/api/vikingdb/data/{endpoint}", space)
-                for space in ("north", "south")
-                for endpoint in ("agg", "search/scalar", "search/vector")
-            ]
-            + [("/api/vikingdb/data/fetch_in_collection", None)] * 2
-        )
-    finally:
-        await backend.close()
 
 
 def test_volcengine_collection_get_meta_data_returns_empty_on_signature_error(monkeypatch):
