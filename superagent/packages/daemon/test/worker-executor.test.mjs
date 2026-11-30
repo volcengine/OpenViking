@@ -86,8 +86,33 @@ function* oversizedStdout(event, nextEvent) {
   // This crosses 20 MB in bytes while remaining well below it in characters.
   const chunk = '测'.repeat(333_334);
   for (let i = 0; i < 20; i++) yield chunk;
-  // The oversized frame's newline and the next frame arrive together.
-  yield suffix + '\n' + ndjson(nextEvent);
+  // When provided, the next frame arrives with the oversized frame's newline.
+  yield suffix + '\n' + (nextEvent ? ndjson(nextEvent) : '');
+}
+
+function* piStdoutWithOversizedToolResult(finalMessage) {
+  const toolCallId = 'call-1';
+  const toolName = 'read';
+  const assistant = {
+    role: 'assistant', content: [{ type: 'toolCall', id: toolCallId, name: toolName, arguments: {} }],
+    stopReason: 'toolUse', usage: { input: 10, cacheRead: 3, output: 2 },
+  };
+  const result = { content: [{ type: 'text', text: OVERSIZED_PAYLOAD_MARKER }] };
+  const toolResult = { role: 'toolResult', toolCallId, toolName, ...result, isError: false };
+  const terminal = { role: 'assistant', ...finalMessage };
+
+  yield ndjson({ type: 'message_start', message: { ...assistant, content: [] } });
+  yield ndjson({ type: 'message_end', message: assistant });
+  yield ndjson({ type: 'tool_execution_start', toolCallId, toolName, args: {} });
+  yield* oversizedStdout({ type: 'tool_execution_end', toolCallId, toolName, result, isError: false });
+  yield* oversizedStdout({ type: 'message_start', message: toolResult });
+  yield* oversizedStdout({ type: 'message_end', message: toolResult });
+  yield* oversizedStdout({ type: 'turn_end', message: assistant, toolResults: [toolResult] },
+    { type: 'message_start', message: { ...terminal, content: [] } });
+  yield ndjson({ type: 'message_end', message: terminal });
+  yield ndjson({ type: 'turn_end', message: terminal, toolResults: [] });
+  yield* oversizedStdout({ type: 'agent_end', messages: [assistant, toolResult, terminal] },
+    { type: 'agent_settled', aborted: false });
 }
 
 describe('WorkerExecutor', () => {
@@ -127,6 +152,23 @@ describe('WorkerExecutor', () => {
     });
   });
 
+  for (const [outcome, finalMessage, expected] of [
+    ['success', { content: [{ type: 'text', text: 'finished' }], stopReason: 'stop' },
+      { text: 'finished', error: null, transient: false }],
+    ['rate limit', { content: [], stopReason: 'error', errorMessage: 'HTTP 429' },
+      { text: '', error: 'HTTP 429', transient: true }],
+  ]) {
+    it(`preserves Pi ${outcome} and cumulative usage after oversized tool-result events`, async (t) => {
+      const { config, task } = setup(t);
+      config.piBin = 'fake-pi';
+      const spawn = spawnWithStdout(piStdoutWithOversizedToolResult({
+        ...finalMessage, usage: { input: 7, cacheRead: 4, output: 1 },
+      }));
+      const result = await new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
+      assert.deepEqual(result, { ...expected, usage: { inputTokens: 17, cachedInputTokens: 7, outputTokens: 3 } });
+    });
+  }
+
   for (const [runtime, type, resultEvent] of [
     ['pi', 'tool_execution_update', piResult],
     ['pi', 'agent_end', piResult],
@@ -143,14 +185,17 @@ describe('WorkerExecutor', () => {
     });
   }
 
-  for (const [runtime, resultEvent, oversized] of [
+  for (const [runtime, resultEvent, oversized, type = oversized.type] of [
     ['pi', piResult, piResult(OVERSIZED_PAYLOAD_MARKER)],
+    ['pi', piResult, { type: 'message_end', message: {
+      metadata: { role: 'toolResult' }, ...piResult(OVERSIZED_PAYLOAD_MARKER).message,
+    } }, 'nested role'],
     ['claude', claudeResult, claudeResult(OVERSIZED_PAYLOAD_MARKER)],
     ['codex', appServerResult, appServerResult(OVERSIZED_PAYLOAD_MARKER)],
     ['traex', appServerResult, appServerResult(OVERSIZED_PAYLOAD_MARKER)],
-    ['pi', piResult, { metadata: { type: 'agent_end' }, ...piResult(OVERSIZED_PAYLOAD_MARKER) }],
+    ['pi', piResult, { metadata: { type: 'agent_end' }, ...piResult(OVERSIZED_PAYLOAD_MARKER) }, 'unconfirmed type'],
+    ['pi', piResult, { type: 'unknown', message: { role: 'toolResult', content: OVERSIZED_PAYLOAD_MARKER } }],
   ]) {
-    const type = oversized.metadata ? 'unconfirmed type' : oversized.type;
     it(`fails a ${runtime} turn on an oversized stdout frame (${type}) despite exit zero and earlier text`, async (t) => {
       const { config, task } = setup(t);
       config[`${runtime}Bin`] = `fake-${runtime}`;

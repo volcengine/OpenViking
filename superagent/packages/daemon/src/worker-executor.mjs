@@ -48,6 +48,15 @@ const SKIPPABLE_OVERSIZED_EVENTS = {
   pi: new Set(['message_start', 'tool_execution_update', 'tool_execution_end', 'turn_end', 'agent_end']),
   claude: new Set(['user']),
 };
+
+function canSkipOversizedEvent(runtime, prefix) {
+  if (SKIPPABLE_OVERSIZED_EVENTS[runtime]?.has(lineTypeFromPrefix(prefix))) return true;
+  // Pi also emits the tool result as message_end, with role first in message.
+  // Match that structure at the start so nested payload fields cannot match.
+  return runtime === 'pi'
+    && /^\s*\{\s*"type"\s*:\s*"message_end"\s*,\s*"message"\s*:\s*\{\s*"role"\s*:\s*"toolResult"\s*[,}]/.test(prefix);
+}
+
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code and Codex say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`): the task starts a new session
@@ -362,7 +371,7 @@ export class WorkerExecutor {
       const stdout = new BoundedLineReader({
         maxLineBytes: MAX_STDOUT_LINE_BYTES,
         label: 'worker stdout line',
-        onOversized: (prefix) => SKIPPABLE_OVERSIZED_EVENTS[task.runtime]?.has(lineTypeFromPrefix(prefix)),
+        onOversized: (prefix) => canSkipOversizedEvent(task.runtime, prefix),
         onLine: (line) => {
           const json = line.trim();
           if (!json.startsWith('{')) return;
