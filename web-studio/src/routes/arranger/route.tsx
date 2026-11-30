@@ -99,14 +99,14 @@ import {
   loadMcpCatalog,
   loadLiveMounts,
   mountLiveContext,
-  mutateOrdinaryResource,
   readTextDocument,
   saveText,
   statResource,
-  unmountLiveContext,
+  removeResource,
 } from './-lib/api'
 import { formatLiveContextResult } from './-lib/live-result'
 import { relocateResource, RelocationError } from './-lib/relocate'
+import { assertResourceIdle } from './-lib/processing'
 import type {
   LiveContextMount,
   LiveMountIndex,
@@ -116,6 +116,7 @@ import type {
 import { initialSchemaArguments, validateSchemaArguments } from './-lib/schema'
 import type { SchemaFormObject } from './-lib/schema'
 import {
+  assertMutationBoundary,
   defaultCopyTargetUri,
   isWithinRoot,
   joinVikingUri,
@@ -530,7 +531,7 @@ function ArrangerWorkbench() {
             <Alert className="m-2 shrink-0 rounded-md">
               <AlertTitle>{t('live.incomplete')}</AlertTitle>
               <AlertDescription>
-                {liveIndex.error || t('live.mutationsBlocked')}
+                {liveIndex.error || t('live.inventoryUnavailable')}
               </AlertDescription>
               <Button
                 variant="outline"
@@ -587,7 +588,6 @@ function ArrangerWorkbench() {
               entry={selected || rootEntry}
               isRoot={(selected || rootEntry).uri === rootUri}
               liveMount={liveIndex.mounts.get((selected || rootEntry).uri)}
-              mountsComplete={liveIndex.complete}
               onAction={(kind) =>
                 setAction({
                   kind,
@@ -598,17 +598,9 @@ function ArrangerWorkbench() {
               onDelete={async () => {
                 const entry = selected || rootEntry
                 try {
-                  const mount = liveIndex.mounts.get(entry.uri)
-                  if (mount) {
-                    await unmountLiveContext(entry.uri)
-                  } else {
-                    await mutateOrdinaryResource({
-                      kind: 'delete',
-                      liveIndex,
-                      rootUri,
-                      source: entry,
-                    })
-                  }
+                  assertMutationBoundary(entry.uri, undefined, rootUri)
+                  await assertResourceIdle(entry.uri)
+                  await removeResource(entry.uri, entry.isDir)
                   void navigate({
                     search: (previous) => ({
                       ...previous,
@@ -830,7 +822,6 @@ function ResourceInspector({
   entry,
   isRoot,
   liveMount,
-  mountsComplete,
   onAction,
   onDelete,
   onSaved,
@@ -839,7 +830,6 @@ function ResourceInspector({
   entry: VikingFsEntry
   isRoot: boolean
   liveMount?: LiveContextMount
-  mountsComplete: boolean
   onAction: (kind: 'copy' | 'mount' | 'move' | 'rename') => void
   onDelete: () => Promise<void>
   onSaved: () => Promise<void>
@@ -894,7 +884,6 @@ function ResourceInspector({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!mountsComplete}
                 onClick={() => onAction('rename')}
               >
                 <PencilIcon />
@@ -903,7 +892,6 @@ function ResourceInspector({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!mountsComplete}
                 onClick={() => onAction('move')}
               >
                 <MoveRightIcon />
@@ -912,7 +900,6 @@ function ResourceInspector({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!mountsComplete}
                 onClick={() => onAction('copy')}
               >
                 <CopyIcon />
@@ -921,7 +908,7 @@ function ResourceInspector({
               <Button
                 variant="destructive"
                 size="sm"
-                disabled={deleting || !mountsComplete}
+                disabled={deleting}
                 onClick={() => setDeleteOpen(true)}
               >
                 <Trash2Icon />
@@ -1436,11 +1423,11 @@ function ActionDialog({
           input.node_uri !== normalizeVikingUri(action.source.uri)
         ) {
           await relocateResource({
-            mount: input,
             rootUri,
             source: action.source,
             target: input.node_uri,
           })
+          await mountLiveContext(input)
         } else {
           await mountLiveContext(input)
         }
@@ -1503,7 +1490,9 @@ function ActionDialog({
             action.kind === 'rename' ||
             action.kind === 'mount') && (
             <Field
-              label={t(action.kind === 'mount' ? 'fields.fileName' : 'fields.name')}
+              label={t(
+                action.kind === 'mount' ? 'fields.fileName' : 'fields.name',
+              )}
               required
             >
               <div className="relative">

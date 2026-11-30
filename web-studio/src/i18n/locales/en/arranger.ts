@@ -45,7 +45,8 @@ const arranger = {
   fields: {
     arguments: 'Preset arguments',
     description: 'Description',
-    descriptionPlaceholder: 'Add tool usage guidance, query instructions, or notes.',
+    descriptionPlaceholder:
+      'Add tool usage guidance, query instructions, or notes.',
     fileName: 'File name',
     mountNamePlaceholder: 'status',
     name: 'Name',
@@ -89,7 +90,8 @@ const arranger = {
     destructiveHint: 'May modify data',
     incomplete: 'Live context inventory unavailable',
     loadResult: 'Get content',
-    mutationsBlocked: 'Mutating operations are blocked until mounts load.',
+    inventoryUnavailable:
+      'Mount details are unavailable. File operations remain available.',
     noDescription: 'This tool does not provide a description.',
     nodeInfo: 'Node information',
     overview: 'Node details',
@@ -194,13 +196,13 @@ const arranger = {
   },
   errors: {
     resourceProcessing:
-      '{{uri}} is still processing. Wait for processing to finish before copying or moving it.',
+      '{{uri}} is still processing. Wait for processing to finish before copying, moving or deleting it.',
     processingCheckFailed:
-      'Could not confirm processing status. Copy or move was not started: {{detail}}',
+      'Could not confirm processing status. The operation was not started: {{detail}}',
     invalidProcessingStatus:
       'The processing status response is invalid or unsupported.',
     copyFailed:
-      'Copy stopped at {{source}} → {{target}} after copying {{completed}} files: {{detail}}. Changes may have been applied. Refresh and inspect the destination before trying again.',
+      'Copy failed for {{source}} → {{target}}: {{detail}}. Changes may have been applied. Refresh and inspect the destination before trying again.',
     liveContextMoveRolledBack:
       'Unmounting source node {{source}} failed: {{detail}}. Destination node {{target}} was unmounted to roll back this node move.',
     liveContextRollbackFailed:
@@ -211,7 +213,7 @@ const arranger = {
     destinationParentNotDirectory:
       'The destination parent must be an existing directory.',
     relocationFailed:
-      'Move stopped at {{source}} → {{target}} after moving {{completed}} files: {{detail}}. Changes may have been applied. Refresh and inspect both locations before trying again.',
+      'Move failed for {{source}} → {{target}}: {{detail}}. Changes may have been applied. Refresh and inspect both locations before trying again.',
     destinationLiveContext: 'The destination is a live context node',
     directoryContainsLiveContext: 'This directory contains live context nodes',
     invalidApiResponse: 'Invalid {{resource}} response from OpenViking',

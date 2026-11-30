@@ -23,10 +23,9 @@ import type {
   McpCatalogServer,
   McpCatalogTool,
   MountInput,
-  MutationKind,
   TextDocument,
 } from './model'
-import { assertMutationBoundary, isWithinRoot, normalizeVikingUri } from './uri'
+import { isWithinRoot, normalizeVikingUri } from './uri'
 
 type Envelope<T> = {
   has_more?: boolean
@@ -398,14 +397,16 @@ export async function copyResource(
   target: string,
   recursive: boolean,
 ): Promise<void> {
-  await getOvClient().instance.post(
-    '/api/v1/fs/cp',
-    {
-      from_uri: normalizeVikingUri(source),
-      to_uri: normalizeVikingUri(target),
-      recursive,
-    },
-    { baseURL: apiBaseUrl() },
+  await getOvResult(
+    getOvClient().instance.post(
+      '/api/v1/fs/cp',
+      {
+        from_uri: normalizeVikingUri(source),
+        to_uri: normalizeVikingUri(target),
+        recursive,
+      },
+      { baseURL: apiBaseUrl() },
+    ),
   )
 }
 
@@ -577,84 +578,5 @@ export function parseLiveContextMetadata(
     }
   } catch {
     return {}
-  }
-}
-
-async function assertOrdinaryFile(uri: string): Promise<void> {
-  if (!uri.toLowerCase().endsWith('.md')) return
-  const document = await readTextDocument(uri)
-  if (isLiveContextDocument(document.content)) {
-    throw new Error(
-      i18n.t('arranger:errors.liveContextMutationRequired', { uri }),
-    )
-  }
-}
-
-export async function preflightOrdinaryMutation(options: {
-  kind: MutationKind
-  rootUri: string
-  source: VikingFsEntry
-  target?: string
-  liveIndex: LiveMountIndex
-}): Promise<void> {
-  const { liveIndex, rootUri, source, target } = options
-  assertMutationBoundary(source.uri, target, rootUri)
-  if (!liveIndex.complete) {
-    throw new Error(i18n.t('arranger:errors.mountInventoryIncomplete'))
-  }
-  if (liveIndex.mounts.has(normalizeVikingUri(source.uri))) {
-    throw new Error(i18n.t('arranger:errors.liveContextMutationOnly'))
-  }
-  if (target && liveIndex.mounts.has(normalizeVikingUri(target))) {
-    throw new Error(i18n.t('arranger:errors.destinationLiveContext'))
-  }
-
-  if (!source.isDir) {
-    await assertOrdinaryFile(source.uri)
-    return
-  }
-
-  const prefix = `${normalizeVikingUri(source.uri)}/`
-  if ([...liveIndex.mounts.keys()].some((uri) => uri.startsWith(prefix))) {
-    throw new Error(i18n.t('arranger:errors.directoryContainsLiveContext'))
-  }
-
-  let offset = 0
-  for (;;) {
-    let page: LoadedDirectory
-    try {
-      page = await listDirectory(source.uri, offset, 500, true)
-      await Promise.all(
-        page.entries
-          .filter((entry) => !entry.isDir)
-          .map((entry) => assertOrdinaryFile(entry.uri)),
-      )
-    } catch (error) {
-      throw new Error(
-        i18n.t('arranger:errors.preflightFailedWithDetail', {
-          detail: normalizeOvClientError(error).message,
-        }),
-      )
-    }
-    if (!page.hasMore) return
-    if (page.nextOffset <= offset) {
-      throw new Error(i18n.t('arranger:errors.preflightFailed'))
-    }
-    offset = page.nextOffset
-  }
-}
-
-export async function mutateOrdinaryResource(options: {
-  kind: MutationKind
-  rootUri: string
-  source: VikingFsEntry
-  target?: string
-  liveIndex: LiveMountIndex
-}): Promise<void> {
-  await preflightOrdinaryMutation(options)
-  if (options.kind === 'delete') {
-    await removeResource(options.source.uri, options.source.isDir)
-  } else if (options.target) {
-    await copyResource(options.source.uri, options.target, options.source.isDir)
   }
 }
