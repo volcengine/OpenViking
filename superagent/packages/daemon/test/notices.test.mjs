@@ -96,7 +96,7 @@ describe('automatic claude fallback', () => {
     assert.match(ownerNotices[0].text, /quota exceeded/);
   });
 
-  it('attempts only one automatic fallback per cooldown window', async () => {
+  it('attempts only one automatic fallback per cooldown window and keeps later failures private', async () => {
     const { policy, agentRuntime, calls, replies, ownerNotices } = makeFallbackPolicy();
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom' });
     assert.equal(calls.length, 1);
@@ -104,24 +104,26 @@ describe('automatic claude fallback', () => {
     agentRuntime.runtime = 'claude';
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom again' });
     assert.equal(calls.length, 1); // no second automatic switch
-    assert.equal(replies.length, 1);
-    assert.match(replies[0].text, /处理异常/);
+    assert.equal(replies.length, 0);
+    assert.equal(ownerNotices.length, 2);
+    assert.match(ownerNotices[1].text, /处理异常/);
     // After the cooldown expires the fallback becomes available again.
     policy.lastFallbackAtMs = Date.now() - 6 * 60 * 1_000;
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom again' });
     assert.equal(calls.length, 2);
-    assert.equal(ownerNotices.length, 2);
+    assert.equal(ownerNotices.length, 3);
   });
 
-  it('falls through to the normal failure notice when the switch itself fails', async () => {
-    const { policy, calls, delivered, replies, activities } = makeFallbackPolicy({
+  it('notifies only the owner when the switch itself fails', async () => {
+    const { policy, calls, delivered, replies, ownerNotices, activities } = makeFallbackPolicy({
       setModelError: new Error('codex is unavailable'),
     });
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom' });
     assert.equal(calls.length, 1);
     assert.equal(delivered.length, 0);
-    assert.equal(replies.length, 1);
-    assert.match(replies[0].text, /处理异常/);
+    assert.equal(replies.length, 0);
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /处理异常/);
     const fallback = activities.find((entry) => entry.kind === 'agent.fallback');
     assert.equal(fallback.status, 'FAILED');
   });
@@ -307,7 +309,8 @@ describe('configurable runtime fallback', () => {
 
 describe('failure notice mute', () => {
   function makePolicy(inboundRows, { mentionTarget } = {}) {
-    const replies = [];
+    const originalReplies = [];
+    const ownerNotices = [];
     const activities = [];
     const policy = new FailurePolicy({
       config: {},
@@ -317,13 +320,14 @@ describe('failure notice mute', () => {
         inboundBySeq: (seq) => inboundRows[seq] ?? null,
       },
       actions: {
-        async replyToEvent(event, text) { replies.push({ messageId: event.messageId, text }); return { ok: true }; },
+        async replyToEvent(event, text) { originalReplies.push({ messageId: event.messageId, text }); return { ok: true }; },
+        async notifyOwnerForEvent(event, text) { ownerNotices.push({ messageId: event.messageId, text }); return { ok: true }; },
       },
       logger: createLogger('error', { test: 'failure-mute' }),
       runtime: {},
       recordActivity(kind, fields) { activities.push({ kind, ...fields }); return true; },
     });
-    return { policy, replies, activities };
+    return { policy, originalReplies, ownerNotices, activities };
   }
 
   const inbound = (seq, overrides = {}) => chatEvent({
@@ -337,24 +341,26 @@ describe('failure notice mute', () => {
   });
 
   it('notifies a conversation once and mutes every later failure there', async () => {
-    const { policy, replies, activities } = makePolicy({ 1: inbound(1), 2: inbound(2), 3: inbound(3) });
+    const { policy, originalReplies, ownerNotices, activities } = makePolicy({ 1: inbound(1), 2: inbound(2), 3: inbound(3) });
     await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
     await policy.notifyTurnFailure({ inboundSeqs: [2], error: 'model exploded' });
     await policy.notifyTurnFailure({ inboundSeqs: [3], error: 'quota exceeded' });
-    assert.equal(replies.length, 1);
-    assert.match(replies[0].text, /处理异常/);
+    assert.equal(originalReplies.length, 0);
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /处理异常/);
+    assert.match(ownerNotices[0].text, /受影响消息：source=lark chat=oc_chat123456 msg=om_failed_1/);
     const notices = activities.filter((entry) => entry.kind === 'agent.failure_notice');
-    assert.deepEqual(notices.map((entry) => entry.status), ['NOTIFYING', 'MUTED', 'MUTED']);
+    assert.deepEqual(notices.map((entry) => entry.status), ['NOTIFYING_OWNER', 'MUTED', 'MUTED']);
   });
 
   it('stays muted however long the failure lasts', async () => {
-    const { policy, replies } = makePolicy({ 1: inbound(1), 2: inbound(2) });
+    const { policy, ownerNotices } = makePolicy({ 1: inbound(1), 2: inbound(2) });
     await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
     const key = inbound(1).chatId;
     const mute = policy.failureNoticeMutes.get(key);
     policy.failureNoticeMutes.set(key, { ...mute, atMs: mute.atMs - 24 * 60 * 60 * 1_000 });
     await policy.notifyTurnFailure({ inboundSeqs: [2], error: 'model exploded' });
-    assert.equal(replies.length, 1);
+    assert.equal(ownerNotices.length, 1);
   });
 
   it('always notifies when a later failed message mentions the bot', async () => {
@@ -363,36 +369,36 @@ describe('failure notice mute', () => {
       2: inbound(2, { mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot123456' }] }),
     };
     const mentionTarget = (row) => mentionTargetOf(row.mentions, 'ou_bot123456');
-    const { policy, replies } = makePolicy(rows, { mentionTarget });
+    const { policy, ownerNotices } = makePolicy(rows, { mentionTarget });
     await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
     await policy.notifyTurnFailure({ inboundSeqs: [2], error: 'model exploded' });
-    assert.equal(replies.length, 2);
+    assert.equal(ownerNotices.length, 2);
   });
 
   it('treats threads of the same group as one chat', async () => {
     const threaded = inbound(2, { threadId: 'omt_thread1234', conversationKey: 'profile:tenant:oc_chat123456:omt_thread1234' });
-    const { policy, replies } = makePolicy({ 1: inbound(1), 2: threaded });
+    const { policy, ownerNotices } = makePolicy({ 1: inbound(1), 2: threaded });
     await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
     await policy.notifyTurnFailure({ inboundSeqs: [2], error: 'model exploded' });
-    assert.equal(replies.length, 1);
+    assert.equal(ownerNotices.length, 1);
   });
 
   it('still notifies a different conversation once', async () => {
     const other = inbound(2, { chatId: 'oc_other', conversationKey: 'profile:tenant:oc_other:main' });
-    const { policy, replies } = makePolicy({ 1: inbound(1), 2: other });
+    const { policy, ownerNotices } = makePolicy({ 1: inbound(1), 2: other });
     await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
     await policy.notifyTurnFailure({ inboundSeqs: [2], error: 'model exploded' });
-    assert.equal(replies.length, 2);
+    assert.equal(ownerNotices.length, 2);
   });
 
   it('clears every mute when any turn succeeds', async () => {
     const other = inbound(2, { chatId: 'oc_other', conversationKey: 'profile:tenant:oc_other:main' });
-    const { policy, replies } = makePolicy({ 1: inbound(1), 2: other, 3: inbound(3) });
+    const { policy, ownerNotices } = makePolicy({ 1: inbound(1), 2: other, 3: inbound(3) });
     await policy.notifyTurnFailure({ inboundSeqs: [1], error: 'model exploded' });
     // Recovery seen in another conversation: the runtime works again.
     policy.onTurnSucceeded({ inboundSeqs: [2] });
     assert.equal(policy.failureNoticeMutes.size, 0);
     await policy.notifyTurnFailure({ inboundSeqs: [3], error: 'model exploded' });
-    assert.equal(replies.length, 2);
+    assert.equal(ownerNotices.length, 2);
   });
 });

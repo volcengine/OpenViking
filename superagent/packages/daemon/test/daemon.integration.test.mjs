@@ -270,7 +270,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('replies a failure notice to the sender when a codex turn fails', async () => {
+  it('sends a failure notice only to the owner when a codex turn fails', async () => {
     const env = await startMockEnv({
       codex: {
         behavior: 'fail',
@@ -286,7 +286,10 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       await env.waitForReply(/处理异常/);
 
       const reply = env.replies().at(-1).join(' ');
-      assert.match(reply, /om-fail/);                       // replies to the failed message
+      assert.match(reply, /\+messages-send/);
+      assert.match(reply, /--user-id ou_mockOwner12345/);
+      assert.doesNotMatch(reply, /\+messages-reply/);
+      assert.match(reply, /msg=om-fail/);                   // identifies the failed message for the owner
       assert.match(reply, /处理异常/);
       assert.match(reply, /Unsupported value/);             // unwrapped API error, not [object Object]
       assert.doesNotMatch(reply, /object Object/);

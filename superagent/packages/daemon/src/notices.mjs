@@ -271,10 +271,10 @@ export class FailurePolicy {
     }
   }
 
-  // A failed turn consumes its messages without replying; tell the sender
-  // programmatically. Best effort: reply to the last inbound message of the
-  // failed turn. A conversation gets this notice once; later failures there are
-  // recorded as activity only until the runtime recovers.
+  // A failed turn consumes its messages without replying. Tell the owner on the
+  // primary IM instead of exposing daemon/runtime details in the source
+  // conversation. A conversation gets this notice once; later failures there
+  // are recorded as activity only until the runtime recovers.
   async notifyTurnFailure({ inboundSeqs, error }) {
     if (this.isStopping()) return;
     const seqs = Array.isArray(inboundSeqs) ? inboundSeqs : [];
@@ -301,24 +301,36 @@ export class FailurePolicy {
       });
       return;
     }
-    const chatMessage = inbound?.chatId && inbound?.messageId && inbound.kind?.startsWith('message.');
-    const notice = `⚠️ 这一轮处理异常：${error}`.slice(0, 600)
-      + (chatMessage ? '\n（消息不会自动重试；可再发一次，或用 /effort、/model 调整后重试）'
-        : '\n（事件不会自动重试，请检查运行状态后决定是否重试。）');
+    if (!inbound) {
+      this.recordActivity('agent.failure_notice', {
+        summary: errorSummary,
+        status: 'NO_TARGET',
+        inboundSeq: seq ?? undefined,
+        metadata: { notify: 'owner' },
+      });
+      return;
+    }
+    const chatMessage = inbound.chatId && inbound.messageId && inbound.kind?.startsWith('message.');
+    const guidance = chatMessage
+      ? '原会话未收到报错；消息不会自动重试，请检查后决定是否重试。'
+      : '原事件渠道未收到报错；事件不会自动重试，请检查后决定是否重试。';
+    const notice = (`⚠️ 这一轮处理异常：${errorSummary}\n`
+      + `受影响消息：${affectedInput(inbound)}\n（${guidance}）`).slice(0, 1200);
     this.recordActivity('agent.failure_notice', {
       summary: errorSummary,
-      status: inbound?.replyRoute ? 'NOTIFYING' : 'NO_TARGET',
-      conversationKey: inbound?.conversationKey,
+      status: 'NOTIFYING_OWNER',
+      conversationKey: inbound.conversationKey,
       inboundSeq: seq ?? undefined,
+      metadata: { notify: 'owner' },
     });
-    if (!inbound?.replyRoute) return;
-    const sent = await this.actions.replyToEvent(inbound, notice, 'failure-notice');
+    const sent = await this.actions.notifyOwnerForEvent(inbound, notice, 'turn-failure-notice');
     if (!sent.ok) {
       this.recordActivity('agent.failure_notice', {
         summary: safeChatLookupError(sent.error),
-        status: 'FAILED',
+        status: sent.stage === 'no-target' ? 'NO_TARGET' : 'FAILED',
         conversationKey: inbound.conversationKey,
         inboundSeq: seq ?? undefined,
+        metadata: { notify: 'owner' },
       });
       return;
     }
