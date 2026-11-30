@@ -1167,19 +1167,22 @@ export class TaskManager {
     const catchUpNote = 'Your previous report was not sent: the requester has not seen it. Your next report replaces it, so it must stand on its own: everything they need, updated for this input.';
     const dirNote = opening ? this.roundDirBrief(task, round) : [];
     if (task.turns === 0 || recovery) {
-      const where = `${task.origin_chat ? ` in chat=${chatTag(metadataTag(task.origin_chat), task.origin_thread)}` : ''} (source=${task.origin_source})`;
+      const origin = round ?? this.roundOf(task);
+      const requester = origin.requester_name ?? 'unknown';
+      const where = `${origin.origin_chat ? ` in chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)}` : ''} (source=${origin.origin_source})`;
       const pending = owner.filter((row) => row.round === task.round && row.delivered_at_ms == null);
       const history = recovery ? owner.filter((row) => row.round < task.round || row.delivered_at_ms != null) : [];
       return [
         ...prefix,
         `[task ${task.id}] ${task.title}`,
-        `Requested by ${task.requester_name ?? 'unknown'}${where}.${recovery ? '' : ' The request, as the agent received it:'}`,
+        ...(!round ? [`Requested by ${requester}${where}.${recovery ? '' : ' The request, as the agent received it:'}`] : []),
         ...(history.length ? ['Previous requests (history):', ...(round ? this.roundLines(task, history) : history.map((row) => row.text))] : []),
-        ...(recovery && pending.length ? ['Pending input from the requester:'] : []),
+        ...(round ? [`Round ${round.round} (now), from ${requester}${where}${pending.length ? ':' : '.'}`]
+          : recovery && pending.length ? ['Pending input from the requester:'] : []),
         ...pending.map((row) => row.text),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),
         ...(task.note ? [`Routing note from the agent: ${task.note}`] : []),
-        ...this.replyBrief(round ?? this.roundOf(task)),
+        ...this.replyBrief(origin),
         ...this.parentBrief(task),
         ...this.historyBrief(task),
         `Your directory: ${task.workdir}`,

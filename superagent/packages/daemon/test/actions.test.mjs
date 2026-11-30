@@ -2100,6 +2100,37 @@ describe('workers scheduler', () => {
     assert.match((await call('task_route', { task_id: 't1', trigger_ids: ['message:om_chatOwner12345'], role: 'owner' })).text, /^Routed 1 input/);
   });
 
+  it('rebuilds a worker session for the owner who reopens a task from another chat', async (t) => {
+    const { service, store, workspace, call } = setup(t, {
+      scheduler: 'workers', ids: ['lark', 'weixin'], owners: { weixin: { id: 'wx-owner' } },
+    });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    tasks.executor.sessionState = () => 'large';
+    store.ingest(chatEvent({ messageId: 'om_original123456', chatId: 'oc_first12345678', chatType: 'group' }));
+    await call('task_create', { trigger_ids: ['message:om_original123456'], title: 'X' });
+    tasks.report('t1', { state: 'done', draft: 'First answer' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const { inbound } = store.ingest(chatEvent({
+      source: 'weixin', messageId: 'wx-reopen', chatId: 'wx-owner-dm', senderId: 'wx-owner',
+    }));
+    const reopened = await call('task_route', { task_id: 't1', trigger_ids: ['message:wx-reopen'], role: 'owner' });
+    assert.equal(reopened.data.round, 2);
+    assert.equal(turns[1].task.native_session, null);
+    assert.match(turns[1].prompt, /^Round 2 \(now\), from wx-owner in chat=wx-owner-dm \(source=weixin\):\nline \d+$/m);
+    assert.match(turns[1].prompt, /^Your draft goes out on weixin, where:$/m);
+
+    tasks.report('t1', { state: 'done', draft: 'Second answer' });
+    turns[1].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const { item_json } = store.db.prepare('SELECT item_json FROM inbox_pending ORDER BY id DESC LIMIT 1').get();
+    const { text, scopeKey } = JSON.parse(item_json);
+    assert.equal(scopeKey, inbound.scopeKey);
+    assert.match(text, /^\[task report\] task=t1 round=2 state=done title="X" requester=wx-owner\n/);
+    assert.match(text, /^origin: chat=wx-owner-dm source=weixin msg=wx-reopen event=message:wx-reopen$/m);
+  });
+
   it('answers a progress question from what its sender asked for, and where the result went', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
     const { tasks, turns } = attachTasks(service, store, workspace);

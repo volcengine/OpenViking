@@ -355,14 +355,15 @@ describe('TaskManager', () => {
     const dir = tasks.get('t1').workdir;
     assert.ok(!fs.existsSync(dir) && !fs.existsSync(path.join(dataDir, 'workers', 't1')), 'A removed with its sessions');
     assert.equal(tasks.get('t1').native_session, null, 'its checkpoint went with its session');
-    tasks.route('t1', [row({ content: '再加个参数' })], 'owner', { requester: 'Bob' });
+    tasks.route('t1', [row({ thread_id: 'omt_bob', sender_id: 'ou_bob', content: '再加个参数' })], 'owner', { requester: 'Bob' });
     assert.ok(fs.existsSync(dir), 'the directory is there again');
     assert.equal(tasks.dirState(dir), null, 'and is swept again after the task ends');
     assert.deepEqual(activities.filter((entry) => entry.kind === 'task.reopened').map((entry) => [entry.metadata.task, entry.metadata.workdir, entry.metadata.session]),
       [['t2', 'pruned', 'kept'], ['t3', 'pruned', 'large'], ['t1', 'removed', 'deleted']]);
     const brief = executor.turns.at(-1).prompt;
     assert.match(brief, /^Your session from the earlier rounds of this task was deleted to save disk some days after it ended: this brief is rebuilt from the task record\.\n\[task t1\] A\n/);
-    assert.match(brief, /Previous requests \(history\):\nRound 1, from Alice \(done\):\n\[chat=oc_a msg=om_\d+ event=e\d+\] 做 A\nPending input from the requester:\n\[chat=oc_a msg=om_\d+ event=e\d+\] 再加个参数\n/);
+    assert.match(brief, /Previous requests \(history\):\nRound 1, from Alice \(done\):\n\[chat=oc_a msg=om_\d+ event=e\d+\] 做 A\nRound 2 \(now\), from Bob in chat=oc_a thread=omt_bob \(source=lark\):\n\[chat=oc_a msg=om_\d+ event=e\d+\] 再加个参数\n/);
+    assert.doesNotMatch(brief, /^Requested by Alice/m);
     assert.match(brief, new RegExp(`Your directory: ${escapeRegExp(dir)}\\nYour directory \\(${escapeRegExp(dir)}\\) was deleted to save disk some days after the task ended, and is empty again: start from your results`));
     assert.match(brief, /What your earlier rounds found:\n\| A 的结论\nYour answer to the previous round \(the requester has it\):\n\| A 做完了\nPrevious artifacts: \["branch-A"\]\nWork on the request of round 2, then finish with task_report: its result answers that request\./);
   });
@@ -457,7 +458,7 @@ describe('TaskManager', () => {
     assert.equal(fresh.task.native_session, null);
     assert.notEqual(fresh.task.session_id, resumed.task.session_id);
     assert.match(fresh.prompt, /^The previous worker session could not be safely resumed\. Check existing work before repeating any outside action\.\n\[task t1\] slugify\n/);
-    assert.match(fresh.prompt, /Pending input from the requester:\n\[chat=oc_a msg=om_\d+ event=e\d+\] 改个名/);
+    assert.match(fresh.prompt, /Round 2 \(now\), from unknown in chat=oc_a \(source=lark\):\n\[chat=oc_a msg=om_\d+ event=e\d+\] 改个名/);
     tasks.report('t1', { state: 'done', draft: '改好了' });
     fresh.finish({ text: '' });
     await settle();
@@ -1153,7 +1154,9 @@ describe('TaskManager', () => {
 
       assert.equal(next.turns.length, 1);
       assert.equal(restored.get('t1').status, 'running');
-      assert.match(next.turns[0].prompt, /Pending input from the requester:\n[^\n]*(ORIGINAL|PENDING)_REQUEST\n/);
+      assert.match(next.turns[0].prompt, history === 'previous round'
+        ? /Round 2 \(now\), from unknown in chat=oc_a \(source=lark\):\n[^\n]*PENDING_REQUEST\n/
+        : /Pending input from the requester:\n[^\n]*(ORIGINAL|PENDING)_REQUEST\n/);
       assert.equal(inbox.size, history === 'previous round' ? 1 : 0);
       if (history === 'legacy final report') assert.equal(db.prepare('SELECT turn FROM task_reports').get().turn, null);
     });
@@ -1169,7 +1172,7 @@ describe('TaskManager', () => {
 
     tasks.route('t1', [row({ content: 'REOPENING_REQUEST' })], 'owner');
     assert.equal(executor.turns.length, 2);
-    assert.match(executor.turns[1].prompt, /Previous requests \(history\):\nRound 1, [^\n]*\(failed\):\n[^\n]*FAILED_ROUND_REQUEST\nPending input from the requester:\n[^\n]*REOPENING_REQUEST\n/);
+    assert.match(executor.turns[1].prompt, /Previous requests \(history\):\nRound 1, [^\n]*\(failed\):\n[^\n]*FAILED_ROUND_REQUEST\nRound 2 \(now\), from unknown in chat=oc_a \(source=lark\):\n[^\n]*REOPENING_REQUEST\n/);
   });
 
   it('voids a reopened round whose requests were all handed back before restart', async (t) => {
