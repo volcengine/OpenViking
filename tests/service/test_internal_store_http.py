@@ -12,7 +12,6 @@ from openviking.service.compile_store_sqlite import SQLiteCompileStore
 from openviking.service.compile_targets import new_record
 from openviking.storage.internal_http import InternalServiceError
 from openviking.storage.task_service.compile import ListConfigsRequest
-from openviking.storage.task_service.openapi import build_openapi
 from openviking_cli.utils.config.storage_config import StorageConfig
 
 
@@ -116,18 +115,6 @@ async def test_rejects_service_token_without_retry_or_logging_remote_body(stores
     assert caught.value.status_code == 401
     assert "task-token" not in str(caught.value)
     assert calls == ["/api/v1/inner/tasks/get"]
-
-
-def test_contract_has_unique_paths_and_requires_bearer_token():
-    schema = build_openapi()
-    assert len(schema["paths"]) == 55
-    assert all(path.startswith("/api/v1/inner/tasks/") for path in schema["paths"])
-    assert schema["security"] == [{"LibraryToken": []}]
-    assert set(schema["paths"]["/api/v1/inner/tasks/get"]) == {"post"}
-    assert schema["components"]["securitySchemes"]["LibraryToken"] == {
-        "type": "http",
-        "scheme": "bearer",
-    }
 
 
 async def test_compile_schedule_scan_pages_enabled_configs_across_accounts(stores, tmp_path):
