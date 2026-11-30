@@ -84,7 +84,8 @@ test('a large-file confirmation replaces the old preview and reveals its path co
       const path = () => document.querySelector('.ov-file-preview__path-row');
       const confirmation = () => button('Continue preview');
       await waitFor(
-        () => level(document, 'L1') && path()?.getAttribute('aria-hidden') === null,
+        () =>
+          level(document, 'L1') && path()?.getAttribute('aria-hidden') === null,
         'the initial file should show its path',
       );
       level(document, 'L1').click();
