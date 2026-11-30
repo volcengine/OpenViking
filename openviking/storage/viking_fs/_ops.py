@@ -534,7 +534,12 @@ class _OpsMixin:
                 except Exception:
                     try:
                         await self._cleanup_transfer_target(
-                            new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
+                            new_path,
+                            is_dir=is_dir,
+                            ctx=copy_ctx,
+                            lease_ref=lease,
+                            manifest=manifest,
+                            copy_semantic_sidecars=copy_semantic_sidecars,
                         )
                     except Exception as _log_error:
                         logger.info(
@@ -752,12 +757,30 @@ class _OpsMixin:
         is_dir: bool,
         ctx: Optional[RequestContext],
         lease_ref: Dict[str, Any],
+        manifest: tuple[_TransferEntry, ...],
+        copy_semantic_sidecars: bool,
     ) -> None:
-        await self._async_agfs.rm(
-            path,
-            recursive=is_dir,
-            fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
-        )
+        fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)
+        if not is_dir or not manifest:
+            await self._async_agfs.rm(path, recursive=is_dir, fs_ctx=fs_ctx)
+            return
+
+        # Directory entries may also contain destination-only files. Remove
+        # only the files this transfer actually copied and leave directories.
+        first_error = None
+        for entry in manifest:
+            if entry.is_dir or (
+                not copy_semantic_sidecars
+                and entry.source_path.rsplit("/", 1)[-1] in ABSTRACT_OVERVIEW_FILENAMES
+            ):
+                continue
+            try:
+                await self._async_agfs.rm(entry.target_path, fs_ctx=fs_ctx)
+            except Exception as exc:
+                if not is_not_found_error(exc) and first_error is None:
+                    first_error = exc
+        if first_error is not None:
+            raise first_error
 
     async def mv(
         self,
@@ -927,7 +950,12 @@ class _OpsMixin:
             except Exception:
                 try:
                     await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
+                        new_path,
+                        is_dir=is_dir,
+                        ctx=ctx,
+                        lease_ref=lease,
+                        manifest=(manifest if restore_acl is None else ()),
+                        copy_semantic_sidecars=copy_semantic_sidecars,
                     )
                 except Exception as _log_error:
                     logger.info(

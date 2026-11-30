@@ -557,6 +557,90 @@ async def test_transfer_protects_chunk_shaped_target_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "failure"),
+    [("cp", "write"), ("mv", "write"), ("mv", "source_delete")],
+)
+@pytest.mark.parametrize("legacy_target_id", [False, True])
+async def test_directory_vector_failure_preserves_untouched_target_and_its_acl(
+    indexed_fs, monkeypatch, operation, failure, legacy_target_id
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    await fs.write_file_bytes(f"{source}/added.txt", b"new", ctx=ctx)
+    await fs.write_file_bytes(f"{target}/keep.txt", b"private retained", ctx=ctx)
+    source_id = vector_record_id(ctx.account_id, source, 0)
+    target_id = (
+        "legacy-target-acl" if legacy_target_id else vector_record_id(ctx.account_id, target, 0)
+    )
+    await backend._upsert_many_raw(
+        [
+            {
+                "id": source_id,
+                "uri": source,
+                "account_id": ctx.account_id,
+                "level": 0,
+                "abstract": "source summary",
+                "vector": [0.1] * 4,
+            },
+            {
+                "id": target_id,
+                "uri": target,
+                "account_id": ctx.account_id,
+                "level": 0,
+                "abstract": "target summary",
+                "vector": [0.1] * 4,
+                "acl_mode": "restricted",
+                "acl_direct_grants": [f"7:user:{ctx.user.user_id}"],
+                "acl_inherited_grants": [],
+            },
+        ],
+        ctx=ctx,
+    )
+    await seed_vector(backend, f"{source}/added.txt", "added")
+    acl = AclManager(backend, _EnabledAclConfig())
+    fs.acl_manager = backend.acl_manager = acl
+    original_acl = await acl.resolve(target, ctx)
+    outsider = RequestContext(user=UserIdentifier(ctx.account_id, "outsider"), role=Role.USER)
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(f"{target}/keep.txt", ctx=outsider)
+    error = RuntimeError("injected synchronous vector failure")
+
+    if failure == "write":
+        upsert = backend._upsert_many_raw
+
+        async def fail_write_after_upsert(records, *, ctx):
+            await upsert(records, ctx=ctx)
+            raise error
+
+        monkeypatch.setattr(backend, "_upsert_many_raw", fail_write_after_upsert)
+    else:
+        delete = backend._strict_transfer_delete
+
+        async def fail_source_delete(ctx, ids):
+            if source_id in ids:
+                raise error
+            return await delete(ctx, ids)
+
+        monkeypatch.setattr(backend, "_strict_transfer_delete", fail_source_delete)
+
+    kwargs = {"recursive": True} if operation == "cp" else {}
+    with pytest.raises(RuntimeError) as exc_info:
+        await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+
+    assert exc_info.value is error
+    assert await fs.read_file_bytes(f"{target}/keep.txt", ctx=ctx) == b"private retained"
+    assert await acl.resolve(target, ctx) == original_acl
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(f"{target}/keep.txt", ctx=outsider)
+    assert not await fs.exists(f"{target}/added.txt", ctx=ctx)
+    added_id = vector_record_id(ctx.account_id, f"{target}/added.txt", 2)
+    assert not await backend.get([added_id], ctx=ctx)
+    assert await fs.read_file_bytes(f"{source}/added.txt", ctx=ctx) == b"new"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["cp", "mv"])
 async def test_directory_merge_replaces_only_affected_file_vectors(
     indexed_fs, operation, monkeypatch
