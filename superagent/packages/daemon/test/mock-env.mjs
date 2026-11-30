@@ -191,8 +191,7 @@ function fakeLarkSource(dir) {
 // stay_silent on that event, new reason wording each time, as a model that
 // cannot stop, until turn/interrupt ends it as interrupted; turn/interrupt is
 // logged to INPUT_LOG with the turn id as text) | 'reply-loop' (the same with
-// the identical reply_message "mock reply" in place of stay_silent, for an
-// instance without explicitSilence).
+// the identical reply_message "mock reply" in place of stay_silent).
 // The fixture is generated source that imports this module: a URL, not a bare
 // path. `D:\...` reads as the `d:` scheme to ESM and fails on a Windows host.
 const ACTION_CLIENT = pathToFileURL(fileURLToPath(new URL('../src/actions/client.mjs', import.meta.url))).href;

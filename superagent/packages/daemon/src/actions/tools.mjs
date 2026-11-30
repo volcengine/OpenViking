@@ -8,13 +8,10 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // `action` / `query` name the Connector operation a tool needs, so a tool is
 // offered only when some configured Connector declares it; `connector` names
 // the kind of Connector whose data a Core-side tool reads; `meetingNotes`
-// marks the tool of the instance that stores meeting notes; `explicitSilence`
-// marks the opt-in stay_silent tool, and `silenceInput` holds the optional
-// fields a tool gains only when explicit silence is on; `stagedInput` and
-// `stagedDescription` are what a tool gains or says instead with staged
-// replies on; on a bot-only Lark instance (larkMessageAccess `bot`) a tool
-// with `identityInput` reads only as the bot, and `botOnlyDescription` is
-// what it says instead (see toolDefinition); `openviking` marks the
+// marks the tool of the instance that stores meeting notes; on a bot-only
+// Lark instance (larkMessageAccess `bot`) a tool with `identityInput` reads
+// only as the bot, and `botOnlyDescription` is what it says instead (see
+// toolDefinition); `openviking` marks the
 // OpenViking memory tools, offered when the instance has an OpenViking
 // connection; `inbox` marks message_check, offered only with the inbox
 // scheduler (agents[].scheduler); `router` marks the task tools the main
@@ -107,9 +104,8 @@ export const TOOLS = [
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },
       ...CONTENT_PROPERTIES, ...MENTIONS,
-      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY,
+      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
-    stagedInput: INTERIM,
     workersInput: TASK_IDS,
     annotations: WRITE,
   },
@@ -139,9 +135,8 @@ export const TOOLS = [
       message_id: { type: 'string', pattern: ID, description: 'Full message id (msg= or card=) to reply to. Never guess or shorten.' },
       ...CONTENT_PROPERTIES, ...MENTIONS,
       reply_in_thread: { type: 'boolean', default: false, description: 'Lark and Slack: reply inside the message thread. Set it on every reply to a message that has thread=.' },
-      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY,
+      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
-    stagedInput: INTERIM,
     workersInput: TASK_IDS,
     annotations: WRITE,
   },
@@ -149,8 +144,7 @@ export const TOOLS = [
     name: 'react_to_message',
     action: 'message.react',
     title: 'React to a message',
-    description: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true only when authenticated idle= metadata permits a working indicator and the work will take a while: the daemon removes it after the next successful final delivery in the same chat/thread, or when your turn ends.',
-    stagedDescription: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true (OnIt) when you take on a request that needs real work first: it shows you are on it and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
+    description: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true (OnIt) when you take on a request that needs real work first: it shows you are on it and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id to react to.' },
@@ -168,18 +162,14 @@ export const TOOLS = [
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full id of the bot message to retract.' },
-    }, ['message_id']),
-    silenceInput: {
       decision_id: { ...DECISION, description: 'event= (never msg=) of the input that asked for this retraction, copied exactly. Records the retraction as your decision on it, so no stay_silent or reply is needed for that input. Freshness fence: blocked if anything newer has arrived there.' },
       decision_instance: DECISION_INSTANCE,
-    },
+    }, ['message_id']),
     annotations: { ...WRITE, destructiveHint: true },
   },
   {
-    // A decision, not a delivery: sends nothing. Offered on every connector,
-    // but only on an instance with explicitSilence on (OV_SUPERAGENT_EXPLICIT_SILENCE).
+    // A decision, not a delivery: sends nothing. Offered on every connector.
     name: 'stay_silent',
-    explicitSilence: true,
     workersInput: TASK_IDS,
     title: 'Decide not to respond',
     description: 'Record that you read an input and deliberately deliver nothing for it: no message, reply, reaction or owner notice. Call it instead of a delivery tool whenever the policy says to stay silent, once per chat/thread (or non-chat subject), with the event= of the newest input you have seen there; that covers the earlier inputs there. It sends nothing, notifies no one, and removes your temporary OnIt in that chat/thread. Repeating it changes nothing: never call it twice for the same input.',
@@ -591,18 +581,16 @@ export const TOOLS = [
   },
 ];
 
-// A tool as this instance offers it. With explicit silence on, its
-// `silenceInput` fields join the schema as optional properties; off, the
-// definition is exactly the one without the feature.
-export function toolDefinition(tool, { explicitSilence = false, stagedReplies = false, larkMessageAccess = 'owner', workers = false } = {}) {
+// A tool as this instance offers it: with the workers scheduler its
+// `workersInput` fields, and on a bot-only Lark instance the bot identity, join
+// the schema as optional properties.
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const extra = {
-    ...(explicitSilence ? tool.silenceInput : {}),
-    ...(stagedReplies ? tool.stagedInput : {}),
     ...(workers ? tool.workersInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
-  const description = (botOnly && tool.botOnlyDescription) || (stagedReplies && tool.stagedDescription) || tool.description;
+  const description = (botOnly && tool.botOnlyDescription) || tool.description;
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...extra } } };
 }

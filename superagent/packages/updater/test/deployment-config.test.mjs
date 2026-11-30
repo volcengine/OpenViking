@@ -585,36 +585,28 @@ test('OV memory is the daemon\'s; per-line search is opt-in; any OV plugin that 
   });
 });
 
-test('explicit silence is on by default except on Ark, an explicit false opts out, and it is always pinned in the daemon env', () => {
+test('explicit silence, staged replies and natural writing are always on: their old switches load as ignored and pin nothing', () => {
   const manifest = validManifest();
-  delete manifest.agents[0].explicitSilence;
-  manifest.agents[1].explicitSilence = false;
+  Object.assign(manifest.agents[0], { explicitSilence: true, stagedReplies: true, naturalWriting: true });
+  Object.assign(manifest.agents[1], { explicitSilence: false, stagedReplies: false, naturalWriting: false });
+  // An invalid value is no longer checked: nothing reads it.
+  manifest.agents[2].stagedReplies = 1;
   withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_EXPLICIT_SILENCE: 'false' };
-    const deployment = loadDeploymentManifest(env);
-    assert.notEqual(selectDeploymentAgent(deployment, 'alpha').model, 'ark');
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').explicitSilence, true);
-    assert.equal(selectDeploymentAgent(deployment, 'beta').explicitSilence, false);
-    applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_EXPLICIT_SILENCE, 'true');
-    applyDeploymentAgentEnv(env, deployment, 'beta');
-    assert.equal(env.OV_SUPERAGENT_EXPLICIT_SILENCE, 'false');
-  });
-  // Ark has no Core tools to offer stay_silent through: off unless set.
-  const ark = validManifest();
-  Object.assign(ark.agents[0], { model: 'ark', volcSessionId: 'sess', volcEnvironmentId: 'env' });
-  delete ark.agents[0].explicitSilence;
-  withManifest(ark, (manifestPath) => {
     const env = { OV_SUPERAGENT_CONFIG: manifestPath };
     const deployment = loadDeploymentManifest(env);
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').explicitSilence, false);
-    applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_EXPLICIT_SILENCE, 'false');
-  });
-  const broken = validManifest();
-  broken.agents[0].explicitSilence = 'true';
-  withManifest(broken, (manifestPath) => {
-    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.explicitSilence must be a boolean/);
+    assert.deepEqual(deployment.ignoredFields, [
+      'agents[0].explicitSilence', 'agents[0].stagedReplies', 'agents[0].naturalWriting',
+      'agents[1].explicitSilence', 'agents[1].stagedReplies', 'agents[1].naturalWriting',
+      'agents[2].stagedReplies',
+    ]);
+    for (const id of ['alpha', 'beta', 'gamma']) {
+      const agent = selectDeploymentAgent(deployment, id);
+      for (const key of ['explicitSilence', 'stagedReplies', 'naturalWriting']) assert.equal(Object.hasOwn(agent, key), false, `${id}.${key}`);
+      applyDeploymentAgentEnv(env, deployment, id);
+      for (const name of ['OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES', 'OV_SUPERAGENT_NATURAL_WRITING']) {
+        assert.equal(env[name], undefined, `${id} ${name}`);
+      }
+    }
   });
 });
 
@@ -654,25 +646,6 @@ test('the scheduler is legacy unless an instance picks the inbox, and is always 
   broken.agents[0].scheduler = 'parallel';
   withManifest(broken, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.scheduler must be legacy or inbox or workers/);
-  });
-});
-
-test('staged replies are opt-in per instance and always pinned in the daemon env', () => {
-  const manifest = validManifest();
-  manifest.agents[1].stagedReplies = true;
-  withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_STAGED_REPLIES: 'true' };
-    const deployment = loadDeploymentManifest(env);
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').stagedReplies, false);
-    applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_STAGED_REPLIES, 'false');
-    applyDeploymentAgentEnv(env, deployment, 'beta');
-    assert.equal(env.OV_SUPERAGENT_STAGED_REPLIES, 'true');
-  });
-  const broken = validManifest();
-  broken.agents[0].stagedReplies = 1;
-  withManifest(broken, (manifestPath) => {
-    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.stagedReplies must be a boolean/);
   });
 });
 
@@ -800,33 +773,28 @@ test('meeting notes are opt-in for one Feishu/Lark instance at most, and always 
   });
 });
 
-test('an instance names where its soul is kept and keeps natural writing unless it turns it off; an old role is ignored', () => {
+test('an instance names where its soul is kept; an old role is ignored', () => {
   const manifest = validManifest();
   // role from before the soul moved to OpenViking still loads, and means nothing.
-  manifest.agents[0].role = 'assistant';
+  manifest.agents[0].role = 'colleague';
   manifest.agents[1].role = '/srv/superagent/roles/beta.md';
   manifest.agents[1].soulUri = 'viking://~/memories/beta-soul.md';
   manifest.agents[2].soulUri = '/srv/superagent/souls/gamma.md';
-  manifest.agents[1].naturalWriting = false;
   withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_ROLE: 'qa', OV_SUPERAGENT_SOUL_URI: 'viking://~/shell.md', OV_SUPERAGENT_NATURAL_WRITING: 'false' };
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_ROLE: 'qa', OV_SUPERAGENT_SOUL_URI: 'viking://~/shell.md' };
     const deployment = loadDeploymentManifest(env);
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').naturalWriting, true);
     assert.equal(selectDeploymentAgent(deployment, 'alpha').role, undefined);
     applyDeploymentAgentEnv(env, deployment, 'alpha');
     assert.equal(env.OV_SUPERAGENT_ROLE, undefined);
     assert.equal(env.OV_SUPERAGENT_SOUL_URI, undefined, 'the default soul; the shell\'s does not leak in');
-    assert.equal(env.OV_SUPERAGENT_NATURAL_WRITING, 'true');
     applyDeploymentAgentEnv(env, deployment, 'beta');
     assert.equal(env.OV_SUPERAGENT_SOUL_URI, 'viking://~/memories/beta-soul.md');
-    assert.equal(env.OV_SUPERAGENT_NATURAL_WRITING, 'false');
     applyDeploymentAgentEnv(env, deployment, 'gamma');
     assert.equal(env.OV_SUPERAGENT_SOUL_URI, '/srv/superagent/souls/gamma.md');
   });
   for (const [field, value, message] of [
     ['soulUri', 'souls/mine.md', /agents\[0\]\.soulUri must be a viking:\/\/ address or an absolute file path/],
     ['soulUri', 'viking://~/my soul.md', /agents\[0\]\.soulUri must be a viking:\/\/ address or an absolute file path/],
-    ['naturalWriting', 'no', /agents\[0\]\.naturalWriting must be a boolean/],
   ]) {
     const broken = validManifest();
     broken.agents[0][field] = value;

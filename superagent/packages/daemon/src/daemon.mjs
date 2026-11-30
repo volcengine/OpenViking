@@ -26,7 +26,7 @@ import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
 import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
-import { DecisionPolicy, warnIfSilenceInert, warnIfStagedRepliesInert } from './decisions.mjs';
+import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
@@ -84,8 +84,6 @@ export class PersonalAgentDaemon {
     this.chatNames = null;
     this.failurePolicy = null;
     this.decisionPolicy = null;
-    // The runtime explicit_silence_not_applied last checked, to warn once per switch.
-    this.silenceRuntime = null;
     this.httpServer = null;
     this.startedAt = Date.now();
     this.ready = false;
@@ -307,15 +305,6 @@ export class PersonalAgentDaemon {
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
-        onAuthorityChanged: ({ runtime, authorityToken }) => {
-          // Fires at startup and on a /runtime switch; authority also rotates
-          // within a runtime, so warn only when the runtime changes.
-          if (runtime !== this.silenceRuntime) {
-            this.silenceRuntime = runtime;
-            warnIfSilenceInert(this.config, runtime, this.logger);
-            warnIfStagedRepliesInert(this.config, runtime, this.logger);
-          }
-        },
         // A runtime switch builds a new policy: with the soul as it is now.
         refreshPolicy: () => loadSoul(this.config, ovClient, { logger: this.logger }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
@@ -440,14 +429,13 @@ export class PersonalAgentDaemon {
       });
       // Checks at each successful turn's end that every input it consumed got a
       // decision (a delivery or stay_silent), with up to three reminders by
-      // default if not: only on an instance with explicitSilence on. Recovers
-      // what a loop-stopped turn left undecided on every instance.
+      // default if not, on a runtime with the Core tools. Recovers what a
+      // loop-stopped turn left undecided on every runtime.
       this.decisionPolicy = new DecisionPolicy({
         store: this.store,
         harness: this.harness,
         logger: this.logger.child({ component: 'decisions' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
-        explicitSilence: Boolean(this.config.explicitSilence),
         decisionReminderLimit: this.config.decisionReminderLimit,
         notifyFailure: (info) => this.failurePolicy.notifyTurnFailure(info),
         isStopping: () => this.shuttingDown,

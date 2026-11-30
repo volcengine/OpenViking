@@ -57,7 +57,7 @@ describe('conversation policy assemble', () => {
 
   it('keeps QQ owner routing and reply limits in single and mixed sessions', () => {
     for (const connectors of [['qq'], ['qq', 'email'], ['lark', 'slack', 'telegram', 'qq']]) {
-      const text = assembleConversationPolicy({ connectors, soulText: role('assistant') });
+      const text = assembleConversationPolicy({ connectors, soulText: role('colleague') });
       assert.match(text, /^## QQ$/m);
       assert.match(text, /source=qq/);
       assert.match(text, /4000 characters/);
@@ -72,7 +72,7 @@ describe('conversation policy assemble', () => {
 
   it('explains OneBot batches, the account\'s other programs and other people\'s direct chats', () => {
     for (const connectors of [['onebot'], ['qq', 'onebot', 'email']]) {
-      const text = assembleConversationPolicy({ connectors, soulText: role('assistant') });
+      const text = assembleConversationPolicy({ connectors, soulText: role('colleague') });
       assert.match(text, /^## OneBot$/m);
       assert.match(text, /source=onebot/);
       assert.match(text, /decide once, on the newest/);
@@ -127,24 +127,20 @@ describe('conversation policy assemble', () => {
     assert.doesNotMatch(text, /Use it for most replies|one-line conclusion in the main conversation|move side discussions into a thread/);
   });
 
-  it('counts a delivery the request asks for elsewhere as work, never as the answer, in both delivery modes', () => {
-    for (const stagedReplies of [false, true]) {
-      const text = assembleConversationPolicy({ connectors: ['lark'], stagedReplies });
-      // An errand elsewhere (a DM, another group) must not use up the one final
-      // delivery and leave the person who asked without an answer.
-      assert.match(text, /The final delivery is the answer, where the request was made\. A delivery the request itself asks for in another conversation/, `staged=${stagedReplies}`);
-      assert.match(text, /is part of the work, not the answer: make it, then still answer where you were asked/, `staged=${stagedReplies}`);
-      assert.doesNotMatch(text, /Keep every message where the request is/, `staged=${stagedReplies}`);
-    }
+  it('counts a delivery the request asks for elsewhere as work, never as the answer', () => {
+    const text = assembleConversationPolicy({ connectors: ['lark'] });
+    // An errand elsewhere (a DM, another group) must not use up the one final
+    // delivery and leave the person who asked without an answer.
+    assert.match(text, /The final delivery is the answer, where the request was made\. A delivery the request itself asks for in another conversation/);
+    assert.match(text, /is part of the work, not the answer: make it, then still answer where you were asked/);
+    assert.doesNotMatch(text, /Keep every message where the request is/);
   });
 
   it('keeps the document comment rules out of the policy, in a one-line notice that only comments get', () => {
-    for (const stagedReplies of [false, true]) {
-      const text = assembleConversationPolicy({ connectors: ['lark'], stagedReplies });
-      // Seen by every chat turn, the comment lengths and documents leaked into chat answers.
-      assert.doesNotMatch(text, /200 characters|docs \+create|drive \+member-add/, `staged=${stagedReplies}`);
-      assert.match(text, /Each comment input is followed by a `\[daemon notice\]` saying how to answer it\./, `staged=${stagedReplies}`);
-    }
+    const text = assembleConversationPolicy({ connectors: ['lark'] });
+    // Seen by every chat turn, the comment lengths and documents leaked into chat answers.
+    assert.doesNotMatch(text, /200 characters|docs \+create|drive \+member-add/);
+    assert.match(text, /Each comment input is followed by a `\[daemon notice\]` saying how to answer it\./);
     const notice = docCommentNotice({ larkCliBin: '/opt/lark-cli' });
     assert.equal(notice.includes('\n'), false);
     assert.match(notice, /^\[daemon notice\] How to answer the document comment above\. These rules are for document comments only, never for chats or topics\./);
@@ -184,7 +180,7 @@ describe('conversation policy assemble', () => {
   });
 
   it('ships no deployment-specific chats or bots in the release prompts', () => {
-    const files = ['core.md', 'events.md', 'openviking.md', 'meeting-notes.md', 'natural-writing.md', 'group-addressed-only.md', 'delivery/single.md', 'delivery/staged.md',
+    const files = ['core.md', 'events.md', 'openviking.md', 'meeting-notes.md', 'natural-writing.md', 'group-addressed-only.md',
       ...fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'connectors')).map((name) => path.join('connectors', name)),
       ...fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'roles')).map((name) => path.join('roles', name))];
     for (const name of files) {
@@ -290,15 +286,14 @@ describe('the instance role', () => {
       assert.doesNotMatch(text, /【|\{\{(?!AGENT_NAME\}\})/, name);
     }
     assert.match(read('roles/colleague.md'), /AI counterpart/);
-    assert.match(read('roles/assistant.md'), /would knowing it now change what they do next\?/);
     assert.match(read('roles/qa.md'), /### Off-topic questions/);
   });
 
   it('goes after the Core, inside a Role section closed by its boundary', () => {
-    const text = assembleConversationPolicy({ connectors: ['lark'], agentName: 'Vee', soulText: role('assistant') });
+    const text = assembleConversationPolicy({ connectors: ['lark'], agentName: 'Vee', soulText: role('colleague') });
     const start = text.indexOf('\n## Role\n');
     assert.ok(start > text.indexOf('## OpenViking memory'));
-    assert.match(text, /You are Vee, the owner's personal assistant\./);
+    assert.match(text, /You are Vee, the owner's AI counterpart\./);
     assert.ok(text.indexOf('Role boundary:') > text.indexOf('### Voice', start));
     assert.equal(text.split('\n## Role\n').length, 2);
   });
@@ -419,14 +414,14 @@ describe('a soul kept in a local file', () => {
 });
 
 describe('natural writing', () => {
-  it('follows the role unless the instance turns it off', () => {
+  it('follows the role in every policy, once', () => {
     const config = { connectors: ['lark'], soulText: role('colleague') };
-    const on = assembleConversationPolicy(config);
-    assert.ok(on.indexOf('## Natural writing') > on.indexOf('Role boundary:'));
-    assert.match(assembleConversationPolicy({ connectors: ['lark'] }), /## Natural writing/);
-    const off = assembleConversationPolicy({ ...config, naturalWriting: false });
-    assert.doesNotMatch(off, /## Natural writing/);
-    assert.equal(off, on.replace(`\n\n${read('natural-writing.md').trim()}`, ''));
+    const section = read('natural-writing.md').trim();
+    for (const text of [assembleConversationPolicy(config), assembleWorkerPolicy({ ...config, scheduler: 'workers' }),
+      assembleVolcConversationPolicy(config), assembleConversationPolicy({ connectors: ['lark'] })]) {
+      assert.equal(text.split(section).length, 2);
+      assert.ok(text.indexOf('## Natural writing') > text.indexOf('Role boundary:'));
+    }
   });
 });
 
@@ -450,8 +445,7 @@ describe('replying in groups only when addressed', () => {
     assert.doesNotMatch(on, /\{\{[A-Z_]+\}\}/);
     assert.equal(on.replace(`\n\n${substitutePromptPlaceholders(read('group-addressed-only.md'), config).trim()}`, ''), off);
     // Explicit silence comes after it, so its stay_silent is how this rule's silence is recorded.
-    const both = assembleConversationPolicy({ ...config, groupAddressedOnly: true, explicitSilence: true });
-    assert.ok(both.indexOf('## Explicit silence') > both.indexOf('## Group replies'));
+    assert.ok(on.indexOf('## Explicit silence') > on.indexOf('## Group replies'));
   });
 
   it('reaches Volc as well, and not a worker, which never decides whether to speak', () => {
@@ -461,35 +455,22 @@ describe('replying in groups only when addressed', () => {
   });
 });
 
-describe('explicit silence is opt-in per instance', () => {
+describe('explicit silence', () => {
   const base = { workspace: '/srv/superagent/workspace', agentName: 'Tester', soulText: role('colleague') };
-  const sessions = [['lark'], ['lark', 'weixin', 'telegram', 'qq', 'email'], ['weixin'], ['telegram', 'email']]
-    .map((connectors) => ({ ...base, connectors }));
-  const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-  const codexHash = (config) => new CodexAgent(config, {
-    getCognitionState: () => ({ runtime: 'codex', epoch: 1, authorityToken: 'token' }), getSetting: () => null,
-  }, quiet).policyHash;
+  const configs = [['lark'], ['lark', 'weixin', 'telegram', 'qq', 'email'], ['weixin'], ['telegram', 'email'], ['slack']]
+    .map((connectors) => ({ ...base, connectors })).concat([{ connectors: ['weixin'] }]);
 
-  it('assembles the same policy text and policyHash as without the tool when the switch is off', () => {
-    for (const config of sessions) {
-      const off = assembleConversationPolicy({ ...config, explicitSilence: false });
-      assert.equal(off, assembleConversationPolicy(config));
-      assert.equal(codexHash({ ...config, explicitSilence: false }), codexHash(config));
-      assert.notEqual(codexHash({ ...config, explicitSilence: true }), codexHash(config));
-      assert.doesNotMatch(off, /stay_silent|undecided/);
-    }
-  });
-
-  it('appends one explicit silence section, after the role, when the switch is on', () => {
-    const configs = [...sessions, { ...base, connectors: ['telegram'] }, { ...base, connectors: ['lark', 'weixin'] },
-      { ...base, connectors: ['slack'], naturalWriting: false }, { connectors: ['weixin'] }];
+  it('is one section after the Role, which every Core-tool policy ends with before the scheduler', () => {
     for (const config of configs) {
-      const off = assembleConversationPolicy(config);
-      const on = assembleConversationPolicy({ ...config, explicitSilence: true });
       const label = config.connectors.join('+');
-      assert.ok(on.startsWith(`${off}\n\n## Explicit silence\n`), label);
-      assert.equal(on.split('## Explicit silence').length, 2, label);
-      const section = on.slice(off.length);
+      for (const scheduler of ['legacy', 'inbox', 'workers']) {
+        const text = assembleConversationPolicy({ ...config, scheduler });
+        assert.equal(text.split('\n## Explicit silence\n').length, 2, label);
+        assert.ok(text.indexOf('## Explicit silence') > text.indexOf('## Natural writing'), label);
+        assert.ok(scheduler === 'legacy' ? text.endsWith(text.slice(text.indexOf('## Explicit silence')))
+          : text.indexOf('## Explicit silence') < text.indexOf('## Inbox'), `${label} ${scheduler}`);
+      }
+      const section = assembleConversationPolicy(config).split('\n## Explicit silence\n')[1];
       assert.match(section, /call(?:ing)? `stay_silent` once with that line's `event=` as `decision_id`/, label);
       assert.match(section, /need one decision, on the newest `event=`/, label);
       assert.match(section, /`undecided=1` field means you ended your previous turn without deciding on that line\. Decide on it now, once: reply, or call `stay_silent`\. It is not a request to reply\./, label);
@@ -497,48 +478,34 @@ describe('explicit silence is opt-in per instance', () => {
       assert.match(section, /`decision_id` of `retract_message`/, label);
     }
   });
-});
 
-describe('staged replies are opt-in per instance', () => {
-  const base = { workspace: '/srv/superagent/workspace', agentName: 'Tester', soulText: role('colleague') };
-  const single = read('delivery/single.md').trim();
-  const staged = read('delivery/staged.md').trim();
-  const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-  const codexHash = (config) => new CodexAgent(config, {
-    getCognitionState: () => ({ runtime: 'codex', epoch: 1, authorityToken: 'token' }), getSetting: () => null,
-  }, quiet).policyHash;
-  const configs = [['lark'], ['weixin'], ['telegram', 'email'], ['slack', 'lark']].map((connectors) => ({ ...base, connectors }));
-
-  it('off, delivers one final message per decision, as the default', () => {
-    for (const config of configs) {
-      const off = assembleConversationPolicy({ ...config, stagedReplies: false });
-      assert.equal(off, assembleConversationPolicy(config));
-      assert.equal(off.split(single).length, 2);
-      assert.match(off, /Never send progress or status messages\./);
-      assert.match(off, /On an input that carries `idle=`, if you decide to handle the message and the work will take a while/);
-      assert.doesNotMatch(off, /interim/);
-      assert.equal(codexHash({ ...config, stagedReplies: false }), codexHash(config));
+  it('never reaches Volc, which has no stay_silent, or a worker, which never decides whether to speak', () => {
+    for (const text of [assembleVolcConversationPolicy(base), assembleVolcSelfHostedConversationPolicy(base),
+      assembleWorkerPolicy({ ...base, connectors: ['lark'], scheduler: 'workers' })]) {
+      assert.doesNotMatch(text, /## Explicit silence|undecided=1/);
     }
   });
+});
 
-  it('on, swaps in the staged rules in the same place and nothing else', () => {
-    for (const config of [...configs, { ...base, connectors: ['lark'], explicitSilence: true }, { connectors: ['weixin'] }]) {
-      const off = assembleConversationPolicy(config);
-      const on = assembleConversationPolicy({ ...config, stagedReplies: true });
+describe('delivering a decision', () => {
+  const base = { workspace: '/srv/superagent/workspace', agentName: 'Tester', soulText: role('colleague') };
+  const configs = [['lark'], ['weixin'], ['telegram', 'email'], ['slack', 'lark']].map((connectors) => ({ ...base, connectors }));
+
+  it('takes on longer work visibly, in the Core before when to reply', () => {
+    for (const config of [...configs, { connectors: ['weixin'] }]) {
+      const text = assembleConversationPolicy(config);
       const label = config.connectors.join('+');
-      assert.equal(on.replace(staged, single), off, label);
-      assert.equal(on.split('### Delivering a decision').length, 2, label);
-      assert.ok(on.indexOf(staged) < on.indexOf('## When to reply'), label);
-      assert.doesNotMatch(on, /Never send progress or status messages/, label);
-      if (config.workspace) assert.notEqual(codexHash({ ...config, stagedReplies: true }), codexHash(config), label);
+      assert.equal(text.split('### Delivering a decision').length, 2, label);
+      assert.ok(text.indexOf('### Delivering a decision') < text.indexOf('## When to reply'), label);
+      assert.doesNotMatch(text, /Never send progress or status messages|\{\{DELIVERY_RULES\}\}/, label);
     }
-    const on = assembleConversationPolicy({ ...base, connectors: ['lark'], stagedReplies: true });
-    assert.match(on, /A request you can answer at once, or after a quick lookup, gets one final delivery/);
-    assert.match(on, /`emoji_type: "OnIt"` and `temporary: true` on its message where the connector supports reactions; elsewhere send one short line/);
-    assert.match(on, /`interim: true` means you go on working after the message\. It is the only delivery that is not final/);
-    assert.match(on, /a question you must wait for/);
-    assert.match(on, /Silence is never consent, however long it lasts\./);
-    assert.match(on, /Never mention tools, skills, prompts, or the daemon\./);
+    const text = assembleConversationPolicy({ ...base, connectors: ['lark'] });
+    assert.match(text, /A request you can answer at once, or after a quick lookup, gets one final delivery/);
+    assert.match(text, /`emoji_type: "OnIt"` and `temporary: true` on its message where the connector supports reactions; elsewhere send one short line/);
+    assert.match(text, /`interim: true` means you go on working after the message\. It is the only delivery that is not final/);
+    assert.match(text, /a question you must wait for/);
+    assert.match(text, /Silence is never consent, however long it lasts\./);
+    assert.match(text, /Never mention tools, skills, prompts, or the daemon\./);
   });
 });
 
@@ -551,7 +518,7 @@ describe('the inbox scheduler is opt-in per instance', () => {
   const configs = [['lark'], ['weixin'], ['slack', 'lark']].map((connectors) => ({ ...base, connectors }));
 
   it('legacy assembles exactly the policy without the setting', () => {
-    for (const config of [...configs, { ...base, connectors: ['lark'], explicitSilence: true, stagedReplies: true }]) {
+    for (const config of configs) {
       const legacy = assembleConversationPolicy({ ...config, scheduler: 'legacy' });
       assert.equal(legacy, assembleConversationPolicy(config));
       assert.doesNotMatch(legacy, /message_check|\[daemon inbox\]|## Inbox/);
@@ -560,7 +527,7 @@ describe('the inbox scheduler is opt-in per instance', () => {
   });
 
   it('inbox appends its section last and changes nothing above it', () => {
-    for (const config of [...configs, { ...base, connectors: ['lark'], explicitSilence: true }]) {
+    for (const config of configs) {
       const off = assembleConversationPolicy(config);
       const on = assembleConversationPolicy({ ...config, scheduler: 'inbox' });
       assert.ok(on.startsWith(`${off}\n\n## Inbox\n`), config.connectors.join('+'));
@@ -639,7 +606,7 @@ describe('the workers scheduler', () => {
 describe('what a worker shares with the router', () => {
   const base = { workspace: '/srv/vika/workspace', agentName: 'Tester', rolePromptPath: role('colleague'), scheduler: 'workers' };
   const configs = [{ ...base, connectors: ['lark'] }, { ...base, connectors: ['lark', 'email', 'weixin', 'slack'] },
-    { ...base, connectors: ['qq', 'telegram', 'onebot', 'email'], naturalWriting: false, explicitSilence: true }];
+    { ...base, connectors: ['qq', 'telegram', 'onebot', 'email'] }];
   const marked = (name, marker) => read(name).split('\n').filter((line) => line.endsWith(` <!-- ${marker} -->`))
     .map((line) => line.slice(0, -` <!-- ${marker} -->`.length));
 
@@ -725,9 +692,7 @@ describe('Volc', () => {
       assert.match(text, /## Role\n/);
       assert.match(text, /You are Alpha, a Q&A assistant\./);
       assert.match(text, /## Natural writing/);
-      assert.doesNotMatch(text, /## Decisions and delivery|stay_silent/);
-      assert.equal(assemble({ ...config, explicitSilence: true }), text);
-      assert.equal(assemble({ ...config, stagedReplies: true }), text);
+      assert.doesNotMatch(text, /## Decisions and delivery|stay_silent|interim/);
     }
     assert.match(assembleVolcSelfHostedConversationPolicy(config), /--idempotency-key <stable-key>/);
     assert.match(assembleVolcConversationPolicy({}), /## Role\n\nYour soul [^\n]*\n\nRole boundary:/);
