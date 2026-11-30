@@ -119,13 +119,6 @@ async function readEntry(dir, filename) {
 }
 
 async function findExistingByDedupKey(dir, dedupKey) {
-  let files;
-  try {
-    files = await readdir(dir);
-  } catch {
-    return null;
-  }
-
   // Fast path: filenames are `${dedupKey}_${retries}.json` (or
   // .processing). `dedupKey` is a sha256 hex produced by makeDedupKey
   // (no underscores), so `${dedupKey}_` is a unique prefix per key.
@@ -136,16 +129,29 @@ async function findExistingByDedupKey(dir, dedupKey) {
   // match actually gets opened and parsed.
   const prefix = `${dedupKey}_`;
 
-  for (const f of files) {
-    if (!f.startsWith(prefix)) continue;
-    if (!f.endsWith(".json") && !f.endsWith(".processing")) continue;
+  let moved;
+  do {
+    moved = false;
+    let files;
     try {
-      const entry = await readEntry(dir, f);
-      if (entry?.dedupKey === dedupKey) return { filename: f, entry };
+      files = await readdir(dir);
     } catch {
-      // Corrupted file - ignore for dedup lookup.
+      return null;
     }
-  }
+
+    for (const f of files) {
+      if (!f.startsWith(prefix)) continue;
+      if (!f.endsWith(".json") && !f.endsWith(".processing")) continue;
+      try {
+        const entry = await readEntry(dir, f);
+        if (entry?.dedupKey === dedupKey) return { filename: f, entry };
+      } catch (error) {
+        // A retry can publish a new name and another drainer can claim it
+        // before this read. Rescan until the key is readable or absent.
+        if (error?.code === "ENOENT") moved = true;
+      }
+    }
+  } while (moved);
   return null;
 }
 

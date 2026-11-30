@@ -81,7 +81,7 @@ test("claimForReplay atomically claims a file only once", async () => {
   });
 });
 
-test("pending-write checks see a claimed message renamed for retry while being read", async () => {
+test("pending-write checks follow a claimed message through retry and reclaim", { timeout: 20_000 }, async () => {
   await withPendingDir(async (dir) => {
     const sessionId = "retry-rename";
     await enqueue("addMessage", sessionId, { role: "user", content: "retry me" });
@@ -90,14 +90,18 @@ test("pending-write checks see a claimed message renamed for retry while being r
     const originalReadFile = fsPromises.readFile;
     let reached;
     let release;
-    let intercepted = false;
+    const retry = `${entry.dedupKey}_1.json`;
+    let retriedClaim;
     const readStarted = new Promise((resolve) => { reached = resolve; });
     const heldRead = new Promise((resolve) => { release = resolve; });
     fsPromises.readFile = async function (path, ...args) {
-      if (!intercepted && path === join(dir, claimed)) {
-        intercepted = true;
+      if (path === join(dir, claimed)) {
         reached();
         await heldRead;
+      }
+      if (path === join(dir, retry) && !retriedClaim) {
+        retriedClaim = await claimForReplay(retry);
+        assert.match(retriedClaim, /\.processing$/);
       }
       return originalReadFile.call(this, path, ...args);
     };
@@ -112,7 +116,8 @@ test("pending-write checks see a claimed message renamed for retry while being r
       release();
 
       assert.equal(await checking, true);
-      assert.equal((await listPending())[0].entry.retries, 1);
+      assert.equal(await hasPendingWrites("another-session"), false);
+      assert.deepEqual(await readdir(dir), [retriedClaim]);
     } finally {
       release();
       await checking.catch(() => {});
