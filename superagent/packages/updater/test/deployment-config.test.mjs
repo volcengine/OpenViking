@@ -618,6 +618,26 @@ test('explicit silence is on by default except on Ark, an explicit false opts ou
   });
 });
 
+test('replying in groups only when addressed is off unless the instance turns it on, and is always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].groupAddressedOnly = true;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_GROUP_ADDRESSED_ONLY: 'true' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').groupAddressedOnly, false);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').groupAddressedOnly, true);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY, 'false', 'the shell\'s value does not leak in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY, 'true');
+  });
+  const broken = validManifest();
+  broken.agents[0].groupAddressedOnly = 'yes';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.groupAddressedOnly must be a boolean/);
+  });
+});
+
 test('the scheduler is legacy unless an instance picks the inbox, and is always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].scheduler = 'inbox';

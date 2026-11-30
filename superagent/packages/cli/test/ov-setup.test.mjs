@@ -383,7 +383,7 @@ test('setup reads and seeds the soul in OpenViking with the instance identity; a
   const h = fixture(t, []);
   const configPath = path.join(h.home, 'instance.json');
   fs.writeFileSync(configPath, JSON.stringify({ url: remote, api_key: 'test-secret', user: 'bot' }));
-  const uri = 'viking://~/memories/soul.md';
+  const uri = 'viking://~/SOUL.md';
   const calls = [];
   const answers = [];
   const fetchImpl = async (url, init) => {
@@ -402,10 +402,11 @@ test('setup reads and seeds the soul in OpenViking with the instance identity; a
   await assert.rejects(() => readOVSoul({ configPath, uri, fetchImpl }), /HTTP 500/);
 
   // An older release refuses replace on a missing file: create makes it then.
+  // Neither waits for indexing, which at the user root outlasts the timeout.
   answers.push([404, { status: 'error' }], [200, { status: 'ok', result: {} }]);
   assert.equal(await writeOVSoul({ configPath, uri, content: 'seed', fetchImpl }), uri);
   assert.deepEqual(calls.slice(-2).map(({ url, init }) => [url, JSON.parse(init.body)]), [
-    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'replace', wait: true }],
-    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'create', wait: true }],
+    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'replace', wait: false }],
+    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'create', wait: false }],
   ]);
 });
