@@ -23,7 +23,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
-import { UNAVAILABLE_REASONS } from './runtime-availability.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
 
@@ -147,18 +146,6 @@ function offeredRuntimes(ids, availability, keep = []) {
   return ids.filter((id) => availability[id]?.available !== false || keep.includes(id));
 }
 
-// The runtimes the card leaves out, by why, so a short dropdown says what it left out.
-function unavailableNotes(hidden, availability) {
-  const byReason = new Map();
-  for (const id of hidden) {
-    const reason = availability?.[id]?.reason || UNAVAILABLE_REASONS.COMMAND;
-    byReason.set(reason, [...(byReason.get(reason) ?? []), id]);
-  }
-  return [...byReason].map(([reason, ids]) => note(reason === UNAVAILABLE_REASONS.KEY
-    ? `未列出（没有配置 ARK_API_KEY）：${ids.join('、')}`
-    : `未列出（这台机器上找不到命令）：${ids.join('、')}`));
-}
-
 const nowTable = (snapshot, settings) => table([['who', '', '80px'], ['runtime', 'Runtime'], ['model', '模型'], ['effort', '推理档位']],
   nowRows(snapshot, settings));
 
@@ -188,14 +175,12 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   const routerEffort = routerEfforts.includes(kept.effort) ? kept.effort
     : compatibleModelEffort({ efforts: routerEfforts, defaultEffort: routerEntry?.defaultEffort }, kept.effort) ?? '';
 
-  // Which runtimes the dropdowns offer, and why the rest are left out
-  // (runtime-availability.mjs): an install without codex or claude should not offer
-  // them as if choosing one could work.
+  // Which runtimes the dropdowns offer (runtime-availability.mjs): an install
+  // without codex or claude should not offer them as if choosing one could work.
   const keep = [snapshot.runtime, draft.router, draft.worker === FOLLOW ? null : draft.worker,
     settings?.configuredRuntime() ?? null].filter(Boolean);
   const routerIds = offeredRuntimes(RUNTIME_IDS, availability, keep);
   const workerIds = offeredRuntimes(WORKER_RUNTIMES, availability, keep);
-  const notOffered = availability ? RUNTIME_IDS.filter((id) => !routerIds.includes(id)) : [];
 
   // Laid out in rows, a label then its dropdowns side by side, so the card
   // stays short: the runtimes in one row above the form, then one row each
@@ -236,7 +221,6 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     { tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings),
     { tag: 'markdown', content: '**① Runtime**<font color="grey">（改选后卡片会刷新下面的选项）</font>' },
     row(runtimes),
-    ...unavailableNotes(notOffered, availability),
     { tag: 'markdown', content: '**② 模型与推理档位**' },
     {
       tag: 'form', name: 'settings',

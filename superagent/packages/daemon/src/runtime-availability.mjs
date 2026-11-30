@@ -24,13 +24,6 @@ import { findExecutable } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { durableHostPath } from './durable-runtime.mjs';
 
-// Why a runtime is not offered. `command`: the daemon cannot find what it spawns.
-// `key`: a remote runtime without the credential it needs.
-export const UNAVAILABLE_REASONS = Object.freeze({
-  COMMAND: 'command',
-  KEY: 'key',
-});
-
 // The command the daemon spawns for one runtime, or '' where it spawns none.
 function spawnCommand(id, config) {
   try {
@@ -66,7 +59,7 @@ const defaultExists = (file) => {
  * @param {object} [options.env] - the environment to resolve bare commands in.
  * @param {Function} [options.findExecutable] - PATH lookup.
  * @param {Function} [options.exists] - path existence check.
- * @returns {Record<string, {available: boolean, reason: string}>} one entry per runtime id, in catalogue order.
+ * @returns {Record<string, {available: boolean}>} one entry per runtime id, in catalogue order.
  */
 export function runtimeAvailability(config = {}, options = {}) {
   const probe = {
@@ -76,10 +69,8 @@ export function runtimeAvailability(config = {}, options = {}) {
   };
   return Object.fromEntries(RUNTIME_IDS.map((id) => {
     if (id === 'volc') {
-      const keyed = Boolean(String(config.volcApiKey ?? probe.env.ARK_API_KEY ?? '').trim());
-      return [id, { available: keyed, reason: keyed ? '' : UNAVAILABLE_REASONS.KEY }];
+      return [id, { available: Boolean(String(config.volcApiKey ?? probe.env.ARK_API_KEY ?? '').trim()) }];
     }
-    const available = resolves(spawnCommand(id, config), probe);
-    return [id, { available, reason: available ? '' : UNAVAILABLE_REASONS.COMMAND }];
+    return [id, { available: resolves(spawnCommand(id, config), probe) }];
   }));
 }

@@ -55,15 +55,15 @@ const runtimeOptions = (card, name = 'router_runtime') => selects(card).find((se
 // What runtime-availability.mjs reports for an install that has the two bundled
 // runtimes plus DSH, which is what a fresh install looks like.
 const ONE_MACHINE = {
-  pi: { available: true, reason: '' },
-  durable: { available: true, reason: '' },
-  dsh: { available: true, reason: '' },
-  codex: { available: false, reason: 'command' },
-  traex: { available: false, reason: 'command' },
-  claude: { available: false, reason: 'command' },
-  opencode: { available: false, reason: 'command' },
-  agy: { available: false, reason: 'command' },
-  volc: { available: false, reason: 'key' },
+  pi: { available: true },
+  durable: { available: true },
+  dsh: { available: true },
+  codex: { available: false },
+  traex: { available: false },
+  claude: { available: false },
+  opencode: { available: false },
+  agy: { available: false },
+  volc: { available: false },
 };
 
 describe('runtime settings card', () => {
@@ -124,16 +124,13 @@ describe('runtime settings card', () => {
     // The workers run on a subset of the same catalogue; Pi is the router's runtime
     // here, so the worker list offers following it.
     assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router']);
-    // What was left out is named, once per reason.
-    const notes = JSON.stringify(card.body);
-    assert.match(notes, /未列出（这台机器上找不到命令）：codex、traex、claude、opencode、agy/);
-    assert.match(notes, /未列出（没有配置 ARK_API_KEY）：volc/);
+    // What was left out is not listed under the row either.
+    assert.doesNotMatch(JSON.stringify(card.body), /codex|volc/);
 
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
     assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
       ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
-    assert.doesNotMatch(JSON.stringify(unprobed.body), /未列出/);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
@@ -151,7 +148,6 @@ describe('runtime settings card', () => {
     assert.equal(runtimeOptions(card).initial, 'claude');
     assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['pi', 'codex', 'claude']);
     assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
-    assert.match(JSON.stringify(card.body), /未列出（这台机器上找不到命令）：traex、opencode、agy/);
   });
 
   it('does not turn a submitted selector into a model change', async () => {
