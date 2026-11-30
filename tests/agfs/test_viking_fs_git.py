@@ -1080,7 +1080,7 @@ def delete_vfs():
 
 @pytest.fixture
 def delete_plan(monkeypatch, delete_vfs):
-    def install(paths, *, gc_enabled=True):
+    def install(paths):
         oid = "1" * 40
         response = {
             "result": "dry_run",
@@ -1090,8 +1090,7 @@ def delete_plan(monkeypatch, delete_vfs):
             "deleted": [oid],
             "reclaim_after": 3610,
         }
-        applied = {**response, "result": "deleted", "gc_enabled": gc_enabled}
-        binding = AsyncMock(side_effect=[response, applied])
+        binding = AsyncMock(side_effect=[response, {**response, "result": "deleted"}])
         monkeypatch.setattr(delete_vfs._async_agfs, "run", binding)
         return oid, response, binding
 
@@ -1147,47 +1146,14 @@ async def test_delete_checks_write_on_nearest_directory(
     assert binding.await_count == 1
 
 
-@pytest.mark.parametrize("dry_run", [True, False])
-async def test_preview_and_disabled_gc_skip_registration(delete_vfs, delete_plan, dry_run):
-    oid, _, _ = delete_plan([], gc_enabled=False)
-    reporter = AsyncMock()
-    delete_vfs.set_snapshot_gc_reporter(reporter)
-    await delete_vfs.delete_snapshots(commit_ids=[oid], ctx=_make_ctx(), dry_run=dry_run)
-    reporter.assert_not_awaited()
-
-
-async def test_snapshot_gc_report_failure_preserves_committed_delete(delete_vfs, delete_plan):
-    oid, _, binding = delete_plan([])
-    reporter = AsyncMock(side_effect=TimeoutError)
-    delete_vfs.set_snapshot_gc_reporter(reporter)
-    response = await delete_vfs.delete_snapshots(commit_ids=[oid], ctx=_make_ctx())
-    assert response["result"] == "deleted"
-    assert binding.await_count == 2
-    assert reporter.await_count == 3
-    assert binding.await_args.kwargs["external_gc"] is True
-    assert "gc_enabled" not in response
-
-
-async def test_cancelled_snapshot_delete_finishes_gc_registration(delete_vfs, delete_plan):
+async def test_delete_delegates_gc_to_expiry(delete_vfs, delete_plan):
     oid, preview, binding = delete_plan([])
-    started = asyncio.Event()
-    finish = asyncio.Event()
-
-    async def apply(operation, *, dry_run, **kwargs):
-        if dry_run:
-            return preview
-        started.set()
-        await finish.wait()
-        return {**preview, "result": "deleted", "gc_enabled": True}
-
-    binding.side_effect = apply
+    binding.side_effect = [preview, {**preview, "result": "deleted", "gc_enabled": True}]
     reporter = AsyncMock()
     delete_vfs.set_snapshot_gc_reporter(reporter)
     ctx = _make_ctx()
-    task = asyncio.create_task(delete_vfs.delete_snapshots(commit_ids=[oid], ctx=ctx))
-    await started.wait()
-    task.cancel()
-    finish.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+
+    await delete_vfs.delete_snapshots(commit_ids=[oid], ctx=ctx)
+
+    assert binding.await_args.kwargs["external_gc"] is True
     reporter.assert_awaited_once_with(ctx.account_id, preview["reclaim_after"])

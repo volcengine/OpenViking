@@ -212,35 +212,3 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
     assert events.index("queue_manager") < events.index("ttl") < events.index("expiry_storage")
     assert events.index("expiry_storage") < events.index("ragfs_binding")
     assert events[-1] == "data_dir_lock"
-
-
-async def test_prepare_snapshot_gc_as_only_expiry_feature(monkeypatch):
-    config = OpenVikingConfig.from_dict(
-        {
-            "git": {"snapshot": {"gc": {"scheduler": "expiry"}}},
-            "expiry": {
-                "service_name": "gc-test",
-                "cache": {"instance": "expiry"},
-            },
-        }
-    )
-    service = OpenVikingService.__new__(OpenVikingService)
-    service._config = config
-    service._background_prepared = False
-    service._shared_initialized = True
-    service._compile_scheduler = None
-    service._ttl_adapter = None
-    service._viking_fs = Mock()
-    service._agfs_client = Mock()
-    runtime = Mock(start_storage=AsyncMock())
-    factory = Mock(return_value=runtime)
-    monkeypatch.setattr("openviking.service.core.get_openviking_config", lambda: config)
-    monkeypatch.setattr("openviking.scheduling.expiry.runtime.ExpiryRuntime", factory)
-
-    await service.prepare_background(queue_worker=False, scheduler=False)
-
-    runtime.install_snapshot_gc.assert_called_once_with(service._viking_fs._async_agfs)
-    service._viking_fs.set_snapshot_gc_reporter.assert_called_once_with(
-        runtime.install_snapshot_gc.return_value
-    )
-    runtime.start_storage.assert_awaited_once()

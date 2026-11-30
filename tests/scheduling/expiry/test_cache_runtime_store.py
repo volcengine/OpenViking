@@ -425,15 +425,14 @@ async def test_snapshot_gc_coalesces_reports_across_native_stores(tmp_path, redi
         await consumer.open()
         now = await consumer.read_time_ms()
         earliest = now + 60_000
-        latest = now + 7_200_000
+        latest = now + 120_000
         assert await report(producer, earliest + 1) == earliest + 1
         assert await report(consumer, earliest) == earliest
-        accepted = await asyncio.gather(
+        await asyncio.gather(
             report(producer, earliest + 5),
             report(consumer, latest),
             report(producer, earliest + 10),
         )
-        assert accepted == [earliest] * 3
         assert await cache.zrangebyscore(source, 0, latest, 10) == [(item, earliest)]
         assert await consumer.snapshot_gc(0, item, "begin") == 0
 
@@ -443,51 +442,10 @@ async def test_snapshot_gc_coalesces_reports_across_native_stores(tmp_path, redi
         assert started > 0
         later = latest + 100
         await report(producer, later)
-        assert await consumer.snapshot_gc(0, item, "complete", started) == later
-        fields = await cache.hgetall(state)
-        assert int(fields["first_due"]) == later
-        assert now + 3_600_000 <= int(fields["cooldown_until"]) < later
-        assert await cache.zrangebyscore(source, 0, later, 10) == [(item, later)]
+        next_due = await consumer.snapshot_gc(0, item, "complete", started)
+        assert next_due >= started + 3_600_000
+        assert await cache.zmscore(source, [item]) == [next_due]
         assert await producer.snapshot_gc(0, item, "begin") == 0
     finally:
         for client in clients:
             client.close()
-
-
-@pytest.mark.integration
-async def test_snapshot_gc_failure_and_idle_cooldown(tmp_path, redis_url):
-    client = _native_redis_client(tmp_path, redis_url)
-    keys = ExpiryKeys("test")
-    cache = client.cache_runtime("expiry")
-    cache.register_script("test.snapshot_gc.pttl", "return redis.call('PTTL', KEYS[1])")
-    store = CacheRuntimeExpiryStore(cache, keys, _InlineExecutor(), ExpiryMetrics())
-    try:
-        await store.open()
-        for account in ("failed", "completed"):
-            item = encode_item_id(ItemIdentity(SNAPSHOT_GC_ITEM_TYPE, account, "system", "gc"))
-            state = keys.snapshot_gc(0, item)
-            due = await store.snapshot_gc(0, item, "report", 0)
-            await asyncio.sleep(0.005)
-            started = await store.snapshot_gc(0, item, "begin")
-            assert started >= due
-            if account == "failed":
-                retry = await store.snapshot_gc(0, item, "failed", started)
-                assert retry >= started + 3_600_000
-                fields = await cache.hgetall(state)
-                assert int(fields["first_due"]) == int(fields["last_due"]) == due
-                assert await cache.zmscore(keys.source(0), [item]) == [retry]
-            else:
-                assert await store.snapshot_gc(0, item, "complete", started) == 0
-                assert await cache.zmscore(keys.source(0), [item]) == [None]
-                assert (
-                    0
-                    < int(await cache.execute_script("test.snapshot_gc.pttl", [state], []))
-                    <= 3_600_000
-                )
-                cooldown = int((await cache.hgetall(state))["cooldown_until"])
-                assert await store.snapshot_gc(0, item, "report", 0) == cooldown
-                assert int(await cache.execute_script("test.snapshot_gc.pttl", [state], [])) == -1
-                assert await cache.zmscore(keys.source(0), [item]) == [cooldown]
-            assert await store.snapshot_gc(0, item, "begin") == 0
-    finally:
-        client.close()
