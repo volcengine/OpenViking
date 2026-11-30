@@ -21,6 +21,7 @@ from openviking_cli.exceptions import (
 )
 from openviking_cli.session.user_id import UserIdentifier
 from tests.storage.test_vector_transfer import _RealAclMemoryTransferBackend, _record
+from tests.utils.mock_agfs import MockLocalAGFS
 
 
 def _ctx() -> RequestContext:
@@ -545,6 +546,75 @@ async def test_cp_removes_target_file_when_vector_copy_fails(monkeypatch):
         event[0:3] == ("rm", "/local/acct/resources/target.md", False) for event in agfs.events
     )
     assert not agfs.target_exists
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "vector_method", "options"),
+    [
+        pytest.param("cp", "_copy_prepared_uri_mapping", {"recursive": True}, id="cp"),
+        pytest.param("mv", "_move_prepared_uri_mapping", {}, id="mv"),
+        pytest.param(
+            "mv",
+            "delete_uris",
+            {"vector_mode": "delete_source", "copy_semantic_sidecars": False},
+            id="mv-delete-source",
+        ),
+    ],
+)
+async def test_directory_merge_preserves_target_on_vector_failure(
+    monkeypatch, tmp_path, operation, vector_method, options
+):
+    source, target = "viking://resources/source", "viking://resources/target"
+    ctx = _ctx()
+
+    class StreamingLocalAGFS(MockLocalAGFS):
+        def write(self, path, content, ctx=None, **kwargs):
+            if not isinstance(content, bytes):
+                content = b"".join(content)
+            return super().write(path, content, ctx=ctx, **kwargs)
+
+    agfs = StreamingLocalAGFS(root_path=tmp_path)
+    backend = _RealAclMemoryTransferBackend([_record("source-record", f"{source}/data.bin")])
+    fs = VikingFS(agfs=agfs, vector_store=backend, acl_manager=backend.acl_manager)
+    source_path, target_path = (
+        tmp_path / fs._uri_to_path(uri, ctx=ctx).lstrip("/") for uri in (source, target)
+    )
+    (source_path / "new" / "empty").mkdir(parents=True)
+    (target_path / "existing-empty").mkdir(parents=True)
+    (source_path / "data.bin").write_bytes(b"new and longer\x00")
+    (source_path / "new" / "created.txt").write_bytes(b"created")
+    (source_path / ".abstract.md").write_bytes(b"new abstract")
+    (target_path / "data.bin").write_bytes(b"\xff\x00")
+    (target_path / "unrelated.txt").write_bytes(b"keep")
+    (target_path / ".abstract.md").write_bytes(b"old abstract")
+    error = RuntimeError("injected vector failure after filesystem merge")
+
+    async def fail_vectors(*args, **kwargs):
+        assert (target_path / "data.bin").read_bytes() == b"new and longer\x00"
+        assert (target_path / "new" / "created.txt").read_bytes() == b"created"
+        assert (target_path / "new" / "empty").is_dir()
+        abstract = (
+            b"old abstract" if options.get("copy_semantic_sidecars") is False else b"new abstract"
+        )
+        assert (target_path / ".abstract.md").read_bytes().strip() == abstract
+        raise error
+
+    monkeypatch.setattr(backend, vector_method, fail_vectors)
+    with pytest.raises(RuntimeError) as caught:
+        await getattr(fs, operation)(source, target, ctx=ctx, **options)
+
+    assert caught.value is error
+    assert (target_path / "unrelated.txt").is_file(), (
+        "vector failure removed an unrelated target file"
+    )
+    assert (target_path / "unrelated.txt").read_bytes() == b"keep"
+    assert (target_path / "data.bin").read_bytes() == b"\xff\x00"
+    assert (target_path / ".abstract.md").read_bytes() == b"old abstract"
+    assert (target_path / "existing-empty").is_dir()
+    assert not (target_path / "new").exists()
+    assert (source_path / "data.bin").read_bytes() == b"new and longer\x00"
+    assert (source_path / "new" / "created.txt").read_bytes() == b"created"
 
 
 @pytest.mark.asyncio

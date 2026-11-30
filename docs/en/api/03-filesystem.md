@@ -771,7 +771,7 @@ Copy a file or directory to a new Viking URI. The source remains unchanged. Exis
 
 The destination parent directory must already exist. Existing files are overwritten; existing directories are merged recursively, preserving destination-only files. `to_uri` is the exact destination, without appending the source directory name. File/directory type conflicts are rejected. Copying a directory requires `recursive=true` (or `-r` in the CLI). Source and destination must be distinct and neither may contain the other. Overwrite preserves the destination ACL; new entries inherit permissions from their destination parent.
 
-Files use Exact Locks on both paths; directories use Tree Locks on both subtrees, without locking their parent trees. A content-copy failure can leave a partial destination. A vector-copy failure attempts to remove copied vectors and destination data. Existing destination contents are not backed up: rollback after a merge can delete the entire destination, including its preexisting contents. This is not an atomic transaction.
+Files use Exact Locks on both paths; directories use Tree Locks on both subtrees, without locking their parent trees. A content-copy failure can leave a partial destination. On a vector-copy failure, rollback attempts to remove copied vectors. For directory copies, it restores overwritten destination file contents and removes only newly copied files and newly created empty directories. For a single-file copy, rollback attempts to remove the destination file without restoring previous contents. This is not an atomic transaction.
 
 **Parameters**
 
@@ -857,7 +857,7 @@ On case-insensitive `localfs`, both `from_uri` and `to_uri` may be affected by c
 
 Move a file or directory. Existing files are overwritten; existing directories are merged recursively, preserving destination-only entries. `to_uri` is the exact destination without appending the source directory name. Type conflicts and overlapping source/destination paths are rejected.
 
-Files use two Exact Locks; directories use Tree Locks on the source and destination, not their parent trees. The operation copies destination data, moves vector records, then deletes source data. Content-copy failures leave partial destinations. Vector or ACL update failures attempt to restore source vectors and remove destination data. A final source-deletion failure leaves the destination and any remaining source data; it does not rebuild the source. Old destination contents are not backed up, and rollback may remove an entire merged destination, so failure does not guarantee restoration of the original state.
+Files use two Exact Locks; directories use Tree Locks on the source and destination, not their parent trees. The operation copies destination data, moves vector records, then deletes source data. Content-copy failures can leave partial destinations. Vector or ACL update failures leave source files intact and trigger best-effort rollback. For directory moves, rollback restores overwritten destination file contents and removes only newly copied files and newly created empty directories. For a single-file move, rollback attempts to remove the destination file without restoring previous contents. A final source-deletion failure leaves the destination and any remaining source data; it does not rebuild the source.
 
 **Parameters**
 

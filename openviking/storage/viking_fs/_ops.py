@@ -143,6 +143,13 @@ class _TransferEntry:
     source_path: str
     target_path: str
     is_dir: bool
+    target_exists: bool
+
+    @property
+    def is_semantic_sidecar(self) -> bool:
+        return (
+            not self.is_dir and self.source_path.rsplit("/", 1)[-1] in ABSTRACT_OVERVIEW_FILENAMES
+        )
 
 
 class _OpsMixin:
@@ -513,6 +520,11 @@ class _OpsMixin:
                         else {}
                     ),
                 )
+            directory_rollback = None
+            if is_dir and prepared_vectors is not None:
+                directory_rollback = await self._snapshot_directory_transfer_target(
+                    manifest, copy_semantic_sidecars, ctx=copy_ctx, lease_ref=lease
+                )
             files_created = await self._copy_agfs_entry(
                 old_path,
                 new_path,
@@ -534,7 +546,7 @@ class _OpsMixin:
                 except Exception:
                     try:
                         await self._cleanup_transfer_target(
-                            new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
+                            new_path, directory_rollback, ctx=copy_ctx, lease_ref=lease
                         )
                     except Exception as _log_error:
                         logger.info(
@@ -570,19 +582,20 @@ class _OpsMixin:
         finally:
             await self._async_agfs.pathlock_release(lease)
 
-    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> None:
-        """Allow overwrite/merge, but never replace a file with a directory or vice versa."""
+    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> bool:
+        """Return whether the target exists, rejecting file/directory type conflicts."""
         try:
             stat = await self._async_agfs.stat(path)
         except Exception as exc:
             if is_not_found_error(exc):
-                return
+                return False
             mapped = map_exception(exc, resource=uri)
             if mapped is not None:
                 raise mapped from exc
             raise
         if bool(stat.get("isDir", False)) != is_dir:
             raise InvalidArgumentError(f"transfer source and target types differ: {uri}")
+        return True
 
     async def _prepare_transfer_entries(
         self,
@@ -610,8 +623,12 @@ class _OpsMixin:
                 await self._ensure_copy_source_access(source, recursive=directory, ctx=guard_ctx)
             await self._ensure_access(target, guard_ctx, action=AclAction.WRITE)
             target_path = self._uri_to_path(target, ctx=ctx)
-            await self._ensure_transfer_target_type(target_path, target, is_dir=directory)
-            entries.append(_TransferEntry(source, target, source_path, target_path, directory))
+            target_exists = await self._ensure_transfer_target_type(
+                target_path, target, is_dir=directory
+            )
+            entries.append(
+                _TransferEntry(source, target, source_path, target_path, directory, target_exists)
+            )
             if directory:
                 # Match the copy traversal exactly; user content can use names
                 # that the namespace listing API hides, such as tasks/_system.
@@ -745,19 +762,54 @@ class _OpsMixin:
         )
         return 1
 
+    async def _snapshot_directory_transfer_target(
+        self,
+        manifest: tuple[_TransferEntry, ...],
+        copy_semantic_sidecars: bool,
+        *,
+        ctx: Optional[RequestContext],
+        lease_ref: Dict[str, Any],
+    ) -> dict[str, bytes | None]:
+        """Save overwritten bytes and mark new paths while the target Tree lease is held."""
+        fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)
+        rollback: dict[str, bytes | None] = {}
+        for entry in manifest:
+            if entry.is_semantic_sidecar and not copy_semantic_sidecars:
+                continue
+            if not entry.target_exists:
+                rollback[entry.target_path] = None
+            elif not entry.is_dir:
+                rollback[entry.target_path] = await self._async_agfs.cat(
+                    entry.target_path, fs_ctx=fs_ctx
+                )
+        return rollback
+
     async def _cleanup_transfer_target(
         self,
         path: str,
+        directory_rollback: dict[str, bytes | None] | None,
         *,
-        is_dir: bool,
         ctx: Optional[RequestContext],
         lease_ref: Dict[str, Any],
     ) -> None:
-        await self._async_agfs.rm(
-            path,
-            recursive=is_dir,
-            fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
-        )
+        fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)
+        if directory_rollback is None:
+            await self._async_agfs.rm(path, recursive=False, fs_ctx=fs_ctx)
+            return
+
+        # The manifest is parent-first; remove new directories only after their children.
+        first_error: Exception | None = None
+        for target_path, content in reversed(directory_rollback.items()):
+            try:
+                if content is None:
+                    await self._async_agfs.rm(target_path, recursive=False, fs_ctx=fs_ctx)
+                else:
+                    await self._async_agfs.write(target_path, content, fs_ctx=fs_ctx)
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
+        if first_error is not None:
+            raise first_error
 
     async def mv(
         self,
@@ -873,6 +925,12 @@ class _OpsMixin:
                     ),
                 )
 
+            directory_rollback = None
+            if is_dir and (prepared_vectors is not None or vector_mode not in ("transfer", "none")):
+                directory_rollback = await self._snapshot_directory_transfer_target(
+                    manifest, copy_semantic_sidecars, ctx=ctx, lease_ref=lease
+                )
+
             # Check if it's temp directory (files already encrypted)
             is_temp = old_uri.startswith("viking://temp/")
 
@@ -927,7 +985,7 @@ class _OpsMixin:
             except Exception:
                 try:
                     await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
+                        new_path, directory_rollback, ctx=ctx, lease_ref=lease
                     )
                 except Exception as _log_error:
                     logger.info(
@@ -1037,29 +1095,18 @@ class _OpsMixin:
         copied_directories = 0
 
         for entry in manifest:
-            name = entry.source_path.rsplit("/", 1)[-1]
             if not entry.is_dir:
-                if copy_semantic_sidecars or name not in ABSTRACT_OVERVIEW_FILENAMES:
+                if copy_semantic_sidecars or not entry.is_semantic_sidecar:
                     file_jobs.append(entry)
                 continue
-            # Tree acquisition may already have created the target to hold its lock.
-            try:
-                stat = await self._async_agfs.stat(entry.target_path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    raise
+            if not entry.target_exists:
                 await self._async_agfs.mkdir(entry.target_path, fs_ctx=fs_ctx)
-            else:
-                if not stat.get("isDir", False):
-                    raise InvalidArgumentError(
-                        f"transfer target is not a directory: {entry.target_uri}"
-                    )
             copied_directories += 1
 
         async def copy_file(entry: _TransferEntry) -> int:
             name = entry.source_path.rsplit("/", 1)[-1]
             worker_fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)
-            if name in ABSTRACT_OVERVIEW_FILENAMES:
+            if entry.is_semantic_sidecar:
                 raw = await self._async_agfs.cat(entry.source_path, fs_ctx=worker_fs_ctx)
                 level = ContextLevel.ABSTRACT if name == ".abstract.md" else ContextLevel.OVERVIEW
                 rewritten = rewrite_abstract_overview_for_transfer(
