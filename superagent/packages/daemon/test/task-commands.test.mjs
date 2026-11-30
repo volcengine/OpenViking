@@ -79,6 +79,45 @@ describe('/tasks', () => {
     assert.equal(taskStatusLine(null), '');
   });
 
+  it('shows how long each task ran and between which two moments, a reopened round on its own', async (t) => {
+    let at = new Date(2025, 10, 23, 22, 0, 0).getTime();
+    const { tasks, turns, row, run } = setup(t, { now: () => at });
+    tasks.create({ rows: [row()], title: '跨年的任务', runtime: 'pi' });
+    at = new Date(2026, 10, 23, 23, 0, 0).getTime();
+    tasks.report('t1', { state: 'done', draft: '好了' });
+    turns[0].finish({ text: '' });
+    await settle();
+    at = new Date(2026, 10, 24, 22, 0, 0).getTime();
+    tasks.create({ rows: [row()], title: '过夜的任务', runtime: 'pi' });
+    at = new Date(2026, 10, 25, 1, 30, 0).getTime();
+    tasks.report('t2', { state: 'done', draft: '好了' });
+    turns[1].finish({ text: '' });
+    await settle();
+    tasks.create({ rows: [row()], title: '还在跑的任务', runtime: 'pi' });
+    at += 25 * 60_000;
+    const tables = () => run('').card.body.elements.filter((element) => element.tag === 'table');
+    const [live, ended] = tables();
+    assert.deepEqual(live.columns.map((column) => column.display_name), ['编号', '状态', '时长', '运行时间段', '任务', '请求人', '位置']);
+    assert.deepEqual(ended.columns.map((column) => column.display_name), ['编号', '状态', '时长', '运行时间段', '任务', '请求人', '位置', '结果']);
+    const rowOf = (table, id) => table.rows.find((row) => row.id === id);
+    assert.equal(rowOf(ended, 't2').elapsed, '3 小时 30 分', 'its length, not how long ago it ended');
+    assert.equal(rowOf(ended, 't2').span, '11-24 22:00 → 11-25 01:30');
+    assert.equal(rowOf(live, 't3').elapsed, '25 分钟');
+    assert.equal(rowOf(live, 't3').span, '11-25 01:30 → 进行中');
+    assert.equal(rowOf(ended, 't1').span, '2025-11-23 22:00 → 2026-11-23 23:00', 'a year apart shows the years');
+    // A new round is measured from when it was asked, not from the task's age.
+    at = new Date(2026, 10, 25, 10, 0, 0).getTime();
+    tasks.route('t2', [row({ content: '再改一下' })], 'owner');
+    await settle();
+    tasks.report('t2', { state: 'done', draft: '改好了' });
+    at += 5 * 60_000;
+    turns.at(-1).finish({ text: '' });
+    await settle();
+    const again = rowOf(tables().at(-1), 't2');
+    assert.equal(again.elapsed, '5 分钟');
+    assert.equal(again.span, '11-25 10:00 → 10:05');
+  });
+
   it('shows a task that ended blocked among those that ended, never as one in progress', async (t) => {
     const { tasks, turns, row, run } = setup(t);
     tasks.create({ rows: [row()], title: '推送 slugify 修复', requester: 'Alice', runtime: 'pi' });

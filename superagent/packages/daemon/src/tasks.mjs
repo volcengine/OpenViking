@@ -1861,13 +1861,17 @@ export class TaskManager {
 
   // chatId scopes the view to the tasks asked in one conversation, as a group
   // may only see its own; without it the view is the whole instance (owner).
+  // Each task carries when its round was asked, so a round that reopened a
+  // task is measured from its own start.
   overview({ recent = 5, chatId = null } = {}) {
-    const scope = chatId ? ' AND origin_chat = ?' : '';
+    const scope = chatId ? ' AND t.origin_chat = ?' : '';
     const scopeArgs = chatId ? [chatId] : [];
-    const live = this.db.prepare(`SELECT * FROM tasks WHERE status NOT IN ${ENDED_SQL}${scope}
-      ORDER BY created_at_ms`).all(...scopeArgs);
-    const ended = this.db.prepare(`SELECT * FROM tasks WHERE status IN ${ENDED_SQL}${scope}
-      ORDER BY ended_at_ms DESC LIMIT ?`).all(...scopeArgs, recent);
+    const live = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
+      LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
+      WHERE t.status NOT IN ${ENDED_SQL}${scope} ORDER BY t.created_at_ms`).all(...scopeArgs);
+    const ended = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
+      LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
+      WHERE t.status IN ${ENDED_SQL}${scope} ORDER BY t.ended_at_ms DESC LIMIT ?`).all(...scopeArgs, recent);
     const reserved = [...this.running.values()].filter((slot) => slot.reserved).length;
     const { slots, reservedSlots } = this.limits();
     return {
