@@ -14,12 +14,14 @@
   {
    "name": "Code generation template symbol",
    "default": "",
-   "values": "Template symbol for generated code ’’ | Abstract | Description | History | Modified History | Notes"
+   "values": "Template symbol for generated code ’’ | Abstract | Description | History | Modified History | Notes",
+   "group": ""
   },
   {
    "name": "Document type",
    "default": "Text",
-   "values": "Type of document Text (default) | RTF | HTML"
+   "values": "Type of document Text (default) | RTF | HTML",
+   "group": ""
   }
  ]
 }

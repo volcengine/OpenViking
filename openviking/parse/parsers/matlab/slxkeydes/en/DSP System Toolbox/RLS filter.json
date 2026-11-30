@@ -54,42 +54,50 @@
   {
    "name": "Filter length",
    "default": "32",
-   "values": "Length of FIR filter coefficients vector 32 (default) | positive integer"
+   "values": "Length of FIR filter coefficients vector 32 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Specify forgetting factor via",
    "default": "Dialog",
-   "values": "Specify forgetting factor Dialog (default) | Input port"
+   "values": "Specify forgetting factor Dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Forgetting factor (0 to 1)",
    "default": "1.0",
-   "values": "RLS forgetting factor 1.0 (default) | scalar in the range [0,1]"
+   "values": "RLS forgetting factor 1.0 (default) | scalar in the range [0,1]",
+   "group": ""
   },
   {
    "name": "Initial value of filter weights",
    "default": "0",
-   "values": "Initial value of FIR filter weights 0 (default) | vector"
+   "values": "Initial value of FIR filter weights 0 (default) | vector",
+   "group": ""
   },
   {
    "name": "Initial input variance estimate",
    "default": "0.1",
-   "values": "Initial input covariance estimate 0.1 (default) | scalar | square matrix"
+   "values": "Initial input covariance estimate 0.1 (default) | scalar | square matrix",
+   "group": ""
   },
   {
    "name": "Adapt port",
    "default": "off",
-   "values": "Enable Adapt port off (default) | on"
+   "values": "Enable Adapt port off (default) | on",
+   "group": ""
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "Enable Reset port None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "Enable Reset port None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": ""
   },
   {
    "name": "Output filter weights",
    "default": "on",
-   "values": "Output filter weights on (default) | off"
+   "values": "Output filter weights on (default) | off",
+   "group": ""
   }
  ]
 }

@@ -19,12 +19,14 @@
   {
    "name": "Command type",
    "default": "ApplyLinkWrench",
-   "values": "命令类型 ApplyLinkWrench (default) | ApplyJointTorque | SetLinkWorldPose | SetLinkLinearVelocity | SetLinkAngularVelocity | SetJointPosition | SetJointVelocity"
+   "values": "命令类型 ApplyLinkWrench (default) | ApplyJointTorque | SetLinkWorldPose | SetLinkLinearVelocity | SetLinkAngularVelocity | SetJointPosition | SetJointVelocity",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.001",
-   "values": "输入的采样时间 0.001 (default) | positive"
+   "values": "输入的采样时间 0.001 (default) | positive",
+   "group": ""
   }
  ]
 }

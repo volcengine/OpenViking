@@ -44,47 +44,56 @@
   {
    "name": "Filter order",
    "default": "2",
-   "values": "Order of filter 2 (default) | positive even scalar"
+   "values": "Order of filter 2 (default) | positive even scalar",
+   "group": ""
   },
   {
    "name": "Filter specification",
    "default": "frequency",
-   "values": "Specify parameters used to design filter Bandwidth and center frequency (default) | Quality factor and center frequency"
+   "values": "Specify parameters used to design filter Bandwidth and center frequency (default) | Quality factor and center frequency",
+   "group": ""
   },
   {
    "name": "Center Frequency (Hz)",
    "default": "11025",
-   "values": "Center frequency of filter 11025 (default) | positive scalar"
+   "values": "Center frequency of filter 11025 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Filter Bandwidth (Hz)",
    "default": "2205",
-   "values": "Bandwidth of filter 2205 (default) | positive scalar in the range [0, max(fs/2, 20,000)]"
+   "values": "Bandwidth of filter 2205 (default) | positive scalar in the range [0, max(fs/2, 20,000)]",
+   "group": ""
   },
   {
    "name": "Quality Factor",
    "default": "5",
-   "values": "Quality factor 5 (default) | scalar in the range [0.1, 20]"
+   "values": "Quality factor 5 (default) | scalar in the range [0.1, 20]",
+   "group": ""
   },
   {
    "name": "Peak Gain (dB)",
    "default": "6.0206",
-   "values": "Peak or dip gain of filter 6.0206 (default) | scalar in the range [−30, 30]"
+   "values": "Peak or dip gain of filter 6.0206 (default) | scalar in the range [−30, 30]",
+   "group": ""
   },
   {
    "name": "Inherit sample rate from input",
    "default": "on",
-   "values": "Specify source of input sample rate on (default) | off"
+   "values": "Specify source of input sample rate on (default) | off",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of input 44100 (default) | scalar"
+   "values": "Sample rate of input 44100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

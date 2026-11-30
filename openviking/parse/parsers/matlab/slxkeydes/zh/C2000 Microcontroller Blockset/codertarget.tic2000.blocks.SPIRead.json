@@ -44,52 +44,62 @@
   {
    "name": "SPI 模块",
    "default": "SPI_A",
-   "values": "用于读取数据的 SPI 模块 SPI_A (默认) | SPI_B | SPI_C | SPI_D"
+   "values": "用于读取数据的 SPI 模块 SPI_A (默认) | SPI_B | SPI_C | SPI_D",
+   "group": "主要"
   },
   {
    "name": "时钟极性",
    "default": "Rising_edge",
-   "values": "SPI 时钟极性 Rising_edge (默认) | Falling_edge"
+   "values": "SPI 时钟极性 Rising_edge (默认) | Falling_edge",
+   "group": "主要"
   },
   {
    "name": "时钟相位",
    "default": "No_delay",
-   "values": "SPI 时钟相位 No_delay (默认) | Delay_half_cycle"
+   "values": "SPI 时钟相位 No_delay (默认) | Delay_half_cycle",
+   "group": "主要"
   },
   {
    "name": "输出数据长度",
    "default": "1",
-   "values": "SPI 输出数据长度 1 (默认) | 正整数"
+   "values": "SPI 输出数据长度 1 (默认) | 正整数",
+   "group": "主要"
   },
   {
    "name": "启用阻塞模式",
    "default": "off",
-   "values": "启用 SPI 阻塞模式 off (默认) | on"
+   "values": "启用 SPI 阻塞模式 off (默认) | on",
+   "group": "主要"
   },
   {
    "name": "采样时间",
    "default": "0.1",
-   "values": "SPI 采样时间选择 0.1 (默认) | –1 | 标量"
+   "values": "SPI 采样时间选择 0.1 (默认) | –1 | 标量",
+   "group": "主要"
   },
   {
    "name": "数据位",
    "default": "8",
-   "values": "SPI 传输中的位数 8 (默认) | [1 16] 范围内的整数"
+   "values": "SPI 传输中的位数 8 (默认) | [1 16] 范围内的整数",
+   "group": "高级"
   },
   {
    "name": "片选调用方法",
    "default": "外设提供",
-   "values": "选择 SPI 外围设备的方法 由 SPI 外设提供 (默认) | 显式 GPIO 调用"
+   "values": "选择 SPI 外围设备的方法 由 SPI 外设提供 (默认) | 显式 GPIO 调用",
+   "group": "高级"
   },
   {
    "name": "片选引脚极性",
    "default": "低电平有效",
-   "values": "SPI 外设选择引脚极性 低电平有效 (默认) | 高电平有效"
+   "values": "SPI 外设选择引脚极性 低电平有效 (默认) | 高电平有效",
+   "group": "高级"
   },
   {
    "name": "片选引脚",
    "default": "0",
-   "values": "SPI 外设选择引脚 0 (默认) | 正整数标量"
+   "values": "SPI 外设选择引脚 0 (默认) | 正整数标量",
+   "group": "高级"
   }
  ]
 }

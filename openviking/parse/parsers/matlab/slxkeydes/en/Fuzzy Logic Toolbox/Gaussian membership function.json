@@ -24,12 +24,14 @@
   {
    "name": "Standard deviation sigma",
    "default": "1",
-   "values": "Standard deviation 1 (default) | scalar"
+   "values": "Standard deviation 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mean c",
    "default": "0",
-   "values": "Mean 0 (default) | scalar"
+   "values": "Mean 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

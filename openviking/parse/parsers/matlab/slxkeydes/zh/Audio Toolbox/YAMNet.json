@@ -34,17 +34,20 @@
   {
    "name": "Mini-batch size",
    "default": "128",
-   "values": "小批量的大小 128 (default) | positive integer"
+   "values": "小批量的大小 128 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Classification",
    "default": "on",
-   "values": "选择以输出声音分类 on (default) | off"
+   "values": "选择以输出声音分类 on (default) | off",
+   "group": ""
   },
   {
    "name": "Predictions",
    "default": "off",
-   "values": "输出所有分数及关联标签 off (default) | on"
+   "values": "输出所有分数及关联标签 off (default) | on",
+   "group": ""
   }
  ]
 }

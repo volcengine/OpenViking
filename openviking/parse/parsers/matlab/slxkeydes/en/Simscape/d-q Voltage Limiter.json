@@ -39,12 +39,14 @@
   {
    "name": "Axis prioritization",
    "default": "Q-axis",
-   "values": "Prioritize the d - or q axis Q-axis (default) | D-axis | D-Q equivalence"
+   "values": "Prioritize the d - or q axis Q-axis (default) | D-axis | D-Q equivalence",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Sampling interval -1 (default) | default value or a positive number"
+   "values": "Sampling interval -1 (default) | default value or a positive number",
+   "group": ""
   }
  ]
 }

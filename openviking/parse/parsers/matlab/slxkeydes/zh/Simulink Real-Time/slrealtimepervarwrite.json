@@ -19,7 +19,8 @@
   {
    "name": "Variable name",
    "default": "Variable1",
-   "values": "持久变量名称 Variable1 (默认) | 字符向量 | 字符串"
+   "values": "持久变量名称 Variable1 (默认) | 字符向量 | 字符串",
+   "group": ""
   }
  ]
 }

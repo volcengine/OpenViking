@@ -49,57 +49,68 @@
   {
    "name": "Task Mode",
    "default": "Mode",
-   "values": "模块运行模式 Regulation Mode (default) | Tracking Mode"
+   "values": "模块运行模式 Regulation Mode (default) | Tracking Mode",
+   "group": "Sliding Surface Tab"
   },
   {
    "name": "Sliding Coefficient Matrix (C)",
    "default": "1",
-   "values": "滑动系数矩阵 1 (default) | scalar | column vector | matrix"
+   "values": "滑动系数矩阵 1 (default) | scalar | column vector | matrix",
+   "group": "Sliding Surface Tab"
   },
   {
    "name": "Use externally sourced derivative",
    "default": "off",
-   "values": "从外部指定状态参考的导数 off (default) | on"
+   "values": "从外部指定状态参考的导数 off (default) | on",
+   "group": "Sliding Surface Tab"
   },
   {
    "name": "Output Switching Function",
    "default": "off",
-   "values": "输出切换函数 off (default) | on"
+   "values": "输出切换函数 off (default) | on",
+   "group": "Sliding Surface Tab"
   },
   {
    "name": "Reaching Law",
    "default": "Rate",
-   "values": "趋近律 Constant Rate (default) | Exponential | Power Rate"
+   "values": "趋近律 Constant Rate (default) | Exponential | Power Rate",
+   "group": "Reaching Law Tab"
   },
   {
    "name": "Reaching Rate (Eta)",
    "default": "0.01",
-   "values": "趋近速率 0.01 (default) | positive scalar | column vector"
+   "values": "趋近速率 0.01 (default) | positive scalar | column vector",
+   "group": "Reaching Law Tab"
   },
   {
    "name": "Control Gain (K)",
    "default": "0.01",
-   "values": "控制增益 0.01 (default) | positive scalar | column vector"
+   "values": "控制增益 0.01 (default) | positive scalar | column vector",
+   "group": "Reaching Law Tab"
   },
   {
    "name": "Power Rate Exponent (Alpha)",
    "default": "0.01",
-   "values": "幂次趋近律指数 0.01 (default) | positive scalar between 0 and 1 | column vector of positive values between 0 and 1"
+   "values": "幂次趋近律指数 0.01 (default) | positive scalar between 0 and 1 | column vector of positive values between 0 and 1",
+   "group": "Reaching Law Tab"
   },
   {
    "name": "Select Boundary Layer",
    "default": "Sign",
-   "values": "边界层函数 Sign (default) | Relay | Hyperbolic Tangent | Saturation"
+   "values": "边界层函数 Sign (default) | Relay | Hyperbolic Tangent | Saturation",
+   "group": "Reaching Law Tab"
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "off",
-   "values": "启用过零检测 off (default) | on"
+   "values": "启用过零检测 off (default) | on",
+   "group": "Reaching Law Tab"
   },
   {
    "name": "Phi",
    "default": "0.01",
-   "values": "边界层厚度 0.01 (default) | positive scalar | column vector"
+   "values": "边界层厚度 0.01 (default) | positive scalar | column vector",
+   "group": "Reaching Law Tab"
   }
  ]
 }

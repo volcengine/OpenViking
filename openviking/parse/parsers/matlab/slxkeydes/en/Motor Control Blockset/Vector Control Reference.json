@@ -34,17 +34,20 @@
   {
    "name": "Alpha (phase-a) axis alignment",
    "default": "D-axis",
-   "values": "dq reference frame alignment D-axis (default) | Q-axis"
+   "values": "dq reference frame alignment D-axis (default) | Q-axis",
+   "group": ""
   },
   {
    "name": "Theta units",
    "default": "Per-unit",
-   "values": "Unit of input position value Per-unit (default) | Radians | Degrees"
+   "values": "Unit of input position value Per-unit (default) | Radians | Degrees",
+   "group": ""
   },
   {
    "name": "Number of data points for trigonometric lookup table",
    "default": "1024",
-   "values": "Size of lookup table array 1024 (default) | scalar"
+   "values": "Size of lookup table array 1024 (default) | scalar",
+   "group": ""
   }
  ]
 }

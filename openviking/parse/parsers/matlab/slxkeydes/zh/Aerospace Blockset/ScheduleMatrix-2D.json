@@ -39,7 +39,8 @@
   {
    "name": "Matrix to interpolate",
    "default": "matrix",
-   "values": "矩阵 matrix (default)"
+   "values": "矩阵 matrix (default)",
+   "group": ""
   }
  ]
 }

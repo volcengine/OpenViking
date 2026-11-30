@@ -39,12 +39,14 @@
   {
    "name": "CRC type",
    "default": "CRC16",
-   "values": "Type of CRC CRC16 (default) | CRC6 | CRC11 | CRC24A | CRC24B | CRC24C"
+   "values": "Type of CRC CRC16 (default) | CRC6 | CRC11 | CRC24A | CRC24B | CRC24C",
+   "group": ""
   },
   {
    "name": "Enable CRC mask input port",
    "default": "off",
-   "values": "Enable CRC checksum mask input port off (default) | on"
+   "values": "Enable CRC checksum mask input port off (default) | on",
+   "group": ""
   }
  ]
 }

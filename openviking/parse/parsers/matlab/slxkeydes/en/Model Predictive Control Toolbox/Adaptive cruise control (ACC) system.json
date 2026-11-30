@@ -64,72 +64,86 @@
   {
    "name": "Linear model from longitudinal acceleration to longitudinal velocity",
    "default": "tf(1,[0.5,1,0])",
-   "values": "Ego vehicle model tf(1,[0.5,1,0]) (default) | LTI model | linear System Identification Toolbox™ model"
+   "values": "Ego vehicle model tf(1,[0.5,1,0]) (default) | LTI model | linear System Identification Toolbox™ model",
+   "group": "Parameters Tab"
   },
   {
    "name": "Initial condition for longitudinal velocity",
    "default": "20",
-   "values": "Initial velocity of the ego vehicle model 20 (default) | nonnegative scalar"
+   "values": "Initial velocity of the ego vehicle model 20 (default) | nonnegative scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Default spacing",
    "default": "10",
-   "values": "Minimum spacing to lead vehicle 10 (default) | nonnegative scalar"
+   "values": "Minimum spacing to lead vehicle 10 (default) | nonnegative scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Maximum velocity",
    "default": "50",
-   "values": "Maximum longitudinal velocity 50 (default) | positive scalar"
+   "values": "Maximum longitudinal velocity 50 (default) | positive scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Minimum longitudinal acceleration",
    "default": "-3",
-   "values": "Minimum ego vehicle acceleration -3 (default) | negative scalar"
+   "values": "Minimum ego vehicle acceleration -3 (default) | negative scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Maximum longitudinal acceleration",
    "default": "2",
-   "values": "Maximum ego vehicle acceleration 2 (default) | nonnegative scalar"
+   "values": "Maximum ego vehicle acceleration 2 (default) | nonnegative scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Controller sample time 0.1 (default) | positive scalar"
+   "values": "Controller sample time 0.1 (default) | positive scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Prediction horizon",
    "default": "10",
-   "values": "Controller prediction horizon 10 (default) | positive integer"
+   "values": "Controller prediction horizon 10 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Controller behavior",
    "default": "0.5",
-   "values": "Closed-loop controller performance 0.5 (default) | scalar between 0 and 1"
+   "values": "Closed-loop controller performance 0.5 (default) | scalar between 0 and 1",
+   "group": "Parameters Tab"
   },
   {
    "name": "Use suboptimal solution",
    "default": "off",
-   "values": "Apply suboptimal solution after specified number of iterations off (default) | on"
+   "values": "Apply suboptimal solution after specified number of iterations off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Maximum iteration number",
    "default": "10",
-   "values": "Maximum optimization iterations 10 (default) | positive integer"
+   "values": "Maximum optimization iterations 10 (default) | positive integer",
+   "group": "Block Tab"
   },
   {
    "name": "Use external signal to enable or disable optimization",
    "default": "off",
-   "values": "Add port for enabling optimization off (default) | on"
+   "values": "Add port for enabling optimization off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Use external signal for bumpless transfer between ACC and other controllers",
    "default": "off",
-   "values": "Add external control signal input port off (default) | on"
+   "values": "Add external control signal input port off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Create ACC subsystem",
    "default": "",
-   "values": "Create custom controller button"
+   "values": "Create custom controller button",
+   "group": "Block Tab"
   }
  ]
 }

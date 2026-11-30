@@ -44,27 +44,32 @@
   {
    "name": "Proportional gain, Kp",
    "default": "2.5",
-   "values": "Proportional gain 2.5 (default) | positive real scalar"
+   "values": "Proportional gain 2.5 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Integral gain, Ki",
    "default": "1",
-   "values": "Integral gain 1 (default) | positive real scalar"
+   "values": "Integral gain 1 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Sample time (s)",
    "default": "0.05",
-   "values": "Sample time 0.05 (default) | positive real scalar"
+   "values": "Sample time 0.05 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Maximum longitudinal acceleration (m/s^2)",
    "default": "3",
-   "values": "Maximum longitudinal acceleration 3 (default) | positive real scalar"
+   "values": "Maximum longitudinal acceleration 3 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Maximum longitudinal deceleration (m/s^2)",
    "default": "6",
-   "values": "Maximum longitudinal deceleration 6 (default) | positive real scalar"
+   "values": "Maximum longitudinal deceleration 6 (default) | positive real scalar",
+   "group": ""
   }
  ]
 }

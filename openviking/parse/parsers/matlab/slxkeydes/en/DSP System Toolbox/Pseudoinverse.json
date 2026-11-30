@@ -29,12 +29,14 @@
   {
    "name": "Show error status port (E)",
    "default": "off",
-   "values": "Show error status port off (default) | on"
+   "values": "Show error status port off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

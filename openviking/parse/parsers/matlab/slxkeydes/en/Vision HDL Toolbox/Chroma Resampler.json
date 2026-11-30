@@ -34,37 +34,44 @@
   {
    "name": "Resampling",
    "default": "4:2:2",
-   "values": "Type of resampling 4:4:4 to 4:2:2 (default) | 4:2:2 to 4:4:4"
+   "values": "Type of resampling 4:4:4 to 4:2:2 (default) | 4:2:2 to 4:4:4",
+   "group": "Main"
   },
   {
    "name": "Antialiasing filter",
    "default": "Auto",
-   "values": "Lowpass filter to follow downsample operation Auto (default) | Property | None"
+   "values": "Lowpass filter to follow downsample operation Auto (default) | Property | None",
+   "group": "Main"
   },
   {
    "name": "Horizontal filter coefficients",
    "default": "0.2]",
-   "values": "Coefficients for the antialiasing filter [0.2 0.6 0.2] (default) | vector"
+   "values": "Coefficients for the antialiasing filter [0.2 0.6 0.2] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Interpolation",
    "default": "Linear",
-   "values": "Interpolation method for an upsample operation Linear (default) | Pixel replication"
+   "values": "Interpolation method for an upsample operation Linear (default) | Pixel replication",
+   "group": "Main"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
+   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Overflow action for internal fixed-point calculations off (default) | on"
+   "values": "Overflow action for internal fixed-point calculations off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Filter coefficients",
    "default": "fixdt(1,16,15)",
-   "values": "Data type for antialiasing filter coefficients fixdt(1,16,15) (default) | data type expression"
+   "values": "Data type for antialiasing filter coefficients fixdt(1,16,15) (default) | data type expression",
+   "group": "Data Types"
   }
  ]
 }

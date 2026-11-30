@@ -13,12 +13,14 @@
   {
    "name": "Linearization time",
    "default": "1",
-   "values": "生成线性模型的时间 1 (default) | scalar | vector"
+   "values": "生成线性模型的时间 1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Sample time (of linearized model)",
    "default": "0",
-   "values": "采样时间 0 (default) | scalar | vector"
+   "values": "采样时间 0 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

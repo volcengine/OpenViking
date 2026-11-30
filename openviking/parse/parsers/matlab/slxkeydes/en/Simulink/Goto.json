@@ -20,27 +20,32 @@
   {
    "name": "Goto tag",
    "default": "A",
-   "values": "Block identifier A (default) |..."
+   "values": "Block identifier A (default) |...",
+   "group": ""
   },
   {
    "name": "Tag visibility",
    "default": "local",
-   "values": "Scope of the Goto block tag local (default) | scoped | global"
+   "values": "Scope of the Goto block tag local (default) | scoped | global",
+   "group": ""
   },
   {
    "name": "Icon display",
    "default": "Tag",
-   "values": "Text to display on block icon Tag (default) | Signal name | Tag and signal name"
+   "values": "Text to display on block icon Tag (default) | Signal name | Tag and signal name",
+   "group": ""
   },
   {
    "name": "Rename All",
    "default": "",
-   "values": "Propagate name throughout model button"
+   "values": "Propagate name throughout model button",
+   "group": ""
   },
   {
    "name": "Corresponding blocks",
    "default": "",
-   "values": "Blocks connected to this Goto block block path |..."
+   "values": "Blocks connected to this Goto block block path |...",
+   "group": ""
   }
  ]
 }

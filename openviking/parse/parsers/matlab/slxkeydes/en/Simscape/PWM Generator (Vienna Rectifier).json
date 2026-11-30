@@ -39,17 +39,20 @@
   {
    "name": "Sampling mode",
    "default": "Natural",
-   "values": "Wave sampling method Natural (default) | Asymmetric | Symmetric"
+   "values": "Wave sampling method Natural (default) | Asymmetric | Symmetric",
+   "group": ""
   },
   {
    "name": "Switching frequency (Hz)",
    "default": "Hz",
-   "values": "Switching rate 1e3 Hz (default) | positive number"
+   "values": "Switching rate 1e3 Hz (default) | positive number",
+   "group": ""
   },
   {
    "name": "Sample time (s)",
    "default": "s",
-   "values": "Block sample time 5e-5 s (default) | positive number"
+   "values": "Block sample time 5e-5 s (default) | positive number",
+   "group": ""
   }
  ]
 }

@@ -19,52 +19,62 @@
   {
    "name": "Frequency sweep",
    "default": "Linear",
-   "values": "Type of frequency sweep Linear (default) | Swept cosine | Logarithmic | Quadratic"
+   "values": "Type of frequency sweep Linear (default) | Swept cosine | Logarithmic | Quadratic",
+   "group": ""
   },
   {
    "name": "Sweep mode",
    "default": "Unidirectional",
-   "values": "Sweep mode Unidirectional (default) | Bidirectional"
+   "values": "Sweep mode Unidirectional (default) | Bidirectional",
+   "group": ""
   },
   {
    "name": "Initial frequency (Hz)",
    "default": "1000",
-   "values": "Initial frequency 1000 (default) | scalar"
+   "values": "Initial frequency 1000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Target frequency (Hz)",
    "default": "4000",
-   "values": "Target frequency 4000 (default) | scalar"
+   "values": "Target frequency 4000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Target time (s)",
    "default": "1",
-   "values": "Target time of sweep 1 (default) | scalar"
+   "values": "Target time of sweep 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sweep time (s)",
    "default": "1",
-   "values": "Sweep time 1 (default) | scalar"
+   "values": "Sweep time 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial phase (rad)",
    "default": "0",
-   "values": "Initial phase of cosine output 0 (default) | scalar"
+   "values": "Initial phase of cosine output 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1/8000",
-   "values": "Output sample period 1/8000 (default) | positive scalar"
+   "values": "Output sample period 1/8000 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer"
+   "values": "Samples per frame 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "Double",
-   "values": "Output data type Double (default) | Single"
+   "values": "Output data type Double (default) | Single",
+   "group": ""
   }
  ]
 }

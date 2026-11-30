@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "lbf",
-   "values": "Input units lbf (default) | N"
+   "values": "Input units lbf (default) | N",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "N",
-   "values": "Output units N (default) | lbf"
+   "values": "Output units N (default) | lbf",
+   "group": ""
   }
  ]
 }

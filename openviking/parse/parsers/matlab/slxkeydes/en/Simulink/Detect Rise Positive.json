@@ -25,17 +25,20 @@
   {
    "name": "Initial condition",
    "default": "0",
-   "values": "Initial condition of Boolean expression U/z > 0 0 (default) | scalar | vector | matrix"
+   "values": "Initial condition of Boolean expression U/z > 0 0 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)"
+   "values": "Specify sample- or frame-based processing Elements as channels (sample based) (default) | Columns as channels (frame based)",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "boolean",
-   "values": "Output data type boolean (default) | uint8"
+   "values": "Output data type boolean (default) | uint8",
+   "group": ""
   }
  ]
 }

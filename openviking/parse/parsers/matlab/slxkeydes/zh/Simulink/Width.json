@@ -24,17 +24,20 @@
   {
    "name": "输出数据类型模式",
    "default": "选择固有数据类型",
-   "values": "输出数据类型模式 选择固有数据类型 (默认) | 通过反向传播继承 | 所有端口都具有相同数据类型"
+   "values": "输出数据类型模式 选择固有数据类型 (默认) | 通过反向传播继承 | 所有端口都具有相同数据类型",
+   "group": ""
   },
   {
    "name": "输出数据类型",
    "default": "double",
-   "values": "输出数据类型 double (默认) | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
+   "values": "输出数据类型 double (默认) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
+   "group": ""
   },
   {
    "name": "始终使用常量采样时间",
    "default": "off",
-   "values": "始终使用常量采样时间 off (默认) | on"
+   "values": "始终使用常量采样时间 off (默认) | on",
+   "group": ""
   }
  ]
 }

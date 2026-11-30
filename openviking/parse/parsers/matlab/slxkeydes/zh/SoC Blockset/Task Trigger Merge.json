@@ -24,7 +24,8 @@
   {
    "name": "Number of input task triggers",
    "default": "2",
-   "values": "要合并的触发数 2 (default) | positive integer"
+   "values": "要合并的触发数 2 (default) | positive integer",
+   "group": ""
   }
  ]
 }

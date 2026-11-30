@@ -29,42 +29,50 @@
   {
    "name": "Method",
    "default": "window",
-   "values": "Moving RMS method Sliding window (default) | Exponential weighting"
+   "values": "Moving RMS method Sliding window (default) | Exponential weighting",
+   "group": ""
   },
   {
    "name": "Specify window length",
    "default": "on",
-   "values": "Flag to specify window length on (default) | off"
+   "values": "Flag to specify window length on (default) | off",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "4",
-   "values": "Length of sliding window 4 (default) | positive scalar integer"
+   "values": "Length of sliding window 4 (default) | positive scalar integer",
+   "group": ""
   },
   {
    "name": "Overlap length",
    "default": "3",
-   "values": "Overlap length between windows 3 (default) | nonnegative integer"
+   "values": "Overlap length between windows 3 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
+   "group": ""
   },
   {
    "name": "Specify forgetting factor from input port",
    "default": "off",
-   "values": "Flag to specify forgetting factor off (default) | on"
+   "values": "Flag to specify forgetting factor off (default) | on",
+   "group": ""
   },
   {
    "name": "Forgetting factor",
    "default": "0.9",
-   "values": "Exponential weighting factor 0.9 (default) | non-negative real scalar in the range [0,1]"
+   "values": "Exponential weighting factor 0.9 (default) | non-negative real scalar in the range [0,1]",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

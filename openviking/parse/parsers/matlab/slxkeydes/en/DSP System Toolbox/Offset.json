@@ -44,27 +44,32 @@
   {
    "name": "Mode",
    "default": "samples",
-   "values": "Specify which values to discard and which values to keep Remove beginning samples (default) | Remove ending samples | Keep beginning samples | Keep ending samples"
+   "values": "Specify which values to discard and which values to keep Remove beginning samples (default) | Remove ending samples | Keep beginning samples | Keep ending samples",
+   "group": ""
   },
   {
    "name": "Number of input data-offset pairs",
    "default": "2",
-   "values": "Number of input data-offset pairs 2 (default) | positive integer"
+   "values": "Number of input data-offset pairs 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output port length",
    "default": "input",
-   "values": "Mode to specify output port length Same as input (default) | User-defined"
+   "values": "Mode to specify output port length Same as input (default) | User-defined",
+   "group": ""
   },
   {
    "name": "Output length",
    "default": "9",
-   "values": "Desired length of output vectors 9 (default) | positive integer"
+   "values": "Desired length of output vectors 9 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Action for out of range offset value",
    "default": "Clip",
-   "values": "Action for out of range offset value Clip (default) | Clip and warn | Error"
+   "values": "Action for out of range offset value Clip (default) | Clip and warn | Error",
+   "group": ""
   }
  ]
 }

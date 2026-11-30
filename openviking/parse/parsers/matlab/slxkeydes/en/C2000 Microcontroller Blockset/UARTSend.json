@@ -22,22 +22,26 @@
   {
    "name": "UART module",
    "default": "A",
-   "values": "UART module A (default) | B"
+   "values": "UART module A (default) | B",
+   "group": ""
   },
   {
    "name": "Additional package header",
    "default": "S",
-   "values": "Prefix header S (default)"
+   "values": "Prefix header S (default)",
+   "group": ""
   },
   {
    "name": "Additional package terminator",
    "default": "E",
-   "values": "Suffix terminator E (default)"
+   "values": "Suffix terminator E (default)",
+   "group": ""
   },
   {
    "name": "Enable blocking mode",
    "default": "off",
-   "values": "Enable blocking mode for data transmission off (default) | on"
+   "values": "Enable blocking mode for data transmission off (default) | on",
+   "group": ""
   }
  ]
 }

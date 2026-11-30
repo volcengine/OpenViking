@@ -29,77 +29,92 @@
   {
    "name": "Lowpass FIR filter coefficients",
    "default": "0.0352]",
-   "values": "Lowpass FIR filter coefficients [0.3327 0.8069 0.4599 -0.1350 -0.0854 0.0352] (default)"
+   "values": "Lowpass FIR filter coefficients [0.3327 0.8069 0.4599 -0.1350 -0.0854 0.0352] (default)",
+   "group": "Main Tab"
   },
   {
    "name": "Highpass FIR filter coefficients",
    "default": "-0.3327]",
-   "values": "Highpass FIR filter coefficients [0.0352 0.0854 -0.1350 -0.4599 0.8069 -0.3327] (default)"
+   "values": "Highpass FIR filter coefficients [0.0352 0.0854 -0.1350 -0.4599 0.8069 -0.3327] (default)",
+   "group": "Main Tab"
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Input processing Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Input processing Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": "Main Tab"
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Rate options Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Rate options Enforce single-rate processing (default) | Allow multirate processing",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Saturate on integer overflow off (default) | on"
+   "values": "Saturate on integer overflow off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients",
    "default": "input",
-   "values": "Data type of the coefficients Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "Data type of the coefficients Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients Minimum",
    "default": "[]",
-   "values": "Minimum value of filter coefficients [] (default) | scalar"
+   "values": "Minimum value of filter coefficients [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients Maximum",
    "default": "[]",
-   "values": "Maximum value of filter coefficients [] (default) | scalar"
+   "values": "Maximum value of filter coefficients [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "Data type of output Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "Data type of output Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "Output Minimum [] (default) | scalar"
+   "values": "Output Minimum [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "Output Maximum [] (default) | scalar"
+   "values": "Output Maximum [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

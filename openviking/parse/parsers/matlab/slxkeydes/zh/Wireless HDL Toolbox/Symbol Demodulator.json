@@ -59,57 +59,68 @@
   {
    "name": "Modulation source",
    "default": "Property",
-   "values": "调制类型来源 Property (default) | Input port"
+   "values": "调制类型来源 Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Modulation",
    "default": "BPSK",
-   "values": "调制类型 BPSK (default) | QPSK | 8-PSK | 16-PSK | 16-QAM | 32-PSK | 64-QAM | 256-QAM"
+   "values": "调制类型 BPSK (default) | QPSK | 8-PSK | 16-PSK | 16-QAM | 32-PSK | 64-QAM | 256-QAM",
+   "group": ""
   },
   {
    "name": "Maximum modulation",
    "default": "256-QAM",
-   "values": "最大调制类型 256-QAM (default) | BPSK | QPSK | 8-PSK | 16-PSK | 16-QAM | 32-PSK | 64-QAM"
+   "values": "最大调制类型 256-QAM (default) | BPSK | QPSK | 8-PSK | 16-PSK | 16-QAM | 32-PSK | 64-QAM",
+   "group": ""
   },
   {
    "name": "Constellation ordering",
    "default": "Default",
-   "values": "星座排序 Default (default) | User-defined"
+   "values": "星座排序 Default (default) | User-defined",
+   "group": ""
   },
   {
    "name": "Constellation mapping",
    "default": "8]",
-   "values": "星座映射 [2, 3, 1, 0, 6, 7, 5, 4, 14, 15, 13, 12, 10, 11, 9, 8] (default) | unique integer-valued gray-coded row vector"
+   "values": "星座映射 [2, 3, 1, 0, 6, 7, 5, 4, 14, 15, 13, 12, 10, 11, 9, 8] (default) | unique integer-valued gray-coded row vector",
+   "group": ""
   },
   {
    "name": "Decision type",
    "default": "ratio",
-   "values": "解映射类型 Approximate log-likelihood ratio (default) | Hard"
+   "values": "解映射类型 Approximate log-likelihood ratio (default) | Hard",
+   "group": ""
   },
   {
    "name": "Phase offset",
    "default": "pi/2",
-   "values": "星座点的相位偏移 pi/2 (default) | pi/4 | pi/8 | pi/16 | pi/32 | 0 | -pi/32 | -pi/16 | -pi/8 | -pi/4 | -pi/2"
+   "values": "星座点的相位偏移 pi/2 (default) | pi/4 | pi/8 | pi/16 | pi/32 | 0 | -pi/32 | -pi/16 | -pi/8 | -pi/4 | -pi/2",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "Vector",
-   "values": "输出类型 Vector (default) | Scalar"
+   "values": "输出类型 Vector (default) | Scalar",
+   "group": ""
   },
   {
    "name": "Normalization method",
    "default": "power",
-   "values": "缩放信号星座 Unit average power (default) | Custom"
+   "values": "缩放信号星座 Unit average power (default) | Custom",
+   "group": ""
   },
   {
    "name": "Minimum distance between symbols",
    "default": "2",
-   "values": "符号间最小距离 2 (default) | values in the range from 1/32 to 2"
+   "values": "符号间最小距离 2 (default) | values in the range from 1/32 to 2",
+   "group": ""
   },
   {
    "name": "Enable noise variance input port",
    "default": "off",
-   "values": "启用噪声方差端口的选项 off (default) | on"
+   "values": "启用噪声方差端口的选项 off (default) | on",
+   "group": ""
   }
  ]
 }

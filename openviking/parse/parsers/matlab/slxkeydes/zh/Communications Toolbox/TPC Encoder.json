@@ -24,47 +24,56 @@
   {
    "name": "Extended codes",
    "default": "on",
-   "values": "TPC 行参数的扩展码指示符 on (default) | off"
+   "values": "TPC 行参数的扩展码指示符 on (default) | off",
+   "group": ""
   },
   {
    "name": "Number of rows in code, Nr",
    "default": "16",
-   "values": "乘积码矩阵中的行数 16 (default) | integer"
+   "values": "乘积码矩阵中的行数 16 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of rows in message, Kr",
    "default": "11",
-   "values": "消息矩阵中的行数 11 (default) | integer"
+   "values": "消息矩阵中的行数 11 (default) | integer",
+   "group": ""
   },
   {
    "name": "Specify shortened message length",
    "default": "off",
-   "values": "为行指定缩短消息长度 off (default) | on"
+   "values": "为行指定缩短消息长度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of rows in shortened message, Sr",
    "default": "9",
-   "values": "缩短消息矩阵中的行数 9 (default) | integer"
+   "values": "缩短消息矩阵中的行数 9 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of columns in code, Nc",
    "default": "32",
-   "values": "乘积码矩阵中的列数 32 (default) | integer"
+   "values": "乘积码矩阵中的列数 32 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of columns in message, Kc",
    "default": "26",
-   "values": "消息矩阵中的列数 26 (default) | integer"
+   "values": "消息矩阵中的列数 26 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of columns in shortened message, Sc",
    "default": "22",
-   "values": "缩短消息矩阵中的列数 22 (default) | integer"
+   "values": "缩短消息矩阵中的列数 22 (default) | integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

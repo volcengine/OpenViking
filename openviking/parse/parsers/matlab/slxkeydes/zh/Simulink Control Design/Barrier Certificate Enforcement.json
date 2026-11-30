@@ -59,57 +59,68 @@
   {
    "name": "Number of states",
    "default": "1",
-   "values": "被控对象状态数量 1 (default) | positive integer"
+   "values": "被控对象状态数量 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Number of actions",
    "default": "1",
-   "values": "控制动作数量 1 (default) | positive integer"
+   "values": "控制动作数量 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Number of barrier certificates",
    "default": "1",
-   "values": "屏障证书约束数量 1 (default) | positive integer"
+   "values": "屏障证书约束数量 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Constraint factor",
    "default": "10",
-   "values": "约束因子 10 (default) | positive scalar | vector"
+   "values": "约束因子 10 (default) | positive scalar | vector",
+   "group": ""
   },
   {
    "name": "Constraint power",
    "default": "1",
-   "values": "约束幂 1 (default) | positive odd integer | vector"
+   "values": "约束幂 1 (default) | positive odd integer | vector",
+   "group": ""
   },
   {
    "name": "Use external source for upper bound",
    "default": "off",
-   "values": "添加动作上界输入端口 off (default) | on"
+   "values": "添加动作上界输入端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Use external source for lower bound",
    "default": "off",
-   "values": "添加动作下界输入端口 off (default) | on"
+   "values": "添加动作下界输入端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "优化采样时间 0.1 (default) | positive scalar"
+   "values": "优化采样时间 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Maximum iterations",
    "default": "200",
-   "values": "最大优化迭代次数 200 (default) | positive integer"
+   "values": "最大优化迭代次数 200 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Constraint tolerance",
    "default": "1e-6",
-   "values": "约束违反容差 1e-6 (default) | nonnegative scalar"
+   "values": "约束违反容差 1e-6 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Optimization status",
    "default": "off",
-   "values": "添加退出标志输出端口 off (default) | on"
+   "values": "添加退出标志输出端口 off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -24,57 +24,68 @@
   {
    "name": "Sort algorithm",
    "default": "sort",
-   "values": "排序方法 Quick sort (default) | Insertion sort"
+   "values": "排序方法 Quick sort (default) | Insertion sort",
+   "group": "Main Tab"
   },
   {
    "name": "Find the median value over",
    "default": "column",
-   "values": "计算中值所沿的维度 Each column (default) | Entire input | Each row | Specified dimension"
+   "values": "计算中值所沿的维度 Each column (default) | Entire input | Each row | Specified dimension",
+   "group": "Main Tab"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "自定义维度 1 (default) | scalar"
+   "values": "自定义维度 1 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "溢出操作的方法 off (default) | on"
+   "values": "溢出操作的方法 off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "input",
-   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)"
+   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "output",
-   "values": "累加器数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)"
+   "values": "累加器数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt([],16,0)"
+   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "最小输出值 [] (default) | scalar"
+   "values": "最小输出值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "最大输出值 [] (default) | scalar"
+   "values": "最大输出值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

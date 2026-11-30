@@ -34,17 +34,20 @@
   {
    "name": "Mini-batch size",
    "default": "128",
-   "values": "Size of mini-batches 128 (default) | positive integer"
+   "values": "Size of mini-batches 128 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Classification",
    "default": "on",
-   "values": "Select to output sound classification on (default) | off"
+   "values": "Select to output sound classification on (default) | off",
+   "group": ""
   },
   {
    "name": "Predictions",
    "default": "off",
-   "values": "Output all scores and associated labels off (default) | on"
+   "values": "Output all scores and associated labels off (default) | on",
+   "group": ""
   }
  ]
 }

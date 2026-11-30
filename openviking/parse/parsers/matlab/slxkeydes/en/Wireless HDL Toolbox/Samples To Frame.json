@@ -39,27 +39,32 @@
   {
    "name": "Input size",
    "default": "1",
-   "values": "Number of values representing each sample 1 (default) | positive integer"
+   "values": "Number of values representing each sample 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Frame search window",
    "default": "1",
-   "values": "Number of input cycles to buffer 1 (default) | positive integer"
+   "values": "Number of input cycles to buffer 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output size",
    "default": "1024",
-   "values": "Maximum samples per frame 1024 (default) | positive integer"
+   "values": "Maximum samples per frame 1024 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Compose output from interleaved input samples",
    "default": "off",
-   "values": "Order of output samples relative to input order off (default) | on"
+   "values": "Order of output samples relative to input order off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable frame length output port",
    "default": "off",
-   "values": "Output number of valid samples off (default) | on"
+   "values": "Output number of valid samples off (default) | on",
+   "group": ""
   }
  ]
 }

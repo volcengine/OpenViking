@@ -35,17 +35,20 @@
   {
    "name": "Interval closed on right",
    "default": "on",
-   "values": "Include upper limit value on (default) | off"
+   "values": "Include upper limit value on (default) | off",
+   "group": ""
   },
   {
    "name": "Interval closed on left",
    "default": "on",
-   "values": "Include lower limit value on (default) | off"
+   "values": "Include lower limit value on (default) | off",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "boolean",
-   "values": "Output data type boolean (default) | uint8"
+   "values": "Output data type boolean (default) | uint8",
+   "group": ""
   }
  ]
 }

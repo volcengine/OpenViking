@@ -69,62 +69,74 @@
   {
    "name": "Marker shape",
    "default": "Circle",
-   "values": "Shape of marker Circle (default) | X-mark | Plus | Star | Square"
+   "values": "Shape of marker Circle (default) | X-mark | Plus | Star | Square",
+   "group": "Main"
   },
   {
    "name": "Marker size",
    "default": "3",
-   "values": "Size of marker 3 (default) | positive integer"
+   "values": "Size of marker 3 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Filled",
    "default": "off",
-   "values": "Filled marker off (default) | on"
+   "values": "Filled marker off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Border color source",
    "default": "dialog",
-   "values": "Color source of marker border Specify via dialog (default) | Input port"
+   "values": "Color source of marker border Specify via dialog (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Border color",
    "default": "Black",
-   "values": "Color value of marker Black (default) | White | User-specified value"
+   "values": "Color value of marker Black (default) | White | User-specified value",
+   "group": "Main"
   },
   {
    "name": "Fill color source",
    "default": "dialog",
-   "values": "Color source of filled marker Specify via dialog (default) | Input port"
+   "values": "Color source of filled marker Specify via dialog (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Fill color",
    "default": "Black",
-   "values": "Color value of filled marker Black (default) | White | User-specified value"
+   "values": "Color value of filled marker Black (default) | White | User-specified value",
+   "group": "Main"
   },
   {
    "name": "Opacity factor (between 0 and 1)",
    "default": "0.6",
-   "values": "Opacity factor 0.6 (default) | scalar in range [ 0, 1 ] | K -element vector"
+   "values": "Opacity factor 0.6 (default) | scalar in range [ 0, 1 ] | K -element vector",
+   "group": "Main"
   },
   {
    "name": "Color value(s)",
    "default": "100]",
-   "values": "User-specified color values [200 255 100] (default) | scalar | P -element vector | K -by- P matrix"
+   "values": "User-specified color values [200 255 100] (default) | scalar | P -element vector | K -by- P matrix",
+   "group": "Main"
   },
   {
    "name": "Draw Markers in",
    "default": "image",
-   "values": "Area for markers Entire image (default) | Specify region of interest via port"
+   "values": "Area for markers Entire image (default) | Specify region of interest via port",
+   "group": "Main"
   },
   {
    "name": "Use antialiasing",
    "default": "off",
-   "values": "Smoothing algorithm off (default) | on"
+   "values": "Smoothing algorithm off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Image signal",
    "default": "signal",
-   "values": "Port configuration for RGB image One multidimensional signal (default) | Separate color signals"
+   "values": "Port configuration for RGB image One multidimensional signal (default) | Separate color signals",
+   "group": "Main"
   }
  ]
 }

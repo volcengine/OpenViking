@@ -29,67 +29,80 @@
   {
    "name": "Input polarity",
    "default": "Bipolar",
-   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar"
+   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar",
+   "group": ""
   },
   {
    "name": "Reference (V)",
    "default": "2",
-   "values": "Reference voltage 2 (default) | real scalar"
+   "values": "Reference voltage 2 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Bias (V)",
    "default": "0",
-   "values": "Bias voltage added to output 0 (default) | real scalar"
+   "values": "Bias voltage added to output 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Settling time (s)",
    "default": "3e-7",
-   "values": "Time required for output to settle 3e-7 (default) | nonnegative real scalar"
+   "values": "Time required for output to settle 3e-7 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Hold off time (s)",
    "default": "1e-3",
-   "values": "Delay before measurement analysis 1e-3 (default) | nonnegative real scalar"
+   "values": "Delay before measurement analysis 1e-3 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Number of bits",
    "default": "10",
-   "values": "Number of bits in input word 10 (default) | positive real integer"
+   "values": "Number of bits in input word 10 (default) | positive real integer",
+   "group": ""
   },
   {
    "name": "Start conversion frequency (Hz)",
    "default": "1e6",
-   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar"
+   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Recommended simulation stop time (s)",
    "default": "0.02148",
-   "values": "Minimum time simulation must run for meaningful result 0.02148 (default) | positive real scalar"
+   "values": "Minimum time simulation must run for meaningful result 0.02148 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Endpoint",
    "default": "on",
-   "values": "Measure DNL, INL using endpoint method on (default) | off"
+   "values": "Measure DNL, INL using endpoint method on (default) | off",
+   "group": ""
   },
   {
    "name": "Best fit",
    "default": "on",
-   "values": "Measure DNL, INL using best fit method on (default) | off"
+   "values": "Measure DNL, INL using best fit method on (default) | off",
+   "group": ""
   },
   {
    "name": "Output result to base workspace",
    "default": "off",
-   "values": "Store detailed test results to base workspace off (default) | on"
+   "values": "Store detailed test results to base workspace off (default) | on",
+   "group": ""
   },
   {
    "name": "Workspace variable name",
    "default": "dac_dc_out",
-   "values": "Name of the variable that stores detailed test results dac_dc_out (default) | character string"
+   "values": "Name of the variable that stores detailed test results dac_dc_out (default) | character string",
+   "group": ""
   },
   {
    "name": "Plot",
    "default": "",
-   "values": "Plot measurement results button"
+   "values": "Plot measurement results button",
+   "group": ""
   }
  ]
 }

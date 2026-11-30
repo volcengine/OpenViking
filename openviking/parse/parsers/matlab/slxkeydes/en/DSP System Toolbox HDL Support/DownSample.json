@@ -30,37 +30,44 @@
   {
    "name": "Downsample factor source",
    "default": "parameter",
-   "values": "Source of downsample factor Dialog parameter (default) | Input port"
+   "values": "Source of downsample factor Dialog parameter (default) | Input port",
+   "group": ""
   },
   {
    "name": "Downsample factor, M",
    "default": "2",
-   "values": "Downsampling factor 2 (default) | positive integer"
+   "values": "Downsampling factor 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sample offset (0 to M−1)",
    "default": "0",
-   "values": "Sample offset 0 (default) | integer"
+   "values": "Sample offset 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Method to process input Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Method to process input Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Enforce single-rate or allow multirate processing Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Enforce single-rate or allow multirate processing Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "on",
-   "values": "Allow arbitrary frame length for fixed-size input signals on (default) | off"
+   "values": "Allow arbitrary frame length for fixed-size input signals on (default) | off",
+   "group": ""
   },
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "Initial value 0 (default) | real scalar | array"
+   "values": "Initial value 0 (default) | real scalar | array",
+   "group": ""
   }
  ]
 }

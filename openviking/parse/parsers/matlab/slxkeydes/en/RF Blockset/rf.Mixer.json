@@ -24,162 +24,194 @@
   {
    "name": "Mixer type",
    "default": "mod",
-   "values": "Type of mixer mod (default) | demod | iqmod | iqdemod"
+   "values": "Type of mixer mod (default) | demod | iqmod | iqdemod",
+   "group": "Main Tab"
   },
   {
    "name": "Sideband",
    "default": "upper",
-   "values": "Sidebands of mixer upper (default) | lower"
+   "values": "Sidebands of mixer upper (default) | lower",
+   "group": "Main Tab"
   },
   {
    "name": "RF (Hz)",
    "default": "1e9",
-   "values": "RF carrier frequency 1e9 (default) | real number"
+   "values": "RF carrier frequency 1e9 (default) | real number",
+   "group": "Main Tab"
   },
   {
    "name": "LO (Hz)",
    "default": "1e8",
-   "values": "Local oscillator frequency 1e8 (default) | real number"
+   "values": "Local oscillator frequency 1e8 (default) | real number",
+   "group": "Main Tab"
   },
   {
    "name": "Gain (dB)",
    "default": "0",
-   "values": "Conversion gain for mixer 0 (default) | real number"
+   "values": "Conversion gain for mixer 0 (default) | real number",
+   "group": "Main Tab"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
+   "group": "Main Tab"
   },
   {
    "name": "LO phase offset (deg)",
    "default": "0",
-   "values": "LO phase offset 0 (default) | real number"
+   "values": "LO phase offset 0 (default) | real number",
+   "group": "Impairments Tab"
   },
   {
    "name": "I/Q gain imbalance (dB)",
    "default": "0",
-   "values": "IQ gain imbalance 0 (default) | nonnegative real numbers"
+   "values": "IQ gain imbalance 0 (default) | nonnegative real numbers",
+   "group": "Impairments Tab"
   },
   {
    "name": "I/Q phase imbalance (deg)",
    "default": "0",
-   "values": "IQ phase imbalance 0 (default) | real numbers"
+   "values": "IQ phase imbalance 0 (default) | real numbers",
+   "group": "Impairments Tab"
   },
   {
    "name": "Non-Linearity",
    "default": "OIP3",
-   "values": "Third-order nonlinearity type OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat"
+   "values": "Third-order nonlinearity type OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat",
+   "group": "Impairments Tab"
   },
   {
    "name": "IIP3 (dBm)",
    "default": "Inf",
-   "values": "Input third-order intercept point Inf (default) | real positive number"
+   "values": "Input third-order intercept point Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "OIP3 (dBm)",
    "default": "Inf",
-   "values": "Output third-order intercept point Inf (default) | real positive number"
+   "values": "Output third-order intercept point Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "IP1dB (dBm)",
    "default": "Inf",
-   "values": "Input 1 dB compression point Inf (default) | real positive number"
+   "values": "Input 1 dB compression point Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "OP1dB (dBm)",
    "default": "Inf",
-   "values": "Output 1 dB compression point Inf (default) | real positive number"
+   "values": "Output 1 dB compression point Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "IPsat (dBm)",
    "default": "Inf",
-   "values": "Input saturation point Inf (default) | real positive number"
+   "values": "Input saturation point Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "OPsat (dBm)",
    "default": "Inf",
-   "values": "Output saturation point Inf (default) | real positive number"
+   "values": "Output saturation point Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "Plot power characteristics",
    "default": "",
-   "values": "Plot power characteristics button"
+   "values": "Plot power characteristics button",
+   "group": "Impairments Tab"
   },
   {
    "name": "Include mixer noise",
    "default": "off",
-   "values": "Add mixer noise to system off (default) | on"
+   "values": "Add mixer noise to system off (default) | on",
+   "group": "Noise Tab"
   },
   {
    "name": "Mixer noise type",
    "default": "NF",
-   "values": "Noise representation NF (default) | noise-temperature | noise-factor"
+   "values": "Noise representation NF (default) | noise-temperature | noise-factor",
+   "group": "Noise Tab"
   },
   {
    "name": "Noise temperature (K)",
    "default": "290",
-   "values": "Noise temperature to model mixer noise 290 (default) | nonnegative real number"
+   "values": "Noise temperature to model mixer noise 290 (default) | nonnegative real number",
+   "group": "Noise Tab"
   },
   {
    "name": "Noise figure (dB)",
    "default": ")",
-   "values": "Noise figure to model mixer noise 10 * log10( 2 ) (default) | nonnegative real number"
+   "values": "Noise figure to model mixer noise 10 * log10( 2 ) (default) | nonnegative real number",
+   "group": "Noise Tab"
   },
   {
    "name": "Noise factor",
    "default": "2",
-   "values": "Noise factor to model mixer noise 2 (default) | positive integer scalar greater than or equal to 1"
+   "values": "Noise factor to model mixer noise 2 (default) | positive integer scalar greater than or equal to 1",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed source, mixer noise",
    "default": "auto",
-   "values": "Source of initial seed auto (default) | user"
+   "values": "Source of initial seed auto (default) | user",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed for mixer noise",
    "default": "67987",
-   "values": "Seed for random number generator 67987 (default) | nonnegative integer less than 2 32"
+   "values": "Seed for random number generator 67987 (default) | nonnegative integer less than 2 32",
+   "group": "Noise Tab"
   },
   {
    "name": "Include phase noise",
    "default": "off",
-   "values": "Add LO phase noise to LO signal off (default) | on"
+   "values": "Add LO phase noise to LO signal off (default) | on",
+   "group": "Noise Tab"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
    "default": "-150]",
-   "values": "Phase noise level relative to carrier [-145 -150] (default) | negative real scalar | negative real vector"
+   "values": "Phase noise level relative to carrier [-145 -150] (default) | negative real scalar | negative real vector",
+   "group": "Noise Tab"
   },
   {
    "name": "Frequency offset (Hz)",
    "default": "20000]",
-   "values": "Phase frequency offset [2000 20000] (default) | positive real scalar | vector of positive increasing real values"
+   "values": "Phase frequency offset [2000 20000] (default) | positive real scalar | vector of positive increasing real values",
+   "group": "Noise Tab"
   },
   {
    "name": "Automatic frequency resolution",
    "default": "on",
-   "values": "Automatically determine number of frequency bins on (default) | off"
+   "values": "Automatically determine number of frequency bins on (default) | off",
+   "group": "Noise Tab"
   },
   {
    "name": "Number of signal samples",
    "default": "0",
-   "values": "Number of samples in time-domain signal 0 (default) | real nonnegative integer less than or equaled to 65536"
+   "values": "Number of samples in time-domain signal 0 (default) | real nonnegative integer less than or equaled to 65536",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed source, phase noise",
    "default": "auto",
-   "values": "Source of initial seed auto (default) | user"
+   "values": "Source of initial seed auto (default) | user",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed for phase noise",
    "default": "67987",
-   "values": "Seed for random number generator 67987 (default) | nonnegative integer less than 2 32"
+   "values": "Seed for random number generator 67987 (default) | nonnegative integer less than 2 32",
+   "group": "Noise Tab"
   },
   {
    "name": "Plot phase characteristics",
    "default": "",
-   "values": "Plot phase characteristics button"
+   "values": "Plot phase characteristics button",
+   "group": "Noise Tab"
   }
  ]
 }

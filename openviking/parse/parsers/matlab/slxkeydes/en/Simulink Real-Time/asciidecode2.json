@@ -29,7 +29,8 @@
   {
    "name": "Format",
    "default": "’%f\\n’",
-   "values": "Format specifier for parsing input vector ’%f\\n’ (default) | %c | %d | %i | %o | %u | %x | %e | %g"
+   "values": "Format specifier for parsing input vector ’%f\\n’ (default) | %c | %d | %i | %o | %u | %x | %e | %g",
+   "group": ""
   }
  ]
 }

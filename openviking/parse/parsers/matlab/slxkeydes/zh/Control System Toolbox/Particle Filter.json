@@ -55,132 +55,158 @@
   {
    "name": "Function",
    "default": "’vdpParticleFilterStateFcn’",
-   "values": "状态转移函数名称 ’vdpParticleFilterStateFcn’ (default) | function name"
+   "values": "状态转移函数名称 ’vdpParticleFilterStateFcn’ (default) | function name",
+   "group": "System Model Tab"
   },
   {
    "name": "Number of Particles",
    "default": "1000",
-   "values": "滤波器中使用的粒子数 1000 (default) | positive scalar integer"
+   "values": "滤波器中使用的粒子数 1000 (default) | positive scalar integer",
+   "group": "System Model Tab"
   },
   {
    "name": "Distribution",
    "default": "’Gaussian’",
-   "values": "粒子的初始分布 ’Gaussian’ (default) | ’Uniform’ | ’Custom’"
+   "values": "粒子的初始分布 ’Gaussian’ (default) | ’Uniform’ | ’Custom’",
+   "group": "System Model Tab"
   },
   {
    "name": "Mean",
    "default": "[0;0]",
-   "values": "粒子的初始均值 [0;0] (default) | vector"
+   "values": "粒子的初始均值 [0;0] (default) | vector",
+   "group": "System Model Tab"
   },
   {
    "name": "Covariance",
    "default": "1",
-   "values": "粒子的初始协方差 1 (default) | scalar | vector | matrix"
+   "values": "粒子的初始协方差 1 (default) | scalar | vector | matrix",
+   "group": "System Model Tab"
   },
   {
    "name": "Circular Variables",
    "default": "0",
-   "values": "用于状态估计的圆周变量 0 (default) | scalar | vector"
+   "values": "用于状态估计的圆周变量 0 (default) | scalar | vector",
+   "group": "System Model Tab"
   },
   {
    "name": "State Orientation",
    "default": "’column’",
-   "values": "输入系统状态的排列方向 ’column’ (default) | ’row’"
+   "values": "输入系统状态的排列方向 ’column’ (default) | ’row’",
+   "group": "System Model Tab"
   },
   {
    "name": "State bounds",
    "default": "3]",
-   "values": "系统状态的初始边界 [-3 3;-3 3] (default) | array"
+   "values": "系统状态的初始边界 [-3 3;-3 3] (default) | array",
+   "group": "System Model Tab"
   },
   {
    "name": "Particles",
    "default": "[]",
-   "values": "用于状态估计的自定义粒子分布 [] (default) | array"
+   "values": "用于状态估计的自定义粒子分布 [] (default) | array",
+   "group": "System Model Tab"
   },
   {
    "name": "Weights",
    "default": "[]",
-   "values": "用于状态估计的自定义粒子权重值 [] (default) | vector of positive values"
+   "values": "用于状态估计的自定义粒子权重值 [] (default) | vector of positive values",
+   "group": "System Model Tab"
   },
   {
    "name": "Add Enable Port",
    "default": "off",
-   "values": "仅在测量数据可用时启用估计状态校正 off (default) | on"
+   "values": "仅在测量数据可用时启用估计状态校正 off (default) | on",
+   "group": "System Model Tab"
   },
   {
    "name": "Resampling method",
    "default": "’Multinomial’",
-   "values": "用于粒子重采样的方法 ’Multinomial’ (default) | ’Systemic’ | ’Stratified’"
+   "values": "用于粒子重采样的方法 ’Multinomial’ (default) | ’Systemic’ | ’Stratified’",
+   "group": "System Model Tab"
   },
   {
    "name": "Trigger method",
    "default": "’Ratio’",
-   "values": "确定何时进行重采样的方法 ’Ratio’ (default) | ’Interval’"
+   "values": "确定何时进行重采样的方法 ’Ratio’ (default) | ’Interval’",
+   "group": "System Model Tab"
   },
   {
    "name": "Minimum effective particle ratio",
    "default": "0.5",
-   "values": "有效粒子数占总粒子数的最小期望比例 0.5 (default) | positive scalar"
+   "values": "有效粒子数占总粒子数的最小期望比例 0.5 (default) | positive scalar",
+   "group": "System Model Tab"
   },
   {
    "name": "Sampling Interval",
    "default": "1",
-   "values": "重采样之间的固定间隔 1 (default) | positive scalar integer"
+   "values": "重采样之间的固定间隔 1 (default) | positive scalar integer",
+   "group": "System Model Tab"
   },
   {
    "name": "Randomness",
    "default": "’Repeatable’",
-   "values": "随机数是否可重复 ’Repeatable’ (default) | ’Not repeatable’"
+   "values": "随机数是否可重复 ’Repeatable’ (default) | ’Not repeatable’",
+   "group": "System Model Tab"
   },
   {
    "name": "Seed",
    "default": "0",
-   "values": "可重复随机数的种子值 0 (default) | scalar"
+   "values": "可重复随机数的种子值 0 (default) | scalar",
+   "group": "System Model Tab"
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "模块参数的数据类型 double (default) | single"
+   "values": "模块参数的数据类型 double (default) | single",
+   "group": "System Model Tab"
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "模块采样时间 1 (default) | positive scalar"
+   "values": "模块采样时间 1 (default) | positive scalar",
+   "group": "System Model Tab"
   },
   {
    "name": "State Estimation Method",
    "default": "’Mean’",
-   "values": "用于从粒子中提取状态估计的方法 ’Mean’ (default) | ’MaxWeight’ | ’None’"
+   "values": "用于从粒子中提取状态估计的方法 ’Mean’ (default) | ’MaxWeight’ | ’None’",
+   "group": "Block Outputs, Multirate Tab"
   },
   {
    "name": "Output all particles",
    "default": "’off’",
-   "values": "输出所有粒子 ’off’ (default) | ’on’"
+   "values": "输出所有粒子 ’off’ (default) | ’on’",
+   "group": "Block Outputs, Multirate Tab"
   },
   {
    "name": "Output weights",
    "default": "’off’",
-   "values": "输出粒子权重 ’off’ (default) | ’on’"
+   "values": "输出粒子权重 ’off’ (default) | ’on’",
+   "group": "Block Outputs, Multirate Tab"
   },
   {
    "name": "Output state estimation error covariance",
    "default": "’off’",
-   "values": "输出状态估计误差协方差 ’off’ (default) | ’on’"
+   "values": "输出状态估计误差协方差 ’off’ (default) | ’on’",
+   "group": "Block Outputs, Multirate Tab"
   },
   {
    "name": "Use the current measurements to improve state estimates",
    "default": "’on’",
-   "values": "使用当前测量值进行状态估计的选项 ’on’ (default) | ’off’"
+   "values": "使用当前测量值进行状态估计的选项 ’on’ (default) | ’off’",
+   "group": "Block Outputs, Multirate Tab"
   },
   {
    "name": "Enable multirate operation",
    "default": "’off’",
-   "values": "启用为状态转移函数和测量似然函数指定不同采样时间 ’off’ (default) | ’on’"
+   "values": "启用为状态转移函数和测量似然函数指定不同采样时间 ’off’ (default) | ’on’",
+   "group": "Block Outputs, Multirate Tab"
   },
   {
    "name": "Sample times",
    "default": "",
-   "values": "状态转移函数和测量似然函数的采样时间 positive scalar"
+   "values": "状态转移函数和测量似然函数的采样时间 positive scalar",
+   "group": "Block Outputs, Multirate Tab"
   }
  ]
 }

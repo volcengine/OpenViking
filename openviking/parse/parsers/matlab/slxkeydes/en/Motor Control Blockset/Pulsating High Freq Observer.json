@@ -54,137 +54,164 @@
   {
    "name": "Discrete step size (s)",
    "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar"
+   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Input units",
    "default": "Per-unit",
-   "values": "Unit of block inputs Per-unit (default) | SI"
+   "values": "Unit of block inputs Per-unit (default) | SI",
+   "group": ""
   },
   {
    "name": "Datatype",
    "default": "single",
-   "values": "Input and output data type single (default) | double | fixed point"
+   "values": "Input and output data type single (default) | double | fixed point",
+   "group": ""
   },
   {
    "name": "Compute PHF parameters automatically using motor parameters",
    "default": "off",
-   "values": "Automatically compute PHF parameters off (default) | on"
+   "values": "Automatically compute PHF parameters off (default) | on",
+   "group": ""
   },
   {
    "name": "Compute DP parameters automatically using motor parameters",
    "default": "off",
-   "values": "Automatically compute DP parameters off (default) | on"
+   "values": "Automatically compute DP parameters off (default) | on",
+   "group": ""
   },
   {
    "name": "Stator resistance (ohm)",
    "default": "0.1458",
-   "values": "Motor resistance 0.1458 (default) | scalar"
+   "values": "Motor resistance 0.1458 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Stator d-axis inductance (H)",
    "default": "0.00013016",
-   "values": "Motor inductance 0.00013016 (default) | scalar"
+   "values": "Motor inductance 0.00013016 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Stator q-axis inductance (H)",
    "default": "0.00014098",
-   "values": "Motor inductance 0.00014098 (default) | scalar"
+   "values": "Motor inductance 0.00014098 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Base voltage (V)",
    "default": "13.8564",
-   "values": "Rated voltage 13.8564 (default) | scalar"
+   "values": "Rated voltage 13.8564 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Base current (A)",
    "default": "21.4286",
-   "values": "Rated current 21.4286 (default) | scalar"
+   "values": "Rated current 21.4286 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Compute PHF parameters",
    "default": "",
-   "values": "Compute PHF parameters manually button"
+   "values": "Compute PHF parameters manually button",
+   "group": "Motor Parameters"
   },
   {
    "name": "Compute DP parameters",
    "default": "",
-   "values": "Compute DP parameters manually button"
+   "values": "Compute DP parameters manually button",
+   "group": "Motor Parameters"
   },
   {
    "name": "PHF peak voltage (PU)",
    "default": "0.2",
-   "values": "Peak voltage of PHF 0.2 (default) | scalar"
+   "values": "Peak voltage of PHF 0.2 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "PHF frequency (Hz)",
    "default": "2000",
-   "values": "PHF voltage frequency 2000 (default) | scalar"
+   "values": "PHF voltage frequency 2000 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "LP filter cutoff frequency (Hz)",
    "default": "131.9037",
-   "values": "Cutoff frequency for lowpass filter of PHF 131.9037 (default) | scalar"
+   "values": "Cutoff frequency for lowpass filter of PHF 131.9037 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Select tuning parameters",
    "default": "gains",
-   "values": "Select control parameters for manual tuning Controller gains (default) | Time response variables"
+   "values": "Select control parameters for manual tuning Controller gains (default) | Time response variables",
+   "group": "PHF Parameters"
   },
   {
    "name": "Proportional gain",
    "default": "1954.6647",
-   "values": "Proportional gain for PI controller of PHF 1954.6647 (default) | scalar"
+   "values": "Proportional gain for PI controller of PHF 1954.6647 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Integral gain",
    "default": "7392.5303",
-   "values": "Integral gain for PI controller of PHF 7392.5303 (default) | scalar"
+   "values": "Integral gain for PI controller of PHF 7392.5303 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Expected settling time (s)",
    "default": "0.66794",
-   "values": "Expected settling time of estimated position 0.66794 (default) | scalar"
+   "values": "Expected settling time of estimated position 0.66794 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Expected damping ratio",
    "default": "0.99",
-   "values": "Expected damping ratio of block output θ est 0.99 (default) | scalar"
+   "values": "Expected damping ratio of block output θ est 0.99 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Compute Control Parameters",
    "default": "",
-   "values": "Compute disabled control parameters button"
+   "values": "Compute disabled control parameters button",
+   "group": "PHF Parameters"
   },
   {
    "name": "Open loop duration (s)",
    "default": "0.0066794",
-   "values": "Duration of open-loop PHF injection during stage 1 part A 0.0066794 (default) | scalar"
+   "values": "Duration of open-loop PHF injection during stage 1 part A 0.0066794 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Closed loop duration (s)",
    "default": "0.66794",
-   "values": "Duration of closed-loop PHF injection during stage 1 part B 0.66794 (default) | scalar"
+   "values": "Duration of closed-loop PHF injection during stage 1 part B 0.66794 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Idle time (s)",
    "default": "0.0066794",
-   "values": "Duration between algorithm steps 0.0066794 (default) | scalar"
+   "values": "Duration between algorithm steps 0.0066794 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Error threshold (rad)",
    "default": "4e-4",
-   "values": "Minimum error threshold for θ err 4e-4 (default) | scalar"
+   "values": "Minimum error threshold for θ err 4e-4 (default) | scalar",
+   "group": "PHF Parameters"
   },
   {
    "name": "Pulse voltage (PU)",
    "default": "0.5",
-   "values": "Amplitude of injected pulses 0.5 (default) | scalar"
+   "values": "Amplitude of injected pulses 0.5 (default) | scalar",
+   "group": "DP Parameters"
   },
   {
    "name": "Pulse duration (s)",
    "default": "0.00066955",
-   "values": "Duration of injected pulses 0.00066955 (default) | scalar"
+   "values": "Duration of injected pulses 0.00066955 (default) | scalar",
+   "group": "DP Parameters"
   }
  ]
 }

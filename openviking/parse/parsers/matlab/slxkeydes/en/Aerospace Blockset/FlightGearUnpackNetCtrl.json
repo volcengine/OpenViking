@@ -279,32 +279,38 @@
   {
    "name": "Show control surface position outputs",
    "default": "off",
-   "values": "Control surface position outputs off (default) | on"
+   "values": "Control surface position outputs off (default) | on",
+   "group": ""
   },
   {
    "name": "Show engine/fuel outputs",
    "default": "off",
-   "values": "Engine/fuel outputs off (default) | on"
+   "values": "Engine/fuel outputs off (default) | on",
+   "group": ""
   },
   {
    "name": "Show landing gear outputs",
    "default": "off",
-   "values": "Landing gear outputs off (default) | on"
+   "values": "Landing gear outputs off (default) | on",
+   "group": ""
   },
   {
    "name": "Show avionic outputs",
    "default": "off",
-   "values": "Avionic outputs off (default) | on"
+   "values": "Avionic outputs off (default) | on",
+   "group": ""
   },
   {
    "name": "Show environment outputs",
    "default": "on",
-   "values": "Environment outputs on (default) | off"
+   "values": "Environment outputs on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1/30",
-   "values": "Sample time 1/30 (default) | scalar"
+   "values": "Sample time 1/30 (default) | scalar",
+   "group": ""
   }
  ]
 }

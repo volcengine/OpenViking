@@ -25,7 +25,8 @@
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Discrete interval between sample time hits -1 (default) | scalar"
+   "values": "Discrete interval between sample time hits -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

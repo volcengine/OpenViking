@@ -49,52 +49,62 @@
   {
    "name": "Running variance",
    "default": "off",
-   "values": "Track running variance off (default) | on"
+   "values": "Track running variance off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": "Main"
   },
   {
    "name": "Find the variance value over",
    "default": "input",
-   "values": "Dimension along which variance is computed Entire input (default) | Each row | Each column | Specified dimension"
+   "values": "Dimension along which variance is computed Entire input (default) | Each row | Each column | Specified dimension",
+   "group": "Main"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "Custom dimension 1 (default) | scalar"
+   "values": "Custom dimension 1 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Enable ROI processing",
    "default": "off",
-   "values": "Compute variance within a particular region off (default) | on"
+   "values": "Compute variance within a particular region off (default) | on",
+   "group": "Main"
   },
   {
    "name": "ROI type",
    "default": "Rectangles",
-   "values": "Type of ROI Rectangles (default) | Lines | Label matrix | Binary mask"
+   "values": "Type of ROI Rectangles (default) | Lines | Label matrix | Binary mask",
+   "group": "Main"
   },
   {
    "name": "ROI portion to process",
    "default": "ROI",
-   "values": "Portion of ROI in which to calculate variance Entire ROI (default) | ROI perimeter"
+   "values": "Portion of ROI in which to calculate variance Entire ROI (default) | ROI perimeter",
+   "group": "Main"
   },
   {
    "name": "Output",
    "default": "ROI",
-   "values": "Calculate variance for individual or entire ROI Individual statistics for each ROI (default) | Single statistic for all ROIs"
+   "values": "Calculate variance for individual or entire ROI Individual statistics for each ROI (default) | Single statistic for all ROIs",
+   "group": "Main"
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
    "default": "off",
-   "values": "Enable Flag port off (default) | on"
+   "values": "Enable Flag port off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types"
   }
  ]
 }

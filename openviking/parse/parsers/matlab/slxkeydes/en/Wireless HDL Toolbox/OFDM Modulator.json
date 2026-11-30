@@ -70,67 +70,80 @@
   {
    "name": "OFDM parameters source",
    "default": "Property",
-   "values": "Source of OFDM parameters Property (default) | Input port"
+   "values": "Source of OFDM parameters Property (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Maximum FFT length",
    "default": "64",
-   "values": "Maximum length of FFT length 64 (default) | power of 2 in range from 8 to 65,536"
+   "values": "Maximum length of FFT length 64 (default) | power of 2 in range from 8 to 65,536",
+   "group": "Main"
   },
   {
    "name": "FFT length",
    "default": "64",
-   "values": "Length of FFT 64 (default) | power of 2 in range from 8 to 65, 536"
+   "values": "Length of FFT 64 (default) | power of 2 in range from 8 to 65, 536",
+   "group": "Main"
   },
   {
    "name": "Cyclic prefix length",
    "default": "16",
-   "values": "Length of cyclic prefix 16 (default) | integer in range from 0 to FFTLength"
+   "values": "Length of cyclic prefix 16 (default) | integer in range from 0 to FFTLength",
+   "group": "Main"
   },
   {
    "name": "Number of left guard subcarriers",
    "default": "6",
-   "values": "Number of guard band subcarriers in left extreme of OFDM symbol 6 (default) | integer in range from 0 to ( FFTLength /2) – 1"
+   "values": "Number of guard band subcarriers in left extreme of OFDM symbol 6 (default) | integer in range from 0 to ( FFTLength /2) – 1",
+   "group": "Main"
   },
   {
    "name": "Number of right guard subcarriers",
    "default": "5",
-   "values": "Number of guard band subcarriers in right extreme of OFDM symbol 5 (default) | integer in range from 0 to ( FFTLength /2) – 1"
+   "values": "Number of guard band subcarriers in right extreme of OFDM symbol 5 (default) | integer in range from 0 to ( FFTLength /2) – 1",
+   "group": "Main"
   },
   {
    "name": "Insert DC Null",
    "default": "on",
-   "values": "Option to insert DC null on (default) | off"
+   "values": "Option to insert DC null on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "Reset signal off (default) | on"
+   "values": "Reset signal off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Windowing",
    "default": "off",
-   "values": "Spectral growth reduction off (default) | on"
+   "values": "Spectral growth reduction off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Window length",
    "default": "4",
-   "values": "Length of window 4 (default) | even integer in range from 1 to Cyclic prefix length"
+   "values": "Length of window 4 (default) | even integer in range from 1 to Cyclic prefix length",
+   "group": "Main"
   },
   {
    "name": "Maximum window length",
    "default": "8",
-   "values": "Maximum length of window 8 (default) | integer in the range from 1 to CPLen"
+   "values": "Maximum length of window 8 (default) | integer in the range from 1 to CPLen",
+   "group": "Main"
   },
   {
    "name": "Divide butterfly outputs by two",
    "default": "on",
-   "values": "Divide FFT butterfly outputs by two on (default) | off"
+   "values": "Divide FFT butterfly outputs by two on (default) | off",
+   "group": "IFFT Parameters"
   },
   {
    "name": "Rounding Method",
    "default": "Floor",
-   "values": "Rounding mode for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
+   "values": "Rounding mode for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
+   "group": "IFFT Parameters"
   }
  ]
 }

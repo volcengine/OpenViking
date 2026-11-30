@@ -24,22 +24,26 @@
   {
    "name": "Left base point a",
    "default": "-8",
-   "values": "Left foot of trapezoid -8 (default) | scalar"
+   "values": "Left foot of trapezoid -8 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Left top point b",
    "default": "-4",
-   "values": "Left shoulder of trapezoid -4 (default) | scalar"
+   "values": "Left shoulder of trapezoid -4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right top point c",
    "default": "2",
-   "values": "Right shoulder of trapezoid 2 (default) | scalar"
+   "values": "Right shoulder of trapezoid 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right base point d",
    "default": "9",
-   "values": "Right foot of trapezoid 9 (default) | scalar"
+   "values": "Right foot of trapezoid 9 (default) | scalar",
+   "group": ""
   }
  ]
 }

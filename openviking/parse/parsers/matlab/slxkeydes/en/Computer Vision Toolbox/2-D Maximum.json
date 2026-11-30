@@ -54,57 +54,68 @@
   {
    "name": "Mode",
    "default": "Index",
-   "values": "Output mode Value and Index (default) | Value | Index | Running"
+   "values": "Output mode Value and Index (default) | Value | Index | Running",
+   "group": ""
   },
   {
    "name": "Index Base",
    "default": "One",
-   "values": "Index origin One (default) | Zero"
+   "values": "Index origin One (default) | Zero",
+   "group": ""
   },
   {
    "name": "Find the maximum value over",
    "default": "input",
-   "values": "Dimension along which maximum is computed Entire input (default) | Each row | Each column | Specified dimension"
+   "values": "Dimension along which maximum is computed Entire input (default) | Each row | Each column | Specified dimension",
+   "group": ""
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "Custom dimension 1 (default) | scalar"
+   "values": "Custom dimension 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": ""
   },
   {
    "name": "Enable ROI processing",
    "default": "off",
-   "values": "Compute maximum value within a particular region off (default) | on"
+   "values": "Compute maximum value within a particular region off (default) | on",
+   "group": ""
   },
   {
    "name": "ROI type",
    "default": "Rectangles",
-   "values": "Type of ROI Rectangles (default) | Lines | Label matrix | Binary mask"
+   "values": "Type of ROI Rectangles (default) | Lines | Label matrix | Binary mask",
+   "group": ""
   },
   {
    "name": "ROI portion to process",
    "default": "ROI",
-   "values": "Portion of ROI in which to calculate maximum Entire ROI (default) | ROI perimeter"
+   "values": "Portion of ROI in which to calculate maximum Entire ROI (default) | ROI perimeter",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "ROI",
-   "values": "Calculate maximum for individual or entire ROI Individual statistics for each ROI (default) | Single statistic for all ROIs"
+   "values": "Calculate maximum for individual or entire ROI Individual statistics for each ROI (default) | Single statistic for all ROIs",
+   "group": ""
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
    "default": "off",
-   "values": "Enable Flag port off (default) | on"
+   "values": "Enable Flag port off (default) | on",
+   "group": ""
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": ""
   }
  ]
 }

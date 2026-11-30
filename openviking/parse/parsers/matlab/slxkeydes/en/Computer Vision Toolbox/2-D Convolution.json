@@ -29,12 +29,14 @@
   {
    "name": "Output size",
    "default": "",
-   "values": "Output size matrix"
+   "values": "Output size matrix",
+   "group": ""
   },
   {
    "name": "Normalized output",
    "default": "",
-   "values": "Normalized output matrix"
+   "values": "Normalized output matrix",
+   "group": ""
   }
  ]
 }

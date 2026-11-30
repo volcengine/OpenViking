@@ -49,57 +49,68 @@
   {
    "name": "Interpolation factor source",
    "default": "Property",
-   "values": "Source of interpolation factor Property (default) | Input port"
+   "values": "Source of interpolation factor Property (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Interpolation factor (R)",
    "default": "2",
-   "values": "Interpolation factor 2 (default) | integer from 1 to 2048"
+   "values": "Interpolation factor 2 (default) | integer from 1 to 2048",
+   "group": "Main"
   },
   {
    "name": "Interpolation factor (Rmax)",
    "default": "2",
-   "values": "Upper bound of variable interpolation factor 2 (default) | integer from 1 to 2048"
+   "values": "Upper bound of variable interpolation factor 2 (default) | integer from 1 to 2048",
+   "group": "Main"
   },
   {
    "name": "Differential delay (M)",
    "default": "1",
-   "values": "Differential delay 1 (default) | 2"
+   "values": "Differential delay 1 (default) | 2",
+   "group": "Main"
   },
   {
    "name": "Number of sections (N)",
    "default": "2",
-   "values": "Number of integrator and comb sections 2 (default) | 1 | 3 | 4 | 5 | 6"
+   "values": "Number of integrator and comb sections 2 (default) | 1 | 3 | 4 | 5 | 6",
+   "group": "Main"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
    "default": "1",
-   "values": "Minimum number of cycles between valid input samples 1 (default) | factors or multiples of R"
+   "values": "Minimum number of cycles between valid input samples 1 (default) | factors or multiples of R",
+   "group": "Main"
   },
   {
    "name": "Gain correction",
    "default": "off",
-   "values": "Output gain compensation off (default) | on"
+   "values": "Output gain compensation off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "precision",
-   "values": "Data type of output Full precision (default) | Same word length as input | Minimum section word lengths"
+   "values": "Data type of output Full precision (default) | Same word length as input | Minimum section word lengths",
+   "group": "Data Types"
   },
   {
    "name": "Output word length",
    "default": "16",
-   "values": "Word length of output 16 (default) | integer from 2 to 104"
+   "values": "Word length of output 16 (default) | integer from 2 to 104",
+   "group": "Data Types"
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "Option to enable reset input port off (default) | on"
+   "values": "Option to enable reset input port off (default) | on",
+   "group": "Control Ports"
   },
   {
    "name": "Use HDL global reset",
    "default": "off",
-   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on"
+   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on",
+   "group": "Control Ports"
   }
  ]
 }

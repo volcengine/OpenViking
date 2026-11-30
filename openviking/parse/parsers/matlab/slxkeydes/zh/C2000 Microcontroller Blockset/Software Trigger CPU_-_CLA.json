@@ -24,17 +24,20 @@
   {
    "name": "Task number",
    "default": "1",
-   "values": "任务标识号 1 (default) | integer from 1 to 8"
+   "values": "任务标识号 1 (default) | integer from 1 to 8",
+   "group": ""
   },
   {
    "name": "Trigger condition",
    "default": "edge",
-   "values": "触发事件的条件 Rising edge (default) | Input high"
+   "values": "触发事件的条件 Rising edge (default) | Input high",
+   "group": ""
   },
   {
    "name": "Trigger type",
    "default": "Trig",
-   "values": "触发类型 Trig (default) | TrigAndWait(codegen)"
+   "values": "触发类型 Trig (default) | TrigAndWait(codegen)",
+   "group": ""
   }
  ]
 }

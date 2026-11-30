@@ -34,112 +34,134 @@
   {
    "name": "Area",
    "default": "",
-   "values": "标记区域中的像素数 vector"
+   "values": "标记区域中的像素数 vector",
+   "group": ""
   },
   {
    "name": "Centroid",
    "default": "",
-   "values": "质心坐标 M -by-2 matrix"
+   "values": "质心坐标 M -by-2 matrix",
+   "group": ""
   },
   {
    "name": "BBox",
    "default": "",
-   "values": "边界框坐标 M -by-4 matrix"
+   "values": "边界框坐标 M -by-4 matrix",
+   "group": ""
   },
   {
    "name": "Major axis length",
    "default": "off",
-   "values": "椭圆的长轴长度 off (default) | on"
+   "values": "椭圆的长轴长度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Minor axis length",
    "default": "off",
-   "values": "椭圆的短轴长度 off (default) | on"
+   "values": "椭圆的短轴长度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Orientation",
    "default": "off",
-   "values": "方向 off (default) | on"
+   "values": "方向 off (default) | on",
+   "group": ""
   },
   {
    "name": "Eccentricity",
    "default": "off",
-   "values": "离心率 off (default) | on"
+   "values": "离心率 off (default) | on",
+   "group": ""
   },
   {
    "name": "Equivalent diameter squared",
    "default": "off",
-   "values": "等效直径的平方 off (default) | on"
+   "values": "等效直径的平方 off (default) | on",
+   "group": ""
   },
   {
    "name": "Extent",
    "default": "off",
-   "values": "范围 off (default) | on"
+   "values": "范围 off (default) | on",
+   "group": ""
   },
   {
    "name": "Perimeter",
    "default": "off",
-   "values": "周长 off (default) | on"
+   "values": "周长 off (default) | on",
+   "group": ""
   },
   {
    "name": "Statistics output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | single | specify via Data Types tab"
+   "values": "输出数据类型 double (default) | single | specify via Data Types tab",
+   "group": ""
   },
   {
    "name": "Connectivity",
    "default": "8",
-   "values": "标记区域的数量 8 (default) | 4"
+   "values": "标记区域的数量 8 (default) | 4",
+   "group": ""
   },
   {
    "name": "Output label matrix",
    "default": "off",
-   "values": "输出标签矩阵 off (default) | on"
+   "values": "输出标签矩阵 off (default) | on",
+   "group": ""
   },
   {
    "name": "Maximum number of blobs",
    "default": "",
-   "values": "斑点最大数量 scalar"
+   "values": "斑点最大数量 scalar",
+   "group": ""
   },
   {
    "name": "Warn if maximum number of blobs is exceeded",
    "default": "on",
-   "values": "超过最大斑点数量时发出警告 on (default) | off"
+   "values": "超过最大斑点数量时发出警告 on (default) | off",
+   "group": ""
   },
   {
    "name": "Output actual number of blobs",
    "default": "off",
-   "values": "斑点数量 off (default) | on"
+   "values": "斑点数量 off (default) | on",
+   "group": ""
   },
   {
    "name": "Specify minimum blob area in pixels",
    "default": "0",
-   "values": "斑点最小面积（像素） 0 (default) | scalar"
+   "values": "斑点最小面积（像素） 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Specify maximum blob area in pixels",
    "default": "intmax(’uint32’)",
-   "values": "斑点最大面积（像素） intmax(’uint32’) (default) | scalar"
+   "values": "斑点最大面积（像素） intmax(’uint32’) (default) | scalar",
+   "group": ""
   },
   {
    "name": "Exclude blobs touching image border",
    "default": "off",
-   "values": "排除接触图像边界的斑点 off (default) | on"
+   "values": "排除接触图像边界的斑点 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output blob statistics as a variable size signal",
    "default": "off",
-   "values": "将斑点统计量输出为可变大小信号 off (default) | on"
+   "values": "将斑点统计量输出为可变大小信号 off (default) | on",
+   "group": ""
   },
   {
    "name": "Fill empty spaces in output",
    "default": "off",
-   "values": "填充输出中的空位 off (default) | on"
+   "values": "填充输出中的空位 off (default) | on",
+   "group": ""
   },
   {
    "name": "Fill values",
    "default": "-1",
-   "values": "用于填充输出中空位的标量 -1 (default) | scalar | vector"
+   "values": "用于填充输出中空位的标量 -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

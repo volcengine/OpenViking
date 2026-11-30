@@ -64,22 +64,26 @@
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "System initial conditions 0 (default) | scalar | vector"
+   "values": "System initial conditions 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "State names (e.g., ’position’)",
    "default": "’’",
-   "values": "Plant state names ’’ (default) | character vector | cell array"
+   "values": "Plant state names ’’ (default) | character vector | cell array",
+   "group": ""
   },
   {
    "name": "Output states",
    "default": "on",
-   "values": "Provide state output on (default) | off"
+   "values": "Provide state output on (default) | off",
+   "group": ""
   },
   {
    "name": "Output state derivatives",
    "default": "on",
-   "values": "Provide state derivatives on (default) | off"
+   "values": "Provide state derivatives on (default) | off",
+   "group": ""
   }
  ]
 }

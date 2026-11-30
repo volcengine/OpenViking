@@ -129,192 +129,230 @@
   {
    "name": "Tune D-axis current loop",
    "default": "on",
-   "values": "Enable d-axis current loop tuning on (default) | off"
+   "values": "Enable d-axis current loop tuning on (default) | off",
+   "group": ""
   },
   {
    "name": "Tune Q-axis current loop",
    "default": "on",
-   "values": "Enable q-axis current loop tuning on (default) | off"
+   "values": "Enable q-axis current loop tuning on (default) | off",
+   "group": ""
   },
   {
    "name": "Tune speed loop",
    "default": "on",
-   "values": "Enable speed loop tuning on (default) | off"
+   "values": "Enable speed loop tuning on (default) | off",
+   "group": ""
   },
   {
    "name": "Tune flux loop",
    "default": "on",
-   "values": "Enable flux loop tuning on (default) | off"
+   "values": "Enable flux loop tuning on (default) | off",
+   "group": ""
   },
   {
    "name": "Use same settings for current loop controllers (D-axis + Q-axis)",
    "default": "off",
-   "values": "Enable same tuning and experiment settings for direct-axis and quadrature-axis current loops off (default) | on"
+   "values": "Enable same tuning and experiment settings for direct-axis and quadrature-axis current loops off (default) | on",
+   "group": ""
   },
   {
    "name": "Use same settings for outer loop controllers (Speed + Flux)",
    "default": "off",
-   "values": "Enable same tuning and experiment settings for speed and flux loops off (default) | on"
+   "values": "Enable same tuning and experiment settings for speed and flux loops off (default) | on",
+   "group": ""
   },
   {
    "name": "Experiment sample time",
    "default": "–1",
-   "values": "Sample time of frequency response estimation experiment –1 (default) | positive scalar"
+   "values": "Sample time of frequency response estimation experiment –1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Use different sample time for tuning",
    "default": "off",
-   "values": "Enable tuning at different sample time from loop PID controller and experiment off (default) | on"
+   "values": "Enable tuning at different sample time from loop PID controller and experiment off (default) | on",
+   "group": "Tuning Tab"
   },
   {
    "name": "Tuning sample time (sec)",
    "default": "0.2",
-   "values": "Sample time of tuning algorithm 0.2 (default) | positive scalar"
+   "values": "Sample time of tuning algorithm 0.2 (default) | positive scalar",
+   "group": "Tuning Tab"
   },
   {
    "name": "Type",
    "default": "PI",
-   "values": "D-axis current loop PID controller actions PI (default) | PID | PIDF |..."
+   "values": "D-axis current loop PID controller actions PI (default) | PID | PIDF |...",
+   "group": "Tuning Tab"
   },
   {
    "name": "Form",
    "default": "Parallel",
-   "values": "D-axis current loop PID controller form Parallel (default) | Ideal"
+   "values": "D-axis current loop PID controller form Parallel (default) | Ideal",
+   "group": "Tuning Tab"
   },
   {
    "name": "Controller sample time (sec)",
    "default": "0.001",
-   "values": "D-axis current loop PID controller sample time 0.001 (default) | positive scalar | –1"
+   "values": "D-axis current loop PID controller sample time 0.001 (default) | positive scalar | –1",
+   "group": "Tuning Tab"
   },
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "D-axis current loop controller discrete integration formula for integrator term Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "D-axis current loop controller discrete integration formula for integrator term Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Tuning Tab"
   },
   {
    "name": "Filter method",
    "default": "Euler",
-   "values": "D-axis current loop controller discrete integration formula for derivative filter term Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "D-axis current loop controller discrete integration formula for derivative filter term Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Tuning Tab"
   },
   {
    "name": "Target bandwidth (rad/sec)",
    "default": "100",
-   "values": "D-axis current loop target crossover frequency of tuned response 100 (default) | positive scalar"
+   "values": "D-axis current loop target crossover frequency of tuned response 100 (default) | positive scalar",
+   "group": "Tuning Tab"
   },
   {
    "name": "Target phase margin (degrees)",
    "default": "60",
-   "values": "D-axis current loop target minimum phase margin 60 (default) | scalar in range 0–90"
+   "values": "D-axis current loop target minimum phase margin 60 (default) | scalar in range 0–90",
+   "group": "Tuning Tab"
   },
   {
    "name": "D-axis current loop start time (sec)",
    "default": "1",
-   "values": "Specify direct-axis current loop tuning experiment start time 1 (default)"
+   "values": "Specify direct-axis current loop tuning experiment start time 1 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "D-axis current loop experiment duration (sec)",
    "default": "0.05",
-   "values": "Specify direct-axis current loop tuning experiment duration 0.05 (default)"
+   "values": "Specify direct-axis current loop tuning experiment duration 0.05 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Q-axis current loop start time (sec)",
    "default": "1.1",
-   "values": "Specify quadrature-axis current loop tuning experiment start time 1.1 (default)"
+   "values": "Specify quadrature-axis current loop tuning experiment start time 1.1 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Q-axis current loop experiment duration (sec)",
    "default": "0.05",
-   "values": "Specify quadrature-axis current loop tuning experiment duration 0.05 (default)"
+   "values": "Specify quadrature-axis current loop tuning experiment duration 0.05 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Speed loop start time (sec)",
    "default": "2",
-   "values": "Specify speed loop tuning experiment start time 2 (default)"
+   "values": "Specify speed loop tuning experiment start time 2 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Speed loop experiment duration (sec)",
    "default": "3",
-   "values": "Specify speed loop tuning experiment duration 3 (default)"
+   "values": "Specify speed loop tuning experiment duration 3 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Flux loop start time (sec)",
    "default": "6",
-   "values": "Specify flux loop tuning experiment start time 6 (default)"
+   "values": "Specify flux loop tuning experiment start time 6 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Flux loop experiment duration (sec)",
    "default": "3",
-   "values": "Specify flux loop tuning experiment duration 3 (default)"
+   "values": "Specify flux loop tuning experiment duration 3 (default)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Experiment Mode",
    "default": "Superposition",
-   "values": "Sinusoidal perturbation signal type Superposition (default) | Sinestream | PRBS (since R2024a)"
+   "values": "Sinusoidal perturbation signal type Superposition (default) | Sinestream | PRBS (since R2024a)",
+   "group": "Experiment Tab"
   },
   {
    "name": "Plant Type",
    "default": "Stable",
-   "values": "Stability of direct-axis current plant Stable (default) | Integrating"
+   "values": "Stability of direct-axis current plant Stable (default) | Integrating",
+   "group": "Experiment Tab"
   },
   {
    "name": "Plant Sign",
    "default": "Positive",
-   "values": "Sign of direct-axis current plant Positive (default) | Negative"
+   "values": "Sign of direct-axis current plant Positive (default) | Negative",
+   "group": "Experiment Tab"
   },
   {
    "name": "Sine Amplitudes",
    "default": "1",
-   "values": "Amplitude of sinusoidal perturbations in direct-axis current loop 1 (default) | scalar | vector of length 5"
+   "values": "Amplitude of sinusoidal perturbations in direct-axis current loop 1 (default) | scalar | vector of length 5",
+   "group": "Experiment Tab"
   },
   {
    "name": "Use external source for bandwidths",
    "default": "off",
-   "values": "Supply external signal for target bandwidths off (default) | on"
+   "values": "Supply external signal for target bandwidths off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Use external source for target phase margins",
    "default": "off",
-   "values": "Supply external signal for target phase margin off (default) | on"
+   "values": "Supply external signal for target phase margin off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Use external source for start/stops of experiment",
    "default": "off",
-   "values": "Supply external signal for start and stop of tuning experiment off (default) | on"
+   "values": "Supply external signal for start and stop of tuning experiment off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Use external source for sine amplitudes",
    "default": "off",
-   "values": "Supply external signal for sinusoidal perturbation amplitude off (default) | on"
+   "values": "Supply external signal for sinusoidal perturbation amplitude off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "Floating point precision double (default) | single"
+   "values": "Floating point precision double (default) | single",
+   "group": "Block Tab"
   },
   {
    "name": "Estimated phase margin achieved by tuned controllers",
    "default": "off",
-   "values": "Phase margin achieved by most recently tuned loop off (default) | on"
+   "values": "Phase margin achieved by most recently tuned loop off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Plant frequency responses near bandwidth",
    "default": "off",
-   "values": "Estimated frequency response for most recently tuned loop off (default) | on"
+   "values": "Estimated frequency response for most recently tuned loop off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Plant nominal input and output",
    "default": "off",
-   "values": "Plant input and output at nominal operating point off (default) | on"
+   "values": "Plant input and output at nominal operating point off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Start/stop of autotuning process",
    "default": "off",
-   "values": "Signal indicating start and end of experiment for each tuned loop off (default) | on"
+   "values": "Signal indicating start and end of experiment for each tuned loop off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Export to MATLAB",
    "default": "",
-   "values": "Send experiment and tuning results to MATLAB workspace button"
+   "values": "Send experiment and tuning results to MATLAB workspace button",
+   "group": "Block Tab"
   }
  ]
 }

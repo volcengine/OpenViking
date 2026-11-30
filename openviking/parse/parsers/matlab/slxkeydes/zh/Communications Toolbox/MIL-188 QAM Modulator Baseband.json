@@ -25,32 +25,38 @@
   {
    "name": "Modulation order",
    "default": "16",
-   "values": "调制阶数 16 (default) | 32 | 64 | 256"
+   "values": "调制阶数 16 (default) | 32 | 64 | 256",
+   "group": ""
   },
   {
    "name": "Constellation scaling",
    "default": "standard",
-   "values": "星座缩放 As specified in standard (default) | Unit average power"
+   "values": "星座缩放 As specified in standard (default) | Unit average power",
+   "group": ""
   },
   {
    "name": "Input type",
    "default": "Integer",
-   "values": "输入类型 Integer (default) | Bit"
+   "values": "输入类型 Integer (default) | Bit",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | single"
+   "values": "输出数据类型 double (default) | single",
+   "group": ""
   },
   {
    "name": "View Constellation",
    "default": "",
-   "values": "绘制参考星座 button"
+   "values": "绘制参考星座 button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

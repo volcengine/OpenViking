@@ -19,137 +19,164 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Signal to connect and display signal connection options"
+   "values": "Signal to connect and display signal connection options",
+   "group": "Parameters"
   },
   {
    "name": "Minimum",
    "default": "0",
-   "values": "Minimum tick mark value 0 (default) | scalar"
+   "values": "Minimum tick mark value 0 (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Maximum",
    "default": "100",
-   "values": "Maximum tick mark value 100 (default) | scalar"
+   "values": "Maximum tick mark value 100 (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Tick Interval",
    "default": "auto",
-   "values": "Interval between major tick marks auto (default) | scalar"
+   "values": "Interval between major tick marks auto (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Direction",
    "default": "Clockwise",
-   "values": "Direction of increasing scale values Clockwise (default) | Counterclockwise"
+   "values": "Direction of increasing scale values Clockwise (default) | Counterclockwise",
+   "group": "Parameters"
   },
   {
    "name": "Label",
    "default": "Hide",
-   "values": "Position of label displaying name of connected element Hide (default) | Bottom | Top"
+   "values": "Position of label displaying name of connected element Hide (default) | Bottom | Top",
+   "group": "Parameters"
   },
   {
    "name": "Lock Aspect Ratio",
    "default": "on",
-   "values": "Option to maintain block aspect ratio on (default) | off"
+   "values": "Option to maintain block aspect ratio on (default) | off",
+   "group": "Parameters"
   },
   {
    "name": "Scale Colors",
    "default": "",
-   "values": "Color indications on gauge scale colors for scale ranges"
+   "values": "Color indications on gauge scale colors for scale ranges",
+   "group": "Parameters"
   },
   {
    "name": "Origin",
    "default": "auto",
-   "values": "Value on scale from which needle moves and value bar grows auto (default) | scalar"
+   "values": "Value on scale from which needle moves and value bar grows auto (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Arc",
    "default": "270",
-   "values": "Arc length of scale 270 (default) | scalar"
+   "values": "Arc length of scale 270 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Start Angle",
    "default": "135",
-   "values": "Angular location of scale minimum 135 (default) | scalar"
+   "values": "Angular location of scale minimum 135 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Inner Radius",
    "default": "",
-   "values": "Radius of free end of scale tick marks scalar"
+   "values": "Radius of free end of scale tick marks scalar",
+   "group": "Design"
   },
   {
    "name": "Outer Radius",
    "default": "",
-   "values": "Span line radius scalar"
+   "values": "Span line radius scalar",
+   "group": "Design"
   },
   {
    "name": "X Offset",
    "default": "",
-   "values": "Horizontal offset of left edge of scale bounding box from left edge of block scalar"
+   "values": "Horizontal offset of left edge of scale bounding box from left edge of block scalar",
+   "group": "Design"
   },
   {
    "name": "Y Offset",
    "default": "",
-   "values": "Vertical offset of top edge of scale bounding box from top edge of block scalar"
+   "values": "Vertical offset of top edge of scale bounding box from top edge of block scalar",
+   "group": "Design"
   },
   {
    "name": "Width",
    "default": "",
-   "values": "Scale width scalar"
+   "values": "Scale width scalar",
+   "group": "Design"
   },
   {
    "name": "Height",
    "default": "",
-   "values": "Scale height scalar"
+   "values": "Scale height scalar",
+   "group": "Design"
   },
   {
    "name": "Tick Color",
    "default": "",
-   "values": "Color of scale tick marks, span line, and block name [r g b] vector"
+   "values": "Color of scale tick marks, span line, and block name [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Minor Tick Height",
    "default": "1",
-   "values": "Height of minor tick marks on scale 1 (default) | scalar"
+   "values": "Height of minor tick marks on scale 1 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Label Color",
    "default": "",
-   "values": "Scale label font color [r g b] vector"
+   "values": "Scale label font color [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Label Radius",
    "default": "",
-   "values": "Distance of scale labels from scale center scalar"
+   "values": "Distance of scale labels from scale center scalar",
+   "group": "Design"
   },
   {
    "name": "Rotate Image",
    "default": "180",
-   "values": "Rotation of needle image 180 (default) | scalar"
+   "values": "Rotation of needle image 180 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Offset from Center",
    "default": "0",
-   "values": "Offset of needle image center from scale center 0 (default) | scalar"
+   "values": "Offset of needle image center from scale center 0 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Use Background Color",
    "default": "off",
-   "values": "Option to specify solid block background color off (default) | on"
+   "values": "Option to specify solid block background color off (default) | on",
+   "group": "Design"
   },
   {
    "name": "Color",
    "default": "",
-   "values": "Block background color [r g b] vector"
+   "values": "Block background color [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Opacity",
    "default": "1",
-   "values": "Block background opacity 1 (default) | scalar"
+   "values": "Block background opacity 1 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Corner radius",
    "default": "",
-   "values": "Offset of outer edge of area with block background color from tick marks scalar"
+   "values": "Offset of outer edge of area with block background color from tick marks scalar",
+   "group": "Design"
   }
  ]
 }

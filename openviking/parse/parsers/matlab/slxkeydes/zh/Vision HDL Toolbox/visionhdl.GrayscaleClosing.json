@@ -34,12 +34,14 @@
   {
    "name": "Neighborhood",
    "default": "ones(3,3)",
-   "values": "像素邻域 ones(3,3) (default) | vector or matrix of 1 s and 0 s"
+   "values": "像素邻域 ones(3,3) (default) | vector or matrix of 1 s and 0 s",
+   "group": ""
   },
   {
    "name": "Line buffer size",
    "default": "2048",
-   "values": "行存储缓冲区的大小 2048 (default) | positive integer"
+   "values": "行存储缓冲区的大小 2048 (default) | positive integer",
+   "group": ""
   }
  ]
 }

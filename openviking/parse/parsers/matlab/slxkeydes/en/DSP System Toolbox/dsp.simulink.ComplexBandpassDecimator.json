@@ -29,82 +29,98 @@
   {
    "name": "Filter specification",
    "default": "factor",
-   "values": "Filter design parameters Decimation factor (default) | Bandwidth | Decimation factor and bandwidth"
+   "values": "Filter design parameters Decimation factor (default) | Bandwidth | Decimation factor and bandwidth",
+   "group": ""
   },
   {
    "name": "Decimation factor",
    "default": "2",
-   "values": "Decimation factor 2 (default) | positive integer"
+   "values": "Decimation factor 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Bandwidth",
    "default": "0.2268",
-   "values": "Width of frequency band of interest 0.2268 (default) | real positive scalar"
+   "values": "Width of frequency band of interest 0.2268 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Specify center frequency from input port",
    "default": "off",
-   "values": "Specify source of center frequency off (default) | on"
+   "values": "Specify source of center frequency off (default) | on",
+   "group": ""
   },
   {
    "name": "Center frequency",
    "default": "0",
-   "values": "Center frequency of desired band 0 (default) | real scalar"
+   "values": "Center frequency of desired band 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Stopband attenuation (dB)",
    "default": "80",
-   "values": "Stopband attenuation in dB 80 (default) | positive scalar"
+   "values": "Stopband attenuation in dB 80 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Passband ripple (dB)",
    "default": "1",
-   "values": "Passband ripple in dB 1 (default) | positive scalar"
+   "values": "Passband ripple in dB 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Transition width",
    "default": "0.0045",
-   "values": "Transition width 0.0045 (default) | positive scalar"
+   "values": "Transition width 0.0045 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Reduce number of complex coefficients",
    "default": "on",
-   "values": "Minimize number of complex coefficients on (default) | off"
+   "values": "Minimize number of complex coefficients on (default) | off",
+   "group": ""
   },
   {
    "name": "Mix signal to baseband",
    "default": "on",
-   "values": "Mix signal to baseband on (default) | off"
+   "values": "Mix signal to baseband on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate mode",
    "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
+   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Input sample rate in Hz 44100 (default) | real positive scalar"
+   "values": "Input sample rate in Hz 44100 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "Visualize frequency response button"
+   "values": "Visualize frequency response button",
+   "group": ""
   },
   {
    "name": "View Info",
    "default": "",
-   "values": "View filter information button"
+   "values": "View filter information button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

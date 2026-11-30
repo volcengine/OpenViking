@@ -19,12 +19,14 @@
   {
    "name": "Output format",
    "default": "bus",
-   "values": "ROS 时间的格式 bus (default) | double"
+   "values": "ROS 时间的格式 bus (default) | double",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "输出之间的间隔 -1 (default) | numeric scalar"
+   "values": "输出之间的间隔 -1 (default) | numeric scalar",
+   "group": ""
   }
  ]
 }

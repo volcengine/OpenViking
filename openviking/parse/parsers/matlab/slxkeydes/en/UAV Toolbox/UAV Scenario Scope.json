@@ -19,12 +19,14 @@
   {
    "name": "Lidar Sensors",
    "default": "",
-   "values": "List of lidar sensors and their visualization table"
+   "values": "List of lidar sensors and their visualization table",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Sample time 0.1 (default)"
+   "values": "Sample time 0.1 (default)",
+   "group": ""
   }
  ]
 }

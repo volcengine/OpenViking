@@ -19,107 +19,128 @@
   {
    "name": "Number of pole pairs",
    "default": "4",
-   "values": "Number of motor pole pairs 4 (default) | scalar"
+   "values": "Number of motor pole pairs 4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rated speed (RPM)",
    "default": "4000",
-   "values": "Motor rated speed 4000 (default) | scalar"
+   "values": "Motor rated speed 4000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rated motor current (A)",
    "default": "7",
-   "values": "Motor rated current 7 (default) | scalar"
+   "values": "Motor rated current 7 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum inverter current (A)",
    "default": "21",
-   "values": "Maximum measurable current 21 (default) | scalar"
+   "values": "Maximum measurable current 21 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Board resistance (ohm)",
    "default": "0.0043",
-   "values": "Inverter bridge resistance 0.0043 (default) | scalar"
+   "values": "Inverter bridge resistance 0.0043 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Current sense gain (A/ADC Count)",
    "default": "0.0105",
-   "values": "Current per ADC count 0.0105 (default) | scalar"
+   "values": "Current per ADC count 0.0105 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Voltage sense gain (V/ADC Count)",
    "default": "0.0098",
-   "values": "Voltage per ADC count 0.0098 (default) | scalar"
+   "values": "Voltage per ADC count 0.0098 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum frequency (Hz)",
    "default": "1000",
-   "values": "Maximum frequency injected for frequency sweep 1000 (default) | scalar"
+   "values": "Maximum frequency injected for frequency sweep 1000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum frequency (Hz)",
    "default": "400",
-   "values": "Minimum frequency injected for frequency sweep 400 (default) | scalar"
+   "values": "Minimum frequency injected for frequency sweep 400 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Step for frequency sweep (Hz)",
    "default": "100",
-   "values": "Step size for frequency sweep 100 (default) | scalar"
+   "values": "Step size for frequency sweep 100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Frequency step size for estimation (Hz)",
    "default": "10",
-   "values": "Frequency step size for L d and L q estimation 10 (default) | scalar"
+   "values": "Frequency step size for L d and L q estimation 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Number of frequencies for estimation",
    "default": "10",
-   "values": "Number of injected frequencies for L d and L q estimation 10 (default) | scalar"
+   "values": "Number of injected frequencies for L d and L q estimation 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Current measurement delay (s)",
    "default": "50e-6",
-   "values": "Delay in current measurement 2 * 50e-6 (default) | scalar"
+   "values": "Delay in current measurement 2 * 50e-6 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Back EMF estimation time (s)",
    "default": "5",
-   "values": "Motor run duration when estimating back-EMF 5 (default) | scalar"
+   "values": "Motor run duration when estimating back-EMF 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Back EMF estimation maximum speed limit (RPM)",
    "default": "3500",
-   "values": "Motor speed when estimating back-EMF 3500 (default) | scalar"
+   "values": "Motor speed when estimating back-EMF 3500 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Iq reference current as a ratio of rated motor current",
    "default": "0.2",
-   "values": "Reference current for FOC when estimating K e, J, and B 0.2 (default) | scalar"
+   "values": "Reference current for FOC when estimating K e, J, and B 0.2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Specify current controller gains",
    "default": "off",
-   "values": "Specify PI current controller gains off (default) | on"
+   "values": "Specify PI current controller gains off (default) | on",
+   "group": ""
   },
   {
    "name": "Proportional gain",
    "default": "1",
-   "values": "Proportional gain of PI controller 1 (default) | scalar"
+   "values": "Proportional gain of PI controller 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Integral gain",
    "default": "1000",
-   "values": "Integral gain of PI controller 1000 (default) | scalar"
+   "values": "Integral gain of PI controller 1000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Speed lower limit for inertia estimation (RPM)",
    "default": "1000",
-   "values": "Lower speed limit during coast-down 1000 (default) | scalar"
+   "values": "Lower speed limit during coast-down 1000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Parameter estimation sample time (s)",
    "default": "50e-6",
-   "values": "Sample time for parameter estimation 50e-6 (default) | scalar"
+   "values": "Sample time for parameter estimation 50e-6 (default) | scalar",
+   "group": ""
   }
  ]
 }

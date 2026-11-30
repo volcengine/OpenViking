@@ -30,42 +30,50 @@
   {
    "name": "Modulation order",
    "default": "16",
-   "values": "Modulation order 16 (default) | 32 | 64 | 256"
+   "values": "Modulation order 16 (default) | 32 | 64 | 256",
+   "group": ""
   },
   {
    "name": "Constellation scaling",
    "default": "standard",
-   "values": "Constellation scaling As specified in standard (default) | Unit average power"
+   "values": "Constellation scaling As specified in standard (default) | Unit average power",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "Integer",
-   "values": "Input type Integer (default) | Bit"
+   "values": "Input type Integer (default) | Bit",
+   "group": ""
   },
   {
    "name": "Decision type",
    "default": "decision",
-   "values": "Demodulation decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
+   "values": "Demodulation decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
+   "group": ""
   },
   {
    "name": "Noise variance source",
    "default": "Property",
-   "values": "Noise variance source Property (default) | Input port"
+   "values": "Noise variance source Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Noise variance",
    "default": "1",
-   "values": "Noise variance 1 (default) | positive scalar | vector of positive values"
+   "values": "Noise variance 1 (default) | positive scalar | vector of positive values",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) |..."
+   "values": "Output data type double (default) |...",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

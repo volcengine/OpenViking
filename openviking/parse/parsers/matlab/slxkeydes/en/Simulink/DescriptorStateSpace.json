@@ -24,52 +24,62 @@
   {
    "name": "E",
    "default": "1",
-   "values": "Mass matrix E of implicit system 1 (default) | scalar | matrix"
+   "values": "Mass matrix E of implicit system 1 (default) | scalar | matrix",
+   "group": ""
   },
   {
    "name": "A",
    "default": "1",
-   "values": "A matrix of implicit system 1 (default) | scalar | matrix"
+   "values": "A matrix of implicit system 1 (default) | scalar | matrix",
+   "group": ""
   },
   {
    "name": "B",
    "default": "1",
-   "values": "B matrix of implicit system 1 (default) | scalar | vector | matrix"
+   "values": "B matrix of implicit system 1 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "C",
    "default": "1",
-   "values": "C matrix of implicit system 1 (default) | scalar | vector | matrix"
+   "values": "C matrix of implicit system 1 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "D",
    "default": "1",
-   "values": "D matrix of implicit system 1 (default) | scalar | vector | matrix"
+   "values": "D matrix of implicit system 1 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Initial condition",
    "default": "0",
-   "values": "Initial state values 0 (default) | scalar | vector | matrix"
+   "values": "Initial state values 0 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Direct feedthrough",
    "default": "True",
-   "values": "Whether output signal value depends on input signal value True (default) | False | Auto"
+   "values": "Whether output signal value depends on input signal value True (default) | False | Auto",
+   "group": ""
   },
   {
    "name": "Linearize to sparse model",
    "default": "on",
-   "values": "Linearize states to sparse matrices on (default) | off"
+   "values": "Linearize states to sparse matrices on (default) | off",
+   "group": ""
   },
   {
    "name": "Absolute tolerance",
    "default": "auto",
-   "values": "Absolute tolerance for computing block states auto (default) | scalar | vector"
+   "values": "Absolute tolerance for computing block states auto (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "State Name (e.g., ’position’)",
    "default": "’’",
-   "values": "Option to assign unique names to states ’’ (default) | character vector | cell array of character vectors | MATLAB ® variable |..."
+   "values": "Option to assign unique names to states ’’ (default) | character vector | cell array of character vectors | MATLAB ® variable |...",
+   "group": ""
   }
  ]
 }

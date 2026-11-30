@@ -46,77 +46,92 @@
   {
    "name": "External reset",
    "default": "none",
-   "values": "Reset states to their initial conditions none (default) | rising | falling | either | level | level hold"
+   "values": "Reset states to their initial conditions none (default) | rising | falling | either | level | level hold",
+   "group": ""
   },
   {
    "name": "Initial condition source",
    "default": "internal",
-   "values": "Option to set initial condition using external signal internal (default) | external"
+   "values": "Option to set initial condition using external signal internal (default) | external",
+   "group": ""
   },
   {
    "name": "Initial condition",
    "default": "0",
-   "values": "Initial state 0 (default) | real scalar or array"
+   "values": "Initial state 0 (default) | real scalar or array",
+   "group": ""
   },
   {
    "name": "Limit output",
    "default": "",
-   "values": "Limit block output values to specified range off (default for Integrator ) | on (default for Integrator Limited )"
+   "values": "Limit block output values to specified range off (default for Integrator ) | on (default for Integrator Limited )",
+   "group": ""
   },
   {
    "name": "Upper saturation limit",
    "default": "inf",
-   "values": "Upper limit for the integral inf (default) | scalar | vector | matrix"
+   "values": "Upper limit for the integral inf (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Lower saturation limit",
    "default": "-inf",
-   "values": "Lower limit for the integral -inf (default) | scalar | vector | matrix"
+   "values": "Lower limit for the integral -inf (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Wrap state",
    "default": "off",
-   "values": "Enable wrapping of states off (default) | on"
+   "values": "Enable wrapping of states off (default) | on",
+   "group": ""
   },
   {
    "name": "Wrapped state upper value",
    "default": "pi",
-   "values": "Specify upper value for wrapped state pi (default) | scalar | vector"
+   "values": "Specify upper value for wrapped state pi (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Wrapped state lower value",
    "default": "-pi",
-   "values": "Specify lower value for wrap state -pi (default) | scalar | vector"
+   "values": "Specify lower value for wrap state -pi (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Show saturation port",
    "default": "off",
-   "values": "Enable saturation output port off (default) | on"
+   "values": "Enable saturation output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Show state port",
    "default": "off",
-   "values": "Enable state output port off (default) | on"
+   "values": "Enable state output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Absolute tolerance",
    "default": "auto",
-   "values": "Absolute tolerance for block states auto (default) | real scalar or vector"
+   "values": "Absolute tolerance for block states auto (default) | real scalar or vector",
+   "group": ""
   },
   {
    "name": "Ignore limit and reset when linearizing",
    "default": "off",
-   "values": "Option to use default reset and limit behavior for block during linearization off (default) | on"
+   "values": "Option to use default reset and limit behavior for block during linearization off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off"
+   "values": "Enable zero-crossing detection on (default) | off",
+   "group": ""
   },
   {
    "name": "State Name (e.g., ’position’)",
    "default": "’",
-   "values": "Assign unique name to each state ’ ’ (default) | character vector | string"
+   "values": "Assign unique name to each state ’ ’ (default) | character vector | string",
+   "group": ""
   }
  ]
 }

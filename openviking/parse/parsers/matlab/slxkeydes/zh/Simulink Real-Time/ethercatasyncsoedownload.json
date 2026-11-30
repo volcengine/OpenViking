@@ -34,42 +34,50 @@
   {
    "name": "IDN",
    "default": "",
-   "values": "标识号 character vector"
+   "values": "标识号 character vector",
+   "group": ""
   },
   {
    "name": "Drive Number",
    "default": "",
-   "values": "驱动器的索引号 integer"
+   "values": "驱动器的索引号 integer",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "IDN 的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "IDN 的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "此 IDN 的数据维度 1 (default)"
+   "values": "此 IDN 的数据维度 1 (default)",
+   "group": ""
   },
   {
    "name": "Network Device Index",
    "default": "0",
-   "values": "EtherCAT 网络标识符 0 (default) | 0-11"
+   "values": "EtherCAT 网络标识符 0 (default) | 0-11",
+   "group": ""
   },
   {
    "name": "SubDevice Name",
    "default": "",
-   "values": "包含 IDN 的设备名称 character vector"
+   "values": "包含 IDN 的设备名称 character vector",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "模块的采样时间 -1 (default) | numeric"
+   "values": "模块的采样时间 -1 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Timeout",
    "default": "",
-   "values": "等待从属设备响应的时间 numeric"
+   "values": "等待从属设备响应的时间 numeric",
+   "group": ""
   }
  ]
 }

@@ -13,12 +13,14 @@
   {
    "name": "Linearization time",
    "default": "1",
-   "values": "Time at which to generate a linear model 1 (default) | scalar | vector"
+   "values": "Time at which to generate a linear model 1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Sample time (of linearized model)",
    "default": "0",
-   "values": "Sample time 0 (default) | scalar | vector"
+   "values": "Sample time 0 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

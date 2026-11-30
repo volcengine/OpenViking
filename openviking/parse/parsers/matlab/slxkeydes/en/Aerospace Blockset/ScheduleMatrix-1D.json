@@ -29,7 +29,8 @@
   {
    "name": "Matrix to interpolate",
    "default": "matrix",
-   "values": "Matrix matrix (default)"
+   "values": "Matrix matrix (default)",
+   "group": ""
   }
  ]
 }

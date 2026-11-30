@@ -29,67 +29,80 @@
   {
    "name": "Device",
    "default": "",
-   "values": "图像采集设备 available devices"
+   "values": "图像采集设备 available devices",
+   "group": ""
   },
   {
    "name": "Video format",
    "default": "",
-   "values": "设备支持的视频格式 available video formats"
+   "values": "设备支持的视频格式 available video formats",
+   "group": ""
   },
   {
    "name": "Video source",
    "default": "",
-   "values": "设备支持的视频输入源 available video input sources"
+   "values": "设备支持的视频输入源 available video input sources",
+   "group": ""
   },
   {
    "name": "Edit properties...",
    "default": "",
-   "values": "视频源属性 button"
+   "values": "视频源属性 button",
+   "group": ""
   },
   {
    "name": "Enable hardware triggering",
    "default": "off",
-   "values": "硬件触发采集 off (default) | on"
+   "values": "硬件触发采集 off (default) | on",
+   "group": ""
   },
   {
    "name": "ROI position",
    "default": "width]",
-   "values": "视频图像中的感兴趣区域 [0, 0, maximum height, maximum width] (default) | [row, column, height, width]"
+   "values": "视频图像中的感兴趣区域 [0, 0, maximum height, maximum width] (default) | [row, column, height, width]",
+   "group": ""
   },
   {
    "name": "Output color space",
    "default": "rgb",
-   "values": "视频输出颜色空间 rgb (default) | grayscale | YCbCr | bayer"
+   "values": "视频输出颜色空间 rgb (default) | grayscale | YCbCr | bayer",
+   "group": ""
   },
   {
    "name": "Preview...",
    "default": "",
-   "values": "实时视频数据预览 button"
+   "values": "实时视频数据预览 button",
+   "group": ""
   },
   {
    "name": "Block sample time",
    "default": "1/30",
-   "values": "模块采样率 1/30 (default) | numeric"
+   "values": "模块采样率 1/30 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Ports mode",
    "default": "",
-   "values": "视频输出信号类型 One multidimensional signal | Separate color signals"
+   "values": "视频输出信号类型 One multidimensional signal | Separate color signals",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "single",
-   "values": "视频输出数据类型 single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32"
+   "values": "视频输出数据类型 single (default) | double | int8 | uint8 | int16 | uint16 | int32 | uint32",
+   "group": ""
   },
   {
    "name": "Read All Frames",
    "default": "off",
-   "values": "捕获所有可用的图像帧 off (default) | on"
+   "values": "捕获所有可用的图像帧 off (default) | on",
+   "group": ""
   },
   {
    "name": "Metadata Output Ports",
    "default": "",
-   "values": "Kinect ® for Windows ® 输出端口"
+   "values": "Kinect ® for Windows ® 输出端口",
+   "group": ""
   }
  ]
 }

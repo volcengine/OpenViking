@@ -39,102 +39,122 @@
   {
    "name": "Filter specification",
    "default": "attenuation",
-   "values": "滤波器设计参数 Transition width and stopband attenuation (default) | Filter order and transition width | Filter order and stopband attenuation | Coefficients"
+   "values": "滤波器设计参数 Transition width and stopband attenuation (default) | Filter order and transition width | Filter order and stopband attenuation | Coefficients",
+   "group": ""
   },
   {
    "name": "Transition width (Hz)",
    "default": "4.1e3",
-   "values": "以 Hz 为单位的过渡带宽度 4.1e3 (default) | positive real scalar"
+   "values": "以 Hz 为单位的过渡带宽度 4.1e3 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Filter order",
    "default": "9",
-   "values": "IIR 半带滤波器的阶数 9 (default) | positive integer"
+   "values": "IIR 半带滤波器的阶数 9 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Stopband attenuation (dB)",
    "default": "80",
-   "values": "阻带中所需的最小衰减 80 (default) | positive real scalar"
+   "values": "阻带中所需的最小衰减 80 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Design method",
    "default": "Elliptic",
-   "values": "设计方法 Elliptic (default) | Quasi-linear phase"
+   "values": "设计方法 Elliptic (default) | Quasi-linear phase",
+   "group": ""
   },
   {
    "name": "Internal allpass structure",
    "default": "multiplier",
-   "values": "内部全通滤波器实现结构 Minimum multiplier (default) | Wave Digital Filter"
+   "values": "内部全通滤波器实现结构 Minimum multiplier (default) | Wave Digital Filter",
+   "group": ""
   },
   {
    "name": "Make the first branch a pure delay",
    "default": "off",
-   "values": "使第一分支为纯延迟 off (default) | on"
+   "values": "使第一分支为纯延迟 off (default) | on",
+   "group": ""
   },
   {
    "name": "Delay length in samples for branch 1",
    "default": "1",
-   "values": "延迟长度 1 (default) | positive scalar"
+   "values": "延迟长度 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Specify coefficients from input port",
    "default": "off",
-   "values": "从输入端口指定系数 off (default) | on"
+   "values": "从输入端口指定系数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Branch 1 allpass polynomial coefficients",
    "default": "0.7906755]",
-   "values": "第一分支的全通多项式滤波器系数 [0.1284563; 0.7906755] (default) | N -by- 1 | N -by- 2"
+   "values": "第一分支的全通多项式滤波器系数 [0.1284563; 0.7906755] (default) | N -by- 1 | N -by- 2",
+   "group": ""
   },
   {
    "name": "Branch 2 allpass polynomial coefficients",
    "default": "[0.4295667]",
-   "values": "第二分支的全通多项式滤波器系数 [0.4295667] (default) | N -by- 1 | N -by- 2"
+   "values": "第二分支的全通多项式滤波器系数 [0.4295667] (default) | N -by- 1 | N -by- 2",
+   "group": ""
   },
   {
    "name": "Branch 1 Wave Digital coefficients",
    "default": "0.7906755]",
-   "values": "第一分支的波数字滤波器形式全通滤波器系数 [0.1284563; 0.7906755] (default) | N -by- 1 | N -by- 2"
+   "values": "第一分支的波数字滤波器形式全通滤波器系数 [0.1284563; 0.7906755] (default) | N -by- 1 | N -by- 2",
+   "group": ""
   },
   {
    "name": "Branch 2 Wave Digital coefficients",
    "default": "[0.4295667]",
-   "values": "第二分支的波数字滤波器形式全通滤波器系数 [0.4295667] (default) | N -by- 1 | N -by- 2"
+   "values": "第二分支的波数字滤波器形式全通滤波器系数 [0.4295667] (default) | N -by- 1 | N -by- 2",
+   "group": ""
   },
   {
    "name": "Last section of branch 2 is first order",
    "default": "off",
-   "values": "分支 2 的最后一节为一阶 off (default) | on"
+   "values": "分支 2 的最后一节为一阶 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output highpass subband",
    "default": "off",
-   "values": "输出高通子带 off (default) | on"
+   "values": "输出高通子带 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample rate mode",
    "default": "1)",
-   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
+   "values": "用于指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "输入信号的采样率 44100 (default) | positive real scalar"
+   "values": "输入信号的采样率 44100 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on"
+   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "查看滤波器响应 button"
+   "values": "查看滤波器响应 button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

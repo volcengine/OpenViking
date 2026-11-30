@@ -30,32 +30,38 @@
   {
    "name": "Step size for gain updates",
    "default": "",
-   "values": "Step size for gain updates 0.01 | positive scalar"
+   "values": "Step size for gain updates 0.01 | positive scalar",
+   "group": ""
   },
   {
    "name": "Target output power level",
    "default": "",
-   "values": "Target output power level (W) 1 | positive scalar"
+   "values": "Target output power level (W) 1 | positive scalar",
+   "group": ""
   },
   {
    "name": "Length of averaging window",
    "default": "",
-   "values": "Length of averaging window (samples) 100 | positive integer"
+   "values": "Length of averaging window (samples) 100 | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum power gain",
    "default": "60",
-   "values": "Maximum power gain (dB) 60 (default) | positive scalar"
+   "values": "Maximum power gain (dB) 60 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Enable output of estimated input power",
    "default": "off",
-   "values": "Option to output estimated input power off (default) | on"
+   "values": "Option to output estimated input power off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

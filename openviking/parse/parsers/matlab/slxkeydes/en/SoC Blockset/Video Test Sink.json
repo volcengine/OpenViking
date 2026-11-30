@@ -29,32 +29,38 @@
   {
    "name": "Frame size",
    "default": "160x120p",
-   "values": "Frame dimensions 160x120p (default) |..."
+   "values": "Frame dimensions 160x120p (default) |...",
+   "group": ""
   },
   {
    "name": "Color space",
    "default": "YCbCr422",
-   "values": "Color space YCbCr422 (default) | RGB | YOnly"
+   "values": "Color space YCbCr422 (default) | RGB | YOnly",
+   "group": ""
   },
   {
    "name": "Reorder input frame",
    "default": "off",
-   "values": "Input frame reorder off (default) | on"
+   "values": "Input frame reorder off (default) | on",
+   "group": ""
   },
   {
    "name": "Save data in workspace",
    "default": "off",
-   "values": "Save data in workspace off (default) | on"
+   "values": "Save data in workspace off (default) | on",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "simOut",
-   "values": "Workspace variable name simOut (default) | any MATLAB-supported variable name"
+   "values": "Workspace variable name simOut (default) | any MATLAB-supported variable name",
+   "group": ""
   },
   {
    "name": "View input",
    "default": "off",
-   "values": "Display input in MATLAB off (default) | on"
+   "values": "Display input in MATLAB off (default) | on",
+   "group": ""
   }
  ]
 }

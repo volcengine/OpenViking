@@ -24,12 +24,14 @@
   {
    "name": "Maximum count",
    "default": "10",
-   "values": "Maximum limit of watchdog timer value 10 (default) | scalar"
+   "values": "Maximum limit of watchdog timer value 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Counter data type",
    "default": "uint8",
-   "values": "Data type of Status output uint8 (default) | uint16 | uint32"
+   "values": "Data type of Status output uint8 (default) | uint16 | uint32",
+   "group": ""
   }
  ]
 }

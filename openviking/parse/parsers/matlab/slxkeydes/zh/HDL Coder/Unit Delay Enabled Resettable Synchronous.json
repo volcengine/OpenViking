@@ -34,12 +34,14 @@
   {
    "name": "Initial condition",
    "default": "0.0",
-   "values": "仿真的初始输出 0.0 (default) | Scalar | Vector | Matrix | Array | Bus"
+   "values": "仿真的初始输出 0.0 (default) | Scalar | Vector | Matrix | Array | Bus",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样之间的时间间隔 -1 (default) | Scalar | Vector"
+   "values": "采样之间的时间间隔 -1 (default) | Scalar | Vector",
+   "group": ""
   }
  ]
 }

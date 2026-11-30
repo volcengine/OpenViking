@@ -54,107 +54,128 @@
   {
    "name": "Number of taps",
    "default": "5",
-   "values": "Number of equalizer taps 5 (default) | positive integer"
+   "values": "Number of equalizer taps 5 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Signal constellation",
    "default": "pskmod(0:3,4,pi/4)",
-   "values": "Signal constellation pskmod(0:3,4,pi/4) (default) | vector"
+   "values": "Signal constellation pskmod(0:3,4,pi/4) (default) | vector",
+   "group": ""
   },
   {
    "name": "Number of input samples per symbol",
    "default": "1",
-   "values": "Number of input samples per symbol 1 (default) | positive integer"
+   "values": "Number of input samples per symbol 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Adaptive algorithm",
    "default": "LMS",
-   "values": "Adaptive algorithm LMS (default) | RLS | CMA"
+   "values": "Adaptive algorithm LMS (default) | RLS | CMA",
+   "group": ""
   },
   {
    "name": "Step size",
    "default": "0.01",
-   "values": "Step size 0.01 (default) | positive scalar"
+   "values": "Step size 0.01 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Forgetting factor",
    "default": "0.99",
-   "values": "Forgetting factor 0.99 (default) | scalar in the range (0, 1]"
+   "values": "Forgetting factor 0.99 (default) | scalar in the range (0, 1]",
+   "group": ""
   },
   {
    "name": "Initial inverse correlation matrix",
    "default": "0.1",
-   "values": "Initial inverse correlation matrix 0.1 (default) | scalar | matrix"
+   "values": "Initial inverse correlation matrix 0.1 (default) | scalar | matrix",
+   "group": ""
   },
   {
    "name": "Reference tap",
    "default": "3",
-   "values": "Reference tap 3 (default) | positive integer"
+   "values": "Reference tap 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Input signal delay (samples)",
    "default": "0",
-   "values": "Input signal delay 0 (default) | nonnegative integer"
+   "values": "Input signal delay 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Source of adapt weights flag",
    "default": "Property",
-   "values": "Source of adapt tap weights request Property (default) | Input port"
+   "values": "Source of adapt tap weights request Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Adapt tap weights",
    "default": "on",
-   "values": "Adapt tap weights on (default) | off"
+   "values": "Adapt tap weights on (default) | off",
+   "group": ""
   },
   {
    "name": "Initial tap weights source",
    "default": "Auto",
-   "values": "Source for initial tap weights Auto (default) | Property"
+   "values": "Source for initial tap weights Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Initial weights",
    "default": "[0;0;1;0;0]",
-   "values": "Initial tap weights 0 or [0;0;1;0;0] (default) | scalar | column vector"
+   "values": "Initial tap weights 0 or [0;0;1;0;0] (default) | scalar | column vector",
+   "group": ""
   },
   {
    "name": "Tap weight update period (symbols)",
    "default": "1",
-   "values": "Tap weight update period 1 (default) | positive integer"
+   "values": "Tap weight update period 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable training control input",
    "default": "off",
-   "values": "Enable training control input off (default) | on"
+   "values": "Enable training control input off (default) | on",
+   "group": ""
   },
   {
    "name": "Update tap weights when not training",
    "default": "on",
-   "values": "Update tap weights when not training on (default) | off"
+   "values": "Update tap weights when not training on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable reset input",
    "default": "off",
-   "values": "Enable reset input off (default) | on"
+   "values": "Enable reset input off (default) | on",
+   "group": ""
   },
   {
    "name": "Info",
    "default": "",
-   "values": "Linear equalizer information button"
+   "values": "Linear equalizer information button",
+   "group": ""
   },
   {
    "name": "Output error signal",
    "default": "off",
-   "values": "Enable error signal output off (default) | on"
+   "values": "Enable error signal output off (default) | on",
+   "group": ""
   },
   {
    "name": "Output taps weights",
    "default": "off",
-   "values": "Enable tap weights output off (default) | on"
+   "values": "Enable tap weights output off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

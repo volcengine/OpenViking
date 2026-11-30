@@ -34,87 +34,104 @@
   {
    "name": "Time Domain",
    "default": "Discrete-time",
-   "values": "控制器时域 Discrete-time (default) | Continuous-time"
+   "values": "控制器时域 Discrete-time (default) | Continuous-time",
+   "group": "Controller Options"
   },
   {
    "name": "Ce",
    "default": "1",
-   "values": "误差增益 1 (default) | scalar"
+   "values": "误差增益 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "Cd",
    "default": "1",
-   "values": "导数信号增益 1 (default) | scalar"
+   "values": "导数信号增益 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "C0",
    "default": "1",
-   "values": "FIS 输出变化增益 1 (default) | scalar"
+   "values": "FIS 输出变化增益 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "C1",
    "default": "1",
-   "values": "FIS 输出增益 1 (default) | scalar"
+   "values": "FIS 输出增益 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "离散时间控制器中计算积分的方法 Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "离散时间控制器中计算积分的方法 Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Controller Options"
   },
   {
    "name": "Use accumulator",
    "default": "off",
-   "values": "在积分器中累积信号 off (default) | on"
+   "values": "在积分器中累积信号 off (default) | on",
+   "group": "Controller Options"
   },
   {
    "name": "Derivative signal",
    "default": "(e)",
-   "values": "用于计算导数的信号 Error (e) (default) | Process output (y)"
+   "values": "用于计算导数的信号 Error (e) (default) | Process output (y)",
+   "group": "Controller Options"
   },
   {
    "name": "Use filtered derivative",
    "default": "on",
-   "values": "对导数项应用滤波器 on (default) | off"
+   "values": "对导数项应用滤波器 on (default) | off",
+   "group": "Controller Options"
   },
   {
    "name": "Filter coefficient",
    "default": "100",
-   "values": "导数滤波器系数 100 (default) | positive scalar"
+   "values": "导数滤波器系数 100 (default) | positive scalar",
+   "group": "Controller Options"
   },
   {
    "name": "Filter method",
    "default": "Euler",
-   "values": "离散时间控制器中计算导数的方法 Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "离散时间控制器中计算导数的方法 Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Controller Options"
   },
   {
    "name": "Add error (e) output",
    "default": "off",
-   "values": "启用 e 输出端口 off (default) | on"
+   "values": "启用 e 输出端口 off (default) | on",
+   "group": "Controller Options"
   },
   {
    "name": "Sample time (–1 for inherited)",
    "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar"
+   "values": "采样时间 -1 (default) | positive scalar",
+   "group": "Controller Options"
   },
   {
    "name": "FIS name",
    "default": "",
-   "values": "模糊推理系统 mamfis object | sugfis object | mamfistype2 object | sugfistype2 object | FIS file name in quotes | MAT file name in quotes"
+   "values": "模糊推理系统 mamfis object | sugfis object | mamfistype2 object | sugfistype2 object | FIS file name in quotes | MAT file name in quotes",
+   "group": "Fuzzy Inference System"
   },
   {
    "name": "Number of samples for output discretization",
    "default": "101",
-   "values": "输出模糊集中的点数 101 (default) | integer greater than 1"
+   "values": "输出模糊集中的点数 101 (default) | integer greater than 1",
+   "group": "Fuzzy Inference System"
   },
   {
    "name": "Implement FIS as lookup table",
    "default": "off",
-   "values": "将 FIS 转换为查找表 off (default) | on"
+   "values": "将 FIS 转换为查找表 off (default) | on",
+   "group": "Fuzzy Inference System"
   },
   {
    "name": "Number of input breakpoints (samples)",
    "default": "10",
-   "values": "查找表断点数量 10 (default) | positive integer"
+   "values": "查找表断点数量 10 (default) | positive integer",
+   "group": "Fuzzy Inference System"
   }
  ]
 }

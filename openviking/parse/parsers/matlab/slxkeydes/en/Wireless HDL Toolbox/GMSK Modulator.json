@@ -44,47 +44,56 @@
   {
    "name": "Bandwidth time product",
    "default": "0.3",
-   "values": "Product of the bandwidth and symbol time for the Gaussian pulse shape 0.3 (default) | positive scalar value"
+   "values": "Product of the bandwidth and symbol time for the Gaussian pulse shape 0.3 (default) | positive scalar value",
+   "group": "Main"
   },
   {
    "name": "Pulse length",
    "default": "8",
-   "values": "Pulse length 8 (default) | positive integer in the range from 1 to 16"
+   "values": "Pulse length 8 (default) | positive integer in the range from 1 to 16",
+   "group": "Main"
   },
   {
    "name": "Symbol prehistory",
    "default": "1",
-   "values": "Symbol prehistory 1 (default) | -1 | vector of –1s or 1s with length equal to L – 1"
+   "values": "Symbol prehistory 1 (default) | -1 | vector of –1s or 1s with length equal to L – 1",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "Phase offset of modulated waveform 0 (default) | numeric scalar in the range from -2*π to 2*π."
+   "values": "Phase offset of modulated waveform 0 (default) | numeric scalar in the range from -2*π to 2*π.",
+   "group": "Main"
   },
   {
    "name": "Number of samples per symbol",
    "default": "4",
-   "values": "Number of samples per symbol 4 (default) | in the range 1 to 64"
+   "values": "Number of samples per symbol 4 (default) | in the range 1 to 64",
+   "group": "Main"
   },
   {
    "name": "Number of data points",
    "default": "1024",
-   "values": "Number of data points 1024 (default) | positive integer within the range 65,536 and a power of 2"
+   "values": "Number of data points 1024 (default) | positive integer within the range 65,536 and a power of 2",
+   "group": "Main"
   },
   {
    "name": "Output type",
    "default": "Vector",
-   "values": "Output type Vector (default) | Scalar"
+   "values": "Output type Vector (default) | Scalar",
+   "group": "Main"
   },
   {
    "name": "Output word length",
    "default": "16",
-   "values": "Output word length 16 (default) | positive scalar value with word length less than 16"
+   "values": "Output word length 16 (default) | positive scalar value with word length less than 16",
+   "group": "Data Type"
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "Reset signal off (default) | on"
+   "values": "Reset signal off (default) | on",
+   "group": "Control Port"
   }
  ]
 }

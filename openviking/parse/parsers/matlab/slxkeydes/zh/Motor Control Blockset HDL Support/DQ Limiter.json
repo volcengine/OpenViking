@@ -50,22 +50,26 @@
   {
    "name": "饱和方法",
    "default": "dialog",
-   "values": "饱和方法选择方式 Specify via dialog (默认) | Input port"
+   "values": "饱和方法选择方式 Specify via dialog (默认) | Input port",
+   "group": ""
   },
   {
    "name": "选定的饱和方法",
    "default": "equivalence",
-   "values": "模块使用的饱和方法 D-Q equivalence (默认) | Prioritize D axis | Prioritize Q axis"
+   "values": "模块使用的饱和方法 D-Q equivalence (默认) | Prioritize D axis | Prioritize Q axis",
+   "group": ""
   },
   {
    "name": "饱和界限",
    "default": "dialog",
-   "values": "饱和界限选择方式 Specify via dialog (默认) | Input port"
+   "values": "饱和界限选择方式 Specify via dialog (默认) | Input port",
+   "group": ""
   },
   {
    "name": "饱和限值",
    "default": "1",
-   "values": "相电压（或电流）峰值限值 1 (默认) | 标量"
+   "values": "相电压（或电流）峰值限值 1 (默认) | 标量",
+   "group": ""
   }
  ]
 }

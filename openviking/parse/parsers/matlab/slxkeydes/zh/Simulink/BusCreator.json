@@ -26,27 +26,32 @@
   {
    "name": "输入数目",
    "default": "2",
-   "values": "模块输入的数目 2 (默认) | 整数"
+   "values": "模块输入的数目 2 (默认) | 整数",
+   "group": ""
   },
   {
    "name": "输入",
    "default": "",
-   "values": "模块输入 元素名称列表"
+   "values": "模块输入 元素名称列表",
+   "group": ""
   },
   {
    "name": "输出数据类型",
    "default": "auto",
-   "values": "输出总线的数据类型 Inherit: auto (默认) | Bus:"
+   "values": "输出总线的数据类型 Inherit: auto (默认) | Bus:",
+   "group": ""
   },
   {
    "name": "元素名称",
    "default": "根据输入",
-   "values": "输出总线元素名称的源 根据输入 (默认) | 根据输出数据类型"
+   "values": "输出总线元素名称的源 根据输入 (默认) | 根据输出数据类型",
+   "group": ""
   },
   {
    "name": "以非虚拟总线输出",
    "default": "off",
-   "values": "输出非虚拟总线的选项 off (默认) | on"
+   "values": "输出非虚拟总线的选项 off (默认) | on",
+   "group": ""
   }
  ]
 }

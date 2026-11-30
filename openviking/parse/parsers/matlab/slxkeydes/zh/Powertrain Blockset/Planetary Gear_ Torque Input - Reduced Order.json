@@ -64,67 +64,80 @@
   {
    "name": "Port Configuration",
    "default": "Simulink",
-   "values": "指定配置 Simulink (default) | Two-way connection"
+   "values": "指定配置 Simulink (default) | Two-way connection",
+   "group": ""
   },
   {
    "name": "Sun to planet ratio, Nsp",
    "default": "30/23",
-   "values": "比值 30/23 (default) | positive scalar"
+   "values": "比值 30/23 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sun to ring ratio, Nsr",
    "default": "30/78",
-   "values": "比值 30/78 (default) | positive scalar"
+   "values": "比值 30/78 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sun inertia, Js",
    "default": ".003",
-   "values": "惯性 .003 (default) | positive scalar"
+   "values": "惯性 .003 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Planet inertia, Jp",
    "default": ".001",
-   "values": "惯性 .001 (default) | positive scalar"
+   "values": "惯性 .001 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Ring inertia, Jr",
    "default": ".01",
-   "values": "惯性 .01 (default) | positive scalar"
+   "values": "惯性 .01 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Carrier inertia, Jc",
    "default": ".002",
-   "values": "惯性 .002 (default) | positive scalar"
+   "values": "惯性 .002 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sun viscous damping, bs",
    "default": ".001",
-   "values": "阻尼 .001 (default) | scalar greater than or equal to 0"
+   "values": "阻尼 .001 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Ring viscous damping, br",
    "default": ".001",
-   "values": "阻尼 .001 (default) | scalar greater than or equal to 0"
+   "values": "阻尼 .001 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Planet viscous damping, bp",
    "default": ".001",
-   "values": "阻尼 .001 (default) | scalar greater than or equal to 0"
+   "values": "阻尼 .001 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Carrier viscous damping, bc",
    "default": ".001",
-   "values": "阻尼 .001 (default) | scalar greater than or equal to 0"
+   "values": "阻尼 .001 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Initial sun velocity, ws_o",
    "default": "0",
-   "values": "角速度 0 (default) | scalar greater than or equal to 0"
+   "values": "角速度 0 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Initial carrier velocity, wc_o",
    "default": "0",
-   "values": "角速度 0 (default) | scalar greater than or equal to 0"
+   "values": "角速度 0 (default) | scalar greater than or equal to 0",
+   "group": ""
   }
  ]
 }

@@ -29,17 +29,20 @@
   {
    "name": "Platform or sensor name",
    "default": "’UAV’",
-   "values": "平台或传感器名称 ’UAV’ (default) | string"
+   "values": "平台或传感器名称 ’UAV’ (default) | string",
+   "group": ""
   },
   {
    "name": "Coordinate frame of output motion",
    "default": "’ENU’",
-   "values": "输出运动的坐标系 ’ENU’ (default) | ’NED’ | string"
+   "values": "输出运动的坐标系 ’ENU’ (default) | ’NED’ | string",
+   "group": ""
   },
   {
    "name": "Generate wind velocity and angular velocity samples",
    "default": "off",
-   "values": "Generate wind velocity and angular velocities samples off (default) | on"
+   "values": "Generate wind velocity and angular velocities samples off (default) | on",
+   "group": ""
   }
  ]
 }

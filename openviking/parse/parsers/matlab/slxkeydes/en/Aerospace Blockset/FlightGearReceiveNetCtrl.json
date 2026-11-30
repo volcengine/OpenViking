@@ -24,22 +24,26 @@
   {
    "name": "Origin IP address",
    "default": "127.0.0.1",
-   "values": "Origin IP address 127.0.0.1 (default) | scalar"
+   "values": "Origin IP address 127.0.0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Origin port",
    "default": "5505",
-   "values": "Origin port 5505 (default)"
+   "values": "Origin port 5505 (default)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1/30",
-   "values": "Sample time 1/30 (default) | scalar"
+   "values": "Sample time 1/30 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Enable received flag port",
    "default": "off",
-   "values": "Enable received flag output port off (default) | on"
+   "values": "Enable received flag output port off (default) | on",
+   "group": ""
   }
  ]
 }

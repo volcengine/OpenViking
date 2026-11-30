@@ -39,87 +39,104 @@
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar"
+   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Phase code",
    "default": "Frank",
-   "values": "Code type used for phase modulation Frank (default)"
+   "values": "Code type used for phase modulation Frank (default)",
+   "group": ""
   },
   {
    "name": "Custom phase code",
    "default": "[1,-1]",
-   "values": "Custom phase code [1,-1] (default) | M -length vector of complex values"
+   "values": "Custom phase code [1,-1] (default) | M -length vector of complex values",
+   "group": ""
   },
   {
    "name": "Chip width (s)",
    "default": "1e-5",
-   "values": "Chip time duration 1e-5 (default) | positive scalar"
+   "values": "Chip time duration 1e-5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Number of chips",
    "default": "4",
-   "values": "Number of chips in waveform 4 (default) | positive integer"
+   "values": "Number of chips in waveform 4 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Zadoff-Chu sequence index",
    "default": "1",
-   "values": "Sequence index for Zadoff-Chu code type 1 (default) | positive integer"
+   "values": "Sequence index for Zadoff-Chu code type 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Pulse repetition frequency (Hz)",
    "default": "1e4",
-   "values": "Pulse repetition frequency 1e4 (default) | positive scalar"
+   "values": "Pulse repetition frequency 1e4 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Enable PRF selection input",
    "default": "off",
-   "values": "Select predefined PRF off (default) | on"
+   "values": "Select predefined PRF off (default) | on",
+   "group": ""
   },
   {
    "name": "Source of Frequency Offset",
    "default": "Property",
-   "values": "Source of frequency offset Property (default) | Input port"
+   "values": "Source of frequency offset Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Frequency Offset (Hz)",
    "default": "0",
-   "values": "Frequency offset 0 (default) | scalar"
+   "values": "Frequency offset 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Source of simulation sample time",
    "default": "parameters",
-   "values": "Source of simulation sample time Derive from waveform parameters (default) | Inherit from Simulink engine"
+   "values": "Source of simulation sample time Derive from waveform parameters (default) | Inherit from Simulink engine",
+   "group": ""
   },
   {
    "name": "Output signal format",
    "default": "Pulses",
-   "values": "Format of the output signal Pulses (default) | Samples"
+   "values": "Format of the output signal Pulses (default) | Samples",
+   "group": ""
   },
   {
    "name": "Number of samples in output",
    "default": "100",
-   "values": "Number of samples in output 100 (default) | positive integer"
+   "values": "Number of samples in output 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Number of pulses in output",
    "default": "1",
-   "values": "Number of pulses in output 1 (default) | positive integer"
+   "values": "Number of pulses in output 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable PRF Output",
    "default": "off",
-   "values": "Enable output of PRF off (default) | on"
+   "values": "Enable output of PRF off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable Matched Filter Coefficients Output",
    "default": "off",
-   "values": "Enable output of matched filter coefficients off (default) | on"
+   "values": "Enable output of matched filter coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

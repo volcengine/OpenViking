@@ -34,17 +34,20 @@
   {
    "name": "Specify Actor ID",
    "default": "off",
-   "values": "Enable ID specification of cuboid actor off (default) | on"
+   "values": "Enable ID specification of cuboid actor off (default) | on",
+   "group": ""
   },
   {
    "name": "ActorID used for conversion",
    "default": "1",
-   "values": "ActorID value of cuboid actor 1 (default) | positive integer"
+   "values": "ActorID value of cuboid actor 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

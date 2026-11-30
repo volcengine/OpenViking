@@ -29,52 +29,62 @@
   {
    "name": "Type of gravity model",
    "default": "Series",
-   "values": "Gravity model method WGS84 Taylor Series (default) | WGS84 Close Approximation | WGS84 Exact"
+   "values": "Gravity model method WGS84 Taylor Series (default) | WGS84 Close Approximation | WGS84 Exact",
+   "group": ""
   },
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English"
+   "values": "Units Metric (MKS) (default) | English",
+   "group": ""
   },
   {
    "name": "Exclude Earth’s atmosphere",
    "default": "on",
-   "values": "Earth atmosphere on (default) | off"
+   "values": "Earth atmosphere on (default) | off",
+   "group": ""
   },
   {
    "name": "Precessing reference frame",
    "default": "on",
-   "values": "Precessing reference frame on (default) | off"
+   "values": "Precessing reference frame on (default) | off",
+   "group": ""
   },
   {
    "name": "Input Julian date",
    "default": "off",
-   "values": "Julian date off (default) | on"
+   "values": "Julian date off (default) | on",
+   "group": ""
   },
   {
    "name": "Month",
    "default": "January",
-   "values": "Month January (default) | February | March | April | May | June | July | August | September | October | November | December"
+   "values": "Month January (default) | February | March | April | May | June | July | August | September | October | November | December",
+   "group": ""
   },
   {
    "name": "Day",
    "default": "10",
-   "values": "Day 10 (default) | 1 to 31"
+   "values": "Day 10 (default) | 1 to 31",
+   "group": ""
   },
   {
    "name": "Year",
    "default": "2004",
-   "values": "Year 2004 (default) | any year"
+   "values": "Year 2004 (default) | any year",
+   "group": ""
   },
   {
    "name": "No centrifugal effects",
    "default": "on",
-   "values": "Centrifugal effects on (default) | off"
+   "values": "Centrifugal effects on (default) | off",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "Warning",
-   "values": "Out-of-range block behavior Warning (default) | Error | None"
+   "values": "Out-of-range block behavior Warning (default) | Error | None",
+   "group": ""
   }
  ]
 }

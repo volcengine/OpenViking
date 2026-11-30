@@ -41,62 +41,74 @@
   {
    "name": "Sensor identifier",
    "default": "1",
-   "values": "Unique sensor identifier 1 (default) | positive integer"
+   "values": "Unique sensor identifier 1 (default) | positive integer",
+   "group": "Mounting"
   },
   {
    "name": "Parent name",
    "default": "Origin",
-   "values": "Name of parent vehicle Scene Origin (default) | vehicle name"
+   "values": "Name of parent vehicle Scene Origin (default) | vehicle name",
+   "group": "Mounting"
   },
   {
    "name": "Mounting location",
    "default": "Origin",
-   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |..."
+   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
+   "group": "Mounting"
   },
   {
    "name": "Specify offset",
    "default": "off",
-   "values": "Specify offset from mounting location off (default) | on"
+   "values": "Specify offset from mounting location off (default) | on",
+   "group": "Mounting"
   },
   {
    "name": "Relative translation [X, Y, Z] (m)",
    "default": "0]",
-   "values": "Translation offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector"
+   "values": "Translation offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector",
+   "group": "Mounting"
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw] (deg)",
    "default": "0]",
-   "values": "Rotational offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector"
+   "values": "Rotational offset relative to mounting location [0, 0, 0] (default) | real-valued 1-by-3 vector",
+   "group": "Mounting"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar"
+   "values": "Sample time -1 (default) | positive scalar",
+   "group": "Mounting"
   },
   {
    "name": "Distortion center (pixels)",
    "default": "360]",
-   "values": "Center of distortion [640, 360] (default) | real-valued 1-by-2 vector"
+   "values": "Center of distortion [640, 360] (default) | real-valued 1-by-2 vector",
+   "group": "Parameters"
   },
   {
    "name": "Image size (pixels)",
    "default": "1280]",
-   "values": "Image size produced by camera [720, 1280] (default) | real-valued 1-by-2 vector of positive integers"
+   "values": "Image size produced by camera [720, 1280] (default) | real-valued 1-by-2 vector of positive integers",
+   "group": "Parameters"
   },
   {
    "name": "Mapping coefficients",
    "default": "0]",
-   "values": "Polynomial coefficients for projection function [320, 0, 0, 0] (default) | real-valued 1-by-4 vector"
+   "values": "Polynomial coefficients for projection function [320, 0, 0, 0] (default) | real-valued 1-by-4 vector",
+   "group": "Parameters"
   },
   {
    "name": "Stretch matrix",
    "default": "1]",
-   "values": "Transforms point from sensor plane to camera plane [1, 0; 0, 1] (default) | real-valued 2-by-2 matrix"
+   "values": "Transforms point from sensor plane to camera plane [1, 0; 0, 1] (default) | real-valued 2-by-2 matrix",
+   "group": "Parameters"
   },
   {
    "name": "Output location (m) and orientation (rad)",
    "default": "off",
-   "values": "Output location and orientation of sensor off (default) | on"
+   "values": "Output location and orientation of sensor off (default) | on",
+   "group": "Ground Truth"
   }
  ]
 }

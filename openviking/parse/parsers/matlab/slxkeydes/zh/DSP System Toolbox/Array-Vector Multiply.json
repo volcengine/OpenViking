@@ -29,67 +29,80 @@
   {
    "name": "Multiply along dimension",
    "default": "2",
-   "values": "沿其乘以输入数组的维度 2 (default) | positive integer"
+   "values": "沿其乘以输入数组的维度 2 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Vector (V) source",
    "default": "port",
-   "values": "向量来源 Input port (default) | Dialog parameter"
+   "values": "向量来源 Input port (default) | Dialog parameter",
+   "group": "Main Tab"
   },
   {
    "name": "Vector (V)",
    "default": "0.25]",
-   "values": "向量参数 [0.5 0.25] (default) | vector"
+   "values": "向量参数 [0.5 0.25] (default) | vector",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "溢出操作的方法 off (default) | on"
+   "values": "溢出操作的方法 off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Vector (V) Minimum",
    "default": "(unspecified)",
-   "values": "向量元素的最小值 [] (unspecified) (default) | scalar"
+   "values": "向量元素的最小值 [] (unspecified) (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Vector (V) Maximum",
    "default": "(unspecified)",
-   "values": "向量元素的最大值 [] (unspecified) (default) | scalar"
+   "values": "向量元素的最大值 [] (unspecified) (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0) |"
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0) |",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input | Inherit: Same as product output | fixdt([],16,0) |"
+   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as first input | Inherit: Same as product output | fixdt([],16,0) |",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "output",
-   "values": "输出数据类型 Inherit: Same as product output (default) | Inherit: Same as first input | Inherit: Same as first input | fixdt([],16,0) |"
+   "values": "输出数据类型 Inherit: Same as product output (default) | Inherit: Same as first input | Inherit: Same as first input | fixdt([],16,0) |",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "(unspecified)",
-   "values": "模块输出的最小值 [] (unspecified) (default) | scalar"
+   "values": "模块输出的最小值 [] (unspecified) (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "(unspecified)",
-   "values": "模块输出的最大值 [] (unspecified) (default) | scalar"
+   "values": "模块输出的最大值 [] (unspecified) (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

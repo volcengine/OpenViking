@@ -24,57 +24,68 @@
   {
    "name": "Layer",
    "default": "layerObject",
-   "values": "Corresponding layer object layerObject (default) | layerNormalizationLayer object"
+   "values": "Corresponding layer object layerObject (default) | layerNormalizationLayer object",
+   "group": "Main"
   },
   {
    "name": "Data format",
    "default": "CT",
-   "values": "Format of input data CT (default) | C | SC | SSC | SSSC"
+   "values": "Format of input data CT (default) | C | SC | SSC | SSSC",
+   "group": "Main"
   },
   {
    "name": "Output minimum",
    "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar"
+   "values": "Minimum output value for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output maximum",
    "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar"
+   "values": "Maximum output value for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Keep LSB | Inherit: Inherit via back propagation | Inherit: Same as first input | Inherit: Same as accumulator |"
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Keep LSB | Inherit: Inherit via back propagation | Inherit: Same as first input | Inherit: Same as accumulator |",
+   "group": "Data Types"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Scale",
    "default": "propagation",
-   "values": "Data type of scale Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
+   "values": "Data type of scale Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
+   "group": "Data Types"
   },
   {
    "name": "Offset",
    "default": "propagation",
-   "values": "Data type of offset Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
+   "values": "Data type of offset Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
+   "group": "Data Types"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   }
  ]
 }

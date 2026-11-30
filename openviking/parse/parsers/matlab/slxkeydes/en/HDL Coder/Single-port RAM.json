@@ -34,12 +34,14 @@
   {
    "name": "Address port width",
    "default": "8",
-   "values": "Address bit width 8 (default)"
+   "values": "Address bit width 8 (default)",
+   "group": ""
   },
   {
    "name": "Output data during write",
    "default": "data",
-   "values": "Controls output data New data (default) | Old data"
+   "values": "Controls output data New data (default) | Old data",
+   "group": ""
   }
  ]
 }

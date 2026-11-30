@@ -13,17 +13,20 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Connect to signal signal name"
+   "values": "Connect to signal signal name",
+   "group": ""
   },
   {
    "name": "Scale Colors",
    "default": "0",
-   "values": "Ranges of color bands 0 (default) | double | scalar"
+   "values": "Ranges of color bands 0 (default) | double | scalar",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Block label location Top (default) | Bottom | Hide"
+   "values": "Block label location Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

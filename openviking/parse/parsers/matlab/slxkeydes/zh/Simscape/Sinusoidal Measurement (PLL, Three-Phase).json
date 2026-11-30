@@ -34,37 +34,44 @@
   {
    "name": "Enable moving average filter on input",
    "default": "On",
-   "values": "启用频率相关移动平均滤波器的选项 On (default) | Off"
+   "values": "启用频率相关移动平均滤波器的选项 On (default) | Off",
+   "group": ""
   },
   {
    "name": "Enable input normalization",
    "default": "Off",
-   "values": "启用输入归一化的选项 Off (default) | On"
+   "values": "启用输入归一化的选项 Off (default) | On",
+   "group": ""
   },
   {
    "name": "Loop filter proportional gain",
    "default": "1",
-   "values": "LF 比例增益 1 (default) | positive scalar"
+   "values": "LF 比例增益 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Loop filter integral gain",
    "default": "10",
-   "values": "LF 积分增益 10 (default) | positive scalar"
+   "values": "LF 积分增益 10 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial frequency (Hz)",
    "default": "Hz",
-   "values": "输入频率的初始估计值 60 Hz (default) | scalar"
+   "values": "输入频率的初始估计值 60 Hz (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial phase angle (rad)",
    "default": "rad",
-   "values": "相位角的初始估计值 0 rad (default) | scalar or vector"
+   "values": "相位角的初始估计值 0 rad (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

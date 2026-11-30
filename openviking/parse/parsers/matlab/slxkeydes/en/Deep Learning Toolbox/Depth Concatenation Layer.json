@@ -34,17 +34,20 @@
   {
    "name": "Layer",
    "default": "layerObject",
-   "values": "Corresponding layer object layerObject (default) | depthConcatenationLayer object"
+   "values": "Corresponding layer object layerObject (default) | depthConcatenationLayer object",
+   "group": "Main"
   },
   {
    "name": "Data format",
    "default": "SSC",
-   "values": "Format of input data SSC (default) | C | CT | SC | SSSC"
+   "values": "Format of input data SSC (default) | C | CT | SC | SSSC",
+   "group": "Main"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   }
  ]
 }

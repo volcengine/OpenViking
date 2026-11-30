@@ -24,42 +24,50 @@
   {
    "name": "Targeted Routine Library",
    "default": "",
-   "values": "Indicates the AUTOSAR routine library used for block code replacement IFX (fixed-point) | IFL (floating-point)"
+   "values": "Indicates the AUTOSAR routine library used for block code replacement IFX (fixed-point) | IFL (floating-point)",
+   "group": ""
   },
   {
    "name": "Targeted Routine",
    "default": "",
-   "values": "AUTOSAR library routine used for code replacement Ifx_DPSearch | Ifl_DPSearch"
+   "values": "AUTOSAR library routine used for code replacement Ifx_DPSearch | Ifl_DPSearch",
+   "group": ""
   },
   {
    "name": "Breakpoints Specification",
    "default": "values",
-   "values": "Choose how to enter breakpoint data Explicit values (default) | Breakpoint object"
+   "values": "Choose how to enter breakpoint data Explicit values (default) | Breakpoint object",
+   "group": "Table Specification"
   },
   {
    "name": "Breakpoints",
    "default": "3]",
-   "values": "Breakpoint data values [1 2 3] (default)"
+   "values": "Breakpoint data values [1 2 3] (default)",
+   "group": "Table Specification"
   },
   {
    "name": "Name",
    "default": "",
-   "values": "Name of a Simulink.Breakpoint object Simulink.Breakpoint object"
+   "values": "Name of a Simulink.Breakpoint object Simulink.Breakpoint object",
+   "group": "Table Specification"
   },
   {
    "name": "Index search method",
    "default": "search",
-   "values": "Method for searching breakpoint data Linear search (default) | Binary search"
+   "values": "Method for searching breakpoint data Linear search (default) | Binary search",
+   "group": "Algorithms"
   },
   {
    "name": "Begin index search using previous index result",
    "default": "off",
-   "values": "Start search using the index found at the previous time step off (default) | on"
+   "values": "Start search using the index found at the previous time step off (default) | on",
+   "group": "Algorithms"
   },
   {
    "name": "Integer rounding mode",
    "default": "Zero",
-   "values": "Rounding mode for fixed-point or floating-point operations Zero (default) | Round"
+   "values": "Rounding mode for fixed-point or floating-point operations Zero (default) | Round",
+   "group": "Algorithms"
   }
  ]
 }

@@ -69,77 +69,92 @@
   {
    "name": "Coefficient source",
    "default": "Property",
-   "values": "Source of filter coefficients Property (default) | Input port (Parallel interface) | Input port (Memory interface)"
+   "values": "Source of filter coefficients Property (default) | Input port (Parallel interface) | Input port (Memory interface)",
+   "group": "Main"
   },
   {
    "name": "Coefficients",
    "default": "0.5]",
-   "values": "Discrete FIR filter coefficients [0.5, 0.5] (default) | row vector | multichannel matrix"
+   "values": "Discrete FIR filter coefficients [0.5, 0.5] (default) | row vector | multichannel matrix",
+   "group": "Main"
   },
   {
    "name": "Coefficients prototype",
    "default": "[]",
-   "values": "Prototype filter coefficients [] (default) | real or complex vector"
+   "values": "Prototype filter coefficients [] (default) | real or complex vector",
+   "group": "Main"
   },
   {
    "name": "Filter structure",
    "default": "systolic",
-   "values": "HDL filter architecture Direct form systolic (default) | Direct form transposed | Partly serial systolic"
+   "values": "HDL filter architecture Direct form systolic (default) | Direct form transposed | Partly serial systolic",
+   "group": "Main"
   },
   {
    "name": "Specify serialization factor as",
    "default": "samples",
-   "values": "Rule to define serial implementation Minimum number of cycles between valid input samples (default) | Maximum number of multipliers"
+   "values": "Rule to define serial implementation Minimum number of cycles between valid input samples (default) | Maximum number of multipliers",
+   "group": "Main"
   },
   {
    "name": "Number of cycles",
    "default": "2",
-   "values": "Serialization requirement for input timing 2 (default) | positive integer"
+   "values": "Serialization requirement for input timing 2 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Number of multipliers",
    "default": "2",
-   "values": "Serialization requirement for resource usage 2 (default) | positive integer"
+   "values": "Serialization requirement for resource usage 2 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Optimize symmetric coefficients",
    "default": "on",
-   "values": "Share multipliers for symmetric coefficients with frame-based input on (default) | off"
+   "values": "Share multipliers for symmetric coefficients with frame-based input on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for type-casting the output Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
+   "values": "Rounding mode for type-casting the output Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Overflow handling for type-casting the output off (default) | on"
+   "values": "Overflow handling for type-casting the output off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Output",
    "default": "rule",
-   "values": "Data type of filter output Inherit: Inherit via internal rule (default) | Inherit: Same word length as input |"
+   "values": "Data type of filter output Inherit: Inherit via internal rule (default) | Inherit: Same word length as input |",
+   "group": "Data Types"
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "Option to enable reset input port off (default) | on"
+   "values": "Option to enable reset input port off (default) | on",
+   "group": "Control Ports"
   },
   {
    "name": "Use HDL global reset",
    "default": "off",
-   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on"
+   "values": "Option to connect data path registers to generated HDL global reset signal off (default) | on",
+   "group": "Control Ports"
   },
   {
    "name": "Coefficient multiplication",
    "default": "Multiplier",
-   "values": "Coefficient multiplier implementation in hardware Multiplier (default) | CSD/Factored-CSD"
+   "values": "Coefficient multiplier implementation in hardware Multiplier (default) | CSD/Factored-CSD",
+   "group": "Implementation"
   },
   {
    "name": "Use multiplier for +/- 1 and power of 2 coefficients",
    "default": "on",
-   "values": "Special-value coefficient multiplier implementation in hardware on (default) | off"
+   "values": "Special-value coefficient multiplier implementation in hardware on (default) | off",
+   "group": "Implementation"
   }
  ]
 }

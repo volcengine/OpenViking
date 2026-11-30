@@ -41,37 +41,44 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": ""
   },
   {
    "name": "Specification",
    "default": "Atmosphere",
-   "values": "Atmosphere model type 1976 COESA-extended U.S. Standard Atmosphere (default) | MIL-HDBK-310 | MIL-STD-210C"
+   "values": "Atmosphere model type 1976 COESA-extended U.S. Standard Atmosphere (default) | MIL-HDBK-310 | MIL-STD-210C",
+   "group": ""
   },
   {
    "name": "Atmospheric model type",
    "default": "Profile",
-   "values": "Model type Profile (default) | Envelope"
+   "values": "Model type Profile (default) | Envelope",
+   "group": ""
   },
   {
    "name": "Extreme parameter",
    "default": "temperature",
-   "values": "Model type High temperature (default) | Low temperature | High density | Low density | High pressure | Low pressure"
+   "values": "Model type High temperature (default) | Low temperature | High density | Low density | High pressure | Low pressure",
+   "group": ""
   },
   {
    "name": "Frequency of occurrence",
    "default": "1%",
-   "values": "Model type 1% (default) | Extreme values | 5% | 10% | 20%"
+   "values": "Model type 1% (default) | Extreme values | 5% | 10% | 20%",
+   "group": ""
   },
   {
    "name": "Altitude of extreme value",
    "default": "ft)",
-   "values": "Geometric altitude 5 km (16404 ft) (default) | 10 km (32808 ft) | 20 km (65617 ft) | 30 km (98425 ft) | 40 km (131234 ft)"
+   "values": "Geometric altitude 5 km (16404 ft) (default) | 10 km (32808 ft) | 20 km (65617 ft) | 30 km (98425 ft) | 40 km (131234 ft)",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error"
+   "values": "Out-of-range block behavior None (default) | Warning | Error",
+   "group": ""
   }
  ]
 }

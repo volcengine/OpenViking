@@ -44,77 +44,92 @@
   {
    "name": "Source of codebook",
    "default": "dialog",
-   "values": "码本来源 Specify via dialog (default) | Input port"
+   "values": "码本来源 Specify via dialog (default) | Input port",
+   "group": "Main Tab"
   },
   {
    "name": "Codebook",
    "default": "8.8]",
-   "values": "码本值 [1.5 13.3 136.4 6.8; 2.5 14.3 137.4 7.8; 3.5 15.3 138.4 8.8] (default)"
+   "values": "码本值 [1.5 13.3 136.4 6.8; 2.5 14.3 137.4 7.8; 3.5 15.3 138.4 8.8] (default)",
+   "group": "Main Tab"
   },
   {
    "name": "Distortion measure",
    "default": "error",
-   "values": "失真度量 Squared error (default) | Weighted squared error"
+   "values": "失真度量 Squared error (default) | Weighted squared error",
+   "group": "Main Tab"
   },
   {
    "name": "Source of weighting factor",
    "default": "dialog",
-   "values": "加权因子的来源 Specify via dialog (default) | Input port"
+   "values": "加权因子的来源 Specify via dialog (default) | Input port",
+   "group": "Main Tab"
   },
   {
    "name": "Weighting factor",
    "default": "1]",
-   "values": "加权因子 [1 1 1] (default) | vector"
+   "values": "加权因子 [1 1 1] (default) | vector",
+   "group": "Main Tab"
   },
   {
    "name": "Tie-breaking rule",
    "default": "index",
-   "values": "打破平局规则 Choose the lower index (default) | Choose the higher index"
+   "values": "打破平局规则 Choose the lower index (default) | Choose the higher index",
+   "group": "Main Tab"
   },
   {
    "name": "Output codeword",
    "default": "off",
-   "values": "输出码字 off (default) | on"
+   "values": "输出码字 off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Output quantization error",
    "default": "off",
-   "values": "输出量化误差 off (default) | on"
+   "values": "输出量化误差 off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Index output data type",
    "default": "int32",
-   "values": "索引输出数据类型 int32 (default) | int8 | uint8 | int16 | uint16 | uint32 | Inherit via back propagation"
+   "values": "索引输出数据类型 int32 (default) | int8 | uint8 | int16 | uint16 | uint32 | Inherit via back propagation",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on"
+   "values": "对整数溢出进行饱和 off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "input",
-   "values": "乘积输出数据类型 Same as input (default) | Binary point scaling"
+   "values": "乘积输出数据类型 Same as input (default) | Binary point scaling",
+   "group": "Data Types Tab"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "乘积输出字长 16 (default) | positive integer in range [2,128]"
+   "values": "乘积输出字长 16 (default) | positive integer in range [2,128]",
+   "group": "Data Types Tab"
   },
   {
    "name": "Fraction length",
    "default": "15",
-   "values": "乘积输出小数长度 15 (default) | integer"
+   "values": "乘积输出小数长度 15 (default) | integer",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "output",
-   "values": "累加器数据类型 Same as product output (default) | Same as input | Binary point scaling"
+   "values": "累加器数据类型 Same as product output (default) | Same as input | Binary point scaling",
+   "group": "Data Types Tab"
   }
  ]
 }

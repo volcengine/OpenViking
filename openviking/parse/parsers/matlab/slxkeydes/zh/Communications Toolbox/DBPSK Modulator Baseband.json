@@ -24,12 +24,14 @@
   {
    "name": "Phase rotation (rad)",
    "default": "0",
-   "values": "附加相移 0 (default) | scalar"
+   "values": "附加相移 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | single"
+   "values": "输出数据类型 double (default) | single",
+   "group": "Main"
   }
  ]
 }

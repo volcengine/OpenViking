@@ -79,12 +79,14 @@
   {
    "name": "Control protocol",
    "default": "stream",
-   "values": "Protocol interface selection Data stream (default) | Pixel stream | Random access read | Random access write"
+   "values": "Protocol interface selection Data stream (default) | Pixel stream | Random access read | Random access write",
+   "group": ""
   },
   {
    "name": "Control type",
    "default": "Valid",
-   "values": "Control type selection Valid (default) | Ready"
+   "values": "Control type selection Valid (default) | Ready",
+   "group": ""
   }
  ]
 }

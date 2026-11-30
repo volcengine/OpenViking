@@ -34,37 +34,44 @@
   {
    "name": "Phase detector integral gain",
    "default": "1000",
-   "values": "PD 积分增益 1000 (default) | positive scalar or vector"
+   "values": "PD 积分增益 1000 (default) | positive scalar or vector",
+   "group": ""
   },
   {
    "name": "Loop filter proportional gain",
    "default": "400",
-   "values": "LF 比例增益 400 (default) | positive scalar or vector"
+   "values": "LF 比例增益 400 (default) | positive scalar or vector",
+   "group": ""
   },
   {
    "name": "Loop filter integral gain",
    "default": "20000",
-   "values": "LF 积分增益 20000 (default) | positive scalar or vector"
+   "values": "LF 积分增益 20000 (default) | positive scalar or vector",
+   "group": ""
   },
   {
    "name": "Initial frequency (Hz)",
    "default": "Hz",
-   "values": "Initial frequency 60 Hz (default) | scalar or vector"
+   "values": "Initial frequency 60 Hz (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Initial phase angle (rad)",
    "default": "rad",
-   "values": "初始相位 0 rad (default) | scalar or vector"
+   "values": "初始相位 0 rad (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Initial magnitude",
    "default": "1",
-   "values": "初始幅值 1 (default) | scalar or vector"
+   "values": "初始幅值 1 (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

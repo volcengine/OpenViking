@@ -34,52 +34,62 @@
   {
    "name": "Value",
    "default": "rand(100,100,3)",
-   "values": "要导入的图像 rand(100,100,3) (default) | vector | matrix | 3-D array | MATLAB workspace variable | MATLAB function"
+   "values": "要导入的图像 rand(100,100,3) (default) | vector | matrix | 3-D array | MATLAB workspace variable | MATLAB function",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "inf",
-   "values": "模块执行的采样时间 inf (default) | positive scalar | Vector"
+   "values": "模块执行的采样时间 inf (default) | positive scalar | Vector",
+   "group": ""
   },
   {
    "name": "Image signal",
    "default": "signal",
-   "values": "模块返回的信号 One multidimensional signal (default) | Separate color signals"
+   "values": "模块返回的信号 One multidimensional signal (default) | Separate color signals",
+   "group": ""
   },
   {
    "name": "Output port labels",
    "default": "R|G|B",
-   "values": "输出端口标签 R|G|B (default) | port names"
+   "values": "输出端口标签 R|G|B (default) | port names",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "Value",
-   "values": "输出图像的数据类型 Inherit from Value (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean | Fixed-point | User-defined | Inherit via back propagation |..."
+   "values": "输出图像的数据类型 Inherit from Value (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean | Fixed-point | User-defined | Inherit via back propagation |...",
+   "group": ""
   },
   {
    "name": "Signed",
    "default": "on",
-   "values": "有符号定点数据类型 on (default) | off"
+   "values": "有符号定点数据类型 on (default) | off",
+   "group": ""
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "定点数据类型中的位数 16 (default) | positive scalar"
+   "values": "定点数据类型中的位数 16 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Set fraction length in output to",
    "default": "User-defined",
-   "values": "定点缩放因子 User-defined (default) | Best precision"
+   "values": "定点缩放因子 User-defined (default) | Best precision",
+   "group": ""
   },
   {
    "name": "Fractional length",
    "default": "15",
-   "values": "小数位数 15 (default) | scalar"
+   "values": "小数位数 15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "User-defined data type",
    "default": "sfix(16)",
-   "values": "用户定义定点数据类型 sfix(16) (default) | user-defined fixed-point data type"
+   "values": "用户定义定点数据类型 sfix(16) (default) | user-defined fixed-point data type",
+   "group": ""
   }
  ]
 }

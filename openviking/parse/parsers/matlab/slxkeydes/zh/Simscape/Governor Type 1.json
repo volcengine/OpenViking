@@ -34,122 +34,146 @@
   {
    "name": "Speed reference (pu)",
    "default": "1",
-   "values": "转速参考 1 (default) | scalar"
+   "values": "转速参考 1 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Initial torque (pu)",
    "default": "0.45",
-   "values": "初始转矩 0.45 (default) | scalar"
+   "values": "初始转矩 0.45 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": "General"
   },
   {
    "name": "Governor gain (1/droop), K (pu)",
    "default": "20",
-   "values": "调速器增益 20 (default) | scalar"
+   "values": "调速器增益 20 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Lag time constant, T_1 (s)",
    "default": "0.2",
-   "values": "调速器滞后时间常数 0.2 (default) | scalar"
+   "values": "调速器滞后时间常数 0.2 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Lead time constant, T_2 (s)",
    "default": "0",
-   "values": "调速器超前时间常数 0 (default) | scalar"
+   "values": "调速器超前时间常数 0 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Valve position time constant, T_3 (s)",
    "default": "0.1",
-   "values": "阀门位置时间常数 0.1 (default) | scalar"
+   "values": "阀门位置时间常数 0.1 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Maximum valve opening rate, U_o (pu/s)",
    "default": "0.1",
-   "values": "阀门最大开启速率 0.1 (default) | scalar"
+   "values": "阀门最大开启速率 0.1 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Maximum valve closing rate, U_c (pu/s)",
    "default": "-0.1",
-   "values": "阀门最大关闭速率 -0.1 (default) | scalar"
+   "values": "阀门最大关闭速率 -0.1 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Maximum valve opening, on MW capability, P_max (pu)",
    "default": "0.98",
-   "values": "基于 MW 能力的阀门最大开度 0.98 (default) | scalar"
+   "values": "基于 MW 能力的阀门最大开度 0.98 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Minimum valve opening, on MW capability, P_min (pu)",
    "default": "0",
-   "values": "基于 MW 能力的阀门最小开度 0 (default) | scalar"
+   "values": "基于 MW 能力的阀门最小开度 0 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Time constant for steam inlet, T_4 (s)",
    "default": "0.25",
-   "values": "入口蒸汽时间常数 0.25 (default) | scalar"
+   "values": "入口蒸汽时间常数 0.25 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "HP fraction, K_1",
    "default": "0.22",
-   "values": "高压轴功率分数 0.22 (default) | scalar"
+   "values": "高压轴功率分数 0.22 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "LP fraction, K2",
    "default": "0",
-   "values": "低压轴功率分数 0 (default) | scalar"
+   "values": "低压轴功率分数 0 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Time constant for second boiler pass, T_5 (s)",
    "default": "4",
-   "values": "第二次锅炉流程的时间常数 4 (default) | scalar"
+   "values": "第二次锅炉流程的时间常数 4 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "HP fraction, K_3",
    "default": "0.22",
-   "values": "高压轴功率分数 0.22 (default) | scalar"
+   "values": "高压轴功率分数 0.22 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "LP fraction, K_4",
    "default": "0",
-   "values": "低压轴功率分数 0 (default) | scalar"
+   "values": "低压轴功率分数 0 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Time constant for third boiler pass, T_6 (s)",
    "default": "4",
-   "values": "第三次锅炉流程的时间常数 4 (default) | scalar"
+   "values": "第三次锅炉流程的时间常数 4 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "HP fraction, K_5",
    "default": "0.3",
-   "values": "高压轴功率分数 0.3 (default) | scalar"
+   "values": "高压轴功率分数 0.3 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "LP fraction, K_6",
    "default": "0",
-   "values": "低压轴功率分数 0 (default) | scalar"
+   "values": "低压轴功率分数 0 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Time constant for fourth boiler pass, T_7 (s)",
    "default": "0.4",
-   "values": "第四次锅炉流程的时间常数 0.4 (default) | scalar"
+   "values": "第四次锅炉流程的时间常数 0.4 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "HP fraction, K_7",
    "default": "0.26",
-   "values": "高压轴功率分数 0.26 (default) | scalar"
+   "values": "高压轴功率分数 0.26 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "LP fraction, K_8",
    "default": "0",
-   "values": "低压轴功率分数 0 (default) | scalar"
+   "values": "低压轴功率分数 0 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Deadband",
    "default": "0.02",
-   "values": "死区宽度 0.02 (default) | scalar"
+   "values": "死区宽度 0.02 (default) | scalar",
+   "group": "Governor"
   }
  ]
 }

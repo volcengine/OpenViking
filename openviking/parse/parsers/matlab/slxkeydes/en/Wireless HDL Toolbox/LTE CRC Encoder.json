@@ -34,12 +34,14 @@
   {
    "name": "CRC Type",
    "default": "CRC16",
-   "values": "Encode polynomial CRC16 (default) | CRC8 | CRC24A | CRC24B"
+   "values": "Encode polynomial CRC16 (default) | CRC8 | CRC24A | CRC24B",
+   "group": ""
   },
   {
    "name": "CRC Mask",
    "default": "0",
-   "values": "Mask applied to checksum 0 (default) | integer from 0 to 2 CRCLength – 1"
+   "values": "Mask applied to checksum 0 (default) | integer from 0 to 2 CRCLength – 1",
+   "group": ""
   }
  ]
 }

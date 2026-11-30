@@ -19,47 +19,56 @@
   {
    "name": "Step time",
    "default": "1",
-   "values": "Time when step occurs 1 (default) | scalar"
+   "values": "Time when step occurs 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial value",
    "default": "0",
-   "values": "Output value before step 0 (default) | scalar"
+   "values": "Output value before step 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Final value",
    "default": "1",
-   "values": "Output value after step 1 (default) | scalar"
+   "values": "Output value after step 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0",
-   "values": "Sample rate 0 (default) | scalar"
+   "values": "Sample rate 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Interpret vector parameters as 1-D",
    "default": "on",
-   "values": "Treat vectors as 1-D on (default) | off"
+   "values": "Treat vectors as 1-D on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off"
+   "values": "Enable zero-crossing detection on (default) | off",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | Inherit: Inherit via back propagation | single |"
+   "values": "Output data type double (default) | Inherit: Inherit via back propagation | single |",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "Category of data type Inherit (default) | Built in | Expression"
+   "values": "Category of data type Inherit (default) | Built in | Expression",
+   "group": ""
   },
   {
    "name": "Data type override",
    "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off"
+   "values": "Specify data type override mode for this signal Inherit | Off",
+   "group": ""
   }
  ]
 }

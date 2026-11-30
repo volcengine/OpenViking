@@ -13,57 +13,68 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Signal to connect and display signal connection options"
+   "values": "Signal to connect and display signal connection options",
+   "group": "Signal"
   },
   {
    "name": "Minimum",
    "default": "0",
-   "values": "Minimum tick mark value 0 (default) | scalar"
+   "values": "Minimum tick mark value 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Maximum",
    "default": "100",
-   "values": "Maximum tick mark value 100 (default) | scalar"
+   "values": "Maximum tick mark value 100 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Tick Interval",
    "default": "auto",
-   "values": "Interval between major tick marks auto (default) | scalar"
+   "values": "Interval between major tick marks auto (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Scale Colors",
    "default": "",
-   "values": "Color indications on gauge scale colors for scale ranges"
+   "values": "Color indications on gauge scale colors for scale ranges",
+   "group": "Main"
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide"
+   "values": "Block label position Top (default) | Bottom | Hide",
+   "group": "Main"
   },
   {
    "name": "Scale Direction",
    "default": "Clockwise",
-   "values": "Gauge scale direction Clockwise (default) | Counterclockwise"
+   "values": "Gauge scale direction Clockwise (default) | Counterclockwise",
+   "group": "Main"
   },
   {
    "name": "Opacity",
    "default": "1",
-   "values": "Block background opacity 1 (default) | scalar"
+   "values": "Block background opacity 1 (default) | scalar",
+   "group": "Format"
   },
   {
    "name": "Foreground Color",
    "default": "",
-   "values": "Block foreground color [r g b] vector"
+   "values": "Block foreground color [r g b] vector",
+   "group": "Format"
   },
   {
    "name": "Background Color",
    "default": "",
-   "values": "Block background color [r g b] vector"
+   "values": "Block background color [r g b] vector",
+   "group": "Format"
   },
   {
    "name": "Font Color",
    "default": "",
-   "values": "Block font color [r g b] vector"
+   "values": "Block font color [r g b] vector",
+   "group": "Format"
   }
  ]
 }

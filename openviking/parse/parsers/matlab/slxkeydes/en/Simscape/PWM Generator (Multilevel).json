@@ -24,22 +24,26 @@
   {
    "name": "Converter topology",
    "default": "Half-bridge",
-   "values": "Modular multilevel converter topology Half-bridge (default) | Full-bridge"
+   "values": "Modular multilevel converter topology Half-bridge (default) | Full-bridge",
+   "group": ""
   },
   {
    "name": "Number of power submodules",
    "default": "1",
-   "values": "Number of modular multilevel submodules 1 (default) | positive scalar"
+   "values": "Number of modular multilevel submodules 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Timer period (s)",
    "default": "0.001",
-   "values": "PWM period 0.001 (default) | positive scalar"
+   "values": "PWM period 0.001 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "5e-5",
-   "values": "Block sample time 5e-5 (default) | positive scalar"
+   "values": "Block sample time 5e-5 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

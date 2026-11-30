@@ -19,47 +19,56 @@
   {
    "name": "Threshold voltage",
    "default": "0",
-   "values": "阈值电压 0 (default) | positive scalar"
+   "values": "阈值电压 0 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Characterization",
    "default": "Resistance",
-   "values": "特性 Resistance (default) | Insertion loss"
+   "values": "特性 Resistance (default) | Insertion loss",
+   "group": ""
   },
   {
    "name": "On resistance",
    "default": "10",
-   "values": "导通电阻 10 (default) | positive scalar"
+   "values": "导通电阻 10 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Off resistance",
    "default": "1e-6",
-   "values": "关断电阻 1e-6 (default) | positive scalar"
+   "values": "关断电阻 1e-6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Insertion loss (dB)",
    "default": "1",
-   "values": "插入损耗 1 (default) | scalar"
+   "values": "插入损耗 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Isolation (dB)",
    "default": "70",
-   "values": "隔离值 70 (default) | scalar"
+   "values": "隔离值 70 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Loading type",
    "default": "Reflective",
-   "values": "负载类型 Reflective (default) | Absorptive"
+   "values": "负载类型 Reflective (default) | Absorptive",
+   "group": ""
   },
   {
    "name": "Port terminations (Ohm)",
    "default": "50",
-   "values": "端口端接 50 (default) | scalar | vector of size 1-by-2"
+   "values": "端口端接 50 (default) | scalar | vector of size 1-by-2",
+   "group": ""
   },
   {
    "name": "Ground and hide reference terminals",
    "default": "on",
-   "values": "RF 电路端子接地 on (default) | off"
+   "values": "RF 电路端子接地 on (default) | off",
+   "group": ""
   }
  ]
 }

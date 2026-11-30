@@ -29,12 +29,14 @@
   {
    "name": "Variant Start End Tag",
    "default": "A",
-   "values": "Unique identifier of bounded region A (default) | valid MATLAB ® identifier"
+   "values": "Unique identifier of bounded region A (default) | valid MATLAB ® identifier",
+   "group": ""
   },
   {
    "name": "Variant Paired Block",
    "default": "off",
-   "values": "Option to highlight paired Variant Start block off (default) | on"
+   "values": "Option to highlight paired Variant Start block off (default) | on",
+   "group": ""
   }
  ]
 }

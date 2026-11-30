@@ -25,32 +25,38 @@
   {
    "name": "Time delay",
    "default": "1",
-   "values": "Time delay 1 (default) | scalar | vector | matrix"
+   "values": "Time delay 1 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Initial output",
    "default": "0",
-   "values": "Initial output value 0 (default) | scalar | vector | matrix"
+   "values": "Initial output value 0 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Initial buffer size",
    "default": "1024",
-   "values": "Initial memory allocation 1024 (default) | positive integer scalar"
+   "values": "Initial memory allocation 1024 (default) | positive integer scalar",
+   "group": ""
   },
   {
    "name": "Use fixed buffer size",
    "default": "off",
-   "values": "Use fixed-size buffer off (default) | on"
+   "values": "Use fixed-size buffer off (default) | on",
+   "group": ""
   },
   {
    "name": "Direct feedthrough of input during linearization",
    "default": "off",
-   "values": "Enable direct feedthrough off (default) | on"
+   "values": "Enable direct feedthrough off (default) | on",
+   "group": ""
   },
   {
    "name": "Pade order (for linearization)",
    "default": "0",
-   "values": "Order of Pade approximation 0 (default) | scalar | vector | matrix"
+   "values": "Order of Pade approximation 0 (default) | scalar | vector | matrix",
+   "group": ""
   }
  ]
 }

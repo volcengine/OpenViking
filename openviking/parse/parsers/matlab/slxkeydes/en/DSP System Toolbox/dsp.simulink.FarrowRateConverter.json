@@ -25,92 +25,110 @@
   {
    "name": "Sample rate of input signal (Hz)",
    "default": "48e3",
-   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar"
+   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Sample rate of output signal (Hz)",
    "default": "96e3",
-   "values": "Sample rate of output signal in Hz 96e3 (default) | positive scalar in Hz"
+   "values": "Sample rate of output signal in Hz 96e3 (default) | positive scalar in Hz",
+   "group": "Main Tab"
   },
   {
    "name": "Tolerance for output sample rate",
    "default": "0",
-   "values": "Maximum tolerance for output sample rate 0 (default) | positive scalar"
+   "values": "Maximum tolerance for output sample rate 0 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Filter Specification method",
    "default": "order",
-   "values": "Method for specifying filter coefficients Polynomial order (default) | Coefficients"
+   "values": "Method for specifying filter coefficients Polynomial order (default) | Coefficients",
+   "group": "Main Tab"
   },
   {
    "name": "Coefficients",
    "default": "0]",
-   "values": "Filter polynomial coefficients [-1 1; 1 0] (default) | real-valued square matrix"
+   "values": "Filter polynomial coefficients [-1 1; 1 0] (default) | real-valued square matrix",
+   "group": "Main Tab"
   },
   {
    "name": "Polynomial order",
    "default": "3",
-   "values": "Order of Lagrange-interpolation-filter polynomial 3 (default) | positive integer less than or equal to 4"
+   "values": "Order of Lagrange-interpolation-filter polynomial 3 (default) | positive integer less than or equal to 4",
+   "group": "Main Tab"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "on",
-   "values": "Allow arbitrary frame length for fixed-size input signals on (default) | off"
+   "values": "Allow arbitrary frame length for fixed-size input signals on (default) | off",
+   "group": "Main Tab"
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "View filter response button"
+   "values": "View filter response button",
+   "group": "Main Tab"
   },
   {
    "name": "View Info",
    "default": "",
-   "values": "View info button"
+   "values": "View info button",
+   "group": "Main Tab"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Fractional Delay",
    "default": "fixdt(0,8)",
-   "values": "Data type of fractional delay fixdt(0,8) (default) | fixdt(0,16)"
+   "values": "Data type of fractional delay fixdt(0,8) (default) | fixdt(0,16)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Multiplicand",
    "default": "fixdt(1,16,13)",
-   "values": "Data type of multiplicand fixdt(1,16,13) (default) | fixdt(1,16,0)"
+   "values": "Data type of multiplicand fixdt(1,16,13) (default) | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "input",
-   "values": "Data type of output Inherit: Same word length as input (default) | Inherit: Same as accumulator | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "Data type of output Inherit: Same word length as input (default) | Inherit: Same as accumulator | fixdt(1,16) | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "Minimum value that the block can output [] (default) | scalar"
+   "values": "Minimum value that the block can output [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "Maximum value that the block can output [] (default) | scalar"
+   "values": "Maximum value that the block can output [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

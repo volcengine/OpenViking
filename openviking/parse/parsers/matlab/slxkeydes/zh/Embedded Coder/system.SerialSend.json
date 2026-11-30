@@ -32,67 +32,80 @@
   {
    "name": "Data input as",
    "default": "data",
-   "values": "选择数据信号 raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals"
+   "values": "选择数据信号 raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals",
+   "group": ""
   },
   {
    "name": "Database file",
    "default": "",
-   "values": "ARXML 或 CAN 数据库文件 character vector"
+   "values": "ARXML 或 CAN 数据库文件 character vector",
+   "group": ""
   },
   {
    "name": "Message list",
    "default": "",
-   "values": "CAN 消息列表 array of character vectors"
+   "values": "CAN 消息列表 array of character vectors",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "Msg",
-   "values": "CAN 消息名称 CAN Msg (default) | character vector"
+   "values": "CAN 消息名称 CAN Msg (default) | character vector",
+   "group": ""
   },
   {
    "name": "Identifier type",
    "default": "identifier)",
-   "values": "CAN 标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
+   "values": "CAN 标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)",
+   "group": ""
   },
   {
    "name": "CAN Identifier",
    "default": "0",
-   "values": "CAN 消息 ID 0 (default) | 0 to 536870911"
+   "values": "CAN 消息 ID 0 (default) | 0 to 536870911",
+   "group": ""
   },
   {
    "name": "Specify CAN identifier from input port",
    "default": "off",
-   "values": "CAN 消息 ID 值 off (default) | on"
+   "values": "CAN 消息 ID 值 off (default) | on",
+   "group": ""
   },
   {
    "name": "Length (bytes)",
    "default": "8",
-   "values": "CAN 消息长度 8 (default) | 0 to 8"
+   "values": "CAN 消息长度 8 (default) | 0 to 8",
+   "group": ""
   },
   {
    "name": "Remote frame",
    "default": "off",
-   "values": "CAN 消息作为远程帧 off (default) | on"
+   "values": "CAN 消息作为远程帧 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output as bus",
    "default": "off",
-   "values": "CAN 消息作为总线 off (default) | on"
+   "values": "CAN 消息作为总线 off (default) | on",
+   "group": ""
   },
   {
    "name": "Add signal",
    "default": "",
-   "values": "添加 CAN 信号"
+   "values": "添加 CAN 信号",
+   "group": ""
   },
   {
    "name": "Delete signal",
    "default": "",
-   "values": "移除 CAN 信号"
+   "values": "移除 CAN 信号",
+   "group": ""
   },
   {
    "name": "Signals",
    "default": "",
-   "values": "Signals 表 table"
+   "values": "Signals 表 table",
+   "group": ""
   }
  ]
 }

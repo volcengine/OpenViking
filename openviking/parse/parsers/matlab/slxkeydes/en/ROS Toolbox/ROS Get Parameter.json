@@ -29,37 +29,44 @@
   {
    "name": "Source",
    "default": "",
-   "values": "Source for specifying the parameter name Select from ROS network | Specify your own"
+   "values": "Source for specifying the parameter name Select from ROS network | Specify your own",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "",
-   "values": "Parameter name string"
+   "values": "Parameter name string",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "",
-   "values": "Data type of your parameter double | int32 | boolean | uint8[] (string)"
+   "values": "Data type of your parameter double | int32 | boolean | uint8[] (string)",
+   "group": ""
   },
   {
    "name": "Maximum length",
    "default": "",
-   "values": "Maximum length of the uint8 array scalar"
+   "values": "Maximum length of the uint8 array scalar",
+   "group": ""
   },
   {
    "name": "Initial value",
    "default": "",
-   "values": "Default parameter value output double | int32 | boolean | uint8"
+   "values": "Default parameter value output double | int32 | boolean | uint8",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "inf",
-   "values": "Interval between outputs inf (default) | scalar"
+   "values": "Interval between outputs inf (default) | scalar",
+   "group": ""
   },
   {
    "name": "Show ErrorCode output port",
    "default": "",
-   "values": "Display error code output on | off"
+   "values": "Display error code output on | off",
+   "group": ""
   }
  ]
 }

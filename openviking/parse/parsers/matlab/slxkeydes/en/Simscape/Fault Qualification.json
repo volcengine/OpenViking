@@ -24,17 +24,20 @@
   {
    "name": "Qualification time (s)",
    "default": "2",
-   "values": "Error qualification time 2 (default) | positive scalar"
+   "values": "Error qualification time 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Disqualification time (s)",
    "default": "4",
-   "values": "Error disqualification time 4 (default) | nonnegative scalar"
+   "values": "Error disqualification time 4 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive integer"
+   "values": "Block sample time -1 (default) | 0 | positive integer",
+   "group": ""
   }
  ]
 }

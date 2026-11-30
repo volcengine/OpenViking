@@ -34,42 +34,50 @@
   {
    "name": "Maximum number of local maxima",
    "default": "2",
-   "values": "Maximum number of local maxima to detect 2 (default) | positive integer"
+   "values": "Maximum number of local maxima to detect 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Neighborhood size",
    "default": "]",
-   "values": "Size of neighborhood region [ 5 7 ] (default) | two-element vector"
+   "values": "Size of neighborhood region [ 5 7 ] (default) | two-element vector",
+   "group": ""
   },
   {
    "name": "Source of threshold value",
    "default": "dialog",
-   "values": "Source to enter the threshold value Specify via dialog (default) | Input port"
+   "values": "Source to enter the threshold value Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Threshold",
    "default": "10",
-   "values": "Threshold for detecting local maxima 10 (default) | scalar"
+   "values": "Threshold for detecting local maxima 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Input is Hough matrix spanning full theta range",
    "default": "off",
-   "values": "Whether input is a Hough matrix off (default) | on"
+   "values": "Whether input is a Hough matrix off (default) | on",
+   "group": ""
   },
   {
    "name": "Index output data type",
    "default": "uint32",
-   "values": "Data type for coordinates of local maximums uint32 (default) | double | single | uint8 | uint16"
+   "values": "Data type for coordinates of local maximums uint32 (default) | double | single | uint8 | uint16",
+   "group": ""
   },
   {
    "name": "Output variable size signal",
    "default": "on",
-   "values": "Support input signals of varying length on (default) | off"
+   "values": "Support input signals of varying length on (default) | off",
+   "group": ""
   },
   {
    "name": "Count output data type",
    "default": "uint32",
-   "values": "Data type for number of local maximums uint32 (default) | double | single | uint8 | uint16"
+   "values": "Data type for number of local maximums uint32 (default) | double | single | uint8 | uint16",
+   "group": ""
   }
  ]
 }

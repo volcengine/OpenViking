@@ -29,27 +29,32 @@
   {
    "name": "Running RMS",
    "default": "off",
-   "values": "Option to select running RMS off (default) | on"
+   "values": "Option to select running RMS off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Find the RMS value over",
    "default": "column",
-   "values": "Dimension over which the block computes the RMS value Each column (default) | Entire input | Each row | Specified dimension"
+   "values": "Dimension over which the block computes the RMS value Each column (default) | Entire input | Each row | Specified dimension",
+   "group": "Main Tab"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "Custom dimension 1 (default) | scalar"
+   "values": "Custom dimension 1 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Method to process the input in running mode Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Method to process the input in running mode Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": "Main Tab"
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "Reset event None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": "Main Tab"
   }
  ]
 }

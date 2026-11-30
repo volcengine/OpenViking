@@ -34,42 +34,50 @@
   {
    "name": "Network",
    "default": "file",
-   "values": "Source for trained network Network from MAT file (default) | Network from MATLAB function"
+   "values": "Source for trained network Network from MAT file (default) | Network from MATLAB function",
+   "group": ""
   },
   {
    "name": "File path",
    "default": "untitled.mat",
-   "values": "MAT file containing trained network untitled.mat (default) | MAT file path or name"
+   "values": "MAT file containing trained network untitled.mat (default) | MAT file path or name",
+   "group": ""
   },
   {
    "name": "MATLAB function",
    "default": "squeezenet",
-   "values": "MATLAB function name squeezenet (default) | MATLAB function name"
+   "values": "MATLAB function name squeezenet (default) | MATLAB function name",
+   "group": ""
   },
   {
    "name": "Mini-batch size",
    "default": "128",
-   "values": "Size of mini-batches 128 (default) | positive integer"
+   "values": "Size of mini-batches 128 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Resize input",
    "default": "on",
-   "values": "Resize input dimensions on (default) | off"
+   "values": "Resize input dimensions on (default) | off",
+   "group": ""
   },
   {
    "name": "Classification",
    "default": "on",
-   "values": "Output predicted label with highest score on (default) | off"
+   "values": "Output predicted label with highest score on (default) | off",
+   "group": ""
   },
   {
    "name": "Predictions",
    "default": "off",
-   "values": "Output all scores and associated labels off (default) | on"
+   "values": "Output all scores and associated labels off (default) | on",
+   "group": ""
   },
   {
    "name": "Class names workspace variable",
    "default": "classNames",
-   "values": "Workspace variable containing class names of the network output classNames (default) | categorical vector variable | string array variable | cell array of character vectors variable name"
+   "values": "Workspace variable containing class names of the network output classNames (default) | categorical vector variable | string array variable | cell array of character vectors variable name",
+   "group": ""
   }
  ]
 }

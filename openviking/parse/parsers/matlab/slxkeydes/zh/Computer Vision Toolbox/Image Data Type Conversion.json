@@ -24,22 +24,26 @@
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | boolean | Fixed-point | Inherit via back propagation"
+   "values": "输出数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | boolean | Fixed-point | Inherit via back propagation",
+   "group": ""
   },
   {
    "name": "Signed",
    "default": "on",
-   "values": "有符号输出 on (default) | off"
+   "values": "有符号输出 on (default) | off",
+   "group": ""
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "字长 16 (default) | scalar"
+   "values": "字长 16 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "小数长度 0 (default) | scalar"
+   "values": "小数长度 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

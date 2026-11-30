@@ -34,42 +34,50 @@
   {
    "name": "Estimate motion between",
    "default": "back",
-   "values": "Estimate motion between images or frames Current frame and N-th frame back (default) | Two images"
+   "values": "Estimate motion between images or frames Current frame and N-th frame back (default) | Two images",
+   "group": ""
   },
   {
    "name": "N",
    "default": "1",
-   "values": "Number of frames 1 (default) | scalar"
+   "values": "Number of frames 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Search method",
    "default": "Exhaustive",
-   "values": "Block match search method Exhaustive (default) | Three-step"
+   "values": "Block match search method Exhaustive (default) | Three-step",
+   "group": ""
   },
   {
    "name": "Block matching criteria",
    "default": "(MSE)",
-   "values": "Block matching criteria Mean square error (MSE) (default) | Mean absolute difference (MAD)"
+   "values": "Block matching criteria Mean square error (MSE) (default) | Mean absolute difference (MAD)",
+   "group": ""
   },
   {
    "name": "Block size [height width]",
    "default": "17]",
-   "values": "Block size [17 17] (default) | two-element vector"
+   "values": "Block size [17 17] (default) | two-element vector",
+   "group": ""
   },
   {
    "name": "Overlap size [r c]",
    "default": "0]",
-   "values": "Block overlap [0 0] (default) | two-element vector"
+   "values": "Block overlap [0 0] (default) | two-element vector",
+   "group": ""
   },
   {
    "name": "Maximum displacement [r c]",
    "default": "7]",
-   "values": "Maximum displacement [7 7] (default) | two-element vector"
+   "values": "Maximum displacement [7 7] (default) | two-element vector",
+   "group": ""
   },
   {
    "name": "Velocity output",
    "default": "Magnitude-squared",
-   "values": "Velocity output Magnitude-squared (default) | Horizontal and vertical components in complex form"
+   "values": "Velocity output Magnitude-squared (default) | Horizontal and vertical components in complex form",
+   "group": ""
   }
  ]
 }

@@ -29,7 +29,8 @@
   {
    "name": "Non-positive definite input",
    "default": "Ignore",
-   "values": "Response to nonpositive definite matrix input Ignore (default) | Warning | Error"
+   "values": "Response to nonpositive definite matrix input Ignore (default) | Warning | Error",
+   "group": ""
   }
  ]
 }

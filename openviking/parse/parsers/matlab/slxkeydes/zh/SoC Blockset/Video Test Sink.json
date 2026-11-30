@@ -29,32 +29,38 @@
   {
    "name": "Frame size",
    "default": "160x120p",
-   "values": "帧尺寸 160x120p (default) |..."
+   "values": "帧尺寸 160x120p (default) |...",
+   "group": ""
   },
   {
    "name": "Color space",
    "default": "YCbCr422",
-   "values": "色彩空间 YCbCr422 (default) | RGB | YOnly"
+   "values": "色彩空间 YCbCr422 (default) | RGB | YOnly",
+   "group": ""
   },
   {
    "name": "Reorder input frame",
    "default": "off",
-   "values": "输入帧重排序 off (default) | on"
+   "values": "输入帧重排序 off (default) | on",
+   "group": ""
   },
   {
    "name": "Save data in workspace",
    "default": "off",
-   "values": "在工作区中保存数据 off (default) | on"
+   "values": "在工作区中保存数据 off (default) | on",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "simOut",
-   "values": "工作区变量名称 simOut (default) | any MATLAB-supported variable name"
+   "values": "工作区变量名称 simOut (default) | any MATLAB-supported variable name",
+   "group": ""
   },
   {
    "name": "View input",
    "default": "off",
-   "values": "在 MATLAB 中显示输入 off (default) | on"
+   "values": "在 MATLAB 中显示输入 off (default) | on",
+   "group": ""
   }
  ]
 }

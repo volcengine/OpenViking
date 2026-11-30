@@ -13,17 +13,20 @@
   {
    "name": "System object name",
    "default": "",
-   "values": "Specify the full name of the System object™ character vector"
+   "values": "Specify the full name of the System object™ character vector",
+   "group": ""
   },
   {
    "name": "New",
    "default": "",
-   "values": "Create a SimEvents System object from a template SimEvents System object"
+   "values": "Create a SimEvents System object from a template SimEvents System object",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Specify the simulation mode Code generation (default) | Interpreted execution"
+   "values": "Specify the simulation mode Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

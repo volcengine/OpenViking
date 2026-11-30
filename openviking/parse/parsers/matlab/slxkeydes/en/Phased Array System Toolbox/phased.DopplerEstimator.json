@@ -49,37 +49,44 @@
   {
    "name": "Maximum number of estimates",
    "default": "1",
-   "values": "Maximum number of estimates to report 1 (default) | positive integer"
+   "values": "Maximum number of estimates to report 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable cluster ID input",
    "default": "off",
-   "values": "Enable cluster ID input off (default) | on"
+   "values": "Enable cluster ID input off (default) | on",
+   "group": ""
   },
   {
    "name": "Output variance for parameter estimates",
    "default": "off",
-   "values": "Enable output variance port off (default) | on"
+   "values": "Enable output variance port off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of pulses in Doppler processed waveform",
    "default": "2",
-   "values": "Number of pulses 2 (default) | positive integer"
+   "values": "Number of pulses 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of noise power",
    "default": "Property",
-   "values": "Source of noise power values Property (default) | Input port"
+   "values": "Source of noise power values Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Noise power",
    "default": "1.0",
-   "values": "Noise power values 1.0 (default) | positive scalar"
+   "values": "Noise power values 1.0 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

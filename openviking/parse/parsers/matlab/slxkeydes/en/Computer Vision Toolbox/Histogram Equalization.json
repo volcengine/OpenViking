@@ -29,22 +29,26 @@
   {
    "name": "Target histogram",
    "default": "Uniform",
-   "values": "Type of desired histogram Uniform (default) | User-defined"
+   "values": "Type of desired histogram Uniform (default) | User-defined",
+   "group": ""
   },
   {
    "name": "Number of bins",
    "default": "64",
-   "values": "Number of bins of target histogram 64 (default) | integer greater than one"
+   "values": "Number of bins of target histogram 64 (default) | integer greater than one",
+   "group": ""
   },
   {
    "name": "Histogram source",
    "default": "dialog",
-   "values": "Source of target histogram Specify via dialog (default) | Input port"
+   "values": "Source of target histogram Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Histogram",
    "default": "ones(1,64)",
-   "values": "Bin counts of target histogram ones(1,64) (default) | vector of integers"
+   "values": "Bin counts of target histogram ones(1,64) (default) | vector of integers",
+   "group": ""
   }
  ]
 }

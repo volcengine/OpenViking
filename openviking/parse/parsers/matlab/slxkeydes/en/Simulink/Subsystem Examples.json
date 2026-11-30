@@ -29,117 +29,140 @@
   {
    "name": "Read/Write permissions",
    "default": "ReadWrite",
-   "values": "Levels of access to contents of subsystem ReadWrite (default) | ReadOnly | NoReadOrWrite"
+   "values": "Levels of access to contents of subsystem ReadWrite (default) | ReadOnly | NoReadOrWrite",
+   "group": "Main"
   },
   {
    "name": "Name of error callback function",
    "default": "",
-   "values": "Name of function to be called if error occurs no default"
+   "values": "Name of function to be called if error occurs no default",
+   "group": "Main"
   },
   {
    "name": "Permit hierarchical resolution",
    "default": "All",
-   "values": "Resolution for workspace variable names All (default) | ExplicitOnly | None"
+   "values": "Resolution for workspace variable names All (default) | ExplicitOnly | None",
+   "group": "Main"
   },
   {
    "name": "Treat as atomic unit",
    "default": "",
-   "values": "Option to execute subsystem as one unit off | on"
+   "values": "Option to execute subsystem as one unit off | on",
+   "group": "Main"
   },
   {
    "name": "Show subsystem reinitialize ports",
    "default": "off",
-   "values": "Option to display reinitialize event ports off (default) | on"
+   "values": "Option to display reinitialize event ports off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Minimize algebraic loop occurrences",
    "default": "off",
-   "values": "Option to eliminate artificial algebraic loops off (default) | on"
+   "values": "Option to eliminate artificial algebraic loops off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Schedule as",
    "default": "time",
-   "values": "Type of scheduling Sample time (default) | Periodic partition | Aperiodic partition"
+   "values": "Type of scheduling Sample time (default) | Periodic partition | Aperiodic partition",
+   "group": "Main"
   },
   {
    "name": "Partition name",
    "default": "",
-   "values": "Name of partition no default"
+   "values": "Name of partition no default",
+   "group": "Main"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Time interval -1 (default) | [Ts 0]"
+   "values": "Time interval -1 (default) | [Ts 0]",
+   "group": "Main"
   },
   {
    "name": "Treat as grouped when propagating variant conditions",
    "default": "on",
-   "values": "Option to treat subsystem as unit when propagating variant conditions on (default) | off"
+   "values": "Option to treat subsystem as unit when propagating variant conditions on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Function packaging",
    "default": "",
-   "values": "Code format Auto | Inline | Nonreusable function | Reusable function"
+   "values": "Code format Auto | Inline | Nonreusable function | Reusable function",
+   "group": "Code Generation"
   },
   {
    "name": "Function name options",
    "default": "",
-   "values": "How to name generated function Auto | Use subsystem name | User specified"
+   "values": "How to name generated function Auto | Use subsystem name | User specified",
+   "group": "Code Generation"
   },
   {
    "name": "Function name",
    "default": "",
-   "values": "Name of function for subsystem code no default"
+   "values": "Name of function for subsystem code no default",
+   "group": "Code Generation"
   },
   {
    "name": "File name options",
    "default": "",
-   "values": "How to name generated file Auto | Use subsystem name | Use function name | User specified"
+   "values": "How to name generated file Auto | Use subsystem name | Use function name | User specified",
+   "group": "Code Generation"
   },
   {
    "name": "File name (no extension)",
    "default": "",
-   "values": "Name of generated file no default"
+   "values": "Name of generated file no default",
+   "group": "Code Generation"
   },
   {
    "name": "Function interface",
    "default": "void_void",
-   "values": "How to use arguments with generated function void_void (default) | Allow arguments (Optimized) | Allow arguments (Match graphical interface)"
+   "values": "How to use arguments with generated function void_void (default) | Allow arguments (Optimized) | Allow arguments (Match graphical interface)",
+   "group": "Code Generation"
   },
   {
    "name": "Function with separate data",
    "default": "off",
-   "values": "Control code generation for subsystem off (default) | on"
+   "values": "Control code generation for subsystem off (default) | on",
+   "group": "Code Generation"
   },
   {
    "name": "Memory section for initialize/terminate functions",
    "default": "model",
-   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section",
+   "group": "Code Generation"
   },
   {
    "name": "Memory section for execution functions",
    "default": "model",
-   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section",
+   "group": "Code Generation"
   },
   {
    "name": "Memory section for constants",
    "default": "model",
-   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section",
+   "group": "Code Generation"
   },
   {
    "name": "Memory section for internal data",
    "default": "model",
-   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section",
+   "group": "Code Generation"
   },
   {
    "name": "Memory section for parameters",
    "default": "model",
-   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section"
+   "values": "How to apply memory sections Inherit from model (default) | Default | model memory section",
+   "group": "Code Generation"
   },
   {
    "name": "Subsystem file name",
    "default": "",
-   "values": "Filename of referenced subsystem no default"
+   "values": "Filename of referenced subsystem no default",
+   "group": "Subsystem Reference"
   }
  ]
 }

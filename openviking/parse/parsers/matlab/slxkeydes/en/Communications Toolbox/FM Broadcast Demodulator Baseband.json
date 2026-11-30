@@ -24,57 +24,68 @@
   {
    "name": "Sample rate (Hz)",
    "default": "",
-   "values": "Output signal sample rate 240e3 | positive scalar"
+   "values": "Output signal sample rate 240e3 | positive scalar",
+   "group": ""
   },
   {
    "name": "Frequency deviation (Hz)",
    "default": "",
-   "values": "Peak deviation of the output signal frequency 75e3 | positive scalar"
+   "values": "Peak deviation of the output signal frequency 75e3 | positive scalar",
+   "group": ""
   },
   {
    "name": "De-emphasis filter time constant (s)",
    "default": "7.5e-05",
-   "values": "De-emphasis lowpass filter time constant 7.5e-05 (default) | positive scalar"
+   "values": "De-emphasis lowpass filter time constant 7.5e-05 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Output audio sample rate (Hz)",
    "default": "48000",
-   "values": "Output audio sample rate 48000 (default) | positive scalar"
+   "values": "Output audio sample rate 48000 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Play audio device",
    "default": "on",
-   "values": "Play sound using default audio device on (default) | off"
+   "values": "Play sound using default audio device on (default) | off",
+   "group": ""
   },
   {
    "name": "Buffer size (samples)",
    "default": "4096",
-   "values": "Buffer size 4096 (default) | positive scalar"
+   "values": "Buffer size 4096 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Stereo audio",
    "default": "off",
-   "values": "Option to enable stereo demodulation off (default) | on"
+   "values": "Option to enable stereo demodulation off (default) | on",
+   "group": ""
   },
   {
    "name": "RDS/RBDS demodulation",
    "default": "off",
-   "values": "Option to enable RDS (or RBDS) waveform demodulation off (default) | on"
+   "values": "Option to enable RDS (or RBDS) waveform demodulation off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of samples per RDS/RBDS symbol",
    "default": "10",
-   "values": "Number of samples output per RDS/RBDS symbol 10 (default) | positive integer"
+   "values": "Number of samples output per RDS/RBDS symbol 10 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "RDS/RBDS Costas loop",
    "default": "off",
-   "values": "Option to enable Costas Loop off (default) | on"
+   "values": "Option to enable Costas Loop off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

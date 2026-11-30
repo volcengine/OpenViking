@@ -25,47 +25,56 @@
   {
    "name": "Driver",
    "default": "DirectSound",
-   "values": "Driver used to access your audio device DirectSound (default) | ASIO | WASAPI"
+   "values": "Driver used to access your audio device DirectSound (default) | ASIO | WASAPI",
+   "group": ""
   },
   {
    "name": "Device",
    "default": "device",
-   "values": "Device used to play audio samples default audio device (default)"
+   "values": "Device used to play audio samples default audio device (default)",
+   "group": ""
   },
   {
    "name": "Info",
    "default": "",
-   "values": "View information about your audio output configuration button"
+   "values": "View information about your audio output configuration button",
+   "group": ""
   },
   {
    "name": "Inherit sample rate from input",
    "default": "on",
-   "values": "Specify source of input sample rate on (default) | off"
+   "values": "Specify source of input sample rate on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate used by device to play audio data 44100 (default) | positive scalar"
+   "values": "Sample rate used by device to play audio data 44100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Device bit depth",
    "default": "integer",
-   "values": "Data type used by device to perform digital-to-analog conversion 16-bit integer (default) | 8-bit integer | 24-bit integer | 32-bit float"
+   "values": "Data type used by device to perform digital-to-analog conversion 16-bit integer (default) | 8-bit integer | 24-bit integer | 32-bit float",
+   "group": ""
   },
   {
    "name": "Use default channel mapping",
    "default": "on",
-   "values": "Toggle channel mapping source on (default) | off"
+   "values": "Toggle channel mapping source on (default) | off",
+   "group": ""
   },
   {
    "name": "Device output channels",
    "default": "[1:MaximumOutputChannels]",
-   "values": "Specify nondefault channel mapping [1:MaximumOutputChannels] (default) | scalar | vector"
+   "values": "Specify nondefault channel mapping [1:MaximumOutputChannels] (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Output number of samples underrun",
    "default": "off",
-   "values": "Specify output port for number of samples underrun off (default) | on"
+   "values": "Specify output port for number of samples underrun off (default) | on",
+   "group": ""
   }
  ]
 }

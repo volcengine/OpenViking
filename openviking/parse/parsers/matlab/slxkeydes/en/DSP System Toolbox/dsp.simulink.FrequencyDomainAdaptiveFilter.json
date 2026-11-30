@@ -69,87 +69,104 @@
   {
    "name": "Method",
    "default": "FDAF",
-   "values": "Method to calculate filter coefficients Constrained FDAF (default) | Partitioned constrained FDAF | Unconstrained FDAF | Partitioned unconstrained FDAF"
+   "values": "Method to calculate filter coefficients Constrained FDAF (default) | Partitioned constrained FDAF | Unconstrained FDAF | Partitioned unconstrained FDAF",
+   "group": ""
   },
   {
    "name": "Filter length",
    "default": "32",
-   "values": "Length of filter coefficients vector 32 (default) | positive, integer-valued scalar"
+   "values": "Length of filter coefficients vector 32 (default) | positive, integer-valued scalar",
+   "group": ""
   },
   {
    "name": "Block length",
    "default": "32",
-   "values": "Block length for coefficient updates 32 (default) | positive, integer-valued scalar"
+   "values": "Block length for coefficient updates 32 (default) | positive, integer-valued scalar",
+   "group": ""
   },
   {
    "name": "Specify step size from port",
    "default": "off",
-   "values": "Flag to specify step size off (default) | on"
+   "values": "Flag to specify step size off (default) | on",
+   "group": ""
   },
   {
    "name": "Step size",
    "default": "1",
-   "values": "Adaptation step size 1 (default) | real scalar in the range (0,1]"
+   "values": "Adaptation step size 1 (default) | real scalar in the range (0,1]",
+   "group": ""
   },
   {
    "name": "Specify leakage factor from port",
    "default": "off",
-   "values": "Flag to specify leakage factor off (default) | on"
+   "values": "Flag to specify leakage factor off (default) | on",
+   "group": ""
   },
   {
    "name": "LeakageFactor",
    "default": "1",
-   "values": "Adaptation leakage factor 1 (default) | real scalar in the range (0,1]"
+   "values": "Adaptation leakage factor 1 (default) | real scalar in the range (0,1]",
+   "group": ""
   },
   {
    "name": "Specify averaging factor from port",
    "default": "off",
-   "values": "Flag to specify averaging factor off (default) | on"
+   "values": "Flag to specify averaging factor off (default) | on",
+   "group": ""
   },
   {
    "name": "Averaging factor",
    "default": "0.9",
-   "values": "Averaging factor for signal power 0.9 (default) | real scalar in the range (0,1]"
+   "values": "Averaging factor for signal power 0.9 (default) | real scalar in the range (0,1]",
+   "group": ""
   },
   {
    "name": "Specify offset from port",
    "default": "off",
-   "values": "Flag to specify offset off (default) | on"
+   "values": "Flag to specify offset off (default) | on",
+   "group": ""
   },
   {
    "name": "Offset",
    "default": "0",
-   "values": "Offset for normalization terms 0 (default) | nonnegative real scalar"
+   "values": "Offset for normalization terms 0 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Initial FFT input signal power",
    "default": "1",
-   "values": "Initial FFT input signal power 1 (default) | positive numeric scalar"
+   "values": "Initial FFT input signal power 1 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Initial time-domain coefficients",
    "default": "0",
-   "values": "Initial time-domain coefficients of filter 0 (default) | scalar | vector"
+   "values": "Initial time-domain coefficients of filter 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Enable adapt port",
    "default": "off",
-   "values": "Flag to enable coefficient update off (default) | on"
+   "values": "Flag to enable coefficient update off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable reset port",
    "default": "off",
-   "values": "Flag to reset internal states off (default) | on"
+   "values": "Flag to reset internal states off (default) | on",
+   "group": ""
   },
   {
    "name": "Output filter FFT coefficients",
    "default": "off",
-   "values": "Flag to output the DFT of the filter coefficients off (default) | on"
+   "values": "Flag to output the DFT of the filter coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

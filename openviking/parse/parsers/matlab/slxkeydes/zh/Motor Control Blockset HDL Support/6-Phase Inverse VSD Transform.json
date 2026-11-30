@@ -30,12 +30,14 @@
   {
    "name": "Power invariant",
    "default": "off",
-   "values": "启用功率不变变换的选项 off (default) | on"
+   "values": "启用功率不变变换的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Motor type",
    "default": "offset)",
-   "values": "六相 PMSM 的类型 Asymmetric (30 degree offset) (default) | Symmetric (60 degree offset)"
+   "values": "六相 PMSM 的类型 Asymmetric (30 degree offset) (default) | Symmetric (60 degree offset)",
+   "group": ""
   }
  ]
 }

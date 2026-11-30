@@ -24,22 +24,26 @@
   {
    "name": "Left curve a1",
    "default": "3",
-   "values": "Transition area shape parameter for left curve 3 (default) | scalar"
+   "values": "Transition area shape parameter for left curve 3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Left curve c1",
    "default": "-5",
-   "values": "Transition area center for left curve -5 (default) | scalar"
+   "values": "Transition area center for left curve -5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right curve a2",
    "default": "1",
-   "values": "Transition area shape parameter for right curve 1 (default) | scalar"
+   "values": "Transition area shape parameter for right curve 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right curve c2",
    "default": "5",
-   "values": "Transition area center for right curve 5 (default) | scalar"
+   "values": "Transition area center for right curve 5 (default) | scalar",
+   "group": ""
   }
  ]
 }

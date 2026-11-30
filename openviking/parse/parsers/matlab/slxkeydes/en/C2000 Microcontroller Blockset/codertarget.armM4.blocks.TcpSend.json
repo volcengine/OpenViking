@@ -29,37 +29,44 @@
   {
    "name": "Connection mode",
    "default": "Server",
-   "values": "Set the block as server or client Server (default) | Client"
+   "values": "Set the block as server or client Server (default) | Client",
+   "group": ""
   },
   {
    "name": "Server IP Address",
    "default": "192.168.1.10",
-   "values": "Remote IP address of server to which to send data is sent 192.168.1.10 (default) | any valid IP address"
+   "values": "Remote IP address of server to which to send data is sent 192.168.1.10 (default) | any valid IP address",
+   "group": ""
   },
   {
    "name": "Server IP Port",
    "default": "25002",
-   "values": "Remote IP port on server to which data is sent 25002 (default) | positive integer in the range [1,65535]"
+   "values": "Remote IP port on server to which data is sent 25002 (default) | positive integer in the range [1,65535]",
+   "group": ""
   },
   {
    "name": "Local IP Port",
    "default": "25000",
-   "values": "IP port on sending host from which to send data 25000 (default) | positive integer in the range [1,65535]"
+   "values": "IP port on sending host from which to send data 25000 (default) | positive integer in the range [1,65535]",
+   "group": ""
   },
   {
    "name": "Enable variable length",
    "default": "off",
-   "values": "Enable to receive variable data length off (default) | on"
+   "values": "Enable to receive variable data length off (default) | on",
+   "group": ""
   },
   {
    "name": "Wait until previous packet transmitted",
    "default": "off",
-   "values": "Wait until data received in previous time step is sent off (default) | on"
+   "values": "Wait until data received in previous time step is sent off (default) | on",
+   "group": ""
   },
   {
    "name": "Output transmit status",
    "default": "off",
-   "values": "Option to display the transmit status during data transmission off (default) | on"
+   "values": "Option to display the transmit status during data transmission off (default) | on",
+   "group": ""
   }
  ]
 }

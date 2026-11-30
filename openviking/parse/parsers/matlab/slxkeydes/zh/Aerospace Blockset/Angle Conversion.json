@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "deg",
-   "values": "输入单位 deg (default) | rad | rev"
+   "values": "输入单位 deg (default) | rad | rev",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "rad",
-   "values": "输出单位 rad (default) | deg | rev"
+   "values": "输出单位 rad (default) | deg | rev",
+   "group": ""
   }
  ]
 }

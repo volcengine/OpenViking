@@ -39,27 +39,32 @@
   {
    "name": "Output datatype",
    "default": "fixdt(1,18,10)",
-   "values": "Data type of output fixdt(1,18,10) (default) | single | double | fixdt(1,16,0) |"
+   "values": "Data type of output fixdt(1,18,10) (default) | single | double | fixdt(1,16,0) |",
+   "group": ""
   },
   {
    "name": "Show divide by zero port",
    "default": "off",
-   "values": "Whether to show the divideByZero port off (default) | on"
+   "values": "Whether to show the divideByZero port off (default) | on",
+   "group": ""
   },
   {
    "name": "Automatically select CORDIC maximum shift value based on input word length",
    "default": "on",
-   "values": "Automatically select CORDIC maximum shift value based on input word length on (default) | off"
+   "values": "Automatically select CORDIC maximum shift value based on input word length on (default) | off",
+   "group": ""
   },
   {
    "name": "CORDIC maximum shift value",
    "default": "1",
-   "values": "Maximum shift value of hyperbolic vectoring CORDIC wl - 1 (default) | 10 | positive integer-valued scalar"
+   "values": "Maximum shift value of hyperbolic vectoring CORDIC wl - 1 (default) | 10 | positive integer-valued scalar",
+   "group": ""
   },
   {
    "name": "Number of iterations per pipeline register",
    "default": "1",
-   "values": "Number of CORDIC iterations to perform per pipeline stage 1 (default) | positive integer-valued scalar"
+   "values": "Number of CORDIC iterations to perform per pipeline stage 1 (default) | positive integer-valued scalar",
+   "group": ""
   }
  ]
 }

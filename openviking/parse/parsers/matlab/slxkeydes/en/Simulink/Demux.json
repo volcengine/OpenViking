@@ -27,12 +27,14 @@
   {
    "name": "Number of outputs",
    "default": "2",
-   "values": "Number of outputs 2 (default) | scalar | vector"
+   "values": "Number of outputs 2 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Display option",
    "default": "bar",
-   "values": "Displayed block icon bar (default) | none"
+   "values": "Displayed block icon bar (default) | none",
+   "group": ""
   }
  ]
 }

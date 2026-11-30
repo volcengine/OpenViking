@@ -39,52 +39,62 @@
   {
    "name": "Clock edge",
    "default": "Rising",
-   "values": "Determine when input signal is sampled Rising (default) | Falling"
+   "values": "Determine when input signal is sampled Rising (default) | Falling",
+   "group": ""
   },
   {
    "name": "Output mode",
    "default": "Continuous",
-   "values": "Determine output sample mode Continuous (default) | Latched"
+   "values": "Determine output sample mode Continuous (default) | Latched",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Select simulation mode Code generation (default) | Interpreted execution"
+   "values": "Select simulation mode Code generation (default) | Interpreted execution",
+   "group": ""
   },
   {
    "name": "DecisionThresholdPort",
    "default": "on",
-   "values": "Turn on decision threshold port on (default) | off"
+   "values": "Turn on decision threshold port on (default) | off",
+   "group": ""
   },
   {
    "name": "Latch decision threshold",
    "default": "0",
-   "values": "Voltage at which latched output switches polarity 0 (default) | scalar"
+   "values": "Voltage at which latched output switches polarity 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Latch sensitivity",
    "default": "0",
-   "values": "Voltage above or below decision threshold needed to assure that latched output switches to correct polarity 0 (default) | scalar"
+   "values": "Voltage above or below decision threshold needed to assure that latched output switches to correct polarity 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Symbol time (s)",
    "default": "100e-12",
-   "values": "Time of single symbol duration 100e-12 (default) | real positive scalar"
+   "values": "Time of single symbol duration 100e-12 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Sample interval (s)",
    "default": "6.25e-12",
-   "values": "Uniform time step of waveform 6.25e-12 (default) | real positive scalar"
+   "values": "Uniform time step of waveform 6.25e-12 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Modulation (2:NRZ, 3:PAM3, 4:PAM4)",
    "default": "2",
-   "values": "Modulation scheme 2 (default) | 3 | 4"
+   "values": "Modulation scheme 2 (default) | 3 | 4",
+   "group": ""
   },
   {
    "name": "Input waveform type",
    "default": "Sample",
-   "values": "Type of input waveform Sample (default) | Impulse"
+   "values": "Type of input waveform Sample (default) | Impulse",
+   "group": ""
   }
  ]
 }

@@ -30,32 +30,38 @@
   {
    "name": "Decision type",
    "default": "decision",
-   "values": "Decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
+   "values": "Decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
+   "group": "Main"
   },
   {
    "name": "Noise variance source",
    "default": "Dialog",
-   "values": "Noise variance source Dialog (default) | Port"
+   "values": "Noise variance source Dialog (default) | Port",
+   "group": "Main"
   },
   {
    "name": "Noise variance",
    "default": "1",
-   "values": "Noise Variance 1 (default) | positive scalar | vector of positive values"
+   "values": "Noise Variance 1 (default) | positive scalar | vector of positive values",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "Phase of zeroth point 0 (default) | real-valued scalar"
+   "values": "Phase of zeroth point 0 (default) | real-valued scalar",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single |..."
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single |...",
+   "group": "Data Types"
   },
   {
    "name": "Derotate factor",
    "default": "input",
-   "values": "Derotate factor Same word length as input (default) | Specify word length"
+   "values": "Derotate factor Same word length as input (default) | Specify word length",
+   "group": "Data Types"
   }
  ]
 }

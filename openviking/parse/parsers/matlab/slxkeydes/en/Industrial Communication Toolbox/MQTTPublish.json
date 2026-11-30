@@ -19,22 +19,26 @@
   {
    "name": "Client",
    "default": "",
-   "values": "Select MQTT client drop-down list"
+   "values": "Select MQTT client drop-down list",
+   "group": ""
   },
   {
    "name": "Topics to publish",
    "default": "",
-   "values": "List of MQTT topics table"
+   "values": "List of MQTT topics table",
+   "group": ""
   },
   {
    "name": "Publish only on input data change",
    "default": "on",
-   "values": "Determines when to publish messages on (default) | off"
+   "values": "Determines when to publish messages on (default) | off",
+   "group": ""
   },
   {
    "name": "Block sample time",
    "default": "-1",
-   "values": "Sample time for read operation -1 (default) | nonnegative scalar"
+   "values": "Sample time for read operation -1 (default) | nonnegative scalar",
+   "group": ""
   }
  ]
 }

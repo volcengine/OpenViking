@@ -174,147 +174,176 @@
   {
    "name": "Engine translation",
    "default": "off",
-   "values": "Option to enable Engine1_T input port off (default) | on"
+   "values": "Option to enable Engine1_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine rotation",
    "default": "off",
-   "values": "Option to enable Engine1_R input port off (default) | on"
+   "values": "Option to enable Engine1_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Rudder translation",
    "default": "off",
-   "values": "Option to enable Rudder_T input port off (default) | on"
+   "values": "Option to enable Rudder_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Elevator translation",
    "default": "off",
-   "values": "Option to enable Elevator_T input port off (default) | on"
+   "values": "Option to enable Elevator_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left aileron translation",
    "default": "off",
-   "values": "Option to enable Left_Aileron_T input port off (default) | on"
+   "values": "Option to enable Left_Aileron_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right aileron translation",
    "default": "off",
-   "values": "Option to enable Right_Aileron_T input port off (default) | on"
+   "values": "Option to enable Right_Aileron_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Flaps translation",
    "default": "off",
-   "values": "Option to enable Flaps_T input port off (default) | on"
+   "values": "Option to enable Flaps_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left spoiler translation",
    "default": "off",
-   "values": "Option to enable Left_Spoiler_T input port off (default) | on"
+   "values": "Option to enable Left_Spoiler_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right spoiler translation",
    "default": "off",
-   "values": "Option to enable Right_Spoiler_T input port off (default) | on"
+   "values": "Option to enable Right_Spoiler_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Rudder rotation",
    "default": "off",
-   "values": "Option to enable Rudder_R input port off (default) | on"
+   "values": "Option to enable Rudder_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Elevator rotation",
    "default": "off",
-   "values": "Option to enable Elevator_R input port off (default) | on"
+   "values": "Option to enable Elevator_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left aileron rotation",
    "default": "off",
-   "values": "Option to enable Left_Aileron_R input port off (default) | on"
+   "values": "Option to enable Left_Aileron_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right aileron rotation",
    "default": "off",
-   "values": "Option to enable Right_Aileron_R input port off (default) | on"
+   "values": "Option to enable Right_Aileron_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Flaps rotation",
    "default": "off",
-   "values": "Option to enable Flaps_R input port off (default) | on"
+   "values": "Option to enable Flaps_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left spoiler rotation",
    "default": "off",
-   "values": "Option to enable Left_Spoiler_R input port off (default) | on"
+   "values": "Option to enable Left_Spoiler_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right spoiler rotation",
    "default": "off",
-   "values": "Option to enable Right_Spoiler_R input port off (default) | on"
+   "values": "Option to enable Right_Spoiler_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Nose gear translation",
    "default": "off",
-   "values": "Option to enable Nose_Gear_T input port off (default) | on"
+   "values": "Option to enable Nose_Gear_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose wheel translation",
    "default": "off",
-   "values": "Option to enable Nose_Wheel_T input port off (default) | on"
+   "values": "Option to enable Nose_Wheel_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear translation",
    "default": "off",
-   "values": "Option to enable Left_Gear_T input port off (default) | on"
+   "values": "Option to enable Left_Gear_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left wheel translation",
    "default": "off",
-   "values": "Option to enable Left_Wheel_T input port off (default) | on"
+   "values": "Option to enable Left_Wheel_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear translation",
    "default": "off",
-   "values": "Option to enable Right_Gear_T input port off (default) | on"
+   "values": "Option to enable Right_Gear_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right wheel translation",
    "default": "off",
-   "values": "Option to enable Right_Wheel_T input port off (default) | on"
+   "values": "Option to enable Right_Wheel_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear rotation",
    "default": "off",
-   "values": "Option to enable Nose_Gear_R input port off (default) | on"
+   "values": "Option to enable Nose_Gear_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose wheel rotation",
    "default": "off",
-   "values": "Option to enable Nose_Wheel_R input port off (default) | on"
+   "values": "Option to enable Nose_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear rotation",
    "default": "off",
-   "values": "Option to enable Left_Gear_R input port off (default) | on"
+   "values": "Option to enable Left_Gear_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left wheel rotation",
    "default": "off",
-   "values": "Option to enable Left_Wheel_R input port off (default) | on"
+   "values": "Option to enable Left_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear rotation",
    "default": "off",
-   "values": "Option to enable Right_Gear_R input port off (default) | on"
+   "values": "Option to enable Right_Gear_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right wheel rotation",
    "default": "off",
-   "values": "Option to enable Right_Wheel_R input port off (default) | on"
+   "values": "Option to enable Right_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Select input coordinate frame",
    "default": "NED",
-   "values": "Input coordinate frame NED (default) | Fixed-frame | ICRF"
+   "values": "Input coordinate frame NED (default) | Fixed-frame | ICRF",
+   "group": "Input"
   }
  ]
 }

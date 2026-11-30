@@ -24,97 +24,116 @@
   {
    "name": "Coefficient source",
    "default": "Auto",
-   "values": "操作模式 Auto (default) | Dialog parameters | Filter object"
+   "values": "操作模式 Auto (default) | Dialog parameters | Filter object",
+   "group": ""
   },
   {
    "name": "Interpolation factor",
    "default": "3",
-   "values": "插值因子 3 (default) | positive integer"
+   "values": "插值因子 3 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "FIR filter coefficients",
    "default": "designMultirateFIR(3,2)",
-   "values": "FIR 滤波器系数 designMultirateFIR(3,2) (default) | vector"
+   "values": "FIR 滤波器系数 designMultirateFIR(3,2) (default) | vector",
+   "group": "Main Tab"
   },
   {
    "name": "Decimation factor",
    "default": "2",
-   "values": "抽取因子 2 (default) | positive integer"
+   "values": "抽取因子 2 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "强制单速率或允许多速率处理 Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "强制单速率或允许多速率处理 Enforce single-rate processing (default) | Allow multirate processing",
+   "group": "Main Tab"
   },
   {
    "name": "Filter object",
    "default": "FRC",
-   "values": "滤波器对象 FRC (default) | dsp.FIRRateConverter System object"
+   "values": "滤波器对象 FRC (default) | dsp.FIRRateConverter System object",
+   "group": "Main Tab"
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on"
+   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "可视化滤波器响应 button"
+   "values": "可视化滤波器响应 button",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "溢出处理方法 off (default) | on"
+   "values": "溢出处理方法 off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients",
    "default": "input",
-   "values": "系数数据类型 Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "系数数据类型 Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients Minimum",
    "default": "[]",
-   "values": "滤波器系数的最小值 [] (default) | scalar"
+   "values": "滤波器系数的最小值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients Maximum",
    "default": "[]",
-   "values": "滤波器系数的最大值 [] (default) | scalar"
+   "values": "滤波器系数的最大值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "模块可以输出的最小值 [] (default) | scalar"
+   "values": "模块可以输出的最小值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "模块可以输出的最大值 [] (default) | scalar"
+   "values": "模块可以输出的最大值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

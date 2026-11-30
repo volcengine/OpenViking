@@ -29,22 +29,26 @@
   {
    "name": "Base frequency (Hz)",
    "default": "60",
-   "values": "Base frequency 60 (default)"
+   "values": "Base frequency 60 (default)",
+   "group": ""
   },
   {
    "name": "Harmonic numbers",
    "default": "2]",
-   "values": "Harmonic numbers [1 2] (default) | scalar or vector"
+   "values": "Harmonic numbers [1 2] (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Sequence",
    "default": "Positive",
-   "values": "Sequence selection Positive (default) | Negative | Zero"
+   "values": "Sequence selection Positive (default) | Negative | Zero",
+   "group": ""
   },
   {
    "name": "Sample Time (s)",
    "default": "0",
-   "values": "Block sample time 0 (default)"
+   "values": "Block sample time 0 (default)",
+   "group": ""
   }
  ]
 }

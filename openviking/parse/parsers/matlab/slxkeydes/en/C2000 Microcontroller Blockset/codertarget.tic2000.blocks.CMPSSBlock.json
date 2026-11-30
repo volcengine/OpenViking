@@ -59,77 +59,92 @@
   {
    "name": "Comparator module",
    "default": "CMPSS1_COMPH",
-   "values": "Indicates which module to use CMPSS1_COMPH (default) | CMPSSx_COMPL | CMPSSx_COMPH | where x ranges from 1 to 8"
+   "values": "Indicates which module to use CMPSS1_COMPH (default) | CMPSSx_COMPL | CMPSSx_COMPH | where x ranges from 1 to 8",
+   "group": ""
   },
   {
    "name": "Second input",
    "default": "pin",
-   "values": "Source of second input pin External pin (default) | Internal DAC"
+   "values": "Source of second input pin External pin (default) | Internal DAC",
+   "group": ""
   },
   {
    "name": "DAC source select",
    "default": "module",
-   "values": "Source of internal DAC DAC module (default) | RAMP module"
+   "values": "Source of internal DAC DAC module (default) | RAMP module",
+   "group": ""
   },
   {
    "name": "Specify DAC/RAMP parameter(s) via",
    "default": "Dialog",
-   "values": "Configure source DAC/RAMP value source Dialog (default) | Input port"
+   "values": "Configure source DAC/RAMP value source Dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "DAC value (DACH)",
    "default": "0",
-   "values": "Specify DAC value 0 (default)"
+   "values": "Specify DAC value 0 (default)",
+   "group": ""
   },
   {
    "name": "DAC initial value",
    "default": "0",
-   "values": "Specify DAC initial value 0 (default)"
+   "values": "Specify DAC initial value 0 (default)",
+   "group": ""
   },
   {
    "name": "RAMP reference value",
    "default": "0",
-   "values": "Specify RAMP reference value 0 (default)"
+   "values": "Specify RAMP reference value 0 (default)",
+   "group": ""
   },
   {
    "name": "RAMP decrement value",
    "default": "0",
-   "values": "Specify RAMP decrement value 0 (default)"
+   "values": "Specify RAMP decrement value 0 (default)",
+   "group": ""
   },
   {
    "name": "RAMP delay value",
    "default": "0",
-   "values": "Specify RAMP delay value 0 (default)"
+   "values": "Specify RAMP delay value 0 (default)",
+   "group": ""
   },
   {
    "name": "RAMP initial reference value",
    "default": "0",
-   "values": "Specify RAMP initial reference value 0 (default)"
+   "values": "Specify RAMP initial reference value 0 (default)",
+   "group": ""
   },
   {
    "name": "RAMP initial decrement value",
    "default": "0",
-   "values": "Specify RAMP decrement value 0 (default)"
+   "values": "Specify RAMP decrement value 0 (default)",
+   "group": ""
   },
   {
    "name": "RAMP initial delay value",
    "default": "0",
-   "values": "Specify RAMP delay value 0 (default)"
+   "values": "Specify RAMP delay value 0 (default)",
+   "group": ""
   },
   {
    "name": "Enable latch output",
    "default": "off",
-   "values": "Comparator latch output off (default) | on"
+   "values": "Comparator latch output off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable latch clear",
    "default": "off",
-   "values": "Clear comparator latch value off (default) | on"
+   "values": "Clear comparator latch value off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Frequency at which data is read from comparator 0.1 (default)"
+   "values": "Frequency at which data is read from comparator 0.1 (default)",
+   "group": ""
   }
  ]
 }

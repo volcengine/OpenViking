@@ -19,12 +19,14 @@
   {
    "name": "Source Frame",
    "default": "’ENU’",
-   "values": "源坐标系 ’ENU’ (default) | ’NED’ | string from UAV Scenario"
+   "values": "源坐标系 ’ENU’ (default) | ’NED’ | string from UAV Scenario",
+   "group": ""
   },
   {
    "name": "Target Frame",
    "default": "’NED’",
-   "values": "目标坐标系 ’NED’ (default) | ’ENU’ | string from UAV Scenario"
+   "values": "目标坐标系 ’NED’ (default) | ’ENU’ | string from UAV Scenario",
+   "group": ""
   }
  ]
 }

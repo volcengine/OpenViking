@@ -35,52 +35,62 @@
   {
    "name": "Reference frame",
    "default": "NED",
-   "values": "Navigation reference frame NED (default) | ENU"
+   "values": "Navigation reference frame NED (default) | ENU",
+   "group": ""
   },
   {
    "name": "Orientation format",
    "default": "quaternion",
-   "values": "Orientation output format quaternion (default) | Rotation Matrix"
+   "values": "Orientation output format quaternion (default) | Rotation Matrix",
+   "group": ""
   },
   {
    "name": "Decimation factor",
    "default": "1",
-   "values": "Decimation factor 1 (default) | positive integer"
+   "values": "Decimation factor 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Initial process noise",
    "default": "imufilter.defaultProcessNoise",
-   "values": "Initial process noise imufilter.defaultProcessNoise (default) | 9-by-9 matrix of real numbers"
+   "values": "Initial process noise imufilter.defaultProcessNoise (default) | 9-by-9 matrix of real numbers",
+   "group": ""
   },
   {
    "name": "Accelerometer noise ((m/s 2 ) 2 )",
    "default": "0.0001924722",
-   "values": "Variance of accelerometer signal noise (m/s 2 ) 2 0.0001924722 (default) | positive real scalar"
+   "values": "Variance of accelerometer signal noise (m/s 2 ) 2 0.0001924722 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Gyroscope noise ((rad/s) 2 )",
    "default": "9.1385e-5",
-   "values": "Variance of gyroscope signal noise (rad/s) 2 9.1385e-5 (default) | positive real scalar"
+   "values": "Variance of gyroscope signal noise (rad/s) 2 9.1385e-5 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Gyroscope drift noise ((rad/s) 2 )",
    "default": "3.0462e-13",
-   "values": "Variance of gyroscope offset drift (rad/s) 2 3.0462e-13 (default) | positive real scalar"
+   "values": "Variance of gyroscope offset drift (rad/s) 2 3.0462e-13 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Linear acceleration noise ((m/s 2 ) 2 )",
    "default": "0.0096236100000000012",
-   "values": "Variance of linear acceleration noise (m/s 2 ) 2 0.0096236100000000012 (default) | positive real scalar"
+   "values": "Variance of linear acceleration noise (m/s 2 ) 2 0.0096236100000000012 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Linear acceleration decay factor",
    "default": "0.5",
-   "values": "Decay factor for linear acceleration drift 0.5 (default) | scalar in the range [0 1)"
+   "values": "Decay factor for linear acceleration drift 0.5 (default) | scalar in the range [0 1)",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

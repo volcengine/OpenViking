@@ -29,7 +29,8 @@
   {
    "name": "Estimation order",
    "default": "4",
-   "values": "Order of AR model 4 (default) | positive integer"
+   "values": "Order of AR model 4 (default) | positive integer",
+   "group": ""
   }
  ]
 }

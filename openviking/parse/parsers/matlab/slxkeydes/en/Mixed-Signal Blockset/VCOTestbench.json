@@ -24,67 +24,80 @@
   {
    "name": "Measurement",
    "default": "noise",
-   "values": "Target metric to be measured Phase noise (default) | Kvco and Fo"
+   "values": "Target metric to be measured Phase noise (default) | Kvco and Fo",
+   "group": ""
   },
   {
    "name": "Set stop time",
    "default": "",
-   "values": "Set recommended minimum simulation stop time as model stop time button"
+   "values": "Set recommended minimum simulation stop time as model stop time button",
+   "group": ""
   },
   {
    "name": "Plot measurement",
    "default": "",
-   "values": "Plot measurements button"
+   "values": "Plot measurements button",
+   "group": ""
   },
   {
    "name": "Export measurement results",
    "default": "",
-   "values": "Export measurement results button"
+   "values": "Export measurement results button",
+   "group": ""
   },
   {
    "name": "Control voltage (V)",
    "default": "2",
-   "values": "VCO control voltage 2 (default) | scalar"
+   "values": "VCO control voltage 2 (default) | scalar",
+   "group": "Stimulus"
   },
   {
    "name": "Range of control voltage (V)",
    "default": "7]",
-   "values": "Range of VCO control voltages [2 7] (default) | two-element row vector"
+   "values": "Range of VCO control voltages [2 7] (default) | two-element row vector",
+   "group": "Stimulus"
   },
   {
    "name": "Autofill setup parameters",
    "default": "",
-   "values": "Automatically calculate setup parameters for phase noise measurement button"
+   "values": "Automatically calculate setup parameters for phase noise measurement button",
+   "group": "Setup"
   },
   {
    "name": "Resolution bandwidth (Hz)",
    "default": "30e3",
-   "values": "Smallest positive frequency that can be resolved 30e3 (default) | real positive scalar"
+   "values": "Smallest positive frequency that can be resolved 30e3 (default) | real positive scalar",
+   "group": "Setup"
   },
   {
    "name": "No. of spectral averages",
    "default": "8",
-   "values": "Number of spectral averages 8 (default) | positive integer scalar"
+   "values": "Number of spectral averages 8 (default) | positive integer scalar",
+   "group": "Setup"
   },
   {
    "name": "Hold-off time (s)",
    "default": "0",
-   "values": "Delays measurement analysis to avoid transients 0 (default)"
+   "values": "Delays measurement analysis to avoid transients 0 (default)",
+   "group": "Setup"
   },
   {
    "name": "Autofill target metric",
    "default": "",
-   "values": "Automatically populate target phase noise metric button"
+   "values": "Automatically populate target phase noise metric button",
+   "group": "Target Metric"
   },
   {
    "name": "Phase noise frequency offset vector (Hz)",
    "default": "10e6]",
-   "values": "Phase noise frequency offset vector [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector"
+   "values": "Phase noise frequency offset vector [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector",
+   "group": "Target Metric"
   },
   {
    "name": "Phase noise vector (dBc/Hz)",
    "default": "-100]",
-   "values": "Phase noise vector [-45 -55 -65 -75 -100] (default) | real valued vector"
+   "values": "Phase noise vector [-45 -55 -65 -75 -100] (default) | real valued vector",
+   "group": "Target Metric"
   }
  ]
 }

@@ -29,52 +29,62 @@
   {
    "name": "I2C Module",
    "default": "I2C_A",
-   "values": "用于 I2C 通信的特定模块 I2C_A (default)"
+   "values": "用于 I2C 通信的特定模块 I2C_A (default)",
+   "group": ""
   },
   {
    "name": "I2C address",
    "default": "0x76",
-   "values": "用于与 BMP280 传感器通信的 I2C 地址 0x76 (default) | 0x77"
+   "values": "用于与 BMP280 传感器通信的 I2C 地址 0x76 (default) | 0x77",
+   "group": ""
   },
   {
    "name": "Pressure (Pa)",
    "default": "on",
-   "values": "设置用于读取压力的输出端口 on (default) | off"
+   "values": "设置用于读取压力的输出端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "Temperature (℃)",
    "default": "on",
-   "values": "设置用于读取温度的输出端口 on (default) | off"
+   "values": "设置用于读取温度的输出端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "Status",
    "default": "on",
-   "values": "设置输出端口，以获取所选输出的状态 on (default) | off"
+   "values": "设置输出端口，以获取所选输出的状态 on (default) | off",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "single",
-   "values": "BMP280 传感器数值的输出数据类型 single (default) | double | uint32"
+   "values": "BMP280 传感器数值的输出数据类型 single (default) | double | uint32",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "读取数据的时间间隔 -1 (default) | positive integer"
+   "values": "读取数据的时间间隔 -1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Filter coeffiecient",
    "default": "0",
-   "values": "滤波系数值 0 (default) | 2 | 4 | 8 | 16"
+   "values": "滤波系数值 0 (default) | 2 | 4 | 8 | 16",
+   "group": "IIR filter settings"
   },
   {
    "name": "Pressure sensitivity factor (Pa)",
    "default": "2.62",
-   "values": "压力灵敏度因子 2.62 (default) | 1.31 | 0.66 | 0.33 | 0.16"
+   "values": "压力灵敏度因子 2.62 (default) | 1.31 | 0.66 | 0.33 | 0.16",
+   "group": "Sensitivity"
   },
   {
    "name": "Temperature sensitivity factor (℃)",
    "default": "0.005",
-   "values": "温度灵敏度因子 0.005 (default) | 0.0025"
+   "values": "温度灵敏度因子 0.005 (default) | 0.0025",
+   "group": "Sensitivity"
   }
  ]
 }

@@ -29,42 +29,50 @@
   {
    "name": "Lower limit of histogram",
    "default": "0",
-   "values": "最低值 bin 的下限 0 (default) | real-valued scalar"
+   "values": "最低值 bin 的下限 0 (default) | real-valued scalar",
+   "group": ""
   },
   {
    "name": "Upper limit of histogram",
    "default": "1",
-   "values": "最高值 bin 的上限 1 (default) | real-valued scalar"
+   "values": "最高值 bin 的上限 1 (default) | real-valued scalar",
+   "group": ""
   },
   {
    "name": "Number of bins",
    "default": "256",
-   "values": "直方图中的 bin 数 256 (default) | real-valued scalar"
+   "values": "直方图中的 bin 数 256 (default) | real-valued scalar",
+   "group": ""
   },
   {
    "name": "Find the histogram over",
    "default": "input",
-   "values": "计算直方图所沿的维度 Entire input (default) | Each column"
+   "values": "计算直方图所沿的维度 Entire input (default) | Each column",
+   "group": ""
   },
   {
    "name": "Normalized",
    "default": "off",
-   "values": "归一化直方图输出 off (default) | on"
+   "values": "归一化直方图输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Running histogram",
    "default": "off",
-   "values": "连续输入的频率分布 off (default) | on"
+   "values": "连续输入的频率分布 off (default) | on",
+   "group": ""
   },
   {
    "name": "Trigger type",
    "default": "None",
-   "values": "运行直方图的重置条件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "运行直方图的重置条件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": ""
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": ""
   }
  ]
 }

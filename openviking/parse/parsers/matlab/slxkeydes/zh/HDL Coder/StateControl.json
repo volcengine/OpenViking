@@ -13,7 +13,8 @@
   {
    "name": "State control",
    "default": "Synchronous",
-   "values": "选择状态控制类型 Synchronous (default) | Classic"
+   "values": "选择状态控制类型 Synchronous (default) | Classic",
+   "group": ""
   }
  ]
 }

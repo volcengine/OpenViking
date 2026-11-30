@@ -24,7 +24,8 @@
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "初始条件 0 (default) | scalar | vector | matrix"
+   "values": "初始条件 0 (default) | scalar | vector | matrix",
+   "group": ""
   }
  ]
 }

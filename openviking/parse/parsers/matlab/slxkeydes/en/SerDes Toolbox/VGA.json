@@ -25,12 +25,14 @@
   {
    "name": "Mode",
    "default": "On",
-   "values": "VGA operating mode On (default) | Off"
+   "values": "VGA operating mode On (default) | Off",
+   "group": ""
   },
   {
    "name": "Gain",
    "default": "1",
-   "values": "Multiplicative gain used to scale the input waveform 1 (default) | scalar"
+   "values": "Multiplicative gain used to scale the input waveform 1 (default) | scalar",
+   "group": ""
   }
  ]
 }

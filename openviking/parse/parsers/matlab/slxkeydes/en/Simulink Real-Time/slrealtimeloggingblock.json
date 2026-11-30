@@ -19,12 +19,14 @@
   {
    "name": "Decimation",
    "default": "1",
-   "values": "Applies decimation to file log data 1 (default) | integer"
+   "values": "Applies decimation to file log data 1 (default) | integer",
+   "group": ""
   },
   {
    "name": "Input Processing",
    "default": "based)",
-   "values": "Selects processing mode for file log data Elements as channels (sample based) (default) | Columns as channels (frame based)"
+   "values": "Selects processing mode for file log data Elements as channels (sample based) (default) | Columns as channels (frame based)",
+   "group": ""
   }
  ]
 }

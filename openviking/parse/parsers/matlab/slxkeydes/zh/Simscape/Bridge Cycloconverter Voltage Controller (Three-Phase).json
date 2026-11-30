@@ -49,57 +49,68 @@
   {
    "name": "Rated voltage (phase-to-phase RMS)",
    "default": "6000",
-   "values": "额定 RMS 电压 6000 (default) | positive number"
+   "values": "额定 RMS 电压 6000 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Loop filter proportional gain",
    "default": "2",
-   "values": "LF 比例增益 2 (default) | positive number"
+   "values": "LF 比例增益 2 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Loop filter integral gain",
    "default": "20",
-   "values": "LF 积分增益 20 (default) | positive number"
+   "values": "LF 积分增益 20 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Filters time constant (s)",
    "default": "1e-2",
-   "values": "时间常数 1e-2 (default) | positive number"
+   "values": "时间常数 1e-2 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Controller proportional gain",
    "default": "1",
-   "values": "比例增益 1 (default) | positive number"
+   "values": "比例增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Controller integral gain",
    "default": "12",
-   "values": "积分增益 12 (default) | positive number"
+   "values": "积分增益 12 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Controller anti-windup gain",
    "default": "10",
-   "values": "抗积分饱和增益 10 (default) | positive number"
+   "values": "抗积分饱和增益 10 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Thyristor pulse width (rad)",
    "default": "5*pi/6",
-   "values": "脉冲宽度 5*pi/6 (default) | positive number"
+   "values": "脉冲宽度 5*pi/6 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Bank selector current threshold (A)",
    "default": "5",
-   "values": "电流阈值 5 (default) | positive number"
+   "values": "电流阈值 5 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Pulse ordering",
    "default": "order",
-   "values": "脉冲排序规则 Sequential device order (default) | Natural order of commutation"
+   "values": "脉冲排序规则 Sequential device order (default) | Natural order of commutation",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "采样时间 -1 (default) | positive number"
+   "values": "采样时间 -1 (default) | positive number",
+   "group": ""
   }
  ]
 }

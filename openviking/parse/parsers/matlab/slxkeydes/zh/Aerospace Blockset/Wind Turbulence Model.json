@@ -47,57 +47,68 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "风速单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "风速单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": ""
   },
   {
    "name": "Specification",
    "default": "MIL-F-8785C",
-   "values": "军用参考标准 MIL-F-8785C (default) | MIL-HDBK-1797 | MIL-HDBK-1797B"
+   "values": "军用参考标准 MIL-F-8785C (default) | MIL-HDBK-1797 | MIL-HDBK-1797B",
+   "group": ""
   },
   {
    "name": "Model type",
    "default": "-r)",
-   "values": "湍流模型 Continuous Dryden (+q -r) (default) | Continuous Von Karman (+q +r) | Continuous Von Karman (-q +r) | Continuous Von Karman (+q -r) | Continuous Dryden (+q +r) | Continuous Dryden (-q +r) | Discrete Dryden (+q -r) | Discrete Dryden (+q +r) | Discrete Dryden (-q +r)"
+   "values": "湍流模型 Continuous Dryden (+q -r) (default) | Continuous Von Karman (+q +r) | Continuous Von Karman (-q +r) | Continuous Von Karman (+q -r) | Continuous Dryden (+q +r) | Continuous Dryden (-q +r) | Discrete Dryden (+q -r) | Discrete Dryden (+q +r) | Discrete Dryden (-q +r)",
+   "group": ""
   },
   {
    "name": "Wind speed at 6 m defines the low altitude intensity",
    "default": "15",
-   "values": "实测风速 15 (default) | real scalar"
+   "values": "实测风速 15 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Wind direction at 6 m (degrees clockwise from north)",
    "default": "0",
-   "values": "实测风向 0 (default) | real scalar"
+   "values": "实测风向 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Probability of exceedance of high-altitude intensity",
    "default": "Light",
-   "values": "湍流强度 10^-2 - Light (default) | 10^-1 | 2x10^-1 | 10^-3 - Moderate | 10^-4 | 10^-5 - Severe | 10^-6"
+   "values": "湍流强度 10^-2 - Light (default) | 10^-1 | 2x10^-1 | 10^-3 - Moderate | 10^-4 | 10^-5 - Severe | 10^-6",
+   "group": ""
   },
   {
    "name": "Scale length at medium/high altitudes (m)",
    "default": "533.4",
-   "values": "湍流尺度长度 533.4 (default) | real scalar"
+   "values": "湍流尺度长度 533.4 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Wingspan",
    "default": "10",
-   "values": "翼展 10 (default) | real scalar"
+   "values": "翼展 10 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Band limited noise sample time (seconds)",
    "default": "0.1",
-   "values": "噪声采样时间 0.1 (default) | real scalar"
+   "values": "噪声采样时间 0.1 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Random noise seeds",
    "default": "23344]",
-   "values": "噪声种子 [ug vg wg pg] [23341 23342 23343 23344] (default) | four-element vector"
+   "values": "噪声种子 [ug vg wg pg] [23341 23342 23343 23344] (default) | four-element vector",
+   "group": ""
   },
   {
    "name": "Turbulence on",
    "default": "on",
-   "values": "湍流信号 on (default) | off"
+   "values": "湍流信号 on (default) | off",
+   "group": ""
   }
  ]
 }

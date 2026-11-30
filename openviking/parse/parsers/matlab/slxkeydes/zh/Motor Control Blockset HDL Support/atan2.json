@@ -30,12 +30,14 @@
   {
    "name": "逼近方法",
    "default": "无",
-   "values": "用于 atan2 计算的逼近类型 无 (默认) | CORDIC | 查找"
+   "values": "用于 atan2 计算的逼近类型 无 (默认) | CORDIC | 查找",
+   "group": ""
   },
   {
    "name": "输出单位",
    "default": "弧度",
-   "values": "输出值的单位 弧度 (默认) | 标幺"
+   "values": "输出值的单位 弧度 (默认) | 标幺",
+   "group": ""
   }
  ]
 }

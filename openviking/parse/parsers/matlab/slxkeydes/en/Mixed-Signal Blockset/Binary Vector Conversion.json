@@ -24,27 +24,32 @@
   {
    "name": "Convert",
    "default": "vector",
-   "values": "Type of conversion operation Scalar to binary-coded vector (default) | Binary-coded vector to scalar | Resize binary-coded vector | Reverse binary-coded vector"
+   "values": "Type of conversion operation Scalar to binary-coded vector (default) | Binary-coded vector to scalar | Resize binary-coded vector | Reverse binary-coded vector",
+   "group": ""
   },
   {
    "name": "Logical vector encoding",
    "default": "(magnitude)",
-   "values": "Method of encoding logical vector Unipolar (magnitude) (default) | Bipolar (2’s complement)"
+   "values": "Method of encoding logical vector Unipolar (magnitude) (default) | Bipolar (2’s complement)",
+   "group": ""
   },
   {
    "name": "Input vector length",
    "default": "8",
-   "values": "Number of vector elements in input vector 8 (default) | positive real scalar"
+   "values": "Number of vector elements in input vector 8 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Output vector length",
    "default": "8",
-   "values": "Number of vector elements in output vector 8 (default) | positive real scalar"
+   "values": "Number of vector elements in output vector 8 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Datatype of output scalar double (default) | Inherit: Inherit via back propagation | single | uint8 | uint16 | uint32 | fixdt(0,16)"
+   "values": "Datatype of output scalar double (default) | Inherit: Inherit via back propagation | single | uint8 | uint16 | uint32 | fixdt(0,16)",
+   "group": ""
   }
  ]
 }

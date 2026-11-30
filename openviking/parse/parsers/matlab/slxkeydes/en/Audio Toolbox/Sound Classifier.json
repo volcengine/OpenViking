@@ -34,22 +34,26 @@
   {
    "name": "Sample rate of input signal (Hz)",
    "default": "16e3",
-   "values": "Sample rate of input signal in Hz 16e3 (default) | positive scalar"
+   "values": "Sample rate of input signal in Hz 16e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Overlap percentage (%)",
    "default": "50",
-   "values": "Overlap percentage between consecutive mel spectrograms 50 (default) | [0 100)"
+   "values": "Overlap percentage between consecutive mel spectrograms 50 (default) | [0 100)",
+   "group": ""
   },
   {
    "name": "Classification",
    "default": "on",
-   "values": "Select to output sound classification on (default) | off"
+   "values": "Select to output sound classification on (default) | off",
+   "group": ""
   },
   {
    "name": "Predictions",
    "default": "off",
-   "values": "Output all scores and associated labels off (default) | on"
+   "values": "Output all scores and associated labels off (default) | on",
+   "group": ""
   }
  ]
 }

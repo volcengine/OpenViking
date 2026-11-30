@@ -29,67 +29,80 @@
   {
    "name": "Filter specification",
    "default": "attenuation",
-   "values": "Filter design parameters Transition width and stopband attenuation (default) | Filter order and transition width | Filter order and stopband attenuation | Coefficients"
+   "values": "Filter design parameters Transition width and stopband attenuation (default) | Filter order and transition width | Filter order and stopband attenuation | Coefficients",
+   "group": "Main Tab"
   },
   {
    "name": "Transition width (Hz)",
    "default": "",
-   "values": "Transition width in Hz 4.1e3 | positive real scalar"
+   "values": "Transition width in Hz 4.1e3 | positive real scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Filter order",
    "default": "",
-   "values": "Filter order 52 | even positive integer"
+   "values": "Filter order 52 | even positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Stopband attenuation (dB)",
    "default": "80",
-   "values": "Stopband attenuation 80 (default) | positive real scalar"
+   "values": "Stopband attenuation 80 (default) | positive real scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Numerator",
    "default": "’Structure’,’interp’)",
-   "values": "FIR halfband filter coefficients designHalfbandFIR(’TransitionWidth’,0.186, ’StopbandAttenuation’,80, ’Structure’,’interp’) (default) | row vector"
+   "values": "FIR halfband filter coefficients designHalfbandFIR(’TransitionWidth’,0.186, ’StopbandAttenuation’,80, ’Structure’,’interp’) (default) | row vector",
+   "group": "Main Tab"
   },
   {
    "name": "Design method",
    "default": "Auto",
-   "values": "Filter design method Auto (default) | Equiripple | Kaiser"
+   "values": "Filter design method Auto (default) | Equiripple | Kaiser",
+   "group": "Main Tab"
   },
   {
    "name": "Input highpass subband",
    "default": "off",
-   "values": "Input highpass subband off (default) | on"
+   "values": "Input highpass subband off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Sample rate mode",
    "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
+   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
+   "group": "Main Tab"
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of input signal 44100 (default) | positive real scalar"
+   "values": "Sample rate of input signal 44100 (default) | positive real scalar",
+   "group": "Main Tab"
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "View Filter Response button"
+   "values": "View Filter Response button",
+   "group": "Main Tab"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for output fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for output fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients",
    "default": "fixdt(1,16)",
-   "values": "Word and fraction lengths of coefficients fixdt(1,16) (default) | fixdt(1,16,0)"
+   "values": "Word and fraction lengths of coefficients fixdt(1,16) (default) | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   }
  ]
 }

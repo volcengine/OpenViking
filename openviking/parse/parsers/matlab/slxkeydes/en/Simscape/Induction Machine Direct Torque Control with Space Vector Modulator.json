@@ -54,67 +54,80 @@
   {
    "name": "Stator resistance (Ohm)",
    "default": "0.25",
-   "values": "Resistance 0.25 (default) | positive scalar"
+   "values": "Resistance 0.25 (default) | positive scalar",
+   "group": "General"
   },
   {
    "name": "Number of pole pairs",
    "default": "1",
-   "values": "Pole number 1 (default) | positive integer"
+   "values": "Pole number 1 (default) | positive integer",
+   "group": "General"
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
    "default": "300",
-   "values": "Voltage 300 (default) | positive scalar"
+   "values": "Voltage 300 (default) | positive scalar",
+   "group": "General"
   },
   {
    "name": "Fundamental sample time (s)",
    "default": "5e-6",
-   "values": "SVM sample time 5e-6 (default) | positive scalar less than the control sample time"
+   "values": "SVM sample time 5e-6 (default) | positive scalar less than the control sample time",
+   "group": "General"
   },
   {
    "name": "Control sample time (s)",
    "default": "5e-5",
-   "values": "PI sample time 5e-5 (default) | positive scalar greater than the fundamental sample time"
+   "values": "PI sample time 5e-5 (default) | positive scalar greater than the fundamental sample time",
+   "group": "General"
   },
   {
    "name": "Switching frequency (Hz)",
    "default": "1000",
-   "values": "Switching rate 1000 (default) | positive scalar"
+   "values": "Switching rate 1000 (default) | positive scalar",
+   "group": "General"
   },
   {
    "name": "Flux controller proportional gain",
    "default": "150",
-   "values": "Flux PI proportional gain 150 (default) | positive scalar"
+   "values": "Flux PI proportional gain 150 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Flux controller integral gain",
    "default": "3000",
-   "values": "Flux PI integral gain 3000 (default) | positive scalar"
+   "values": "Flux PI integral gain 3000 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Flux controller anti-windup gain",
    "default": "1",
-   "values": "Flux PI anti-windup gain 1 (default) | positive scalar"
+   "values": "Flux PI anti-windup gain 1 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Torque controller proportional gain",
    "default": "1",
-   "values": "Torque PI proportional gain 1 (default) | positive scalar"
+   "values": "Torque PI proportional gain 1 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Torque controller integral gain",
    "default": "50",
-   "values": "Torque PI integral gain 50 (default) | positive scalar"
+   "values": "Torque PI integral gain 50 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Torque controller anti-windup gain",
    "default": "1",
-   "values": "Torque PI anti-windup gain 1 (default) | positive scalar"
+   "values": "Torque PI anti-windup gain 1 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Axis prioritization",
    "default": "Q-axis",
-   "values": "Axis prioritization for voltage limiter Q-axis (default) | D-axis | D-Q equivalence"
+   "values": "Axis prioritization for voltage limiter Q-axis (default) | D-axis | D-Q equivalence",
+   "group": "Control Parameters"
   }
  ]
 }

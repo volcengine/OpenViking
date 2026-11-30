@@ -24,17 +24,20 @@
   {
    "name": "Mapping mode",
    "default": "Gray",
-   "values": "Mapping mode Binary to Gray (default) | Gray to Binary | User Defined | Straight through"
+   "values": "Mapping mode Binary to Gray (default) | Gray to Binary | User Defined | Straight through",
+   "group": ""
   },
   {
    "name": "Symbol set size (M)",
    "default": "8",
-   "values": "Symbol set size 8 (default) | positive integer"
+   "values": "Symbol set size 8 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Mapping vector",
    "default": "5]",
-   "values": "Maps input elements to the output elements [0 1 3 2 7 6 4 5] (default) | vector"
+   "values": "Maps input elements to the output elements [0 1 3 2 7 6 4 5] (default) | vector",
+   "group": ""
   }
  ]
 }

@@ -29,17 +29,20 @@
   {
    "name": "Receive using",
    "default": "",
-   "values": "IP 地址与端口对列表 只读: x.x.x.x:y"
+   "values": "IP 地址与端口对列表 只读: x.x.x.x:y",
+   "group": ""
   },
   {
    "name": "Receive width",
    "default": "",
-   "values": "数据向量的最大预期长度 1–65504"
+   "values": "数据向量的最大预期长度 1–65504",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "模块采样时间 -1 (默认) | 数值"
+   "values": "模块采样时间 -1 (默认) | 数值",
+   "group": ""
   }
  ]
 }

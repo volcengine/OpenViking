@@ -31,27 +31,32 @@
   {
    "name": "运算符",
    "default": "AND",
-   "values": "按位逻辑运算符 AND (默认) | OR | NOR | NAND | XOR | NOT"
+   "values": "按位逻辑运算符 AND (默认) | OR | NOR | NAND | XOR | NOT",
+   "group": ""
   },
   {
    "name": "使用位掩码",
    "default": "选中",
-   "values": "选择使用位掩码 选中 (默认) | 未选中"
+   "values": "选择使用位掩码 选中 (默认) | 未选中",
+   "group": ""
   },
   {
    "name": "输入端口数目",
    "default": "1",
-   "values": "输入信号的数量 1 (默认) | 整数"
+   "values": "输入信号的数量 1 (默认) | 整数",
+   "group": ""
   },
   {
    "name": "位掩码",
    "default": "bin2dec",
-   "values": "要与单个输入关联的位掩码 bin2dec (默认)"
+   "values": "要与单个输入关联的位掩码 bin2dec (默认)",
+   "group": ""
   },
   {
    "name": "将掩码视为",
    "default": "存储的整数",
-   "values": "将掩码视为真实值还是存储的整数 存储的整数 (默认) | 真实值"
+   "values": "将掩码视为真实值还是存储的整数 存储的整数 (默认) | 真实值",
+   "group": ""
   }
  ]
 }

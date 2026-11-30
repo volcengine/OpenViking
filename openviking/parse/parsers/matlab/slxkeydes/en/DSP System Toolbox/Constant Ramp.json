@@ -24,57 +24,68 @@
   {
    "name": "Ramp length equals number of",
    "default": "Rows",
-   "values": "Dimension used to determine ramp length Rows (default) | Columns | Elements in specified dimension"
+   "values": "Dimension used to determine ramp length Rows (default) | Columns | Elements in specified dimension",
+   "group": "Main"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "Dimension that determines length of output ramp 1 (default) | positive integer"
+   "values": "Dimension that determines length of output ramp 1 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Slope",
    "default": "1",
-   "values": "Slope of the ramp 1 (default) | scalar"
+   "values": "Slope of the ramp 1 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Offset",
    "default": "0",
-   "values": "y -intercept of the ramp 0 (default) | scalar"
+   "values": "y -intercept of the ramp 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "input",
-   "values": "Output data type Inherit: Same as input (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) |"
+   "values": "Output data type Inherit: Same as input (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "Data type mode Inherit (default) | Built in | Fixed point | Expression"
+   "values": "Data type mode Inherit (default) | Built in | Fixed point | Expression",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Signedness",
    "default": "Signed",
-   "values": "Signedness of fixed-point data Signed (default) | Unsigned"
+   "values": "Signedness of fixed-point data Signed (default) | Unsigned",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 2 to 128"
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 2 to 128",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Scaling",
    "default": "precision",
-   "values": "Method for scaling fixed-point data Best precision (default) | Binary point"
+   "values": "Method for scaling fixed-point data Best precision (default) | Binary point",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Data type override",
    "default": "Inherit",
-   "values": "Data type override mode Inherit (default) | Off"
+   "values": "Data type override mode Inherit (default) | Off",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "Fraction length for fixed-point data type 0 (default) | integer scalar"
+   "values": "Fraction length for fixed-point data type 0 (default) | integer scalar",
+   "group": "Data Type Assistant Parameters"
   }
  ]
 }

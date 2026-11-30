@@ -59,17 +59,20 @@
   {
    "name": "Expected hall sequence in positive direction",
    "default": "ABC",
-   "values": "Sequence indicating positive direction ABC (default) | CBA | Custom sequence"
+   "values": "Sequence indicating positive direction ABC (default) | CBA | Custom sequence",
+   "group": ""
   },
   {
    "name": "Sequence",
    "default": "[5,4,6,2,3,1]",
-   "values": "Custom sequence indicating positive direction [5,4,6,2,3,1] (default) | scalar"
+   "values": "Custom sequence indicating positive direction [5,4,6,2,3,1] (default) | scalar",
+   "group": ""
   },
   {
    "name": "Counter size",
    "default": "bits",
-   "values": "Size of external counter register 16 bits (default) | 8 bits | 32 bits"
+   "values": "Size of external counter register 16 bits (default) | 8 bits | 32 bits",
+   "group": ""
   }
  ]
 }

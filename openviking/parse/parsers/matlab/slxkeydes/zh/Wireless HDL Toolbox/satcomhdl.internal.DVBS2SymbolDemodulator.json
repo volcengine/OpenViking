@@ -64,37 +64,44 @@
   {
    "name": "Modulation source",
    "default": "port",
-   "values": "调制类型来源 Input port (default) | Property"
+   "values": "调制类型来源 Input port (default) | Property",
+   "group": ""
   },
   {
    "name": "Modulation",
    "default": "QPSK",
-   "values": "调制类型 QPSK (default) | 8-PSK | 16-APSK | 32-APSK | pi/2-BPSK"
+   "values": "调制类型 QPSK (default) | 8-PSK | 16-APSK | 32-APSK | pi/2-BPSK",
+   "group": ""
   },
   {
    "name": "Code rate",
    "default": "3/4",
-   "values": "码率 3/4 (default) | 2/3 | 4/5 | 5/6 | 8/9 | 9/10"
+   "values": "码率 3/4 (default) | 2/3 | 4/5 | 5/6 | 8/9 | 9/10",
+   "group": ""
   },
   {
    "name": "Decision type",
    "default": "ratio",
-   "values": "解映射类型 Approximate log-likelihood ratio (default) | Hard"
+   "values": "解映射类型 Approximate log-likelihood ratio (default) | Hard",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "Vector",
-   "values": "输出类型 Vector (default) | Scalar"
+   "values": "输出类型 Vector (default) | Scalar",
+   "group": ""
   },
   {
    "name": "Unit average power",
    "default": "off",
-   "values": "单位平均功率 off (default) | on"
+   "values": "单位平均功率 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable noise variance input port",
    "default": "off",
-   "values": "启用噪声方差端口 off (default) | on"
+   "values": "启用噪声方差端口 off (default) | on",
+   "group": ""
   }
  ]
 }

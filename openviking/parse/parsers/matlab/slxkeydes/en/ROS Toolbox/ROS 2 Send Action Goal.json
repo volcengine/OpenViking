@@ -34,67 +34,80 @@
   {
    "name": "Source",
    "default": "",
-   "values": "Source for specifying action name Select from ROS network | Specify your own"
+   "values": "Source for specifying action name Select from ROS network | Specify your own",
+   "group": "Main"
   },
   {
    "name": "Name",
    "default": "",
-   "values": "ROS 2 action name character vector"
+   "values": "ROS 2 action name character vector",
+   "group": "Main"
   },
   {
    "name": "Type",
    "default": "",
-   "values": "ROS 2 action type character vector"
+   "values": "ROS 2 action type character vector",
+   "group": "Main"
   },
   {
    "name": "Paired Monitor Action Goal Block",
    "default": "",
-   "values": "Path to paired Monitor Action Goal block block path"
+   "values": "Path to paired Monitor Action Goal block block path",
+   "group": "Main"
   },
   {
    "name": "Show ErrorCode output port",
    "default": "off",
-   "values": "Enable error code output port off (default) | on"
+   "values": "Enable error code output port off (default) | on",
+   "group": "Main"
   },
   {
    "name": "History",
    "default": "last",
-   "values": "Mode of storing goal requests in the queue Keep last (default) | Keep all"
+   "values": "Mode of storing goal requests in the queue Keep last (default) | Keep all",
+   "group": "QoS"
   },
   {
    "name": "Depth",
    "default": "1",
-   "values": "Size of the goal request queue 1 (default) | non-negative scalar integer"
+   "values": "Size of the goal request queue 1 (default) | non-negative scalar integer",
+   "group": "QoS"
   },
   {
    "name": "Reliability",
    "default": "Reliable",
-   "values": "Delivery guarantee of goal requests Reliable (default) | Best effort"
+   "values": "Delivery guarantee of goal requests Reliable (default) | Best effort",
+   "group": "QoS"
   },
   {
    "name": "Durability",
    "default": "Volatile",
-   "values": "Persistence of action goal requests Volatile (default) | Transient local"
+   "values": "Persistence of action goal requests Volatile (default) | Transient local",
+   "group": "QoS"
   },
   {
    "name": "Deadline",
    "default": "Inf",
-   "values": "Maximum amount of time allowed between receiving a goal request and sending goal result Inf (default) | positive scalar"
+   "values": "Maximum amount of time allowed between receiving a goal request and sending goal result Inf (default) | positive scalar",
+   "group": "QoS"
   },
   {
    "name": "Lifespan",
    "default": "Inf",
-   "values": "Length of time a goal request is considered valid Inf (default) | positive scalar"
+   "values": "Length of time a goal request is considered valid Inf (default) | positive scalar",
+   "group": "QoS"
   },
   {
    "name": "Liveliness",
    "default": "automatic",
-   "values": "Liveliness check of action server by action client automatic (default)"
+   "values": "Liveliness check of action server by action client automatic (default)",
+   "group": "QoS"
   },
   {
    "name": "Lease Duration",
    "default": "Inf",
-   "values": "Maximum amount of time before an action client has to assert liveliness Inf (default) | positive scalar"
+   "values": "Maximum amount of time before an action client has to assert liveliness Inf (default) | positive scalar",
+   "group": "QoS"
   }
  ]
 }

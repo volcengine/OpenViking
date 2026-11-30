@@ -24,52 +24,62 @@
   {
    "name": "Layer",
    "default": "layerObject",
-   "values": "Corresponding layer object layerObject (default) | globalMaxPooling3dLayer object"
+   "values": "Corresponding layer object layerObject (default) | globalMaxPooling3dLayer object",
+   "group": "Main"
   },
   {
    "name": "Data format",
    "default": "SSC",
-   "values": "Format of input data SSC (default)"
+   "values": "Format of input data SSC (default)",
+   "group": "Main"
   },
   {
    "name": "Input size",
    "default": "64]",
-   "values": "Size of input data [10 10 64] (default) | array of positive scalars"
+   "values": "Size of input data [10 10 64] (default) | array of positive scalars",
+   "group": "Main"
   },
   {
    "name": "Output minimum",
    "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar"
+   "values": "Minimum output value for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output maximum",
    "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar"
+   "values": "Maximum output value for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first input |"
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first input |",
+   "group": "Data Types"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on"
+   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   }
  ]
 }

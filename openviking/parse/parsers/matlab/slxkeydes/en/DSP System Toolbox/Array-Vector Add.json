@@ -29,52 +29,62 @@
   {
    "name": "Add along dimension",
    "default": "1",
-   "values": "Dimension along which to add 1 (default) | positive integer"
+   "values": "Dimension along which to add 1 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Vector (V) source",
    "default": "port",
-   "values": "Source of vector V Input port (default) | Dialog parameter"
+   "values": "Source of vector V Input port (default) | Dialog parameter",
+   "group": "Main Tab"
   },
   {
    "name": "Vector (V)",
    "default": "0.25]",
-   "values": "Vector to add [0.5 0.25] (default) | vector"
+   "values": "Vector to add [0.5 0.25] (default) | vector",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Saturate on integer overflow off (default) | on"
+   "values": "Saturate on integer overflow off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0)"
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "Output data type Inherit: Inherit same as accumulator (default) | Inherit: Inherit same as first input | fixdt([],16,0)"
+   "values": "Output data type Inherit: Inherit same as accumulator (default) | Inherit: Inherit same as first input | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "Output minimum [] (default) | scalar"
+   "values": "Output minimum [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "Output maximum [] (default) | scalar"
+   "values": "Output maximum [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

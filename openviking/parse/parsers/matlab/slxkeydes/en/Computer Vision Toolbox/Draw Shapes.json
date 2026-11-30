@@ -54,62 +54,74 @@
   {
    "name": "Shape",
    "default": "Rectangles",
-   "values": "Shape to draw Rectangles (default) | Lines | Polygons | Circles"
+   "values": "Shape to draw Rectangles (default) | Lines | Polygons | Circles",
+   "group": ""
   },
   {
    "name": "Fill shapes",
    "default": "off",
-   "values": "Fill shapes with color off (default) | on"
+   "values": "Fill shapes with color off (default) | on",
+   "group": ""
   },
   {
    "name": "Line width",
    "default": "1",
-   "values": "Line width for the shapes 1 (default) | positive scalar"
+   "values": "Line width for the shapes 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Fill color source",
    "default": "dialog",
-   "values": "Input source to specify fill color Specify via dialog (default) | Input port"
+   "values": "Input source to specify fill color Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Fill color",
    "default": "Black",
-   "values": "Color to fill the shapes Black (default) | White | User-specified value"
+   "values": "Color to fill the shapes Black (default) | White | User-specified value",
+   "group": ""
   },
   {
    "name": "Border color source",
    "default": "dialog",
-   "values": "Input source to specify border color Specify via dialog (default) | Input port"
+   "values": "Input source to specify border color Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Border color",
    "default": "Black",
-   "values": "Outline color of the shape Black (default) | White | User-specified value"
+   "values": "Outline color of the shape Black (default) | White | User-specified value",
+   "group": ""
   },
   {
    "name": "Color value(s)",
    "default": "",
-   "values": "Color value to draw the border or fill the shape scalar | 3-element vector"
+   "values": "Color value to draw the border or fill the shape scalar | 3-element vector",
+   "group": ""
   },
   {
    "name": "Opacity factor (between 0 and 1)",
    "default": "",
-   "values": "Opacity of the color value in the range [0,1] | R -element vector"
+   "values": "Opacity of the color value in the range [0,1] | R -element vector",
+   "group": ""
   },
   {
    "name": "Use antialiasing",
    "default": "",
-   "values": "Smoothing algorithm off | on"
+   "values": "Smoothing algorithm off | on",
+   "group": ""
   },
   {
    "name": "Draw shapes in",
    "default": "image",
-   "values": "Region to draw the shape Entire image (default) | Specify region of interest via port"
+   "values": "Region to draw the shape Entire image (default) | Specify region of interest via port",
+   "group": ""
   },
   {
    "name": "Image signal",
    "default": "signal",
-   "values": "Number of input ports for the image signal One multidimensional signal (default) | Separate color signals"
+   "values": "Number of input ports for the image signal One multidimensional signal (default) | Separate color signals",
+   "group": ""
   }
  ]
 }

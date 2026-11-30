@@ -34,17 +34,20 @@
   {
    "name": "Specify Current input as cell current(s)",
    "default": "on",
-   "values": "Option to specify current input port as vector on (default) | off"
+   "values": "Option to specify current input port as vector on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "1",
-   "values": "Block sample time 1 (default) | 0 | -1 | integer"
+   "values": "Block sample time 1 (default) | 0 | -1 | integer",
+   "group": ""
   },
   {
    "name": "Algorithm data type",
    "default": "auto",
-   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |",
+   "group": ""
   }
  ]
 }

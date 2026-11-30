@@ -24,7 +24,8 @@
   {
    "name": "Mode",
    "default": "Hermitian",
-   "values": "矩阵是否为 Hermitian 或斜 Hermitian Hermitian (default) | Skew-Hermitian"
+   "values": "矩阵是否为 Hermitian 或斜 Hermitian Hermitian (default) | Skew-Hermitian",
+   "group": ""
   }
  ]
 }

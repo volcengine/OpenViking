@@ -34,37 +34,44 @@
   {
    "name": "Azimuth angles (deg)",
    "default": "[-180:180]",
-   "values": "方位角 [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector"
+   "values": "方位角 [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "Elevation angles (deg)",
    "default": "[-90:90]",
-   "values": "俯仰角 [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector"
+   "values": "俯仰角 [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "RCS pattern (m^2)",
    "default": "ones(181,361)",
-   "values": "雷达截面积方向图 ones(181,361) (default) | Q -by- P real-valued matrix | Q -by- P -by- M real-valued array | 1-by- P real-valued vector | M -by- P real-valued matrix"
+   "values": "雷达截面积方向图 ones(181,361) (default) | Q -by- P real-valued matrix | Q -by- P -by- M real-valued array | 1-by- P real-valued vector | M -by- P real-valued matrix",
+   "group": ""
   },
   {
    "name": "Fluctuation model",
    "default": "Nonfluctuating",
-   "values": "目标起伏模型 Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4"
+   "values": "目标起伏模型 Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4",
+   "group": ""
   },
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | real-valued positive scalar"
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | real-valued positive scalar",
+   "group": ""
   },
   {
    "name": "Operating frequency (Hz)",
    "default": "3e8",
-   "values": "工作频率 3e8 (default) | positive scalar"
+   "values": "工作频率 3e8 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

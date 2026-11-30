@@ -29,27 +29,32 @@
   {
    "name": "Running RMS",
    "default": "off",
-   "values": "用于选择运行 RMS 的选项 off (default) | on"
+   "values": "用于选择运行 RMS 的选项 off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Find the RMS value over",
    "default": "column",
-   "values": "模块计算 RMS 值所沿的维度 Each column (default) | Entire input | Each row | Specified dimension"
+   "values": "模块计算 RMS 值所沿的维度 Each column (default) | Entire input | Each row | Specified dimension",
+   "group": "Main Tab"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "自定义维度 1 (default) | scalar"
+   "values": "自定义维度 1 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "在运行模式下处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "在运行模式下处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": "Main Tab"
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": "Main Tab"
   }
  ]
 }

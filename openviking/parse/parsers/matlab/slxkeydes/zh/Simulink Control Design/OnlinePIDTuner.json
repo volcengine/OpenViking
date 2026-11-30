@@ -84,97 +84,116 @@
   {
    "name": "Type",
    "default": "PI",
-   "values": "PID 控制器作用 PI (default) | PID | PIDF |..."
+   "values": "PID 控制器作用 PI (default) | PID | PIDF |...",
+   "group": ""
   },
   {
    "name": "Form",
    "default": "Parallel",
-   "values": "PID 控制器形式 Parallel (default) | Ideal"
+   "values": "PID 控制器形式 Parallel (default) | Ideal",
+   "group": ""
   },
   {
    "name": "Time Domain",
    "default": "discrete-time",
-   "values": "PID 控制器时域 discrete-time (default) | continuous-time"
+   "values": "PID 控制器时域 discrete-time (default) | continuous-time",
+   "group": ""
   },
   {
    "name": "Controller sample time (sec)",
    "default": "0.1",
-   "values": "PID 控制器的采样时间 0.1 (default) | positive scalar | –1"
+   "values": "PID 控制器的采样时间 0.1 (default) | positive scalar | –1",
+   "group": ""
   },
   {
    "name": "Experiment sample time (sec)",
    "default": "0.02",
-   "values": "实验的采样时间 0.02 (default) | positive scalar"
+   "values": "实验的采样时间 0.02 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "积分项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "积分项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": ""
   },
   {
    "name": "Filter method",
    "default": "Euler",
-   "values": "微分滤波项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "微分滤波项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": ""
   },
   {
    "name": "Target bandwidth (rad/sec)",
    "default": "1",
-   "values": "整定后响应的目标穿越频率 1 (default) | positive scalar"
+   "values": "整定后响应的目标穿越频率 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Target phase margin (degrees)",
    "default": "60",
-   "values": "开环响应的目标最小相位裕度 60 (default) | scalar in range 0–90"
+   "values": "开环响应的目标最小相位裕度 60 (default) | scalar in range 0–90",
+   "group": ""
   },
   {
    "name": "Sine Amplitudes",
    "default": "1",
-   "values": "正弦扰动的幅值 1 (default) | scalar | vector of length 4"
+   "values": "正弦扰动的幅值 1 (default) | scalar | vector of length 4",
+   "group": ""
   },
   {
    "name": "Estimate DC gain with step signal",
    "default": "on",
-   "values": "向被控对象注入阶跃信号 on (default) | off"
+   "values": "向被控对象注入阶跃信号 on (default) | off",
+   "group": ""
   },
   {
    "name": "Step Amplitude",
    "default": "1",
-   "values": "阶跃扰动的幅值 1 (default) | scalar"
+   "values": "阶跃扰动的幅值 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Reduce memory and avoid task overrun (external mode only)",
    "default": "off",
-   "values": "仅部署整定算法 off (default) | on"
+   "values": "仅部署整定算法 off (default) | on",
+   "group": ""
   },
   {
    "name": "Configure block for PLC Coder",
    "default": "off",
-   "values": "配置模块以使用 Simulink PLC Coder 进行代码生成 off (default) | on"
+   "values": "配置模块以使用 Simulink PLC Coder 进行代码生成 off (default) | on",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "浮点精度 double (default) | single"
+   "values": "浮点精度 double (default) | single",
+   "group": ""
   },
   {
    "name": "Clicking \"Update PID Block\" writes tuned gains to the PID block connected to \"u\" port",
    "default": "on",
-   "values": "自动检测用于写入整定后 PID 系数的目标 on (default) | off"
+   "values": "自动检测用于写入整定后 PID 系数的目标 on (default) | off",
+   "group": ""
   },
   {
    "name": "Specify PID block path",
    "default": "[]",
-   "values": "用于写入整定后系数的目标 PID 控制器模块 [] (default) | block path"
+   "values": "用于写入整定后系数的目标 PID 控制器模块 [] (default) | block path",
+   "group": ""
   },
   {
    "name": "Update PID Block",
    "default": "",
-   "values": "将整定后的 PID 增益写入目标控制器模块 button"
+   "values": "将整定后的 PID 增益写入目标控制器模块 button",
+   "group": ""
   },
   {
    "name": "Export to MATLAB",
    "default": "",
-   "values": "将实验和整定结果发送到 MATLAB 工作区 button"
+   "values": "将实验和整定结果发送到 MATLAB 工作区 button",
+   "group": ""
   }
  ]
 }

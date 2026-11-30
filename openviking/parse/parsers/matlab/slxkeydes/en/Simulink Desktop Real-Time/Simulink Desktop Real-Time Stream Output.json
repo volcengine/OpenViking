@@ -34,67 +34,80 @@
   {
    "name": "Install new board",
    "default": ">",
-   "values": "Register a board < no board selected > (default)"
+   "values": "Register a board < no board selected > (default)",
+   "group": ""
   },
   {
    "name": "Delete current board",
    "default": "",
-   "values": "Delete the current board (button)"
+   "values": "Delete the current board (button)",
+   "group": ""
   },
   {
    "name": "Board setup",
    "default": "",
-   "values": "Set up the board (button)"
+   "values": "Set up the board (button)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double"
+   "values": "Sample time of block 0.1 (default) | double",
+   "group": ""
   },
   {
    "name": "Maximum missed ticks",
    "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show “Missed Ticks” port",
    "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Yield CPU when waiting",
    "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Input port sizes",
    "default": "1",
-   "values": "Specify number and width of ports 1 (default) | vector"
+   "values": "Specify number and width of ports 1 (default) | vector",
+   "group": ""
   },
   {
    "name": "Format string",
    "default": "’%g’",
-   "values": "Format of data items being written to the stream ’%g’ (default) | character vector"
+   "values": "Format of data items being written to the stream ’%g’ (default) | character vector",
+   "group": ""
   },
   {
    "name": "Show “Data Ready” port",
    "default": "’off’",
-   "values": "Add port Data Ready that signals 1 when the block can accept new data ’off’ (default) | ’on’"
+   "values": "Add port Data Ready that signals 1 when the block can accept new data ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Show “Data Error” port",
    "default": "’off’",
-   "values": "Add port Data Error that signals 1 if error occurs ’off’ (default) | ’on’"
+   "values": "Add port Data Error that signals 1 if error occurs ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Initial string",
    "default": "",
-   "values": "Data to send when simulation begins character vector"
+   "values": "Data to send when simulation begins character vector",
+   "group": ""
   },
   {
    "name": "Final string",
    "default": "",
-   "values": "Data to send when simulation ends character vector"
+   "values": "Data to send when simulation ends character vector",
+   "group": ""
   }
  ]
 }

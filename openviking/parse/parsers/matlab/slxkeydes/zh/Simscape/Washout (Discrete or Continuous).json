@@ -24,22 +24,26 @@
   {
    "name": "Time constant",
    "default": "0.1",
-   "values": "Washout 时间常数 0.1 (default) | positive number"
+   "values": "Washout 时间常数 0.1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Initialization",
    "default": "input",
-   "values": "初始状态指定 Inherited from block input (default) | Specify as parameter"
+   "values": "初始状态指定 Inherited from block input (default) | Specify as parameter",
+   "group": ""
   },
   {
    "name": "Initial state",
    "default": "0",
-   "values": "初始状态 0 (default) | real number"
+   "values": "初始状态 0 (default) | real number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

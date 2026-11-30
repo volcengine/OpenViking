@@ -24,12 +24,14 @@
   {
    "name": "Target frequency (Hz)",
    "default": "2.1e9",
-   "values": "Target operating frequency of PLL to measure lock time 2.1e9 (default) | real positive scalar"
+   "values": "Target operating frequency of PLL to measure lock time 2.1e9 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Error tolerance (Hz)",
    "default": "1e5",
-   "values": "Error tolerance for lock time measurement 1e5 (default) | real positive scalar"
+   "values": "Error tolerance for lock time measurement 1e5 (default) | real positive scalar",
+   "group": ""
   }
  ]
 }

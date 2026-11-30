@@ -26,97 +26,116 @@
   {
    "name": "Data to output as",
    "default": "data",
-   "values": "Select your data signal raw data (default) | manually specify signals | CANdb specified signals | ARXML specified signals"
+   "values": "Select your data signal raw data (default) | manually specify signals | CANdb specified signals | ARXML specified signals",
+   "group": ""
   },
   {
    "name": "Database file",
    "default": "",
-   "values": "ARXML or CAN database file character vector"
+   "values": "ARXML or CAN database file character vector",
+   "group": ""
   },
   {
    "name": "Message list",
    "default": "",
-   "values": "Message list array of character vectors"
+   "values": "Message list array of character vectors",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "Msg",
-   "values": "Message name CAN Msg (default) | character vector"
+   "values": "Message name CAN Msg (default) | character vector",
+   "group": ""
   },
   {
    "name": "Identifier type",
    "default": "identifier)",
-   "values": "Identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
+   "values": "Identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)",
+   "group": ""
   },
   {
    "name": "Identifier",
    "default": "0",
-   "values": "Message identifier 0 (default) | 0.. 536870911"
+   "values": "Message identifier 0 (default) | 0.. 536870911",
+   "group": ""
   },
   {
    "name": "Length (bytes)",
    "default": "8",
-   "values": "CAN message length 8 (default) | 0.. 8"
+   "values": "CAN message length 8 (default) | 0.. 8",
+   "group": ""
   },
   {
    "name": "Add signal",
    "default": "",
-   "values": "Add CAN signal"
+   "values": "Add CAN signal",
+   "group": ""
   },
   {
    "name": "Delete signal",
    "default": "",
-   "values": "Remove CAN signal"
+   "values": "Remove CAN signal",
+   "group": ""
   },
   {
    "name": "Signals",
    "default": "",
-   "values": "Signals table table"
+   "values": "Signals table table",
+   "group": ""
   },
   {
    "name": "Output identifier",
    "default": "off",
-   "values": "Add CAN ID output port off (default) | on"
+   "values": "Add CAN ID output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output timestamp",
    "default": "off",
-   "values": "Add Timestamp output port off (default) | on"
+   "values": "Add Timestamp output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output error",
    "default": "off",
-   "values": "Add Error output port off (default) | on"
+   "values": "Add Error output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output remote",
    "default": "off",
-   "values": "Add Remote output port off (default) | on"
+   "values": "Add Remote output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output length",
    "default": "off",
-   "values": "Add Length output port off (default) | on"
+   "values": "Add Length output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output status",
    "default": "off",
-   "values": "Add Status output port off (default) | on"
+   "values": "Add Status output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Bit Rate Switch (BRS)",
    "default": "off",
-   "values": "Add BRS output port off (default) | on"
+   "values": "Add BRS output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Error Status Indicator (ESI)",
    "default": "off",
-   "values": "Add ESI output port off (default) | on"
+   "values": "Add ESI output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Data Length Code (DLC)",
    "default": "off",
-   "values": "Add DLC output port off (default) | on"
+   "values": "Add DLC output port off (default) | on",
+   "group": ""
   }
  ]
 }

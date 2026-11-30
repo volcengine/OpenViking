@@ -13,112 +13,134 @@
   {
    "name": "Resistance per length (ohms/m)",
    "default": "0",
-   "values": "Resistance of RLGC transmission lines 0 (default) | scalar"
+   "values": "Resistance of RLGC transmission lines 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Inductance per length (H/m)",
    "default": "0",
-   "values": "Inductance of RLGC transmission lines 0 (default) | scalar"
+   "values": "Inductance of RLGC transmission lines 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Capacitance per length (F/m)",
    "default": "0",
-   "values": "Capacitance of RLGC transmission lines 0 (default)"
+   "values": "Capacitance of RLGC transmission lines 0 (default)",
+   "group": "Main"
   },
   {
    "name": "Conductance per length(S/m)",
    "default": "0",
-   "values": "Conductance of RLGC transmission lines 0 (default) | scalar"
+   "values": "Conductance of RLGC transmission lines 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Frequency (Hz)",
    "default": "1e-9",
-   "values": "Frequency at which RLGC transmission line operate 1e-9 (default)"
+   "values": "Frequency at which RLGC transmission line operate 1e-9 (default)",
+   "group": "Main"
   },
   {
    "name": "Interpolation method",
    "default": "Linear",
-   "values": "Method to interpolate network parameters Linear (default) | Spline | Cubic"
+   "values": "Method to interpolate network parameters Linear (default) | Spline | Cubic",
+   "group": "Main"
   },
   {
    "name": "Transmission line length (m)",
    "default": "0.01",
-   "values": "Physical length of transmission line 0.01 (default) | scalar"
+   "values": "Physical length of transmission line 0.01 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Stub mode",
    "default": "stub",
-   "values": "Type of stub Not a stub (default) | Shunt | Series"
+   "values": "Type of stub Not a stub (default) | Shunt | Series",
+   "group": "Main"
   },
   {
    "name": "Termination of stub",
    "default": "Open",
-   "values": "Stub termination Open (default) | Short"
+   "values": "Stub termination Open (default) | Short",
+   "group": "Main"
   },
   {
    "name": "Source of frequency data",
    "default": "User-specified",
-   "values": "Frequency data source User-specified (default)"
+   "values": "Frequency data source User-specified (default)",
+   "group": "Visualization"
   },
   {
    "name": "Frequency data (Hz)",
    "default": "[1e9:1e6:3e9]",
-   "values": "Frequency data range [1e9:1e6:3e9] (default) | vector"
+   "values": "Frequency data range [1e9:1e6:3e9] (default) | vector",
+   "group": "Visualization"
   },
   {
    "name": "Reference impedance (ohms)",
    "default": "50",
-   "values": "Reference impedance 50 (default) | nonnegative scalar"
+   "values": "Reference impedance 50 (default) | nonnegative scalar",
+   "group": "Visualization"
   },
   {
    "name": "Plot type",
    "default": "plane",
-   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
+   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
+   "group": "Visualization"
   },
   {
    "name": "Y parameter1",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
+   "group": "Visualization"
   },
   {
    "name": "Y parameter2",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
+   "group": "Visualization"
   },
   {
    "name": "Y format1",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization"
   },
   {
    "name": "Y format2",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization"
   },
   {
    "name": "X parameter",
    "default": "Freq",
-   "values": "Frequency plot Freq (default)"
+   "values": "Frequency plot Freq (default)",
+   "group": "Visualization"
   },
   {
    "name": "X format",
    "default": "Hz",
-   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz"
+   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz",
+   "group": "Visualization"
   },
   {
    "name": "Y scale",
    "default": "Linear",
-   "values": "Y-axis scale Linear (default) | Log"
+   "values": "Y-axis scale Linear (default) | Log",
+   "group": "Visualization"
   },
   {
    "name": "X scale",
    "default": "Linear",
-   "values": "X-axis scale Linear (default) | Log"
+   "values": "X-axis scale Linear (default) | Log",
+   "group": "Visualization"
   },
   {
    "name": "Plot",
    "default": "",
-   "values": "Plot specified data button"
+   "values": "Plot specified data button",
+   "group": "Visualization"
   }
  ]
 }

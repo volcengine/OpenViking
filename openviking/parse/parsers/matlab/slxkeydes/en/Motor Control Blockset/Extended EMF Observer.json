@@ -64,107 +64,128 @@
   {
    "name": "Use input port for computed parameters (run-time motor swap)",
    "default": "off",
-   "values": "Option to enable input port to accept computed parameters off (default) | on"
+   "values": "Option to enable input port to accept computed parameters off (default) | on",
+   "group": ""
   },
   {
    "name": "Input units",
    "default": "unit",
-   "values": "Units of block input SI unit (default) | Per-unit"
+   "values": "Units of block input SI unit (default) | Per-unit",
+   "group": ""
   },
   {
    "name": "Position output",
    "default": "position",
-   "values": "Type of position output Electrical position (default) | Sine and Cosine electrical position"
+   "values": "Type of position output Electrical position (default) | Sine and Cosine electrical position",
+   "group": ""
   },
   {
    "name": "Discrete step size (s)",
    "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar"
+   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Stator resistance (ohm)",
    "default": "0.36",
-   "values": "Resistance 0.36 (default) | scalar"
+   "values": "Resistance 0.36 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Stator d-axis inductance (H)",
    "default": "0.2e-3",
-   "values": "D -axis inductance 0.2e-3 (default) | scalar"
+   "values": "D -axis inductance 0.2e-3 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Maximum application speed (RPM)",
    "default": "6000",
-   "values": "Maximum supported mechanical speed 6000 (default) | scalar"
+   "values": "Maximum supported mechanical speed 6000 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Number of pole pairs",
    "default": "4",
-   "values": "Number of pole pairs available in motor 4 (default) | scalar"
+   "values": "Number of pole pairs available in motor 4 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Maximum voltage (V)",
    "default": "13.8564",
-   "values": "Nominal voltage corresponding to one per unit 13.8564 (default) | scalar"
+   "values": "Nominal voltage corresponding to one per unit 13.8564 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Maximum current (A)",
    "default": "21.4286",
-   "values": "Nominal current corresponding to one per unit 21.4286 (default) | scalar"
+   "values": "Nominal current corresponding to one per unit 21.4286 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "EEMF observer gain",
    "default": "10",
-   "values": "Extended EMF observer gain 10 (default) | scalar"
+   "values": "Extended EMF observer gain 10 (default) | scalar",
+   "group": "Observer Parameters"
   },
   {
    "name": "EEMF filter cutoff frequency (Hz)",
    "default": "7500",
-   "values": "Cutoff frequency of EEMF filter 7500 (default) | scalar"
+   "values": "Cutoff frequency of EEMF filter 7500 (default) | scalar",
+   "group": "Observer Parameters"
   },
   {
    "name": "Proportional (P)",
    "default": "250",
-   "values": "Proportional gain of speed observer 250 (default) | scalar"
+   "values": "Proportional gain of speed observer 250 (default) | scalar",
+   "group": "Observer Parameters"
   },
   {
    "name": "Integral (I)",
    "default": "200000",
-   "values": "Integral gain of the speed observer 200000 (default) | scalar"
+   "values": "Integral gain of the speed observer 200000 (default) | scalar",
+   "group": "Observer Parameters"
   },
   {
    "name": "Number of data points for sine-cosine lookup table",
    "default": "1024",
-   "values": "Number of data points used for speed computation 1024 (default) | scalar"
+   "values": "Number of data points used for speed computation 1024 (default) | scalar",
+   "group": "Observer Parameters"
   },
   {
    "name": "Speed filter cutoff frequency (Hz)",
    "default": "15",
-   "values": "Cutoff frequency of speed filter 15 (default) | scalar"
+   "values": "Cutoff frequency of speed filter 15 (default) | scalar",
+   "group": "Observer Parameters"
   },
   {
    "name": "Position unit",
    "default": "Degrees",
-   "values": "Unit of position output Degrees (default) | Radians | Per-unit"
+   "values": "Unit of position output Degrees (default) | Radians | Per-unit",
+   "group": "Datatypes"
   },
   {
    "name": "Position data type",
    "default": "single",
-   "values": "Data type of position output single (default) | double | fixed point"
+   "values": "Data type of position output single (default) | double | fixed point",
+   "group": "Datatypes"
   },
   {
    "name": "Speed unit",
    "default": "Degrees/sec",
-   "values": "Unit of speed output Degrees/sec (default) | Radians/sec | RPM | Per-unit"
+   "values": "Unit of speed output Degrees/sec (default) | Radians/sec | RPM | Per-unit",
+   "group": "Datatypes"
   },
   {
    "name": "Speed data type",
    "default": "single",
-   "values": "Data type of speed output single (default) | double | fixed point"
+   "values": "Data type of speed output single (default) | double | fixed point",
+   "group": "Datatypes"
   },
   {
    "name": "Table data type",
    "default": "single",
-   "values": "Data type of table single (default) | double | fixed point"
+   "values": "Data type of table single (default) | double | fixed point",
+   "group": "Datatypes"
   }
  ]
 }

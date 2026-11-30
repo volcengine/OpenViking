@@ -34,57 +34,68 @@
   {
    "name": "Signal type",
    "default": "sine",
-   "values": "所生成波形的类型 sine (default) | square | sawtooth"
+   "values": "所生成波形的类型 sine (default) | square | sawtooth",
+   "group": ""
   },
   {
    "name": "Frequency (Hz)",
    "default": "100",
-   "values": "所生成波形的频率 100 (default) | nonnegative scalar | vector of nonnegative values"
+   "values": "所生成波形的频率 100 (default) | nonnegative scalar | vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Amplitude",
    "default": "1",
-   "values": "所生成波形的幅值 1 (default) | nonnegative scalar | vector of nonnegative values"
+   "values": "所生成波形的幅值 1 (default) | nonnegative scalar | vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Phase offset",
    "default": "0",
-   "values": "所生成波形的归一化相位偏移 0 (default) | scalar in the range [0, 1] | vector with values in the range [0, 1]"
+   "values": "所生成波形的归一化相位偏移 0 (default) | scalar in the range [0, 1] | vector with values in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "DC offset",
    "default": "0",
-   "values": "加到所生成波形每个元素上的值 0 (default) | scalar | vector"
+   "values": "加到所生成波形每个元素上的值 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Duty cycle",
    "default": "0.5",
-   "values": "方波占空比 0.5 (default) | scalar in the range [0, 1]"
+   "values": "方波占空比 0.5 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Width",
    "default": "1",
-   "values": "锯齿波宽度 1 (default) | scalar in the range [0, 1]"
+   "values": "锯齿波宽度 1 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "512",
-   "values": "每帧样本数 512 (default) | positive integer"
+   "values": "每帧样本数 512 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "44100",
-   "values": "所生成波形的采样率 44100 (default) | positive scalar"
+   "values": "所生成波形的采样率 44100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "所生成波形的数据类型 double (default) | single"
+   "values": "所生成波形的数据类型 double (default) | single",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

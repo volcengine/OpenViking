@@ -44,22 +44,26 @@
   {
    "name": "Probability of false alarm",
    "default": "0.1",
-   "values": "Probability of false alarm 0.1 (default) | nonnegative scalar"
+   "values": "Probability of false alarm 0.1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Output format",
    "default": "result",
-   "values": "Format of output data Detection result (default) | Detection index"
+   "values": "Format of output data Detection result (default) | Detection index",
+   "group": ""
   },
   {
    "name": "Output detection statistics and threshold",
    "default": "false",
-   "values": "Output detection statistics and threshold false (default) | true"
+   "values": "Output detection statistics and threshold false (default) | true",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

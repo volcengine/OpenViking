@@ -19,52 +19,62 @@
   {
    "name": "Range Offset (m)",
    "default": "0.0",
-   "values": "距离偏移 0.0 (default) | positive scalar"
+   "values": "距离偏移 0.0 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Time Span (s)",
    "default": "0.1",
-   "values": "显示的时间跨度 0.1 (default) | positive scalar"
+   "values": "显示的时间跨度 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Range Resolution (m)",
    "default": "1",
-   "values": "样本之间的距离差 1 (default) | positive scalar"
+   "values": "样本之间的距离差 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Time Resolution (s)",
    "default": "0.001",
-   "values": "行之间的时间差 0.001 (default) | positive scalar"
+   "values": "行之间的时间差 0.001 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Show Grid",
    "default": "on",
-   "values": "显示笛卡尔网格叠加 on (default) | off"
+   "values": "显示笛卡尔网格叠加 on (default) | off",
+   "group": ""
   },
   {
    "name": "Show Ticks",
    "default": "on",
-   "values": "显示刻度值标签 on (default) | off"
+   "values": "显示刻度值标签 on (default) | off",
+   "group": ""
   },
   {
    "name": "Range Label",
    "default": "(m)’",
-   "values": "距离轴标签 ’Range (m)’ (default) | string"
+   "values": "距离轴标签 ’Range (m)’ (default) | string",
+   "group": ""
   },
   {
    "name": "Time Label",
    "default": "(s)’",
-   "values": "时间轴标签 Time History (s)’ (default) | string"
+   "values": "时间轴标签 Time History (s)’ (default) | string",
+   "group": ""
   },
   {
    "name": "Title",
    "default": "Time’",
-   "values": "窗口标题 ’Range vs. Time’ (default) | string"
+   "values": "窗口标题 ’Range vs. Time’ (default) | string",
+   "group": ""
   },
   {
    "name": "Colorbar Label",
    "default": "’mag’",
-   "values": "颜色栏 ’mag’ (default) | string"
+   "values": "颜色栏 ’mag’ (default) | string",
+   "group": ""
   }
  ]
 }

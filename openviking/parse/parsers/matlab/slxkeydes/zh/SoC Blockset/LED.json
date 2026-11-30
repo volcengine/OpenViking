@@ -19,22 +19,26 @@
   {
    "name": "Hardware board",
    "default": "None",
-   "values": "查看所选硬件 None (default) | Supported Xilinx ® or Intel ® boards | Custom boards"
+   "values": "查看所选硬件 None (default) | Supported Xilinx ® or Intel ® boards | Custom boards",
+   "group": ""
   },
   {
    "name": "View LEDs location",
    "default": "",
-   "values": "查看 LED button"
+   "values": "查看 LED button",
+   "group": ""
   },
   {
    "name": "IO logic",
    "default": "None",
-   "values": "IO 逻辑指示器 None (default) | Active High | Active Low"
+   "values": "IO 逻辑指示器 None (default) | Active High | Active Low",
+   "group": ""
   },
   {
    "name": "Number of LEDs",
    "default": "1",
-   "values": "LED 端口数量 1 (default) | list of integers in the range [1, n ]"
+   "values": "LED 端口数量 1 (default) | list of integers in the range [1, n ]",
+   "group": ""
   }
  ]
 }

@@ -29,27 +29,32 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Parameter and output units Metric (MKS) (default) | English"
+   "values": "Parameter and output units Metric (MKS) (default) | English",
+   "group": ""
   },
   {
    "name": "Geopotential model",
    "default": "EGM96",
-   "values": "Geopotential model EGM96 (default) | EGM2008 | Custom"
+   "values": "Geopotential model EGM96 (default) | EGM2008 | Custom",
+   "group": ""
   },
   {
    "name": "Geopotential mat-file",
    "default": "’geoidegm96grid’",
-   "values": "Geopotential MAT-file ’geoidegm96grid’ (default) | MAT-file"
+   "values": "Geopotential MAT-file ’geoidegm96grid’ (default) | MAT-file",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "Data type of input and output signals double (default) | single"
+   "values": "Data type of input and output signals double (default) | single",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "Warning",
-   "values": "Out-of-range input behavior Warning (default) | Error | None"
+   "values": "Out-of-range input behavior Warning (default) | Error | None",
+   "group": ""
   }
  ]
 }

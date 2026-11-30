@@ -24,27 +24,32 @@
   {
    "name": "Network role",
    "default": "Client",
-   "values": "Set the block as server or client Client (default) | Server"
+   "values": "Set the block as server or client Client (default) | Server",
+   "group": ""
   },
   {
    "name": "Remote address",
    "default": "127.0.0.1",
-   "values": "IP address of remote server to which TCP/IP packets are sent 127.0.0.1 (default) | dotted-quad expression"
+   "values": "IP address of remote server to which TCP/IP packets are sent 127.0.0.1 (default) | dotted-quad expression",
+   "group": ""
   },
   {
    "name": "Remote port",
    "default": "25000",
-   "values": "IP port of remote server to which TCP/IP packets are sent 25000 (default) | integer from 1 to 65,535"
+   "values": "IP port of remote server to which TCP/IP packets are sent 25000 (default) | integer from 1 to 65,535",
+   "group": ""
   },
   {
    "name": "Local port",
    "default": "-1",
-   "values": "IP port on sending host from which TCP/IP packets are sent -1 (default) | integer from 1 to 65535"
+   "values": "IP port on sending host from which TCP/IP packets are sent -1 (default) | integer from 1 to 65535",
+   "group": ""
   },
   {
    "name": "Byte order",
    "default": "LittleEndian",
-   "values": "Byte order LittleEndian (default) | BigEndian"
+   "values": "Byte order LittleEndian (default) | BigEndian",
+   "group": ""
   }
  ]
 }

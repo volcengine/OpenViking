@@ -59,72 +59,86 @@
   {
    "name": "Block output",
    "default": "position",
-   "values": "Select output ports Speed and position (default) | Speed | Position"
+   "values": "Select output ports Speed and position (default) | Speed | Position",
+   "group": "General"
   },
   {
    "name": "Counter size",
    "default": "bits",
-   "values": "Size of external counter register 32 bits (default) | 8 bits | 16 bits"
+   "values": "Size of external counter register 32 bits (default) | 8 bits | 16 bits",
+   "group": "General"
   },
   {
    "name": "Counter clock frequency (Hz)",
    "default": "90e6",
-   "values": "Clock frequency of external counter 90e6 (default) | scalar"
+   "values": "Clock frequency of external counter 90e6 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Discrete step size (s)",
    "default": "50e-6",
-   "values": "Sample time after which block executes again 50e-6 (default) | scalar"
+   "values": "Sample time after which block executes again 50e-6 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Number of pole pairs",
    "default": "8",
-   "values": "Number of pole pairs available in motor 8 (default) | scalar"
+   "values": "Number of pole pairs available in motor 8 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Minimum detectable speed (RPM)",
    "default": "20",
-   "values": "Minimum speed that block can detect 20 (default) | scalar"
+   "values": "Minimum speed that block can detect 20 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Speed measurement interval",
    "default": "Degrees",
-   "values": "Interval over which block measures speed Every 180 Degrees (default) | Every 60 Degrees"
+   "values": "Interval over which block measures speed Every 180 Degrees (default) | Every 60 Degrees",
+   "group": "General"
   },
   {
    "name": "Speed unit",
    "default": "Radians/sec",
-   "values": "Unit of rotor angular speed output Radians/sec (default) | Degrees/sec | RPM | Per unit"
+   "values": "Unit of rotor angular speed output Radians/sec (default) | Degrees/sec | RPM | Per unit",
+   "group": "General"
   },
   {
    "name": "Speed datatype",
    "default": "single",
-   "values": "Data type of rotor angular speed output single (default) | double | fixed point"
+   "values": "Data type of rotor angular speed output single (default) | double | fixed point",
+   "group": "General"
   },
   {
    "name": "Expected hall sequence in positive direction",
    "default": "ABC",
-   "values": "Sequence indicating positive direction ABC (default) | CBA | Custom sequence"
+   "values": "Sequence indicating positive direction ABC (default) | CBA | Custom sequence",
+   "group": "Position"
   },
   {
    "name": "Sequence",
    "default": "[5,4,6,2,3,1]",
-   "values": "Custom sequence indicating positive direction [5,4,6,2,3,1] (default) | scalar"
+   "values": "Custom sequence indicating positive direction [5,4,6,2,3,1] (default) | scalar",
+   "group": "Position"
   },
   {
    "name": "Order of extrapolation of position",
    "default": "Order",
-   "values": "Indicates precision in position computation 1st Order (default) | 2nd Order"
+   "values": "Indicates precision in position computation 1st Order (default) | 2nd Order",
+   "group": "Position"
   },
   {
    "name": "Position unit",
    "default": "Radians",
-   "values": "Unit of angular position output Radians (default) | Degrees | Per unit"
+   "values": "Unit of angular position output Radians (default) | Degrees | Per unit",
+   "group": "Position"
   },
   {
    "name": "Position datatype",
    "default": "single",
-   "values": "Data type of angular position output single (default) | double | fixed point"
+   "values": "Data type of angular position output single (default) | double | fixed point",
+   "group": "Position"
   }
  ]
 }

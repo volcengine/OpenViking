@@ -34,12 +34,14 @@
   {
    "name": "Output size",
    "default": "Economy",
-   "values": "Output size Economy (default) | Full"
+   "values": "Output size Economy (default) | Full",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

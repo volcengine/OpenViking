@@ -44,67 +44,80 @@
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Signal carrier frequency (Hz)",
    "default": "3e8",
-   "values": "Signal carrier frequency 3e8 (default) | positive scalar"
+   "values": "Signal carrier frequency 3e8 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Specify atmospheric parameters",
    "default": "off",
-   "values": "Enable atmospheric attenuation model off (default) | on"
+   "values": "Enable atmospheric attenuation model off (default) | on",
+   "group": ""
   },
   {
    "name": "Temperature (degrees Celsius)",
    "default": "15",
-   "values": "Ambient temperature 15 (default) | real-valued scalar"
+   "values": "Ambient temperature 15 (default) | real-valued scalar",
+   "group": ""
   },
   {
    "name": "Dry air pressure (Pa)",
    "default": "101.325e3",
-   "values": "Atmospheric dry air pressure 101.325e3 (default) | positive real-valued scalar"
+   "values": "Atmospheric dry air pressure 101.325e3 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Water vapour density (g/m^3)",
    "default": "7.5",
-   "values": "Atmospheric water vapor density 7.5 (default) | positive real-valued scalar"
+   "values": "Atmospheric water vapor density 7.5 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Liquid water density (g/m^3)",
    "default": "0.0",
-   "values": "Liquid water density 0.0 (default) | nonnegative real-valued scalar"
+   "values": "Liquid water density 0.0 (default) | nonnegative real-valued scalar",
+   "group": ""
   },
   {
    "name": "Rain rate (mm/hr)",
    "default": "0.0",
-   "values": "Rainfall rate 0.0 (default) | non-negative real-valued scalar"
+   "values": "Rainfall rate 0.0 (default) | non-negative real-valued scalar",
+   "group": ""
   },
   {
    "name": "Perform two-way propagation",
    "default": "off",
-   "values": "Enable two-way propagation off (default) | on"
+   "values": "Enable two-way propagation off (default) | on",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "Inherit sample rate from upstream blocks on (default) | off"
+   "values": "Inherit sample rate from upstream blocks on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Maximum one-way propagation distance (m)",
    "default": "10e3",
-   "values": "Maximum one-way propagation distance 10e3 (default) | positive real-valued scalar"
+   "values": "Maximum one-way propagation distance 10e3 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

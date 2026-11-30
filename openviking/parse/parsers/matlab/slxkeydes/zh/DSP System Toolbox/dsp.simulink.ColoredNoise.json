@@ -20,47 +20,56 @@
   {
    "name": "Noise color",
    "default": "pink",
-   "values": "生成噪声的颜色 pink (default) | white | brown | blue | purple | custom"
+   "values": "生成噪声的颜色 pink (default) | white | brown | blue | purple | custom",
+   "group": ""
   },
   {
    "name": "Power of inverse frequency",
    "default": "1",
-   "values": "逆功率谱密度分量 1 (default) | scalar in the range [-2 2]"
+   "values": "逆功率谱密度分量 1 (default) | scalar in the range [-2 2]",
+   "group": ""
   },
   {
    "name": "Guarantee the output is bounded (+/-1)",
    "default": "off",
-   "values": "将输出边界设置为 +1 和 −1 off (default) | on"
+   "values": "将输出边界设置为 +1 和 −1 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of output channels",
    "default": "1",
-   "values": "输出通道数 1 (default) | positive integer"
+   "values": "输出通道数 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | single"
+   "values": "输出数据类型 double (default) | single",
+   "group": ""
   },
   {
    "name": "Number of samples per output channel",
    "default": "1024",
-   "values": "输出的每帧采样点数 1024 (default) | positive integer"
+   "values": "输出的每帧采样点数 1024 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output sample time (s)",
    "default": "1",
-   "values": "输出的采样时间 1 (default) | positive scalar"
+   "values": "输出的采样时间 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial seed",
    "default": "67",
-   "values": "随机数生成器的初始种子 67 (default) | positive integer"
+   "values": "随机数生成器的初始种子 67 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

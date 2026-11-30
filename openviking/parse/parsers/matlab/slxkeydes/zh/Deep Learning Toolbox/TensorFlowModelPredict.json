@@ -24,32 +24,38 @@
   {
    "name": "Path to model (SavedModel folder or Keras HDF5 file)",
    "default": "untitled",
-   "values": "Python TensorFlow 模型的名称或路径 untitled (default) | character vector"
+   "values": "Python TensorFlow 模型的名称或路径 untitled (default) | character vector",
+   "group": "Specify model file"
   },
   {
    "name": "Sample time (–1 for inherited)",
    "default": "–1",
-   "values": "用于指定采样时间的选项 –1 (default) | scalar"
+   "values": "用于指定采样时间的选项 –1 (default) | scalar",
+   "group": "Specify model file"
   },
   {
    "name": "Inputs",
    "default": "",
-   "values": "输入端口属性 table"
+   "values": "输入端口属性 table",
+   "group": "Inputs"
   },
   {
    "name": "Outputs",
    "default": "",
-   "values": "输出端口属性 table"
+   "values": "输出端口属性 table",
+   "group": "Outputs"
   },
   {
    "name": "Path to Python file defining preprocess()",
    "default": "",
-   "values": "Python 预处理函数文件的名称或路径 character vector"
+   "values": "Python 预处理函数文件的名称或路径 character vector",
+   "group": "Pre/Post-processing"
   },
   {
    "name": "Path to Python file defining postprocess()",
    "default": "",
-   "values": "Python 后处理函数文件的名称或路径 character vector"
+   "values": "Python 后处理函数文件的名称或路径 character vector",
+   "group": "Pre/Post-processing"
   }
  ]
 }

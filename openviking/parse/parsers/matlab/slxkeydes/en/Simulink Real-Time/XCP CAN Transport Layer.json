@@ -14,17 +14,20 @@
   {
    "name": "Device",
    "default": "",
-   "values": "CAN device device list option"
+   "values": "CAN device device list option",
+   "group": ""
   },
   {
    "name": "Bus speed",
    "default": "",
-   "values": "Speed of CAN bus numeric"
+   "values": "Speed of CAN bus numeric",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.01",
-   "values": "Simulation refresh rate 0.01 (default) | numeric"
+   "values": "Simulation refresh rate 0.01 (default) | numeric",
+   "group": ""
   }
  ]
 }

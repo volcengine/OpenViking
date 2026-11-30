@@ -59,62 +59,74 @@
   {
    "name": "Number of wheel spokes",
    "default": "20",
-   "values": "每个车轮的辐条数 20 (default) | positive integer"
+   "values": "每个车轮的辐条数 20 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Gear transmission ratio",
    "default": "1.5",
-   "values": "车轮转数与踏板转数之比 1.5 (default) | positive scalar"
+   "values": "车轮转数与踏板转数之比 1.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Signal carrier frequency (Hz)",
    "default": "77e9",
-   "values": "载波频率 77e9 (default) | positive scalar"
+   "values": "载波频率 77e9 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial position (m)",
    "default": "[0;0;0]",
-   "values": "骑行者的初始位置 [0;0;0] (default) | 3-by-1 real-valued vector"
+   "values": "骑行者的初始位置 [0;0;0] (default) | 3-by-1 real-valued vector",
+   "group": ""
   },
   {
    "name": "Initial heading direction (deg)",
    "default": "0",
-   "values": "骑行者的初始航向 0 (default) | scalar"
+   "values": "骑行者的初始航向 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial bicyclist speed (m/s)",
    "default": "4",
-   "values": "骑行者的初始速度 4 (default) | nonnegative scalar"
+   "values": "骑行者的初始速度 4 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "RCS pattern",
    "default": "Auto",
-   "values": "RCS 方向图来源 Auto (default) | Property"
+   "values": "RCS 方向图来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Azimuth angles (deg)",
    "default": "[-180:180]",
-   "values": "方位角 [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector"
+   "values": "方位角 [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "Elevation angles (deg)",
    "default": "[-90:90]",
-   "values": "俯仰角 [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector"
+   "values": "俯仰角 [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "Radar cross section pattern (square meters)",
    "default": "matrix",
-   "values": "雷达截面积方向图 1-by-361 real-valued matrix (default) | Q -by- P real-valued matrix | 1-by- P real-valued vector"
+   "values": "雷达截面积方向图 1-by-361 real-valued matrix (default) | Q -by- P real-valued matrix | 1-by- P real-valued vector",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

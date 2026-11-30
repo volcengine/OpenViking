@@ -69,47 +69,56 @@
   {
    "name": "Operation Mode",
    "default": "’Vector’",
-   "values": "Mode of accumulation of inputs ’Vector’ (default) | ’Streaming - using Start and End Ports’ | ’Streaming - using Number of Samples’"
+   "values": "Mode of accumulation of inputs ’Vector’ (default) | ’Streaming - using Start and End Ports’ | ’Streaming - using Number of Samples’",
+   "group": ""
   },
   {
    "name": "Bias",
    "default": "{’0.0’}",
-   "values": "Offset to add to the input dot product {’0.0’} (default)"
+   "values": "Offset to add to the input dot product {’0.0’} (default)",
+   "group": ""
   },
   {
    "name": "Number of Samples",
    "default": "{’2’}",
-   "values": "Number of samples of valid accumulated output signal {’2’} (default)"
+   "values": "Number of samples of valid accumulated output signal {’2’} (default)",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "propagation",
-   "values": "Data type of the block output Inherit: Inherit via back propagation (default)"
+   "values": "Data type of the block output Inherit: Inherit via back propagation (default)",
+   "group": ""
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": ""
   },
   {
    "name": "Valid output port",
    "default": "off",
-   "values": "Control generation of validOut output port off (default) | on"
+   "values": "Control generation of validOut output port off (default) | on",
+   "group": ""
   },
   {
    "name": "End input and output ports",
    "default": "off",
-   "values": "Control generation of endIn input port and endOut output port off (default) | on"
+   "values": "Control generation of endIn input port and endOut output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Start output port",
    "default": "off",
-   "values": "Control generation of startOut output port off (default) | on"
+   "values": "Control generation of startOut output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Count output port",
    "default": "off",
-   "values": "Control generation of countOut output port off (default) | on"
+   "values": "Control generation of countOut output port off (default) | on",
+   "group": ""
   }
  ]
 }

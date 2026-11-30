@@ -22,22 +22,26 @@
   {
    "name": "UART module",
    "default": "A",
-   "values": "UART 模块 A (default) | B"
+   "values": "UART 模块 A (default) | B",
+   "group": ""
   },
   {
    "name": "Additional package header",
    "default": "S",
-   "values": "前缀报头 S (default)"
+   "values": "前缀报头 S (default)",
+   "group": ""
   },
   {
    "name": "Additional package terminator",
    "default": "E",
-   "values": "后缀终止符 E (default)"
+   "values": "后缀终止符 E (default)",
+   "group": ""
   },
   {
    "name": "Enable blocking mode",
    "default": "off",
-   "values": "启用数据传输的阻塞模式 off (default) | on"
+   "values": "启用数据传输的阻塞模式 off (default) | on",
+   "group": ""
   }
  ]
 }

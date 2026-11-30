@@ -27,17 +27,20 @@
   {
    "name": "S-function name",
    "default": "system",
-   "values": "Name of the S-function system (default) | S-function name"
+   "values": "Name of the S-function system (default) | S-function name",
+   "group": ""
   },
   {
    "name": "S-function parameters",
    "default": "",
-   "values": "Additional S-function parameters MATLAB expressions | comma-separated variables"
+   "values": "Additional S-function parameters MATLAB expressions | comma-separated variables",
+   "group": ""
   },
   {
    "name": "S-function modules",
    "default": "’’",
-   "values": "Additional files for code generation ’’ (default) | filenames"
+   "values": "Additional files for code generation ’’ (default) | filenames",
+   "group": ""
   }
  ]
 }

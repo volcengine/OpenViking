@@ -24,12 +24,14 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Input units Metric (MKS) (default) | English"
+   "values": "Input units Metric (MKS) (default) | English",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error"
+   "values": "Out-of-range block behavior None (default) | Warning | Error",
+   "group": ""
   }
  ]
 }

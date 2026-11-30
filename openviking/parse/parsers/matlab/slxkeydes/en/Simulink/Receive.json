@@ -30,47 +30,56 @@
   {
    "name": "Use internal queue",
    "default": "",
-   "values": "Select to use an internal queue on (default for SimEvents ® ) | off (default for Simulink ® )"
+   "values": "Select to use an internal queue on (default for SimEvents ® ) | off (default for Simulink ® )",
+   "group": ""
   },
   {
    "name": "Overwrite the oldest element if queue is full",
    "default": "",
-   "values": "Specify queue overwriting policy on (default for Simulink) | off (default for SimEvents)"
+   "values": "Specify queue overwriting policy on (default for Simulink) | off (default for SimEvents)",
+   "group": ""
   },
   {
    "name": "Queue length",
    "default": "16",
-   "values": "Specify the length of the message queue 16 (default) | scalar"
+   "values": "Specify the length of the message queue 16 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Queue type",
    "default": "FIFO",
-   "values": "Specify message queue sorting policy FIFO (default) | LIFO | Priority"
+   "values": "Specify message queue sorting policy FIFO (default) | LIFO | Priority",
+   "group": ""
   },
   {
    "name": "Priority order",
    "default": "Ascending",
-   "values": "Specify message queue priority Ascending (default) | Descending"
+   "values": "Specify message queue priority Ascending (default) | Descending",
+   "group": ""
   },
   {
    "name": "Show receive status",
    "default": "off",
-   "values": "Show whether a message was received off (default) | on"
+   "values": "Show whether a message was received off (default) | on",
+   "group": ""
   },
   {
    "name": "Initial value",
    "default": "[](unspecified)",
-   "values": "Set initial data value [](unspecified) (default) | scalar | vector | matrix"
+   "values": "Set initial data value [](unspecified) (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Value source when queue is empty",
    "default": "value",
-   "values": "Value source for empty queue Hold last value (default) | Use initial value"
+   "values": "Value source for empty queue Hold last value (default) | Use initial value",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Specify the time interval between samples -1 (default) | scalar"
+   "values": "Specify the time interval between samples -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

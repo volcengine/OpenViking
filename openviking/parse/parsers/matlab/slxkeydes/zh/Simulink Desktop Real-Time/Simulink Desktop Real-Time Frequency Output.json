@@ -29,82 +29,98 @@
   {
    "name": "Install new board",
    "default": ">",
-   "values": "注册板卡 < no board selected > (default)"
+   "values": "注册板卡 < no board selected > (default)",
+   "group": ""
   },
   {
    "name": "Delete current board",
    "default": "",
-   "values": "删除当前板卡 (button)"
+   "values": "删除当前板卡 (button)",
+   "group": ""
   },
   {
    "name": "Board setup",
    "default": "",
-   "values": "设置板卡 (button)"
+   "values": "设置板卡 (button)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "模块的采样时间 0.1 (default) | double"
+   "values": "模块的采样时间 0.1 (default) | double",
+   "group": ""
   },
   {
    "name": "Maximum missed ticks",
    "default": "10",
-   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer"
+   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show “Missed Ticks” port",
    "default": "’off’",
-   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’"
+   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Yield CPU when waiting",
    "default": "’off’",
-   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’"
+   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Output channels",
    "default": "",
-   "values": "选择频率输出通道 vector"
+   "values": "选择频率输出通道 vector",
+   "group": ""
   },
   {
    "name": "Output signal frequency source",
    "default": "external",
-   "values": "指定输出频率 (Hz) 的来源 external (default) | internal"
+   "values": "指定输出频率 (Hz) 的来源 external (default) | internal",
+   "group": ""
   },
   {
    "name": "Frequency",
    "default": "",
-   "values": "指定输出频率 (Hz) scalar"
+   "values": "指定输出频率 (Hz) scalar",
+   "group": ""
   },
   {
    "name": "Frequency initial value",
    "default": "",
-   "values": "指定板卡在执行开始前生成的频率 scalar"
+   "values": "指定板卡在执行开始前生成的频率 scalar",
+   "group": ""
   },
   {
    "name": "Frequency final value",
    "default": "",
-   "values": "指定板卡在执行结束后生成的频率 scalar"
+   "values": "指定板卡在执行结束后生成的频率 scalar",
+   "group": ""
   },
   {
    "name": "Output signal duty source",
    "default": "internal",
-   "values": "指定输出信号占空比的来源 internal (default) | external"
+   "values": "指定输出信号占空比的来源 internal (default) | external",
+   "group": ""
   },
   {
    "name": "Duty",
    "default": "0.5",
-   "values": "指定输出信号为高电平的时间 0.5 (default) | 0–1"
+   "values": "指定输出信号为高电平的时间 0.5 (default) | 0–1",
+   "group": ""
   },
   {
    "name": "Duty initial value",
    "default": "",
-   "values": "指定执行开始前板卡的占空比 0–1"
+   "values": "指定执行开始前板卡的占空比 0–1",
+   "group": ""
   },
   {
    "name": "Duty final value",
    "default": "",
-   "values": "指定执行结束后板卡的占空比 0–1"
+   "values": "指定执行结束后板卡的占空比 0–1",
+   "group": ""
   }
  ]
 }

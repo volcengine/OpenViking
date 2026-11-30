@@ -49,17 +49,20 @@
   {
    "name": "Continuous PWM",
    "default": "PWM",
-   "values": "Continuous pulse width modulation method SPWM: sinusoidal PWM (default) | SVM: space vector modulation"
+   "values": "Continuous pulse width modulation method SPWM: sinusoidal PWM (default) | SVM: space vector modulation",
+   "group": ""
   },
   {
    "name": "Sampling mode",
    "default": "Natural",
-   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric"
+   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric",
+   "group": ""
   },
   {
    "name": "Switching frequency (Hz)",
    "default": "1e3",
-   "values": "Switching rate 1e3 (default) | positive scalar"
+   "values": "Switching rate 1e3 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -26,12 +26,14 @@
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

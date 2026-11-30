@@ -24,7 +24,8 @@
   {
    "name": "Output data type",
    "default": "auto",
-   "values": "输出信号值的数据类型 Inherit: auto (default) | Simulink.ImageType(480,640,3)"
+   "values": "输出信号值的数据类型 Inherit: auto (default) | Simulink.ImageType(480,640,3)",
+   "group": ""
   }
  ]
 }

@@ -39,102 +39,122 @@
   {
    "name": "Type",
    "default": "Ackerman",
-   "values": "Select steering type Ackerman (default) | Rack and pinion | Parallel"
+   "values": "Select steering type Ackerman (default) | Rack and pinion | Parallel",
+   "group": ""
   },
   {
    "name": "Parametrized by",
    "default": "Constant",
-   "values": "Select parameterization Constant (default) | Lookup table"
+   "values": "Select parameterization Constant (default) | Lookup table",
+   "group": ""
   },
   {
    "name": "Location",
    "default": "Front",
-   "values": "Select location Front (default) | Rear"
+   "values": "Select location Front (default) | Rear",
+   "group": ""
   },
   {
    "name": "Normalization factor, NrmlFctr",
    "default": "",
-   "values": "Adjust the steering angle scalar"
+   "values": "Adjust the steering angle scalar",
+   "group": ""
   },
   {
    "name": "Track width, TrckWdth",
    "default": "1",
-   "values": "Width 1 (default) | scalar"
+   "values": "Width 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Wheel base, WhlBase",
    "default": "1.524",
-   "values": "Base 1.524 (default) | scalar"
+   "values": "Base 1.524 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Deadband, Db",
    "default": "0",
-   "values": "Deadband 0 (default) | scalar"
+   "values": "Deadband 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Steering range, StrgRng",
    "default": "1.25*pi",
-   "values": "Steering wheel angle input range 1.25*pi (default) | scalar"
+   "values": "Steering wheel angle input range 1.25*pi (default) | scalar",
+   "group": ""
   },
   {
    "name": "Steering ratio, StrgRatio",
    "default": "100",
-   "values": "Ratio 100 (default) | scalar"
+   "values": "Ratio 100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Steering angle breakpoints, StrgAngBpts",
    "default": "6.2832]",
-   "values": "Breakpoints [-6.2832 -5.0265 -3.7699 -2.5133 -1.2566 0 1.2566 2.5133 3.7699 5.0265 6.2832] (default) | vector"
+   "values": "Breakpoints [-6.2832 -5.0265 -3.7699 -2.5133 -1.2566 0 1.2566 2.5133 3.7699 5.0265 6.2832] (default) | vector",
+   "group": ""
   },
   {
    "name": "Steering ratio table, StrgRatioTbl",
    "default": "13.5000]",
-   "values": "Table [13.5000 13.3750 13.2500 13.1250 13.0000 13.0000 13.0000 13.1250 13.2500 13.3750 13.5000] (default) | vector"
+   "values": "Table [13.5000 13.3750 13.2500 13.1250 13.0000 13.0000 13.0000 13.1250 13.2500 13.3750 13.5000] (default) | vector",
+   "group": ""
   },
   {
    "name": "Steering arm length, StrgArmLngth",
    "default": "0.1",
-   "values": "Length 0.1 (default) | scalar"
+   "values": "Length 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rack casing length, RckCsLngth",
    "default": "0.5",
-   "values": "Length 0.5 (default) | scalar"
+   "values": "Length 0.5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Tie rod length, TieRodLngth",
    "default": "0.248",
-   "values": "Length 0.248 (default) | scalar"
+   "values": "Length 0.248 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Distance between axis and rack, D",
    "default": "0.2",
-   "values": "Distance 0.2 (default) | scalar"
+   "values": "Distance 0.2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pinion radius, PnnRadius",
    "default": "0.0057",
-   "values": "Radius 0.0057 (default) | scalar"
+   "values": "Radius 0.0057 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pinion radius table, PnnRadiusTbl",
    "default": "0.0055]",
-   "values": "Table [0.0055 0.0055 0.0056 0.0057 0.0057 0.0057 0.0058 0.0057 0.0056 0.0055 0.0055] (default) | vector"
+   "values": "Table [0.0055 0.0055 0.0056 0.0057 0.0057 0.0057 0.0058 0.0057 0.0056 0.0055 0.0055] (default) | vector",
+   "group": ""
   },
   {
    "name": "Input Percent Ackerman",
    "default": "off",
-   "values": "Create PctAckIn input port off (default) | on"
+   "values": "Create PctAckIn input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Percent Ackerman, PctAck",
    "default": "100",
-   "values": "Percent Ackerman constant 100 (default) | scalar"
+   "values": "Percent Ackerman constant 100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Percent Ackerman table, PctAckTbl",
    "default": "ones(1,11)*100",
-   "values": "Percent Ackerman table ones(1,11)*100 (default) | vector"
+   "values": "Percent Ackerman table ones(1,11)*100 (default) | vector",
+   "group": ""
   }
  ]
 }

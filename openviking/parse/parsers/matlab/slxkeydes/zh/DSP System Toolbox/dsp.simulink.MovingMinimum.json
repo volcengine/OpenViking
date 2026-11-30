@@ -24,17 +24,20 @@
   {
    "name": "Specify window length",
    "default": "on",
-   "values": "用于指定窗口长度的标志 on (default) | off"
+   "values": "用于指定窗口长度的标志 on (default) | off",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "4",
-   "values": "滑动窗口长度 4 (default) | positive scalar integer"
+   "values": "滑动窗口长度 4 (default) | positive scalar integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

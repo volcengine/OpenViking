@@ -39,22 +39,26 @@
   {
    "name": "Output formula",
    "default": "",
-   "values": "Select the signals to output cos(2*pi*u) | sin(2*pi*u) | exp(j*2*pi*u) | sin(2*pi*u) and cos(2*pi*u)"
+   "values": "Select the signals to output cos(2*pi*u) | sin(2*pi*u) | exp(j*2*pi*u) | sin(2*pi*u) and cos(2*pi*u)",
+   "group": ""
   },
   {
    "name": "Number of data points for lookup table",
    "default": "(2^5)+1",
-   "values": "Specify the number of data points to retrieve from the lookup table (2^5)+1 (default) | integer greater than or equal to 2"
+   "values": "Specify the number of data points to retrieve from the lookup table (2^5)+1 (default) | integer greater than or equal to 2",
+   "group": ""
   },
   {
    "name": "Output word length",
    "default": "16",
-   "values": "Specify the word length for the fixed-point data type of the output signal 16 (default) | integer from 2 to 53"
+   "values": "Specify the word length for the fixed-point data type of the output signal 16 (default) | integer from 2 to 53",
+   "group": ""
   },
   {
    "name": "Internal rule priority for lookup table",
    "default": "Speed",
-   "values": "Specify the internal rule for intermediate calculations Speed (default) | Precision"
+   "values": "Specify the internal rule for intermediate calculations Speed (default) | Precision",
+   "group": ""
   }
  ]
 }

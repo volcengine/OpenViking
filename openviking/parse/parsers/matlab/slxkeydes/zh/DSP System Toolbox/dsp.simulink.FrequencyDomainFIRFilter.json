@@ -39,87 +39,104 @@
   {
    "name": "Frequency-domain filter method",
    "default": "Overlap-save",
-   "values": "频域中的滤波方法 Overlap-save (default) | Overlap-add"
+   "values": "频域中的滤波方法 Overlap-save (default) | Overlap-add",
+   "group": ""
   },
   {
    "name": "Numerator domain",
    "default": "Time",
-   "values": "Numerator domain Time (default) | Frequency"
+   "values": "Numerator domain Time (default) | Frequency",
+   "group": ""
   },
   {
    "name": "Specify coefficients from input port",
    "default": "off",
-   "values": "用于指定时域 FIR 滤波器系数的标志 off (default) | on"
+   "values": "用于指定时域 FIR 滤波器系数的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Filter coefficients",
    "default": "fir1(100,0.3)",
-   "values": "时域 FIR 滤波器系数 fir1(100,0.3) (default) | row vector | matrix (since R2024a)"
+   "values": "时域 FIR 滤波器系数 fir1(100,0.3) (default) | row vector | matrix (since R2024a)",
+   "group": ""
   },
   {
    "name": "Specify frequency response from input port",
    "default": "off",
-   "values": "用于指定频域滤波器系数的标志 off (default) | on"
+   "values": "用于指定频域滤波器系数的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Frequency response",
    "default": "fft(fir1(100,0.3),202)",
-   "values": "滤波器的频率响应 fft(fir1(100,0.3),202) (default) | row vector | matrix | 3-D array (since R2024a)"
+   "values": "滤波器的频率响应 fft(fir1(100,0.3),202) (default) | row vector | matrix | 3-D array (since R2024a)",
+   "group": ""
   },
   {
    "name": "Number of propagation paths",
    "default": "1",
-   "values": "每个输入通道与输出通道对之间的传播路径数 1 (default) | positive integer"
+   "values": "每个输入通道与输出通道对之间的传播路径数 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sum filtered output contributions from all input channels",
    "default": "true",
-   "values": "用于对所有输入通道的滤波输出贡献求和的选项 true (default) | false"
+   "values": "用于对所有输入通道的滤波输出贡献求和的选项 true (default) | false",
+   "group": ""
   },
   {
    "name": "Partition numerator to reduce latency",
    "default": "off",
-   "values": "用于对分子进行分区以减少延迟的选项 off (default) | on"
+   "values": "用于对分子进行分区以减少延迟的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Numerator partition length",
    "default": "32",
-   "values": "分子的分区长度 32 (default) | positive integer"
+   "values": "分子的分区长度 32 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Time-domain numerator length",
    "default": "101",
-   "values": "时域分子长度 101 (default) | positive integer"
+   "values": "时域分子长度 101 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Inherit FFT length from numerator length",
    "default": "on",
-   "values": "用于从分子长度继承 FFT 长度的标志 on (default) | off"
+   "values": "用于从分子长度继承 FFT 长度的标志 on (default) | off",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "1024",
-   "values": "FFT 长度 1024 (default) | positive integer"
+   "values": "FFT 长度 1024 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Filter is real",
    "default": "true",
-   "values": "用于指定滤波器是否为实数的标志 true (default) | false"
+   "values": "用于指定滤波器是否为实数的标志 true (default) | false",
+   "group": ""
   },
   {
    "name": "Output filter latency",
    "default": "’off’",
-   "values": "用于输出滤波器延迟的标志 ’off’ (default) | ’on’"
+   "values": "用于输出滤波器延迟的标志 ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "可视化频率响应 button"
+   "values": "可视化频率响应 button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

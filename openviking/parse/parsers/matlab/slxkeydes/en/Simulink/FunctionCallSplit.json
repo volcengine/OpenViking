@@ -24,12 +24,14 @@
   {
    "name": "Number of output ports",
    "default": "2",
-   "values": "Specify number of output ports 2 (default) | integer"
+   "values": "Specify number of output ports 2 (default) | integer",
+   "group": ""
   },
   {
    "name": "Output port layout",
    "default": "default",
-   "values": "Select order of output ports default (default) | reverse"
+   "values": "Select order of output ports default (default) | reverse",
+   "group": ""
   }
  ]
 }

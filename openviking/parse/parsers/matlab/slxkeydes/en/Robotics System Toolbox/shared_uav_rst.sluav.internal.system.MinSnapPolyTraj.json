@@ -90,52 +90,62 @@
   {
    "name": "Show boundary conditions input ports",
    "default": "off",
-   "values": "Accept boundary condition inputs off (default) | on"
+   "values": "Accept boundary condition inputs off (default) | on",
+   "group": ""
   },
   {
    "name": "Show polynomial coefficients output port",
    "default": "off",
-   "values": "Output polynomial coefficients off (default) | on"
+   "values": "Output polynomial coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Show status output port",
    "default": "off",
-   "values": "Output status off (default) | on"
+   "values": "Output status off (default) | on",
+   "group": ""
   },
   {
    "name": "Time allocation",
    "default": "off",
-   "values": "Enable time allocation off (default) | on"
+   "values": "Enable time allocation off (default) | on",
+   "group": ""
   },
   {
    "name": "Time weight",
    "default": "100",
-   "values": "Weight for time allocation 100 (default) | positive scalar"
+   "values": "Weight for time allocation 100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Minimum segment time",
    "default": "0.1",
-   "values": "Minimum time segment length 0.1 (default) | positive scalar | ( p – 1 )-element positive row vector"
+   "values": "Minimum time segment length 0.1 (default) | positive scalar | ( p – 1 )-element positive row vector",
+   "group": ""
   },
   {
    "name": "Maximum segment time",
    "default": "1",
-   "values": "Maximum time segment length 1 (default) | positive scalar | ( p – 1 )-element positive row vector"
+   "values": "Maximum time segment length 1 (default) | positive scalar | ( p – 1 )-element positive row vector",
+   "group": ""
   },
   {
    "name": "Maximum iterations",
    "default": "1500",
-   "values": "Maximum iterations for solver 1500 (default) | positive integer scalar"
+   "values": "Maximum iterations for solver 1500 (default) | positive integer scalar",
+   "group": ""
   },
   {
    "name": "Maximum time",
    "default": "10",
-   "values": "Maximum time for solver 10 (default) | positive scalar"
+   "values": "Maximum time for solver 10 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

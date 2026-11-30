@@ -34,22 +34,26 @@
   {
    "name": "Full mass",
    "default": "2",
-   "values": "Mass 2 (default) | scalar"
+   "values": "Mass 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Empty mass",
    "default": "1",
-   "values": "Empty mass 1 (default) | scalar"
+   "values": "Empty mass 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Full inertia matrix",
    "default": "eye(3)",
-   "values": "Full inertia matrix eye(3) (default) | 3-element matrix"
+   "values": "Full inertia matrix eye(3) (default) | 3-element matrix",
+   "group": ""
   },
   {
    "name": "Empty inertia matrix",
    "default": "eye(3)/2",
-   "values": "Empty inertia matrix eye(3)/2 (default) | scalar"
+   "values": "Empty inertia matrix eye(3)/2 (default) | scalar",
+   "group": ""
   }
  ]
 }

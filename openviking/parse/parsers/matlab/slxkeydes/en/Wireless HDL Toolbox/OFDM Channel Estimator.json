@@ -54,32 +54,38 @@
   {
    "name": "Enable averaging",
    "default": "off",
-   "values": "Average LS estimates off (default) | on"
+   "values": "Average LS estimates off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of symbols to be averaged",
    "default": "2",
-   "values": "Number of symbols to be averaged 2 (default) | integer in range from 2 to 14"
+   "values": "Number of symbols to be averaged 2 (default) | integer in range from 2 to 14",
+   "group": ""
   },
   {
    "name": "Enable interpolation",
    "default": "off",
-   "values": "Interpolate LS estimates off (default) | on"
+   "values": "Interpolate LS estimates off (default) | on",
+   "group": ""
   },
   {
    "name": "Interpolation factor",
    "default": "3",
-   "values": "Interpolation factor 3 (default) | integer in range from 2 to 12"
+   "values": "Interpolation factor 3 (default) | integer in range from 2 to 12",
+   "group": ""
   },
   {
    "name": "Maximum number of subcarriers per symbol",
    "default": "52",
-   "values": "Maximum number of subcarriers per symbol 52 (default) | integer in range from 2 to 65, 536"
+   "values": "Maximum number of subcarriers per symbol 52 (default) | integer in range from 2 to 65, 536",
+   "group": ""
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "Reset signal off (default) | on"
+   "values": "Reset signal off (default) | on",
+   "group": ""
   }
  ]
 }

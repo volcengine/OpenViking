@@ -31,72 +31,86 @@
   {
    "name": "Data input as",
    "default": "data",
-   "values": "Select your data signal raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals"
+   "values": "Select your data signal raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals",
+   "group": ""
   },
   {
    "name": "Database file",
    "default": "",
-   "values": "ARXML or CAN database file character vector"
+   "values": "ARXML or CAN database file character vector",
+   "group": ""
   },
   {
    "name": "Message list",
    "default": "",
-   "values": "CAN message list array of character vectors"
+   "values": "CAN message list array of character vectors",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "Msg",
-   "values": "CAN FD message name CAN Msg (default) | character vector"
+   "values": "CAN FD message name CAN Msg (default) | character vector",
+   "group": ""
   },
   {
    "name": "Protocol mode",
    "default": "FD",
-   "values": "CAN FD message protocol CAN FD (default) | CAN"
+   "values": "CAN FD message protocol CAN FD (default) | CAN",
+   "group": ""
   },
   {
    "name": "Identifier type",
    "default": "identifier)",
-   "values": "CAN identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
+   "values": "CAN identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)",
+   "group": ""
   },
   {
    "name": "Identifier",
    "default": "0",
-   "values": "Message identifier 0 (default) | 0.. 536870911"
+   "values": "Message identifier 0 (default) | 0.. 536870911",
+   "group": ""
   },
   {
    "name": "Specify CAN identifier from input port",
    "default": "off",
-   "values": "CAN message ID value off (default) | on"
+   "values": "CAN message ID value off (default) | on",
+   "group": ""
   },
   {
    "name": "Length (bytes)",
    "default": "8",
-   "values": "CAN FD message length 8 (default) | 0 to 64"
+   "values": "CAN FD message length 8 (default) | 0 to 64",
+   "group": ""
   },
   {
    "name": "Remote frame",
    "default": "off",
-   "values": "CAN message as remote frame off (default) | on"
+   "values": "CAN message as remote frame off (default) | on",
+   "group": ""
   },
   {
    "name": "Bit Rate Switch (BRS)",
    "default": "off",
-   "values": "Enable bit rate switch off (default) | on"
+   "values": "Enable bit rate switch off (default) | on",
+   "group": ""
   },
   {
    "name": "Add signal",
    "default": "",
-   "values": "Add CAN FD signal"
+   "values": "Add CAN FD signal",
+   "group": ""
   },
   {
    "name": "Delete signal",
    "default": "",
-   "values": "Remove CAN FD signal"
+   "values": "Remove CAN FD signal",
+   "group": ""
   },
   {
    "name": "Signals",
    "default": "",
-   "values": "Signals table table"
+   "values": "Signals table table",
+   "group": ""
   }
  ]
 }

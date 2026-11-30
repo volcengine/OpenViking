@@ -65,67 +65,80 @@
   {
    "name": "Coordinates, SprktFrPxz",
    "default": "-0.05]",
-   "values": "Front sprocket position [0.05 -0.05] (default) | vector"
+   "values": "Front sprocket position [0.05 -0.05] (default) | vector",
+   "group": ""
   },
   {
    "name": "Mass moment of inertia, SprktFrIyy",
    "default": "0.005",
-   "values": "Front sprocket inertia 0.005 (default) | scalar"
+   "values": "Front sprocket inertia 0.005 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Radius, SprktFrR",
    "default": "0.04",
-   "values": "Front sprocket radius 0.04 (default) | scalar"
+   "values": "Front sprocket radius 0.04 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mass moment of inertia, SprktRrIyy",
    "default": "0.01",
-   "values": "Rear sprocket inertia 0.01 (default) | scalar"
+   "values": "Rear sprocket inertia 0.01 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Radius, SprktRrR",
    "default": "0.12",
-   "values": "Rear sprocket radius 0.12 (default) | scalar"
+   "values": "Rear sprocket radius 0.12 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mass moment of inertia, WhlRrIyy",
    "default": "0.66",
-   "values": "Rear wheel inertia 0.66 (default) | scalar"
+   "values": "Rear wheel inertia 0.66 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Radius, WhlRrR",
    "default": "0.33",
-   "values": "Rear wheel radius 0.33 (default) | scalar"
+   "values": "Rear wheel radius 0.33 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Arm length, ArmRrLen",
    "default": "0.535",
-   "values": "Swing arm length 0.535 (default) | scalar"
+   "values": "Swing arm length 0.535 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Stiffness, WhlDmpK",
    "default": "1e4",
-   "values": "Wheel damper stiffness 1e4 (default) | scalar"
+   "values": "Wheel damper stiffness 1e4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Damping, WhlDmpC",
    "default": "1e2",
-   "values": "Wheel damping 1e2 (default) | scalar"
+   "values": "Wheel damping 1e2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Equilibrium angle",
    "default": "-15e-3",
-   "values": "Wheel damper equilibrium angle -15e-3 (default) | scalar"
+   "values": "Wheel damper equilibrium angle -15e-3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rear sprocket angular velocity, SprktRrAngV0",
    "default": "0",
-   "values": "Angular velocity 0 (default) | scalar"
+   "values": "Angular velocity 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rear wheel angular velocity, WhlRrAngV0",
    "default": "0",
-   "values": "Angular velocity 0 (default) | scalar"
+   "values": "Angular velocity 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

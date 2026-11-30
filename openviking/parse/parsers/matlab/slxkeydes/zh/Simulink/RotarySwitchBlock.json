@@ -13,22 +13,26 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "要连接的模块参数值 parameter value connection options"
+   "values": "要连接的模块参数值 parameter value connection options",
+   "group": ""
   },
   {
    "name": "States",
    "default": "",
-   "values": "定位标签和值 scalar and character vector"
+   "values": "定位标签和值 scalar and character vector",
+   "group": ""
   },
   {
    "name": "Enumerated Data Type",
    "default": "off",
-   "values": "使用枚举数据类型指定状态值和标签 off (default) | on"
+   "values": "使用枚举数据类型指定状态值和标签 off (default) | on",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "模块标签位置 Top (default) | Bottom | Hide"
+   "values": "模块标签位置 Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

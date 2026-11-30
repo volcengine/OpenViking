@@ -49,207 +49,248 @@
   {
    "name": "Tracker identifier",
    "default": "0",
-   "values": "Unique tracker identifier 0 (default) | nonnegative integer"
+   "values": "Unique tracker identifier 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Maximum number of tracks",
    "default": "100",
-   "values": "Maximum number of tracks 100 (default) | positive integer"
+   "values": "Maximum number of tracks 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum number of sensors",
    "default": "20",
-   "values": "Maximum number of sensors 20 (default) | positive integer"
+   "values": "Maximum number of sensors 20 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sensor configurations",
    "default": "100])",
-   "values": "Configurations of tracking sensors struct(’SensorIndex’,1,’IsValidTime’,true,’SensorLimits’,[-180 180; 0 100]) (default) | structure | structure array"
+   "values": "Configurations of tracking sensors struct(’SensorIndex’,1,’IsValidTime’,true,’SensorLimits’,[-180 180; 0 100]) (default) | structure | structure array",
+   "group": ""
   },
   {
    "name": "Update sensor configurations with time",
    "default": "off",
-   "values": "Update sensor configurations with time off (default) | on"
+   "values": "Update sensor configurations with time off (default) | on",
+   "group": ""
   },
   {
    "name": "Track state parameters",
    "default": "",
-   "values": "Parameters of track state reference frame structure"
+   "values": "Parameters of track state reference frame structure",
+   "group": ""
   },
   {
    "name": "Update track state parameters with time",
    "default": "off",
-   "values": "Update track state parameters with time off (default) | on"
+   "values": "Update track state parameters with time off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable GPU computation",
    "default": "off",
-   "values": "Enable GPU computation off (default) | on"
+   "values": "Enable GPU computation off (default) | on",
+   "group": ""
   },
   {
    "name": "X-dimension of grid",
    "default": "100",
-   "values": "X-dimension of grid 100 (default) | positive scalar"
+   "values": "X-dimension of grid 100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Y-dimension of grid",
    "default": "100",
-   "values": "Y-dimension of grid 100 (default) | positive scalar"
+   "values": "Y-dimension of grid 100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Resolution of grid",
    "default": "1",
-   "values": "Resolution of grid 1 (default) | positive scalar"
+   "values": "Resolution of grid 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Grid origin",
    "default": "-50]",
-   "values": "Origin of grid [-50 -50] (default) | positive scalar"
+   "values": "Origin of grid [-50 -50] (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Type of simulation to run Interpreted Execution (default) | Code Generation"
+   "values": "Type of simulation to run Interpreted Execution (default) | Code Generation",
+   "group": ""
   },
   {
    "name": "Motion model for tracking",
    "default": "constant-velocity",
-   "values": "Motion model for tracking constant-velocity (default) | constant-acceleration | constant-turnrate"
+   "values": "Motion model for tracking constant-velocity (default) | constant-acceleration | constant-turnrate",
+   "group": ""
   },
   {
    "name": "Minimum and maximum velocity of objects (m/s)",
    "default": "10]",
-   "values": "Minimum and maximum velocities of objects (m/s) [-10 10; -10 10] (default) | 2-by-2 matrix of scalar"
+   "values": "Minimum and maximum velocities of objects (m/s) [-10 10; -10 10] (default) | 2-by-2 matrix of scalar",
+   "group": ""
   },
   {
    "name": "Enable additive process noise",
    "default": "false",
-   "values": "Enable additive process noise false (default) | true"
+   "values": "Enable additive process noise false (default) | true",
+   "group": ""
   },
   {
    "name": "Process noise covariance matrix",
    "default": "eye(2)",
-   "values": "Process noise covariance matrix eye(2) (default) | N -by- N matrix"
+   "values": "Process noise covariance matrix eye(2) (default) | N -by- N matrix",
+   "group": ""
   },
   {
    "name": "Number of persistent particles",
    "default": "1e5",
-   "values": "Number of persistent particles 1e5 (default) | positive integer"
+   "values": "Number of persistent particles 1e5 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Number of new-born particles per step",
    "default": "1e4",
-   "values": "Number of new-born particles per step 1e4 (default) | positive scalar"
+   "values": "Number of new-born particles per step 1e4 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Probability of birth in a cell per step",
    "default": "0.01",
-   "values": "Probability of birth in a cell per step 0.01 (default) | scalar in range [0, 1)"
+   "values": "Probability of birth in a cell per step 0.01 (default) | scalar in range [0, 1)",
+   "group": ""
   },
   {
    "name": "Death rate of targets per unit time",
    "default": "1e-3",
-   "values": "Death rate of targets per unit time 1e-3 (default) | positive scalar"
+   "values": "Death rate of targets per unit time 1e-3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Confidence in free space prediction",
    "default": "0.8",
-   "values": "Confidence in free space prediction 0.8 (default) | scalar"
+   "values": "Confidence in free space prediction 0.8 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Random number generation",
    "default": "Repeatable",
-   "values": "Method of random number seed generation Repeatable (default) | Not repeatable | Specify seed"
+   "values": "Method of random number seed generation Repeatable (default) | Not repeatable | Specify seed",
+   "group": ""
   },
   {
    "name": "Initial Seed",
    "default": "0",
-   "values": "Initial seed for randomization 0 (default) | nonnegative integer"
+   "values": "Initial seed for randomization 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Clustering method for new object extraction",
    "default": "DBSCAN",
-   "values": "Clustering method for new object extraction DBSCAN (default) | Custom"
+   "values": "Clustering method for new object extraction DBSCAN (default) | Custom",
+   "group": ""
   },
   {
    "name": "Threshold for DBSCAN clustering",
    "default": "5",
-   "values": "Threshold for DBSCAN clustering 5 (default) | positive scalar"
+   "values": "Threshold for DBSCAN clustering 5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Minimum number of cells per cluster for DBSCAN",
    "default": "2",
-   "values": "Minimum number of cells per cluster for DBSCAN 2 (default) | positive integer"
+   "values": "Minimum number of cells per cluster for DBSCAN 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Name of ’Custom’ clustering function",
    "default": "",
-   "values": "Name of custom clustering function function name"
+   "values": "Name of custom clustering function function name",
+   "group": ""
   },
   {
    "name": "Function to initialize tracks from grid cell sets",
    "default": "trackerGridRFS.defaultTrackInitialization",
-   "values": "Function to initialize tracks from grid cell sets trackerGridRFS.defaultTrackInitialization (default) | function name"
+   "values": "Function to initialize tracks from grid cell sets trackerGridRFS.defaultTrackInitialization (default) | function name",
+   "group": ""
   },
   {
    "name": "Function to update existing tracks",
    "default": "trackerGridRFS.defaultTrackUpdate",
-   "values": "Function to update existing tracks trackerGridRFS.defaultTrackUpdate (default) | function name"
+   "values": "Function to update existing tracks trackerGridRFS.defaultTrackUpdate (default) | function name",
+   "group": ""
   },
   {
    "name": "Threshold for assigning dynamic grid cells to tracks",
    "default": "30",
-   "values": "Threshold for assigning dynamic grid cells to tracks 30 (default) | positive scalar"
+   "values": "Threshold for assigning dynamic grid cells to tracks 30 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Confirmation threshold [M N]",
    "default": "3]",
-   "values": "Threshold for track confirmation [2 3] (default) | 1-by-2 vector of positive integers"
+   "values": "Threshold for track confirmation [2 3] (default) | 1-by-2 vector of positive integers",
+   "group": ""
   },
   {
    "name": "Deletion threshold [P Q]",
    "default": "5]",
-   "values": "Threshold for track deletion [5 5] (default) | 1-by-2 vector of positive integers"
+   "values": "Threshold for track deletion [5 5] (default) | 1-by-2 vector of positive integers",
+   "group": ""
   },
   {
    "name": "Enable dynamic grid map visualization",
    "default": "on",
-   "values": "Enable dynamic grid map visualization on (default) | off"
+   "values": "Enable dynamic grid map visualization on (default) | off",
+   "group": ""
   },
   {
    "name": "Plot velocity",
    "default": "off",
-   "values": "Enable velocity plotting off (default) | on"
+   "values": "Enable velocity plotting off (default) | on",
+   "group": ""
   },
   {
    "name": "Fast update",
    "default": "on",
-   "values": "Enable updating from previous map on (default) | off"
+   "values": "Enable updating from previous map on (default) | off",
+   "group": ""
   },
   {
    "name": "Invert colors",
    "default": "off",
-   "values": "Enable inverted colors off (default) | on"
+   "values": "Enable inverted colors off (default) | on",
+   "group": ""
   },
   {
    "name": "Prediction time source",
    "default": "port",
-   "values": "Source of prediction time Input port (default) | Auto"
+   "values": "Source of prediction time Input port (default) | Auto",
+   "group": ""
   },
   {
    "name": "Enable tentative tracks output",
    "default": "off",
-   "values": "Enable output port for tentative tracks off (default) | on"
+   "values": "Enable output port for tentative tracks off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable all tracks output",
    "default": "off",
-   "values": "Enable output port for all tracks off (default) | on"
+   "values": "Enable output port for all tracks off (default) | on",
+   "group": ""
   },
   {
    "name": "Source of output bus name",
    "default": "Auto",
-   "values": "Source of output track bus name Auto (default) | Property"
+   "values": "Source of output track bus name Auto (default) | Property",
+   "group": ""
   }
  ]
 }

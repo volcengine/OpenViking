@@ -29,17 +29,20 @@
   {
    "name": "Planet model",
    "default": "Earth",
-   "values": "Planetary model Earth (default) | Venus | Mercury | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Custom"
+   "values": "Planetary model Earth (default) | Venus | Mercury | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Custom",
+   "group": ""
   },
   {
    "name": "Planetary rotational rate (rad/sec)",
    "default": "7.2921150e-05",
-   "values": "Planetary rotational rate 7.2921150e-05 (default) | scalar"
+   "values": "Planetary rotational rate 7.2921150e-05 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Input planetary rotation rate",
    "default": "off",
-   "values": "Planetary rotation rate port off (default) | on"
+   "values": "Planetary rotation rate port off (default) | on",
+   "group": ""
   }
  ]
 }

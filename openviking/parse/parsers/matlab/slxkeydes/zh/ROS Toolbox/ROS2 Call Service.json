@@ -29,67 +29,80 @@
   {
    "name": "Source",
    "default": "",
-   "values": "指定服务名称的来源 Select from ROS network | Specify your own"
+   "values": "指定服务名称的来源 Select from ROS network | Specify your own",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "",
-   "values": "服务名称 character vector"
+   "values": "服务名称 character vector",
+   "group": ""
   },
   {
    "name": "Type",
    "default": "",
-   "values": "服务类型 character vector"
+   "values": "服务类型 character vector",
+   "group": ""
   },
   {
    "name": "Connection timeout",
    "default": "5",
-   "values": "服务服务器连接超时 5 (default) | positive numeric scalar"
+   "values": "服务服务器连接超时 5 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Show ErrorCode output port",
    "default": "on",
-   "values": "启用错误代码输出端口 on (default) | off"
+   "values": "启用错误代码输出端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "History",
    "default": "last",
-   "values": "在队列中存储请求的模式 Keep last (default) | Keep all"
+   "values": "在队列中存储请求的模式 Keep last (default) | Keep all",
+   "group": ""
   },
   {
    "name": "Depth",
    "default": "1",
-   "values": "请求队列的大小 1 (default) | positive scalar"
+   "values": "请求队列的大小 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Reliability",
    "default": "Reliable",
-   "values": "请求的传递保证 Reliable (default) | Best effort"
+   "values": "请求的传递保证 Reliable (default) | Best effort",
+   "group": ""
   },
   {
    "name": "Durability",
    "default": "Volatile",
-   "values": "请求的持久性 Volatile (default) | Transient local"
+   "values": "请求的持久性 Volatile (default) | Transient local",
+   "group": ""
   },
   {
    "name": "Deadline",
    "default": "Inf",
-   "values": "发送服务请求与接收响应之间允许的最长时间 Inf (default) | positive scalar"
+   "values": "发送服务请求与接收响应之间允许的最长时间 Inf (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Lifespan",
    "default": "Inf",
-   "values": "服务请求被视为有效的时间长度 Inf (default) | positive scalar"
+   "values": "服务请求被视为有效的时间长度 Inf (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Liveliness",
    "default": "automatic",
-   "values": "模块提供的并且期望服务服务器提供的活跃性报告级别 automatic (default)"
+   "values": "模块提供的并且期望服务服务器提供的活跃性报告级别 automatic (default)",
+   "group": ""
   },
   {
    "name": "Lease Duration",
    "default": "Inf",
-   "values": "连接的服务服务器必须在此之前声明活跃性的最大时间量 Inf (default) | positive scalar"
+   "values": "连接的服务服务器必须在此之前声明活跃性的最大时间量 Inf (default) | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -64,22 +64,26 @@
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "System initial conditions 0 (default) | scalar | vector"
+   "values": "System initial conditions 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "–1",
-   "values": "Block sample time –1 (default) | positive scalar"
+   "values": "Block sample time –1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Output states",
    "default": "on",
-   "values": "Provide state output on (default) | off"
+   "values": "Provide state output on (default) | off",
+   "group": ""
   },
   {
    "name": "Output state derivatives",
    "default": "on",
-   "values": "Provide state updates on (default) | off"
+   "values": "Provide state updates on (default) | off",
+   "group": ""
   }
  ]
 }

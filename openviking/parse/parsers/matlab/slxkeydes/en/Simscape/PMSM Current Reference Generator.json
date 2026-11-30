@@ -44,87 +44,104 @@
   {
    "name": "Nominal dc-link voltage (V)",
    "default": "V",
-   "values": "Rated DC voltage 300 V (default) | positive number"
+   "values": "Rated DC voltage 300 V (default) | positive number",
+   "group": ""
   },
   {
    "name": "Maximum power (W)",
    "default": "W",
-   "values": "Rated power 30000 W (default) | positive number"
+   "values": "Rated power 30000 W (default) | positive number",
+   "group": ""
   },
   {
    "name": "Maximum torque (N*m)",
    "default": "N*m",
-   "values": "Rated torque 250 N*m (default) | positive number"
+   "values": "Rated torque 250 N*m (default) | positive number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | -1 or positive number"
+   "values": "Block sample time -1 (default) | -1 or positive number",
+   "group": ""
   },
   {
    "name": "Current references",
    "default": "control",
-   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based | Automatically generated lookup-table"
+   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based | Automatically generated lookup-table",
+   "group": ""
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
    "default": "rpm",
-   "values": "Rotor speed lookup vector [0, 3000] rpm (default) | positive monotonically increasing vector"
+   "values": "Rotor speed lookup vector [0, 3000] rpm (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
    "default": "N*m",
-   "values": "Torque reference lookup vector [-100, 0, 100] N*m (default) | positive monotonically increasing vector"
+   "values": "Torque reference lookup vector [-100, 0, 100] N*m (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
    "default": "V",
-   "values": "DC-link voltage lookup vector [300, 350] V (default) | positive monotonically increasing vector"
+   "values": "DC-link voltage lookup vector [300, 350] V (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc) (A)",
    "default": "A",
-   "values": "Reference d-axis current values zeros(2,3,2) A (default) | real matrix"
+   "values": "Reference d-axis current values zeros(2,3,2) A (default) | real matrix",
+   "group": ""
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc) (A)",
    "default": "A",
-   "values": "Reference q-axis current values zeros(2,3,2) A (default) | real matrix"
+   "values": "Reference q-axis current values zeros(2,3,2) A (default) | real matrix",
+   "group": ""
   },
   {
    "name": "PWM method",
    "default": "modulation",
-   "values": "Pulse width modulation method SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
+   "values": "Pulse width modulation method SVM: space vector modulation (default) | SPWM: sinusoidal PWM",
+   "group": ""
   },
   {
    "name": "Modulation factor",
    "default": "1",
-   "values": "Modulation factor 1 (default) | positive scalar"
+   "values": "Modulation factor 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Number of pole pairs",
    "default": "8",
-   "values": "Pole pairs 8 (default) | positive integer"
+   "values": "Pole pairs 8 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
    "default": "Wb",
-   "values": "PM Flux Linkage 0.04 Wb (default) | positive scalar"
+   "values": "PM Flux Linkage 0.04 Wb (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "D-axis inductance (H)",
    "default": "0.00024",
-   "values": "Inductance of d-axis 0.00024 (default) | positive scalar"
+   "values": "Inductance of d-axis 0.00024 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Q-axis inductance (H)",
    "default": "0.00029",
-   "values": "Inductance of q-axis 0.00029 (default) | positive scalar"
+   "values": "Inductance of q-axis 0.00029 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Stator resistance (Ohm)",
    "default": "0.01",
-   "values": "Resistance of stator 0.01 (default) | positive scalar"
+   "values": "Resistance of stator 0.01 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

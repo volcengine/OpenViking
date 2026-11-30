@@ -49,57 +49,68 @@
   {
    "name": "Orifice area model",
    "default": "Constant",
-   "values": "Select model Constant (default) | External input | Throttle body geometry"
+   "values": "Select model Constant (default) | External input | Throttle body geometry",
+   "group": ""
   },
   {
    "name": "Image type",
    "default": "Cold",
-   "values": "Icon color Cold (default) | Hot"
+   "values": "Icon color Cold (default) | Hot",
+   "group": ""
   },
   {
    "name": "Ratio of specific heats, gamma",
    "default": "1.3998",
-   "values": "Ratio 1.3998 (default) | scalar"
+   "values": "Ratio 1.3998 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Ideal gas constant, R",
    "default": "287.05",
-   "values": "Constant 287.05 (default) | scalar"
+   "values": "Constant 287.05 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pressure ratio linearize limit, Plim",
    "default": "0.95",
-   "values": "Limit 0.95 (default) | scalar"
+   "values": "Limit 0.95 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Constant area value, Aorf_cnst",
    "default": ".1",
-   "values": "Area .1 (default) | scalar"
+   "values": "Area .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Discharge coefficient, Cd_cnst",
    "default": "1",
-   "values": "Coefficient 1 (default) | scalar"
+   "values": "Coefficient 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Discharge coefficient, Cd_ext",
    "default": "1",
-   "values": "Coefficient 1 (default) | scalar"
+   "values": "Coefficient 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Throttle diameter, Dthr",
    "default": "50",
-   "values": "Diameter 50 (default) | scalar"
+   "values": "Diameter 50 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Discharge coefficient table, ThrCd",
    "default": "0.735]",
-   "values": "Coefficient [0.001; 0.735] (default) | vector"
+   "values": "Coefficient [0.001; 0.735] (default) | vector",
+   "group": ""
   },
   {
    "name": "Angle breakpoints, ThrAngBpts",
    "default": "90]",
-   "values": "Angle [0; 90] (default) | vector"
+   "values": "Angle [0; 90] (default) | vector",
+   "group": ""
   }
  ]
 }

@@ -49,72 +49,86 @@
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar"
+   "values": "Block sample time -1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Discretization sample time",
    "default": "0.001",
-   "values": "Block discretization sample time 0.001 (default) | -1 or positive number"
+   "values": "Block discretization sample time 0.001 (default) | -1 or positive number",
+   "group": ""
   },
   {
    "name": "Axis prioritization",
    "default": "q-axis",
-   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence"
+   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence",
+   "group": ""
   },
   {
    "name": "Enable zero cancellation",
    "default": "off",
-   "values": "Feedforward zero-cancellation off (default) | on"
+   "values": "Feedforward zero-cancellation off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable pre-control voltage",
    "default": "on",
-   "values": "Pre-control voltage on (default) | off"
+   "values": "Pre-control voltage on (default) | off",
+   "group": ""
   },
   {
    "name": "D-axis current proportional gain",
    "default": "1",
-   "values": "D-axis proportional gain 1 (default) | positive number"
+   "values": "D-axis proportional gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "D-axis current integral gain",
    "default": "100",
-   "values": "D-axis integral gain 100 (default) | positive number"
+   "values": "D-axis integral gain 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "D-axis current anti-windup gain",
    "default": "1",
-   "values": "D-axis anti-windup gain 1 (default) | positive number"
+   "values": "D-axis anti-windup gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current proportional gain",
    "default": "1",
-   "values": "Q-axis proportional gain 1 (default) | positive number"
+   "values": "Q-axis proportional gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current integral gain",
    "default": "100",
-   "values": "Q-axis integral gain 100 (default) | positive number"
+   "values": "Q-axis integral gain 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current anti-windup gain",
    "default": "1",
-   "values": "Q-axis anti-windup gain 1 (default) | positive number"
+   "values": "Q-axis anti-windup gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Field current proportional gain",
    "default": "9",
-   "values": "Field current proportional gain 9 (default) | positive number"
+   "values": "Field current proportional gain 9 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Field current integral gain",
    "default": "350",
-   "values": "Field current integral gain 350 (default) | positive number"
+   "values": "Field current integral gain 350 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Field current anti-windup gain",
    "default": "1",
-   "values": "Field current anti-windup gain 1 (default) | positive number"
+   "values": "Field current anti-windup gain 1 (default) | positive number",
+   "group": ""
   }
  ]
 }

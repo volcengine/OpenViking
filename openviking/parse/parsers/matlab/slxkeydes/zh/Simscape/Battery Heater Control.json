@@ -29,22 +29,26 @@
   {
    "name": "Ambient temperature threshold for heater",
    "default": "278.15",
-   "values": "加热器环境温度阈值 278.15 (default) | positive scalar"
+   "values": "加热器环境温度阈值 278.15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Switch-on coolant temperature",
    "default": "278.15",
-   "values": "冷却液开启温度 278.15 (default) | positive scalar"
+   "values": "冷却液开启温度 278.15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Switch-off coolant temperature",
    "default": "290.15",
-   "values": "冷却液关闭温度 290.15 (default) | positive scalar"
+   "values": "冷却液关闭温度 290.15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Algorithm data type",
    "default": "auto",
-   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |",
+   "group": ""
   }
  ]
 }

@@ -34,32 +34,38 @@
   {
    "name": "Clock Frequency",
    "default": "1e6",
-   "values": "输入时钟信号的频率 1e6 (default) | positive real scalar"
+   "values": "输入时钟信号的频率 1e6 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Threshold",
    "default": "0",
-   "values": "阈值信号电平 0 (default) | real scalar"
+   "values": "阈值信号电平 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Period Jitter",
    "default": "on",
-   "values": "RMS 周期抖动 on (default) | off"
+   "values": "RMS 周期抖动 on (default) | off",
+   "group": ""
   },
   {
    "name": "Cycle-2-Cycle (C2C) Jitter",
    "default": "off",
-   "values": "RMS 周期间抖动 off (default) | on"
+   "values": "RMS 周期间抖动 off (default) | on",
+   "group": ""
   },
   {
    "name": "Duty Cycle Distortion (DCD)",
    "default": "off",
-   "values": "每个周期的占空比失真 off (default) | on"
+   "values": "每个周期的占空比失真 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "选择仿真模式 Code generation (default) | Interpreted execution"
+   "values": "选择仿真模式 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

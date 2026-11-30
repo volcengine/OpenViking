@@ -24,7 +24,8 @@
   {
    "name": "Measure task execution times",
    "default": "‘off’",
-   "values": "Show task execution times for individual tasks ‘off’ (default) | ‘on’"
+   "values": "Show task execution times for individual tasks ‘off’ (default) | ‘on’",
+   "group": ""
   }
  ]
 }

@@ -19,137 +19,164 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "要连接并显示的信号 signal connection options"
+   "values": "要连接并显示的信号 signal connection options",
+   "group": "Parameters"
   },
   {
    "name": "Minimum",
    "default": "0",
-   "values": "最小刻度线值 0 (default) | scalar"
+   "values": "最小刻度线值 0 (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Maximum",
    "default": "100",
-   "values": "最大刻度标记值 100 (default) | scalar"
+   "values": "最大刻度标记值 100 (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Tick Interval",
    "default": "auto",
-   "values": "主刻度标记之间的间隔 auto (default) | scalar"
+   "values": "主刻度标记之间的间隔 auto (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Direction",
    "default": "Clockwise",
-   "values": "刻度值递增方向 Clockwise (default) | Counterclockwise"
+   "values": "刻度值递增方向 Clockwise (default) | Counterclockwise",
+   "group": "Parameters"
   },
   {
    "name": "Label",
    "default": "Hide",
-   "values": "显示所连接元素名称的标签位置 Hide (default) | Bottom | Top"
+   "values": "显示所连接元素名称的标签位置 Hide (default) | Bottom | Top",
+   "group": "Parameters"
   },
   {
    "name": "Lock Aspect Ratio",
    "default": "on",
-   "values": "用于保持模块宽高比的选项 on (default) | off"
+   "values": "用于保持模块宽高比的选项 on (default) | off",
+   "group": "Parameters"
   },
   {
    "name": "Scale Colors",
    "default": "",
-   "values": "仪表刻度上的颜色指示 colors for scale ranges"
+   "values": "仪表刻度上的颜色指示 colors for scale ranges",
+   "group": "Parameters"
   },
   {
    "name": "Origin",
    "default": "auto",
-   "values": "刻度上指针移动及值条增长的起始值 auto (default) | scalar"
+   "values": "刻度上指针移动及值条增长的起始值 auto (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Arc",
    "default": "270",
-   "values": "刻度弧长 270 (default) | scalar"
+   "values": "刻度弧长 270 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Start Angle",
    "default": "135",
-   "values": "刻度最小值的角度位置 135 (default) | scalar"
+   "values": "刻度最小值的角度位置 135 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Inner Radius",
    "default": "",
-   "values": "刻度线自由端的半径 scalar"
+   "values": "刻度线自由端的半径 scalar",
+   "group": "Design"
   },
   {
    "name": "Outer Radius",
    "default": "",
-   "values": "跨度线半径 scalar"
+   "values": "跨度线半径 scalar",
+   "group": "Design"
   },
   {
    "name": "X Offset",
    "default": "",
-   "values": "刻度边界框左边缘相对于模块左边缘的水平偏移 scalar"
+   "values": "刻度边界框左边缘相对于模块左边缘的水平偏移 scalar",
+   "group": "Design"
   },
   {
    "name": "Y Offset",
    "default": "",
-   "values": "刻度边界框上边缘相对于模块上边缘的垂直偏移 scalar"
+   "values": "刻度边界框上边缘相对于模块上边缘的垂直偏移 scalar",
+   "group": "Design"
   },
   {
    "name": "Width",
    "default": "",
-   "values": "刻度宽度 scalar"
+   "values": "刻度宽度 scalar",
+   "group": "Design"
   },
   {
    "name": "Height",
    "default": "",
-   "values": "刻度高度 scalar"
+   "values": "刻度高度 scalar",
+   "group": "Design"
   },
   {
    "name": "Tick Color",
    "default": "",
-   "values": "刻度线、跨度线和模块名称的颜色 [r g b] vector"
+   "values": "刻度线、跨度线和模块名称的颜色 [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Minor Tick Height",
    "default": "1",
-   "values": "刻度上次刻度线的高度 1 (default) | scalar"
+   "values": "刻度上次刻度线的高度 1 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Label Color",
    "default": "",
-   "values": "刻度标签字体颜色 [r g b] vector"
+   "values": "刻度标签字体颜色 [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Label Radius",
    "default": "",
-   "values": "刻度标签与刻度中心的距离 scalar"
+   "values": "刻度标签与刻度中心的距离 scalar",
+   "group": "Design"
   },
   {
    "name": "Rotate Image",
    "default": "180",
-   "values": "指针图像的旋转 180 (default) | scalar"
+   "values": "指针图像的旋转 180 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Offset from Center",
    "default": "0",
-   "values": "指针图像中心相对于刻度中心的偏移 0 (default) | scalar"
+   "values": "指针图像中心相对于刻度中心的偏移 0 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Use Background Color",
    "default": "off",
-   "values": "用于指定纯色模块背景色的选项 off (default) | on"
+   "values": "用于指定纯色模块背景色的选项 off (default) | on",
+   "group": "Design"
   },
   {
    "name": "Color",
    "default": "",
-   "values": "模块背景色 [r g b] vector"
+   "values": "模块背景色 [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Opacity",
    "default": "1",
-   "values": "模块背景不透明度 1 (default) | scalar"
+   "values": "模块背景不透明度 1 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Corner radius",
    "default": "",
-   "values": "模块背景色区域外边缘相对于刻度线的偏移 scalar"
+   "values": "模块背景色区域外边缘相对于刻度线的偏移 scalar",
+   "group": "Design"
   }
  ]
 }

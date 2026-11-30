@@ -44,17 +44,20 @@
   {
    "name": "CRC type",
    "default": "CRC16",
-   "values": "Type of CRC CRC16 (default) | CRC6 | CRC11 | CRC24A | CRC24B | CRC24C"
+   "values": "Type of CRC CRC16 (default) | CRC6 | CRC11 | CRC24A | CRC24B | CRC24C",
+   "group": ""
   },
   {
    "name": "Full checksum mismatch",
    "default": "off",
-   "values": "Enable full checksum off (default) | on"
+   "values": "Enable full checksum off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable CRC mask input port",
    "default": "off",
-   "values": "Enable CRC checksum mask input port off (default) | on"
+   "values": "Enable CRC checksum mask input port off (default) | on",
+   "group": ""
   }
  ]
 }

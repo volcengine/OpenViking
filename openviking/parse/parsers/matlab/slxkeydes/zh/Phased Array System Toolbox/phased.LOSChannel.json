@@ -44,67 +44,80 @@
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Signal carrier frequency (Hz)",
    "default": "3e8",
-   "values": "信号载频 3e8 (default) | positive scalar"
+   "values": "信号载频 3e8 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Specify atmospheric parameters",
    "default": "off",
-   "values": "启用大气衰减模型 off (default) | on"
+   "values": "启用大气衰减模型 off (default) | on",
+   "group": ""
   },
   {
    "name": "Temperature (degrees Celsius)",
    "default": "15",
-   "values": "环境温度 15 (default) | real-valued scalar"
+   "values": "环境温度 15 (default) | real-valued scalar",
+   "group": ""
   },
   {
    "name": "Dry air pressure (Pa)",
    "default": "101.325e3",
-   "values": "大气干空气压力 101.325e3 (default) | positive real-valued scalar"
+   "values": "大气干空气压力 101.325e3 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Water vapour density (g/m^3)",
    "default": "7.5",
-   "values": "大气水蒸气密度 7.5 (default) | positive real-valued scalar"
+   "values": "大气水蒸气密度 7.5 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Liquid water density (g/m^3)",
    "default": "0.0",
-   "values": "液态水密度 0.0 (default) | nonnegative real-valued scalar"
+   "values": "液态水密度 0.0 (default) | nonnegative real-valued scalar",
+   "group": ""
   },
   {
    "name": "Rain rate (mm/hr)",
    "default": "0.0",
-   "values": "降雨率 0.0 (default) | non-negative real-valued scalar"
+   "values": "降雨率 0.0 (default) | non-negative real-valued scalar",
+   "group": ""
   },
   {
    "name": "Perform two-way propagation",
    "default": "off",
-   "values": "启用双向传播 off (default) | on"
+   "values": "启用双向传播 off (default) | on",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off"
+   "values": "从上游模块继承采样率 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "信号采样率 1e6 (default) | positive real-valued scalar"
+   "values": "信号采样率 1e6 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Maximum one-way propagation distance (m)",
    "default": "10e3",
-   "values": "最大单向传播距离 10e3 (default) | positive real-valued scalar"
+   "values": "最大单向传播距离 10e3 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

@@ -55,82 +55,98 @@
   {
    "name": "Function",
    "default": "myStateTransitionFcn",
-   "values": "状态转移函数名称 myStateTransitionFcn (default) | function name"
+   "values": "状态转移函数名称 myStateTransitionFcn (default) | function name",
+   "group": "System Model Tab"
   },
   {
    "name": "Jacobian",
    "default": "off",
-   "values": "状态转移函数的雅可比 off (default) | on"
+   "values": "状态转移函数的雅可比 off (default) | on",
+   "group": "System Model Tab"
   },
   {
    "name": "Process noise",
    "default": "Additive",
-   "values": "过程噪声特性 Additive (default) | Nonadditive"
+   "values": "过程噪声特性 Additive (default) | Nonadditive",
+   "group": "System Model Tab"
   },
   {
    "name": "Covariance",
    "default": "1",
-   "values": "时不变过程噪声协方差 1 (default) | scalar | vector | matrix"
+   "values": "时不变过程噪声协方差 1 (default) | scalar | vector | matrix",
+   "group": "System Model Tab"
   },
   {
    "name": "Time-varying",
    "default": "’off’",
-   "values": "时变过程噪声协方差 ’off’ (default) | ’on’"
+   "values": "时变过程噪声协方差 ’off’ (default) | ’on’",
+   "group": "System Model Tab"
   },
   {
    "name": "Initial state",
    "default": "0",
-   "values": "初始状态估计 0 (default) | vector"
+   "values": "初始状态估计 0 (default) | vector",
+   "group": "System Model Tab"
   },
   {
    "name": "Initial covariance",
    "default": "1",
-   "values": "状态估计误差协方差 1 (default) | scalar | vector | matrix"
+   "values": "状态估计误差协方差 1 (default) | scalar | vector | matrix",
+   "group": "System Model Tab"
   },
   {
    "name": "Measurement noise",
    "default": "Additive",
-   "values": "测量噪声特性 Additive (default) | Nonadditive"
+   "values": "测量噪声特性 Additive (default) | Nonadditive",
+   "group": "System Model Tab"
   },
   {
    "name": "Enable measurement wrapping",
    "default": "off",
-   "values": "启用测量环绕 off (default) | on"
+   "values": "启用测量环绕 off (default) | on",
+   "group": "System Model Tab"
   },
   {
    "name": "Add Enable Port",
    "default": "off",
-   "values": "仅在测量数据可用时启用估计状态校正 off (default) | on"
+   "values": "仅在测量数据可用时启用估计状态校正 off (default) | on",
+   "group": "System Model Tab"
   },
   {
    "name": "Use the current measurements to improve state estimates",
    "default": "on",
-   "values": "在校正状态估计或预测状态估计之间选择 on (default) | off"
+   "values": "在校正状态估计或预测状态估计之间选择 on (default) | off",
+   "group": "System Model Tab"
   },
   {
    "name": "Output state estimation error covariance",
    "default": "off",
-   "values": "输出状态估计误差协方差 off (default) | on"
+   "values": "输出状态估计误差协方差 off (default) | on",
+   "group": "System Model Tab"
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "模块参数的数据类型 double (default) | single"
+   "values": "模块参数的数据类型 double (default) | single",
+   "group": "System Model Tab"
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "模块采样时间 1 (default) | positive scalar"
+   "values": "模块采样时间 1 (default) | positive scalar",
+   "group": "System Model Tab"
   },
   {
    "name": "Enable multirate operation",
    "default": "off",
-   "values": "启用为状态转移函数和测量函数指定不同采样时间 off (default) | on"
+   "values": "启用为状态转移函数和测量函数指定不同采样时间 off (default) | on",
+   "group": "Multirate Tab"
   },
   {
    "name": "Sample times",
    "default": "",
-   "values": "状态转移函数和测量函数的采样时间 positive scalar"
+   "values": "状态转移函数和测量函数的采样时间 positive scalar",
+   "group": "Multirate Tab"
   }
  ]
 }

@@ -29,37 +29,44 @@
   {
    "name": "Maneuver start time, tStart [s]",
    "default": "2",
-   "values": "开始时间 2 (default) | positive scalar"
+   "values": "开始时间 2 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
    "default": "30",
-   "values": "目标速度 30 (default) | positive scalar"
+   "values": "目标速度 30 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
    "default": "mph",
-   "values": "单位 mph (default)"
+   "values": "单位 mph (default)",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
    "default": "90",
-   "values": "方向盘转向幅度 90 (default) | positive scalar"
+   "values": "方向盘转向幅度 90 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Final frequency, steerFinalFreq [Hz]",
    "default": "0.7",
-   "values": "达到最大转向幅度后的保持时间 0.7 (default) | positive scalar"
+   "values": "达到最大转向幅度后的保持时间 0.7 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Swept time, tSweep [s]",
    "default": "30",
-   "values": "扫频过程的持续时间 30 (default) | positive scalar"
+   "values": "扫频过程的持续时间 30 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Initial steer direction",
    "default": "Right",
-   "values": "初始转向方向 Right (default) | Left"
+   "values": "初始转向方向 Right (default) | Left",
+   "group": "Maneuver Parameters"
   }
  ]
 }

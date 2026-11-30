@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "deg",
-   "values": "Input units deg (default) | rad | rev"
+   "values": "Input units deg (default) | rad | rev",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "rad",
-   "values": "Output units rad (default) | deg | rev"
+   "values": "Output units rad (default) | deg | rev",
+   "group": ""
   }
  ]
 }

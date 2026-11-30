@@ -19,62 +19,74 @@
   {
    "name": "CDR Mode",
    "default": "order",
-   "values": "Determine CDR order 1st order (default) | 2nd order"
+   "values": "Determine CDR order 1st order (default) | 2nd order",
+   "group": ""
   },
   {
    "name": "Phase Detector",
    "default": "BangBang",
-   "values": "Clock phase detector option BangBang (default) | BaudRateTypeA"
+   "values": "Clock phase detector option BangBang (default) | BaudRateTypeA",
+   "group": ""
   },
   {
    "name": "Phase Offset (symbol time)",
    "default": "0",
-   "values": "Clock phase offset 0 (default) | real scalar in the range [-0.5,0.5]"
+   "values": "Clock phase offset 0 (default) | real scalar in the range [-0.5,0.5]",
+   "group": ""
   },
   {
    "name": "Reference offset (ppm)",
    "default": "0",
-   "values": "Reference clock offset impairment 0 (default) | real scalar in the range [0, 300]"
+   "values": "Reference clock offset impairment 0 (default) | real scalar in the range [0, 300]",
+   "group": ""
   },
   {
    "name": "Early/late count threshold",
    "default": "16",
-   "values": "Early or late CDR count threshold to trigger phase update 16 (default) | real positive integer ≥5"
+   "values": "Early or late CDR count threshold to trigger phase update 16 (default) | real positive integer ≥5",
+   "group": ""
   },
   {
    "name": "Step (symbol time)",
    "default": "0.0078",
-   "values": "Clock phase resolution 0.0078 (default) | real scalar"
+   "values": "Clock phase resolution 0.0078 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Frequency tracking gain",
    "default": "0.00048828125",
-   "values": "Internal gain for frequency tracking 0.00048828125 (default) | nonnegative real scalar"
+   "values": "Internal gain for frequency tracking 0.00048828125 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Frequency tracking update",
    "default": "16",
-   "values": "Frequency tracking update 16 (default) | nonnegative integer scalar"
+   "values": "Frequency tracking update 16 (default) | nonnegative integer scalar",
+   "group": ""
   },
   {
    "name": "Frequency step ramp",
    "default": "3000",
-   "values": "Number of symbol times required for initial internal frequency tracking gain to reach specified value 3000 (default) | nonnegative integer scalar"
+   "values": "Number of symbol times required for initial internal frequency tracking gain to reach specified value 3000 (default) | nonnegative integer scalar",
+   "group": ""
   },
   {
    "name": "Sensitivity (V)",
    "default": "0",
-   "values": "Sampling latch metastability voltage 0 (default) | real scalar"
+   "values": "Sampling latch metastability voltage 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Phase Offset",
    "default": "on",
-   "values": "Include Phase Offset parameter in IBIS-AMI model on (default) | off"
+   "values": "Include Phase Offset parameter in IBIS-AMI model on (default) | off",
+   "group": ""
   },
   {
    "name": "Reference offset",
    "default": "on",
-   "values": "Include Reference offset parameter in IBIS-AMI model on (default) | off"
+   "values": "Include Reference offset parameter in IBIS-AMI model on (default) | off",
+   "group": ""
   }
  ]
 }

@@ -34,57 +34,68 @@
   {
    "name": "Signal type",
    "default": "sine",
-   "values": "Type of generated waveform sine (default) | square | sawtooth"
+   "values": "Type of generated waveform sine (default) | square | sawtooth",
+   "group": ""
   },
   {
    "name": "Frequency (Hz)",
    "default": "100",
-   "values": "Frequency of generated waveform 100 (default) | nonnegative scalar | vector of nonnegative values"
+   "values": "Frequency of generated waveform 100 (default) | nonnegative scalar | vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Amplitude",
    "default": "1",
-   "values": "Amplitude of generated waveform 1 (default) | nonnegative scalar | vector of nonnegative values"
+   "values": "Amplitude of generated waveform 1 (default) | nonnegative scalar | vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Phase offset",
    "default": "0",
-   "values": "Normalized phase offset of generated waveform 0 (default) | scalar in the range [0, 1] | vector with values in the range [0, 1]"
+   "values": "Normalized phase offset of generated waveform 0 (default) | scalar in the range [0, 1] | vector with values in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "DC offset",
    "default": "0",
-   "values": "Value added to each element of generated waveform 0 (default) | scalar | vector"
+   "values": "Value added to each element of generated waveform 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Duty cycle",
    "default": "0.5",
-   "values": "Square waveform duty cycle 0.5 (default) | scalar in the range [0, 1]"
+   "values": "Square waveform duty cycle 0.5 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Width",
    "default": "1",
-   "values": "Sawtooth width 1 (default) | scalar in the range [0, 1]"
+   "values": "Sawtooth width 1 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "512",
-   "values": "Number of samples per frame 512 (default) | positive integer"
+   "values": "Number of samples per frame 512 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of generated waveform 44100 (default) | positive scalar"
+   "values": "Sample rate of generated waveform 44100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Data type of generated waveform double (default) | single"
+   "values": "Data type of generated waveform double (default) | single",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

@@ -54,32 +54,38 @@
   {
    "name": "Agent object",
    "default": "agentObj",
-   "values": "Agent to train agentObj (default) | agent object"
+   "values": "Agent to train agentObj (default) | agent object",
+   "group": ""
   },
   {
    "name": "Generate greedy policy block",
    "default": "",
-   "values": "Generate greedy policy block controller button"
+   "values": "Generate greedy policy block controller button",
+   "group": ""
   },
   {
    "name": "External action inputs",
    "default": "off",
-   "values": "Add input ports for external action off (default) | on"
+   "values": "Add input ports for external action off (default) | on",
+   "group": ""
   },
   {
    "name": "Last action input",
    "default": "off",
-   "values": "Add input ports for last action applied to environment off (default) | on"
+   "values": "Add input ports for last action applied to environment off (default) | on",
+   "group": ""
   },
   {
    "name": "Cumulative reward output",
    "default": "off",
-   "values": "Add cumulative reward output port off (default) | on"
+   "values": "Add cumulative reward output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Use strict observation data types",
    "default": "off",
-   "values": "Enforce strict data types for observations off (default) | on"
+   "values": "Enforce strict data types for observations off (default) | on",
+   "group": ""
   }
  ]
 }

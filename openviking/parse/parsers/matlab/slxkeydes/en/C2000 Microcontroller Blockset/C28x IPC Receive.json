@@ -26,32 +26,38 @@
   {
    "name": "Source",
    "default": "(CPU1/CPU2)/CPU1",
-   "values": "Source selected to receive data C28x (CPU1/CPU2)/CPU1 (default) | ARM Cortex-M4 (CM)/CPU2"
+   "values": "Source selected to receive data C28x (CPU1/CPU2)/CPU1 (default) | ARM Cortex-M4 (CM)/CPU2",
+   "group": ""
   },
   {
    "name": "Channel",
    "default": "0",
-   "values": "Channel selected to receive data 0 (default) | 0–31"
+   "values": "Channel selected to receive data 0 (default) | 0–31",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "uint16",
-   "values": "Type of data to be received uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean"
+   "values": "Type of data to be received uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Data length",
    "default": "1",
-   "values": "Size of data to be received 1 (default) | positive integer"
+   "values": "Size of data to be received 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable blocking",
    "default": "off",
-   "values": "Specify if Core must wait to read data off (default) | on"
+   "values": "Specify if Core must wait to read data off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.001",
-   "values": "Interval at which block reads data 0.001 (default) | –1 | positive scalar"
+   "values": "Interval at which block reads data 0.001 (default) | –1 | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -24,57 +24,68 @@
   {
    "name": "Topic Category",
    "default": "Actor",
-   "values": "Topic category Actor (default) | Action | Sensor | Event"
+   "values": "Topic category Actor (default) | Action | Sensor | Event",
+   "group": ""
   },
   {
    "name": "Actor Type",
    "default": "Types",
-   "values": "Type of actor in scenario All Types (default) | Vehicle | Traffic Signal | Traffic Signal Controller"
+   "values": "Type of actor in scenario All Types (default) | Vehicle | Traffic Signal | Traffic Signal Controller",
+   "group": ""
   },
   {
    "name": "Action Type",
    "default": "Following",
-   "values": "Type of action Path Following (default) | Change Parameter | Lane Change | Lateral Offset | Longitudinal Distance | Speed Change | User Defined"
+   "values": "Type of action Path Following (default) | Change Parameter | Lane Change | Lateral Offset | Longitudinal Distance | Speed Change | User Defined",
+   "group": ""
   },
   {
    "name": "Sensor View",
    "default": "Poses",
-   "values": "Sensor data derived from scenario ground truth Target Poses (default) | Target Poses For Host | Lane Boundaries | Target Poses And Lane Boundaries"
+   "values": "Sensor data derived from scenario ground truth Target Poses (default) | Target Poses For Host | Lane Boundaries | Target Poses And Lane Boundaries",
+   "group": ""
   },
   {
    "name": "Event Type",
    "default": "",
-   "values": "Type of event User-Defined"
+   "values": "Type of event User-Defined",
+   "group": ""
   },
   {
    "name": "Topic",
    "default": "",
-   "values": "Actor data, or lane boundary data captured through sensor views Actor Specifications | Actor Pose | Actor Pose (Driving Scenario compatible) | Actor Lane Location | Vehicle Specifications |..."
+   "values": "Actor data, or lane boundary data captured through sensor views Actor Specifications | Actor Pose | Actor Pose (Driving Scenario compatible) | Actor Lane Location | Vehicle Specifications |...",
+   "group": ""
   },
   {
    "name": "Filter",
    "default": "Self",
-   "values": "Filter criteria Self (default) | None | Actor ID (provided by input)"
+   "values": "Filter criteria Self (default) | None | Actor ID (provided by input)",
+   "group": ""
   },
   {
    "name": "Additional Relationship",
    "default": "None",
-   "values": "Relationship to filtered entity None (default) | Parent | Children"
+   "values": "Relationship to filtered entity None (default) | Parent | Children",
+   "group": ""
   },
   {
    "name": "Sensor ID",
    "default": "1",
-   "values": "Unique index of sensor 1 (default) | positive integer"
+   "values": "Unique index of sensor 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sample Time",
    "default": "",
-   "values": "Sample time of simulation positive real scalar"
+   "values": "Sample time of simulation positive real scalar",
+   "group": ""
   },
   {
    "name": "Event Name",
    "default": "",
-   "values": "Name of event string"
+   "values": "Name of event string",
+   "group": ""
   }
  ]
 }

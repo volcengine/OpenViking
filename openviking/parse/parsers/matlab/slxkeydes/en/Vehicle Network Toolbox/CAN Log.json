@@ -19,32 +19,38 @@
   {
    "name": "File name",
    "default": "untitled.mat",
-   "values": "Log file location and name untitled.mat (default) | file name"
+   "values": "Log file location and name untitled.mat (default) | file name",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "ans",
-   "values": "Variable name for CAN message in log file ans (default) | variable name"
+   "values": "Variable name for CAN message in log file ans (default) | variable name",
+   "group": ""
   },
   {
    "name": "Maximum number of messages to log",
    "default": "10000",
-   "values": "Limit quantity of messages 10000 (default) | numeric"
+   "values": "Limit quantity of messages 10000 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Log messages from",
    "default": "Bus",
-   "values": "Source of messages CAN Bus (default) | Input port"
+   "values": "Source of messages CAN Bus (default) | Input port",
+   "group": ""
   },
   {
    "name": "Device",
    "default": "",
-   "values": "CAN device and channel list option"
+   "values": "CAN device and channel list option",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.01",
-   "values": "Block sampling time in simulation 0.01 (default) | numeric"
+   "values": "Block sampling time in simulation 0.01 (default) | numeric",
+   "group": ""
   }
  ]
 }

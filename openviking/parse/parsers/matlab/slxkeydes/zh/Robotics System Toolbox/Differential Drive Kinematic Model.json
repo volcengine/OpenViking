@@ -44,32 +44,38 @@
   {
    "name": "Vehicle inputs",
    "default": "Speeds",
-   "values": "车辆的速度和方向输入类型 Wheel Speeds (default) | Vehicle Speed & Heading Angular Velocity"
+   "values": "车辆的速度和方向输入类型 Wheel Speeds (default) | Vehicle Speed & Heading Angular Velocity",
+   "group": ""
   },
   {
    "name": "Wheel radius",
    "default": "0.05",
-   "values": "车辆车轮半径 0.05 (default) | positive numeric scalar"
+   "values": "车辆车轮半径 0.05 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Wheel speed range",
    "default": "Inf]",
-   "values": "车辆最小速度和最大速度 [-Inf Inf] (default) | two-element vector"
+   "values": "车辆最小速度和最大速度 [-Inf Inf] (default) | two-element vector",
+   "group": ""
   },
   {
    "name": "Track width",
    "default": "0.2",
-   "values": "车辆左右车轮之间的轮距 0.2 (default) | numeric scalar"
+   "values": "车辆左右车轮之间的轮距 0.2 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Initial state",
    "default": "[0;0;0]",
-   "values": "车辆的初始位姿 [0;0;0] (default) | three-element vector"
+   "values": "车辆的初始位姿 [0;0;0] (default) | three-element vector",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

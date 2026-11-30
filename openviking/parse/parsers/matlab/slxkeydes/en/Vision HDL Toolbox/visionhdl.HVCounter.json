@@ -34,12 +34,14 @@
   {
    "name": "Active pixels per line",
    "default": "320",
-   "values": "Maximum pixels per line 320 (default) | positive integer"
+   "values": "Maximum pixels per line 320 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Active video lines",
    "default": "240",
-   "values": "Maximum lines per frame 240 (default) | positive integer"
+   "values": "Maximum lines per frame 240 (default) | positive integer",
+   "group": ""
   }
  ]
 }

@@ -24,7 +24,8 @@
   {
    "name": "Flip along",
    "default": "Columns",
-   "values": "Specify dimension to flip along Columns (default) | Rows"
+   "values": "Specify dimension to flip along Columns (default) | Rows",
+   "group": ""
   }
  ]
 }

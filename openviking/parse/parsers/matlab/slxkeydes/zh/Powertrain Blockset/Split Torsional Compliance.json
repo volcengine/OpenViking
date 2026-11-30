@@ -110,47 +110,56 @@
   {
    "name": "Port Configuration",
    "default": "Simulink",
-   "values": "指定配置 Simulink (default) | Two-way connection"
+   "values": "指定配置 Simulink (default) | Two-way connection",
+   "group": ""
   },
   {
    "name": "Coupling Configuration",
    "default": "split",
-   "values": "指定配置 Shaft split (default) | Shaft merge"
+   "values": "指定配置 Shaft split (default) | Shaft merge",
+   "group": ""
   },
   {
    "name": "Output Info bus",
    "default": "off",
-   "values": "选择 off (default) | on"
+   "values": "选择 off (default) | on",
+   "group": ""
   },
   {
    "name": "Torsional stiffness, k1",
    "default": "5e4",
-   "values": "刚度 5e4 (default) | scalar greater than or equal to 0"
+   "values": "刚度 5e4 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Torsional damping, b1",
    "default": "1e2",
-   "values": "阻尼 1e2 (default) | scalar greater than or equal to 0"
+   "values": "阻尼 1e2 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Damping cutoff frequency, omega1_c",
    "default": "3000",
-   "values": "频率 3000 (default) | positive scalar"
+   "values": "频率 3000 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Torsional stiffness, k2",
    "default": "5e4",
-   "values": "刚度 5e4 (default) | scalar greater than or equal to 0"
+   "values": "刚度 5e4 (default) | scalar greater than or equal to 0",
+   "group": ""
   },
   {
    "name": "Torsional damping, b2",
    "default": "1e2",
-   "values": "阻尼 1e2 (default) | scalar"
+   "values": "阻尼 1e2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Damping cutoff frequency, omega2_c",
    "default": "3000",
-   "values": "频率 3000 (default) | positive scalar"
+   "values": "频率 3000 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

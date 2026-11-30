@@ -44,57 +44,68 @@
   {
    "name": "Sample time (Ts)",
    "default": "0.1",
-   "values": "Sample time 0.1 (default) | positive scalar | –1"
+   "values": "Sample time 0.1 (default) | positive scalar | –1",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "Floating point precision double (default) | single"
+   "values": "Floating point precision double (default) | single",
+   "group": ""
   },
   {
    "name": "Excitation signal source",
    "default": "parameters",
-   "values": "Excitation signal source Block parameters (default) | External ports"
+   "values": "Excitation signal source Block parameters (default) | External ports",
+   "group": ""
   },
   {
    "name": "Frequencies",
    "default": "2]",
-   "values": "Frequencies for estimation [0.5 1 2] (default) | vector"
+   "values": "Frequencies for estimation [0.5 1 2] (default) | vector",
+   "group": ""
   },
   {
    "name": "Amplitudes",
    "default": "1",
-   "values": "Amplitudes of injected perturbations 1 (default) | scalar | vector"
+   "values": "Amplitudes of injected perturbations 1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Number of frequencies",
    "default": "3",
-   "values": "Number of externally supplied frequencies 3 (default) | positive integer"
+   "values": "Number of externally supplied frequencies 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Number of signal periods",
    "default": "6",
-   "values": "Number of periods each sine wave is at maximum amplitude 6 (default) | scalar | vector"
+   "values": "Number of periods each sine wave is at maximum amplitude 6 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Waveform Type",
    "default": "sine",
-   "values": "Waveform type sine (default) | cosine | both"
+   "values": "Waveform type sine (default) | cosine | both",
+   "group": "Advanced Settings"
   },
   {
    "name": "Phase Shift",
    "default": "0",
-   "values": "Phase shift of the wave 0 (default) | scalar | vector"
+   "values": "Phase shift of the wave 0 (default) | scalar | vector",
+   "group": "Advanced Settings"
   },
   {
    "name": "Generate three-phase perturbation signal",
    "default": "off",
-   "values": "Generate three-phase perturbation signal off (default) | on"
+   "values": "Generate three-phase perturbation signal off (default) | on",
+   "group": "Advanced Settings"
   },
   {
    "name": "Show frequency index port",
    "default": "off",
-   "values": "Enable frequency index port off (default) | on"
+   "values": "Enable frequency index port off (default) | on",
+   "group": "Advanced Settings"
   }
  ]
 }

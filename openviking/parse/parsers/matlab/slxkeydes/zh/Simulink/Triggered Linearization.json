@@ -19,12 +19,14 @@
   {
    "name": "Trigger type",
    "default": "",
-   "values": "触发线性模型生成的信号类型 rising | falling | either | function-call"
+   "values": "触发线性模型生成的信号类型 rising | falling | either | function-call",
+   "group": ""
   },
   {
    "name": "Sample time (of linearized model)",
    "default": "0",
-   "values": "采样时间 0 (default) | scalar | vector"
+   "values": "采样时间 0 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

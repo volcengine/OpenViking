@@ -19,82 +19,98 @@
   {
    "name": "Channel number",
    "default": "0",
-   "values": "ThingSpeak channel being accessed Read-only: 0 (default) | numeric"
+   "values": "ThingSpeak channel being accessed Read-only: 0 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Configure channel parameters",
    "default": "",
-   "values": "Select and configure channel to access (button)"
+   "values": "Select and configure channel to access (button)",
+   "group": ""
   },
   {
    "name": "ThingSpeak server",
    "default": "api.thingspeak.com",
-   "values": "Server for data transfer api.thingspeak.com (default) | character vector"
+   "values": "Server for data transfer api.thingspeak.com (default) | character vector",
+   "group": ""
   },
   {
    "name": "Channel ID",
    "default": "12397",
-   "values": "Unique channel 12397 (default) | numeric"
+   "values": "Unique channel 12397 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Read API key",
    "default": "",
-   "values": "Access key for reading from channel character vector"
+   "values": "Access key for reading from channel character vector",
+   "group": ""
   },
   {
    "name": "Update period (secs)",
    "default": "20",
-   "values": "Read update period, in seconds 20 (default) | numeric"
+   "values": "Read update period, in seconds 20 (default) | numeric",
+   "group": ""
   },
   {
    "name": "View channel web page",
    "default": "",
-   "values": "Access web page for channel (button)"
+   "values": "Access web page for channel (button)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double"
+   "values": "Sample time of block 0.1 (default) | double",
+   "group": ""
   },
   {
    "name": "Maximum missed ticks",
    "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show “Missed Ticks” port",
    "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Yield CPU when waiting",
    "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Channel fields to read",
    "default": "1",
-   "values": "Define which parts of channel to read 1 (default) | [1–8]"
+   "values": "Define which parts of channel to read 1 (default) | [1–8]",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Define data type of output port double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 |"
+   "values": "Define data type of output port double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 |",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "in",
-   "values": "Method of defining type Built in (default) | Expression"
+   "values": "Method of defining type Built in (default) | Expression",
+   "group": ""
   },
   {
    "name": "Type",
    "default": "double",
-   "values": "Data type selector double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
+   "values": "Data type selector double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
+   "group": ""
   },
   {
    "name": "Data type override",
    "default": "inherit",
-   "values": "Policy on a signal type mismatch inherit (default) | off"
+   "values": "Policy on a signal type mismatch inherit (default) | off",
+   "group": ""
   }
  ]
 }

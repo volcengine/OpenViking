@@ -24,17 +24,20 @@
   {
    "name": "Output port (packed) data type",
    "default": "uint8",
-   "values": "打包输出信号的数据类型 uint8 (默认) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "打包输出信号的数据类型 uint8 (默认) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Input port (unpacked) data types (cell array)",
    "default": "{’uint8’}",
-   "values": "未封装输入信号的数据类型 {’uint8’} (默认) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "未封装输入信号的数据类型 {’uint8’} (默认) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Byte Alignment",
    "default": "1",
-   "values": "输入信号数据类型在打包后的对齐 1 (默认) | 2 | 4 | 8"
+   "values": "输入信号数据类型在打包后的对齐 1 (默认) | 2 | 4 | 8",
+   "group": ""
   }
  ]
 }

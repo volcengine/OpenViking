@@ -39,17 +39,20 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": ""
   },
   {
    "name": "Model",
    "default": "Quiet",
-   "values": "horizontal wind model Quiet (default) | Total | Disturbance"
+   "values": "horizontal wind model Quiet (default) | Total | Disturbance",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "Error",
-   "values": "block behavior Error (default) | Warning | None"
+   "values": "block behavior Error (default) | Warning | None",
+   "group": ""
   }
  ]
 }

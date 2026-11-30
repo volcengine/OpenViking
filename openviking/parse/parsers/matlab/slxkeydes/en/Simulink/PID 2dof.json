@@ -117,202 +117,242 @@
   {
    "name": "Controller",
    "default": "PID",
-   "values": "Controller type PID (default) | PI | PD"
+   "values": "Controller type PID (default) | PI | PD",
+   "group": ""
   },
   {
    "name": "Form",
    "default": "Parallel",
-   "values": "Controller structure Parallel (default) | Ideal"
+   "values": "Controller structure Parallel (default) | Ideal",
+   "group": ""
   },
   {
    "name": "Time domain",
    "default": "Continuous-time",
-   "values": "Specify continuous-time or discrete-time controller Continuous-time (default) | Discrete-time"
+   "values": "Specify continuous-time or discrete-time controller Continuous-time (default) | Discrete-time",
+   "group": ""
   },
   {
    "name": "PID Controller is inside a conditionally executed subsystem",
    "default": "off",
-   "values": "Enable the discrete-integrator time port off (default) | on"
+   "values": "Enable the discrete-integrator time port off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "–1",
-   "values": "Discrete interval between samples –1 (default) | positive scalar"
+   "values": "Discrete interval between samples –1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "Method for computing integral in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "Method for computing integral in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": ""
   },
   {
    "name": "Filter method",
    "default": "Euler",
-   "values": "Method for computing derivative in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "Method for computing derivative in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": ""
   },
   {
    "name": "Source",
    "default": "internal",
-   "values": "Source for controller gains and filter coefficient internal (default) | external"
+   "values": "Source for controller gains and filter coefficient internal (default) | external",
+   "group": "Main"
   },
   {
    "name": "Proportional (P)",
    "default": "1",
-   "values": "Proportional gain 1 (default) | scalar | vector"
+   "values": "Proportional gain 1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Integral (I)",
    "default": "1",
-   "values": "Integral gain 1 (default) | scalar | vector"
+   "values": "Integral gain 1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Integral (I*Ts)",
    "default": "1",
-   "values": "Integral gain multiplied by sample time 1 (default) | scalar | vector"
+   "values": "Integral gain multiplied by sample time 1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Use I*Ts",
    "default": "off",
-   "values": "Use integral gain multiplied by sample time off (default) | on"
+   "values": "Use integral gain multiplied by sample time off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Derivative (D)",
    "default": "0",
-   "values": "Derivative gain 0 (default) | scalar | vector"
+   "values": "Derivative gain 0 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Use externally sourced derivative",
    "default": "off",
-   "values": "Specify derivative at block input port off (default) | on"
+   "values": "Specify derivative at block input port off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Use filtered derivative",
    "default": "on",
-   "values": "Apply filter to derivative term on (default) | off"
+   "values": "Apply filter to derivative term on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Filter coefficient (N)",
    "default": "100",
-   "values": "Derivative filter coefficient 100 (default) | scalar | vector"
+   "values": "Derivative filter coefficient 100 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Setpoint weight (b)",
    "default": "1",
-   "values": "Proportional setpoint weight 1 (default) | scalar | vector"
+   "values": "Proportional setpoint weight 1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Setpoint weight (c)",
    "default": "1",
-   "values": "Derivative setpoint weight 1 (default) | scalar | vector"
+   "values": "Derivative setpoint weight 1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Select tuning method",
    "default": "App)",
-   "values": "Tool for automatic tuning of controller coefficients Transfer Function Based (PID Tuner App) (default) | Frequency Response Based"
+   "values": "Tool for automatic tuning of controller coefficients Transfer Function Based (PID Tuner App) (default) | Frequency Response Based",
+   "group": "Main"
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Detect zero crossings on reset and on entering or leaving a saturation state on (default) | off"
+   "values": "Detect zero crossings on reset and on entering or leaving a saturation state on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Integrator",
    "default": "0",
-   "values": "Integrator initial condition 0 (default) | scalar | vector"
+   "values": "Integrator initial condition 0 (default) | scalar | vector",
+   "group": "Initialization"
   },
   {
    "name": "Filter",
    "default": "0",
-   "values": "Filter initial condition 0 (default) | scalar | vector"
+   "values": "Filter initial condition 0 (default) | scalar | vector",
+   "group": "Initialization"
   },
   {
    "name": "Differentiator",
    "default": "0",
-   "values": "Initial condition for unfiltered derivative 0 (default) | scalar | vector"
+   "values": "Initial condition for unfiltered derivative 0 (default) | scalar | vector",
+   "group": "Initialization"
   },
   {
    "name": "Initial condition setting",
    "default": "Auto",
-   "values": "Location at which initial condition is applied Auto (default) | Output"
+   "values": "Location at which initial condition is applied Auto (default) | Output",
+   "group": "Initialization"
   },
   {
    "name": "External reset",
    "default": "none",
-   "values": "Trigger for resetting integrator and filter values none (default) | rising | falling | either | level"
+   "values": "Trigger for resetting integrator and filter values none (default) | rising | falling | either | level",
+   "group": "Initialization"
   },
   {
    "name": "Ignore reset when linearizing",
    "default": "off",
-   "values": "Force linearization to ignore reset off (default) | on"
+   "values": "Force linearization to ignore reset off (default) | on",
+   "group": "Initialization"
   },
   {
    "name": "Enable tracking mode",
    "default": "off",
-   "values": "Activate signal tracking off (default) | on"
+   "values": "Activate signal tracking off (default) | on",
+   "group": "Initialization"
   },
   {
    "name": "Tracking coefficient (Kt)",
    "default": "1",
-   "values": "Gain of signal-tracking feedback loop 1 (default) | scalar"
+   "values": "Gain of signal-tracking feedback loop 1 (default) | scalar",
+   "group": "Initialization"
   },
   {
    "name": "Limit Output",
    "default": "off",
-   "values": "Limit block output to specified saturation values off (default) | on"
+   "values": "Limit block output to specified saturation values off (default) | on",
+   "group": "Saturation"
   },
   {
    "name": "Upper limit",
    "default": "Inf",
-   "values": "Upper saturation limit for block output Inf (default) | scalar"
+   "values": "Upper saturation limit for block output Inf (default) | scalar",
+   "group": "Saturation"
   },
   {
    "name": "Lower limit",
    "default": "-Inf",
-   "values": "Lower saturation limit for block output -Inf (default) | scalar"
+   "values": "Lower saturation limit for block output -Inf (default) | scalar",
+   "group": "Saturation"
   },
   {
    "name": "Ignore saturation when linearizing",
    "default": "off",
-   "values": "Force linearization to ignore output limits off (default) | on"
+   "values": "Force linearization to ignore output limits off (default) | on",
+   "group": "Saturation"
   },
   {
    "name": "Anti-windup method",
    "default": "none",
-   "values": "Integrator anti-windup method none (default) | back-calculation | clamping | external"
+   "values": "Integrator anti-windup method none (default) | back-calculation | clamping | external",
+   "group": "Saturation"
   },
   {
    "name": "Back-calculation coefficient (Kb)",
    "default": "1",
-   "values": "Gain coefficient of anti-windup feedback loop 1 (default) | scalar"
+   "values": "Gain coefficient of anti-windup feedback loop 1 (default) | scalar",
+   "group": "Saturation"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "State name (e.g., ’position’)",
    "default": "’’",
-   "values": "Name for continuous-time filter and integrator states ’’ (default) | character vector"
+   "values": "Name for continuous-time filter and integrator states ’’ (default) | character vector",
+   "group": "State Attributes"
   },
   {
    "name": "State name",
    "default": "string",
-   "values": "Names for discrete-time filter and integrator states empty string (default) | string | character vector"
+   "values": "Names for discrete-time filter and integrator states empty string (default) | string | character vector",
+   "group": "State Attributes"
   },
   {
    "name": "State name must resolve to Simulink signal object",
    "default": "off",
-   "values": "Require that state name resolve to a signal object off (default) | on"
+   "values": "Require that state name resolve to a signal object off (default) | on",
+   "group": "State Attributes"
   }
  ]
 }

@@ -19,32 +19,38 @@
   {
    "name": "Minimum attenuation (dB)",
    "default": "0.001",
-   "values": "Lowest value for insertion loss or attenuation 0.001 (default) | scalar"
+   "values": "Lowest value for insertion loss or attenuation 0.001 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum attenuation (dB)",
    "default": "1000",
-   "values": "Highest value of insertion loss or attenuation 1000 (default) | scalar"
+   "values": "Highest value of insertion loss or attenuation 1000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Input impedance (Ohm)",
    "default": "50",
-   "values": "Input impedance 50 (default) | scalar"
+   "values": "Input impedance 50 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output impedance (Ohm)",
    "default": "50",
-   "values": "Output impedance 50 (default) | scalar"
+   "values": "Output impedance 50 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate noise",
    "default": "on",
-   "values": "Simulate thermal noise on (default) | off"
+   "values": "Simulate thermal noise on (default) | off",
+   "group": ""
   },
   {
    "name": "Ground and hide negative terminals",
    "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off"
+   "values": "Ground RF circuit terminals on (default) | off",
+   "group": ""
   }
  ]
 }

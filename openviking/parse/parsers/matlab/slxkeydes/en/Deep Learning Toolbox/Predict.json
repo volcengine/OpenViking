@@ -24,37 +24,44 @@
   {
    "name": "Network",
    "default": "file",
-   "values": "Source for trained network Network from MAT file (default) | Network from MATLAB function"
+   "values": "Source for trained network Network from MAT file (default) | Network from MATLAB function",
+   "group": ""
   },
   {
    "name": "File path",
    "default": "untitled.mat",
-   "values": "MAT file containing trained network untitled.mat (default) | MAT file path or name"
+   "values": "MAT file containing trained network untitled.mat (default) | MAT file path or name",
+   "group": ""
   },
   {
    "name": "MATLAB function",
    "default": "squeezenet",
-   "values": "MATLAB function name squeezenet (default) | MATLAB function name"
+   "values": "MATLAB function name squeezenet (default) | MATLAB function name",
+   "group": ""
   },
   {
    "name": "Mini-batch size",
    "default": "128",
-   "values": "Size of mini-batches 128 (default) | positive integer"
+   "values": "Size of mini-batches 128 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Predictions",
    "default": "on",
-   "values": "Output predicted scores or responses on (default) | off"
+   "values": "Output predicted scores or responses on (default) | off",
+   "group": ""
   },
   {
    "name": "Input data formats",
    "default": "",
-   "values": "Input data format of dlnetwork character vector | string"
+   "values": "Input data format of dlnetwork character vector | string",
+   "group": ""
   },
   {
    "name": "Activations",
    "default": "",
-   "values": "Output network activations for a specific layer layers of the network"
+   "values": "Output network activations for a specific layer layers of the network",
+   "group": ""
   }
  ]
 }

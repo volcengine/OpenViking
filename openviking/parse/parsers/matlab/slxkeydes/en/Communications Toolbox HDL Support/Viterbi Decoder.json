@@ -36,92 +36,110 @@
   {
    "name": "Trellis structure",
    "default": "133])",
-   "values": "Trellis description of convolutional code poly2trellis(7,[171 133]) (default)"
+   "values": "Trellis description of convolutional code poly2trellis(7,[171 133]) (default)",
+   "group": ""
   },
   {
    "name": "numInputSymbols",
    "default": "",
-   "values": "Number of symbols input to encoder 2 K"
+   "values": "Number of symbols input to encoder 2 K",
+   "group": ""
   },
   {
    "name": "numOutputSymbols",
    "default": "",
-   "values": "Number of symbols output from encoder 2 N"
+   "values": "Number of symbols output from encoder 2 N",
+   "group": ""
   },
   {
    "name": "numStates",
    "default": "",
-   "values": "Number of states in encoder power of 2"
+   "values": "Number of states in encoder power of 2",
+   "group": ""
   },
   {
    "name": "nextStates",
    "default": "",
-   "values": "Next states matrix of integers"
+   "values": "Next states matrix of integers",
+   "group": ""
   },
   {
    "name": "outputs",
    "default": "",
-   "values": "Outputs matrix of octal numbers"
+   "values": "Outputs matrix of octal numbers",
+   "group": ""
   },
   {
    "name": "Punctured code",
    "default": "off",
-   "values": "Option to enable specification of code puncturing off (default) | on"
+   "values": "Option to enable specification of code puncturing off (default) | on",
+   "group": ""
   },
   {
    "name": "Puncture vector",
    "default": "1]",
-   "values": "Puncture pattern vector [1; 1; 0; 1; 0; 1] (default) | vector"
+   "values": "Puncture pattern vector [1; 1; 0; 1; 0; 1] (default) | vector",
+   "group": ""
   },
   {
    "name": "Enable erasures input port",
    "default": "off",
-   "values": "Option to enable erasures input port off (default) | on"
+   "values": "Option to enable erasures input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Decision type",
    "default": "Unquantized",
-   "values": "Decoder decision type Unquantized (default) | Hard decision | Soft decision"
+   "values": "Decoder decision type Unquantized (default) | Hard decision | Soft decision",
+   "group": ""
   },
   {
    "name": "Number of soft decision bits",
    "default": "4",
-   "values": "Soft input word length 4 (default) | positive integer"
+   "values": "Soft input word length 4 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Error if quantized input values are out of range",
    "default": "off",
-   "values": "Option to error if quantized input values are out of range off (default) | on"
+   "values": "Option to error if quantized input values are out of range off (default) | on",
+   "group": ""
   },
   {
    "name": "Traceback depth",
    "default": "34",
-   "values": "Traceback depth 34 (default) | positive integer"
+   "values": "Traceback depth 34 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Operation mode",
    "default": "Continuous",
-   "values": "Termination method of encoded frame Continuous (default) | Truncated | Terminated"
+   "values": "Termination method of encoded frame Continuous (default) | Truncated | Terminated",
+   "group": ""
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "Option to add reset input port off (default) | on"
+   "values": "Option to add reset input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Delay reset action to next time step",
    "default": "off",
-   "values": "Option to delay reset action until next time step off (default) | on"
+   "values": "Option to delay reset action until next time step off (default) | on",
+   "group": ""
   },
   {
    "name": "State metric word length",
    "default": "16",
-   "values": "State metric word length 16 (default) | positive integer"
+   "values": "State metric word length 16 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   }
  ]
 }

@@ -24,22 +24,26 @@
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | single | int8 | uint8 | int16 | uint16 | boolean | Fixed-point | Inherit via back propagation"
+   "values": "Output data type double (default) | single | int8 | uint8 | int16 | uint16 | boolean | Fixed-point | Inherit via back propagation",
+   "group": ""
   },
   {
    "name": "Signed",
    "default": "on",
-   "values": "Signed output on (default) | off"
+   "values": "Signed output on (default) | off",
+   "group": ""
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "Word length 16 (default) | scalar"
+   "values": "Word length 16 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "Fraction length 0 (default) | scalar"
+   "values": "Fraction length 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

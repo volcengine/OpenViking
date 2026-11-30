@@ -29,47 +29,56 @@
   {
    "name": "Data type",
    "default": "uint8",
-   "values": "输入数据类型 uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixed point"
+   "values": "输入数据类型 uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixed point",
+   "group": ""
   },
   {
    "name": "Dimensions",
    "default": "1",
-   "values": "输入数据维度 1 (default) | positive integer | array"
+   "values": "输入数据维度 1 (default) | positive integer | array",
+   "group": ""
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
    "default": "off",
-   "values": "在信号的最后一维打包数据 off (default) | on"
+   "values": "在信号的最后一维打包数据 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of transfers",
    "default": "1",
-   "values": "要发送的读请求数 1 (default) | positive integer"
+   "values": "要发送的读请求数 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Initial address",
    "default": "0",
-   "values": "起始地址 0 (default) | nonnegative scalar integer"
+   "values": "起始地址 0 (default) | nonnegative scalar integer",
+   "group": ""
   },
   {
    "name": "Initial delay",
    "default": "0",
-   "values": "初始延迟 0 (default) | nonnegative scalar"
+   "values": "初始延迟 0 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "采样时间间隔 1 (default) | positive scalar | vector"
+   "values": "采样时间间隔 1 (default) | positive scalar | vector",
+   "group": ""
   },
   {
    "name": "Save data in workspace",
    "default": "off",
-   "values": "保存到工作区 off (default) | on"
+   "values": "保存到工作区 off (default) | on",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "simOut",
-   "values": "工作区变量名称 simOut (default) | any MATLAB-supported variable name"
+   "values": "工作区变量名称 simOut (default) | any MATLAB-supported variable name",
+   "group": ""
   }
  ]
 }

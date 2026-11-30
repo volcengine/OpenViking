@@ -34,57 +34,68 @@
   {
    "name": "Input range (V)",
    "default": "1]",
-   "values": "Dynamic range of ADC [-1 1] (default) | 2-element vector"
+   "values": "Dynamic range of ADC [-1 1] (default) | 2-element vector",
+   "group": ""
   },
   {
    "name": "Hold off time (s)",
    "default": "0",
-   "values": "Delays measurement analysis to avoid corruption by transients 0 (default) | nonnegative real scalar"
+   "values": "Delays measurement analysis to avoid corruption by transients 0 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Number of bits",
    "default": "5",
-   "values": "Number of physical bits in ADC 5 (default) | positive real integer"
+   "values": "Number of physical bits in ADC 5 (default) | positive real integer",
+   "group": ""
   },
   {
    "name": "Start conversion frequency (Hz)",
    "default": "10e6",
-   "values": "Frequency of the start conversion clock of ADC 10e6 (default) | positive real scalar"
+   "values": "Frequency of the start conversion clock of ADC 10e6 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Recommended min. simulation stop time (s)",
    "default": "3.2e-5",
-   "values": "Minimum time simulation must run for meaningful result 3.2e-5 (default) | positive real scalar"
+   "values": "Minimum time simulation must run for meaningful result 3.2e-5 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Set as model stop time",
    "default": "",
-   "values": "Automatically set recommended min. simulation stop time as model stop time button"
+   "values": "Automatically set recommended min. simulation stop time as model stop time button",
+   "group": ""
   },
   {
    "name": "Endpoint",
    "default": "on",
-   "values": "Measure DNL, INL using endpoint method on (default) | off"
+   "values": "Measure DNL, INL using endpoint method on (default) | off",
+   "group": ""
   },
   {
    "name": "Best fit",
    "default": "on",
-   "values": "Measure DNL, INL using best fit method on (default) | off"
+   "values": "Measure DNL, INL using best fit method on (default) | off",
+   "group": ""
   },
   {
    "name": "Output result to base workspace",
    "default": "off",
-   "values": "Store detailed test results to base workspace off (default) | on"
+   "values": "Store detailed test results to base workspace off (default) | on",
+   "group": ""
   },
   {
    "name": "Workspace variable name",
    "default": "adc_dc_out",
-   "values": "Name of the variable that stores detailed test results adc_dc_out (default) | character string"
+   "values": "Name of the variable that stores detailed test results adc_dc_out (default) | character string",
+   "group": ""
   },
   {
    "name": "Plot",
    "default": "",
-   "values": "Plot measurement results button"
+   "values": "Plot measurement results button",
+   "group": ""
   }
  ]
 }

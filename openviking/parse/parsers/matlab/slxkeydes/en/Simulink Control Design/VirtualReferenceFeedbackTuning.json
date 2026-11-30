@@ -34,47 +34,56 @@
   {
    "name": "Sample time (Ts)",
    "default": "0.1",
-   "values": "Sample time 0.1 (default) | positive scalar"
+   "values": "Sample time 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Reference Model",
    "default": "1])",
-   "values": "Reference model tf(1,[3 1]) (default) | tf model object | ss model object | zpk model object"
+   "values": "Reference model tf(1,[3 1]) (default) | tf model object | ss model object | zpk model object",
+   "group": ""
   },
   {
    "name": "Weighting Function",
    "default": "1",
-   "values": "Weighting function 1 (default) | tf model object | ss model object | zpk model object"
+   "values": "Weighting function 1 (default) | tf model object | ss model object | zpk model object",
+   "group": ""
   },
   {
    "name": "Controller Structure",
    "default": "PID",
-   "values": "Controller structure PID (default) | FIR Filter | Generic Form"
+   "values": "Controller structure PID (default) | FIR Filter | Generic Form",
+   "group": ""
   },
   {
    "name": "Type",
    "default": "PI",
-   "values": "PID controller type PI (default) | P | I | PD | PID"
+   "values": "PID controller type PI (default) | P | I | PD | PID",
+   "group": ""
   },
   {
    "name": "Integrator Method",
    "default": "Euler",
-   "values": "Discrete integration method Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "Discrete integration method Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": ""
   },
   {
    "name": "FIR Filter Order",
    "default": "2",
-   "values": "FIR filter order 2 (default) | positive integer between 2 and 10"
+   "values": "FIR filter order 2 (default) | positive integer between 2 and 10",
+   "group": ""
   },
   {
    "name": "SISO Linear Systems Ci(z)",
    "default": "-1],0.1)}",
-   "values": "Array of SISO linear systems {tf([1],[1],0.1);0.1*tf([1],[1 -1],0.1)} (default) | cell array | LTI model array"
+   "values": "Array of SISO linear systems {tf([1],[1],0.1);0.1*tf([1],[1 -1],0.1)} (default) | cell array | LTI model array",
+   "group": ""
   },
   {
    "name": "Show θ values while tuning",
    "default": "on",
-   "values": "Output tuned parameter values on (default) | off"
+   "values": "Output tuned parameter values on (default) | off",
+   "group": ""
   }
  ]
 }

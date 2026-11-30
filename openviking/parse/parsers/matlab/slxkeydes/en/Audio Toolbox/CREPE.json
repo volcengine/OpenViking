@@ -24,12 +24,14 @@
   {
    "name": "Model capacity",
    "default": "Full",
-   "values": "Size of trained neural network Full (default) | Large | Medium | Small | Tiny"
+   "values": "Size of trained neural network Full (default) | Large | Medium | Small | Tiny",
+   "group": ""
   },
   {
    "name": "Mini-batch size",
    "default": "128",
-   "values": "Size of mini-batches 128 (default) | positive integer"
+   "values": "Size of mini-batches 128 (default) | positive integer",
+   "group": ""
   }
  ]
 }

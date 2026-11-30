@@ -40,72 +40,86 @@
   {
    "name": "Sensor identifier",
    "default": "1",
-   "values": "唯一传感器标识符 1 (default) | positive integer"
+   "values": "唯一传感器标识符 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Parent name",
    "default": "Origin",
-   "values": "父级名称 Scene Origin (default)"
+   "values": "父级名称 Scene Origin (default)",
+   "group": ""
   },
   {
    "name": "Coordinate system",
    "default": "Default",
-   "values": "用于参与者变换的坐标系 Default (default) | MATLAB | ISO8855 | AERO | VRML | SAE"
+   "values": "用于参与者变换的坐标系 Default (default) | MATLAB | ISO8855 | AERO | VRML | SAE",
+   "group": ""
   },
   {
    "name": "Mounting location",
    "default": "Origin",
-   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |..."
+   "values": "传感器安装位置 Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center |...",
+   "group": ""
   },
   {
    "name": "Specify offset",
    "default": "off",
-   "values": "指定相对于安装位置的偏移 off (default) | on"
+   "values": "指定相对于安装位置的偏移 off (default) | on",
+   "group": ""
   },
   {
    "name": "Relative translation [X, Y, Z]",
    "default": "0]",
-   "values": "相对于安装位置的平移偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector"
+   "values": "相对于安装位置的平移偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
+   "group": ""
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw]",
    "default": "0]",
-   "values": "相对于安装位置的旋转偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector"
+   "values": "相对于安装位置的旋转偏移量 [0, 0, 0] (default) | real-valued 1-by-3 vector",
+   "group": ""
   },
   {
    "name": "Ray origins",
    "default": "zeros(10,3)",
-   "values": "射线原点 zeros(10,3) (default) | real-valued N -by-3 array"
+   "values": "射线原点 zeros(10,3) (default) | real-valued N -by-3 array",
+   "group": ""
   },
   {
    "name": "Ray directions",
    "default": "ones(10,3)",
-   "values": "归一化射线方向 ones(10,3) (default) | real-valued N -by-3 array"
+   "values": "归一化射线方向 ones(10,3) (default) | real-valued N -by-3 array",
+   "group": ""
   },
   {
    "name": "Max ray lengths",
    "default": "ones(10,1)*10",
-   "values": "最大射线总长度 ones(10,1)*10 (default) | real-valued N -by-1 vector"
+   "values": "最大射线总长度 ones(10,1)*10 (default) | real-valued N -by-1 vector",
+   "group": ""
   },
   {
    "name": "Number of bounces",
    "default": "2",
-   "values": "每条射线的反弹次数 2 (default) | positive integer"
+   "values": "每条射线的反弹次数 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Visualize trace line",
    "default": "on",
-   "values": "可视化射线追踪 on (default) | off"
+   "values": "可视化射线追踪 on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable optimization",
    "default": "on",
-   "values": "启用优化 on (default) | off"
+   "values": "启用优化 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar"
+   "values": "采样时间 -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

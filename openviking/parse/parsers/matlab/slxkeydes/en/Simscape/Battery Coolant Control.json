@@ -39,37 +39,44 @@
   {
    "name": "Specify CellTemperature input as [Min,Max]",
    "default": "off",
-   "values": "Option to specify CellTemperature input as minimum and maximum values off (default) | on"
+   "values": "Option to specify CellTemperature input as minimum and maximum values off (default) | on",
+   "group": ""
   },
   {
    "name": "Control strategy",
    "default": "control",
-   "values": "Control strategy ON-OFF control (default) | Step control"
+   "values": "Control strategy ON-OFF control (default) | Step control",
+   "group": ""
   },
   {
    "name": "Switch-on temperature",
    "default": "305.15",
-   "values": "Coolant switch-on temperature 305.15 (default) | positive scalar"
+   "values": "Coolant switch-on temperature 305.15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Switch-off temperature",
    "default": "301.15",
-   "values": "Coolant switch-off temperature 301.15 (default) | positive scalar"
+   "values": "Coolant switch-off temperature 301.15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Constant used in f(deltaT)=c*deltaT",
    "default": "0.1",
-   "values": "Constant for coolant strategy 0.1 (default) | positive scalar"
+   "values": "Constant for coolant strategy 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Flow rate step",
    "default": "0.2",
-   "values": "Flow rate step 0.2 (default) | positive scalar"
+   "values": "Flow rate step 0.2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Algorithm data type",
    "default": "auto",
-   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |",
+   "group": ""
   }
  ]
 }

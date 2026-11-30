@@ -24,22 +24,26 @@
   {
    "name": "Initial output",
    "default": "0",
-   "values": "Initial output 0 (default) | scalar | vector"
+   "values": "Initial output 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Output algorithm",
    "default": "Overshoot)",
-   "values": "Output signal approximation technique Slow (Avoid Overshoot) (default) | Fast (Minimize Error)"
+   "values": "Output signal approximation technique Slow (Avoid Overshoot) (default) | Fast (Minimize Error)",
+   "group": ""
   },
   {
    "name": "Reset if relative extrapolation error exceeds",
    "default": "inf",
-   "values": "Error tolerance for solver reset inf (default) | non-negative real scalar"
+   "values": "Error tolerance for solver reset inf (default) | non-negative real scalar",
+   "group": ""
   },
   {
    "name": "Allow continuous input",
    "default": "off",
-   "values": "Apply hold on continuous signals off (default) | on"
+   "values": "Apply hold on continuous signals off (default) | on",
+   "group": ""
   }
  ]
 }

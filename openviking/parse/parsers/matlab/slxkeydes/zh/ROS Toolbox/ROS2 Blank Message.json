@@ -19,17 +19,20 @@
   {
    "name": "Class",
    "default": "Message",
-   "values": "ROS 2 消息的类 Message (default) | Service Request | Service Response | Action Goal | Action Feedback | Action Result"
+   "values": "ROS 2 消息的类 Message (default) | Service Request | Service Response | Action Goal | Action Feedback | Action Result",
+   "group": ""
   },
   {
    "name": "Message type",
    "default": "’geometry_msgs/Point’",
-   "values": "ROS 2 消息类型 ’geometry_msgs/Point’ (default) | character vector | dialog box selection"
+   "values": "ROS 2 消息类型 ’geometry_msgs/Point’ (default) | character vector | dialog box selection",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "Inf",
-   "values": "输出之间的间隔 Inf (default) | positive numeric scalar"
+   "values": "输出之间的间隔 Inf (default) | positive numeric scalar",
+   "group": ""
   }
  ]
 }

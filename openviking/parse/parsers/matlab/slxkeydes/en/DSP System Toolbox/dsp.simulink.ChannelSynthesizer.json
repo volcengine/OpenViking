@@ -29,37 +29,44 @@
   {
    "name": "InterpolationFactor",
    "default": "bands",
-   "values": "Interpolation factor Number of frequency bands (default) | positive integer"
+   "values": "Interpolation factor Number of frequency bands (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Polyphase filter specification",
    "default": "attenuation",
-   "values": "Filter design parameters or coefficients Number of taps per band and stopband attenuation (default) | Coefficients"
+   "values": "Filter design parameters or coefficients Number of taps per band and stopband attenuation (default) | Coefficients",
+   "group": ""
   },
   {
    "name": "Number of filter taps per frequency band",
    "default": "12",
-   "values": "Number of filter coefficients per frequency band 12 (default) | positive integer"
+   "values": "Number of filter coefficients per frequency band 12 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Stopband attenuation (dB)",
    "default": "80",
-   "values": "Stopband attenuation 80 (default) | positive real scalar"
+   "values": "Stopband attenuation 80 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Specify coefficients from input port",
    "default": "off",
-   "values": "Flag to specify lowpass filter coefficients off (default) | on"
+   "values": "Flag to specify lowpass filter coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Prototype lowpass filter coefficients",
    "default": "rcosdesign(0.25,6,8,’sqrt’)",
-   "values": "Coefficients of prototype lowpass filter rcosdesign(0.25,6,8,’sqrt’) (default) | row vector"
+   "values": "Coefficients of prototype lowpass filter rcosdesign(0.25,6,8,’sqrt’) (default) | row vector",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

@@ -21,12 +21,14 @@
   {
    "name": "Signal name, SigName",
    "default": "mySignal",
-   "values": "消息信号名称 mySignal (default)"
+   "values": "消息信号名称 mySignal (default)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.02",
-   "values": "采样时间 0.02 (default) | -1 | scalar"
+   "values": "采样时间 0.02 (default) | -1 | scalar",
+   "group": ""
   }
  ]
 }

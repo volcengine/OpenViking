@@ -41,42 +41,50 @@
   {
    "name": "Maximum read size",
    "default": "1024",
-   "values": "模块返回的最大字符数 1024 (default) | integer"
+   "values": "模块返回的最大字符数 1024 (default) | integer",
+   "group": ""
   },
   {
    "name": "Minimum read size",
    "default": "1",
-   "values": "模块返回的最小字符数 1 (default) | integer"
+   "values": "模块返回的最小字符数 1 (default) | integer",
+   "group": ""
   },
   {
    "name": "Read to delimiter",
    "default": "on",
-   "values": "返回带分隔符的元素集 on (default) | off"
+   "values": "返回带分隔符的元素集 on (default) | off",
+   "group": ""
   },
   {
    "name": "Delimiter",
    "default": "13",
-   "values": "带分隔符元素集的终止符值 13 (default) | uint"
+   "values": "带分隔符元素集的终止符值 13 (default) | uint",
+   "group": ""
   },
   {
    "name": "Output vector type",
    "default": "terminated",
-   "values": "指定输出数据类型 8 bit uint null terminated (default) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated"
+   "values": "指定输出数据类型 8 bit uint null terminated (default) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated",
+   "group": ""
   },
   {
    "name": "Max and Min read size ports",
    "default": "off",
-   "values": "启用最大和最小输入端口 off (default) | on"
+   "values": "启用最大和最小输入端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable passthrough",
    "default": "off",
-   "values": "启用 MAX 值的传递 off (default) | on"
+   "values": "启用 MAX 值的传递 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "模块的采样时间 -1 (default) | numeric"
+   "values": "模块的采样时间 -1 (default) | numeric",
+   "group": ""
   }
  ]
 }

@@ -14,32 +14,38 @@
   {
    "name": "Bit Patterns",
    "default": "{[0:31]}",
-   "values": "Select bit pattern {[0:31]} (default)"
+   "values": "Select bit pattern {[0:31]} (default)",
+   "group": ""
   },
   {
    "name": "Input port (packed) data types",
    "default": "uint32",
-   "values": "Packed data type uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean"
+   "values": "Packed data type uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean",
+   "group": ""
   },
   {
    "name": "Input port (packed) dimension",
    "default": "[1]",
-   "values": "Packed data dimension [1] (default)"
+   "values": "Packed data dimension [1] (default)",
+   "group": ""
   },
   {
    "name": "Output port (unpacked) data types (cell array)",
    "default": "{’uint32’}",
-   "values": "Unpacked data type {’uint32’} (default)"
+   "values": "Unpacked data type {’uint32’} (default)",
+   "group": ""
   },
   {
    "name": "Output port (unpacked) dimension (cell array)",
    "default": "{[1]}",
-   "values": "Unpacked data dimension {[1]} (default)"
+   "values": "Unpacked data dimension {[1]} (default)",
+   "group": ""
   },
   {
    "name": "Sign extend",
    "default": "on",
-   "values": "Enable sign extension on (default) | off"
+   "values": "Enable sign extension on (default) | off",
+   "group": ""
   }
  ]
 }

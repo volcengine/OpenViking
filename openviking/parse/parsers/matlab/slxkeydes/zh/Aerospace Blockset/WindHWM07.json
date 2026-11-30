@@ -39,17 +39,20 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": ""
   },
   {
    "name": "Model",
    "default": "Quiet",
-   "values": "水平风模型类型 Quiet (default) | Total | Disturbance"
+   "values": "水平风模型类型 Quiet (default) | Total | Disturbance",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "Error",
-   "values": "超出范围时的模块行为 Error (default) | Warning | None"
+   "values": "超出范围时的模块行为 Error (default) | Warning | None",
+   "group": ""
   }
  ]
 }

@@ -13,22 +13,26 @@
   {
    "name": "Client port name",
    "default": "DiagnosticInfo",
-   "values": "AUTOSAR 组件用于调用 Dem 服务接口 DiagnosticInfo 的客户端端口名称 DiagnosticInfo (default) | character vector"
+   "values": "AUTOSAR 组件用于调用 Dem 服务接口 DiagnosticInfo 的客户端端口名称 DiagnosticInfo (default) | character vector",
+   "group": ""
   },
   {
    "name": "Operation",
    "default": "GetEventStatus",
-   "values": "指定 Dem 服务接口 DiagnosticInfo 中定义的操作 GetEventStatus (default) | GetMonitorStatus | GetEventFailed | GetEventTested | GetDTCOfEvent | GetFaultDetectionCounter | GetEventExtendedDataRecord | GetEventFreezeFrameData"
+   "values": "指定 Dem 服务接口 DiagnosticInfo 中定义的操作 GetEventStatus (default) | GetMonitorStatus | GetEventFailed | GetEventTested | GetDTCOfEvent | GetFaultDetectionCounter | GetEventExtendedDataRecord | GetEventFreezeFrameData",
+   "group": ""
   },
   {
    "name": "Data type for DTCFormat",
    "default": "Enum:Dem_DTCFormatType",
-   "values": "指定用于表示 Dem 格式类型的数据类型 Enum:Dem_DTCFormatType (default)"
+   "values": "指定用于表示 Dem 格式类型的数据类型 Enum:Dem_DTCFormatType (default)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "’-1’",
-   "values": "模块采样时间 ’-1’ (default) | scalar"
+   "values": "模块采样时间 ’-1’ (default) | scalar",
+   "group": ""
   }
  ]
 }

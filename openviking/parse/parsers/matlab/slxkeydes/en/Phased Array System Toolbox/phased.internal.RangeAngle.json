@@ -39,37 +39,44 @@
   {
    "name": "Propagation model",
    "default": "space",
-   "values": "Propagation model Free space (default) | Two-ray"
+   "values": "Propagation model Free space (default) | Two-ray",
+   "group": ""
   },
   {
    "name": "Reference position source",
    "default": "Property",
-   "values": "Reference position source Property (default) | Input port"
+   "values": "Reference position source Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Reference position",
    "default": "[0;0;0]",
-   "values": "Reference position [0;0;0] (default)"
+   "values": "Reference position [0;0;0] (default)",
+   "group": ""
   },
   {
    "name": "Reference axes source",
    "default": "Property",
-   "values": "Reference axes source Property (default) | Input port"
+   "values": "Reference axes source Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Reference axes",
    "default": "",
-   "values": "Reference axes eye(3)"
+   "values": "Reference axes eye(3)",
+   "group": ""
   },
   {
    "name": "Output(s)",
    "default": "Angle",
-   "values": "Output(s) Angle (default) | Range | Range and Angle"
+   "values": "Output(s) Angle (default) | Range | Range and Angle",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

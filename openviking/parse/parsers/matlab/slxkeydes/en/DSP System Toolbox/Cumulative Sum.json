@@ -29,52 +29,62 @@
   {
    "name": "Sum input along",
    "default": "sum)",
-   "values": "Dimension to sum along Channels (running sum) (default) | Columns | Rows"
+   "values": "Dimension to sum along Channels (running sum) (default) | Columns | Rows",
+   "group": "Main"
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Method to process the input Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Method to process the input Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": "Main"
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "Reset type None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "Reset type None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": "Main"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Saturate for fixed-point operation off (default) | on"
+   "values": "Saturate for fixed-point operation off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Accumulator",
    "default": "input",
-   "values": "Data type of accumulator Inherit: Same as first input (default) | fixdt([],16,0)"
+   "values": "Data type of accumulator Inherit: Same as first input (default) | fixdt([],16,0)",
+   "group": "Data Types"
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "Data type of output Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt([],16,0)"
+   "values": "Data type of output Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt([],16,0)",
+   "group": "Data Types"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "Minimum value the block can output [] (default) | scalar"
+   "values": "Minimum value the block can output [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "Maximum value block can output [] (default) | scalar"
+   "values": "Maximum value block can output [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types"
   }
  ]
 }

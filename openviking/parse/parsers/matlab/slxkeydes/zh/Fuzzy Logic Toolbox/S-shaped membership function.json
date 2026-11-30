@@ -24,12 +24,14 @@
   {
    "name": "Left point a",
    "default": "-3",
-   "values": "过渡区域最左侧点 -3 (default) | scalar"
+   "values": "过渡区域最左侧点 -3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right point b",
    "default": "3",
-   "values": "过渡区域最右侧点 3 (default) | scalar"
+   "values": "过渡区域最右侧点 3 (default) | scalar",
+   "group": ""
   }
  ]
 }

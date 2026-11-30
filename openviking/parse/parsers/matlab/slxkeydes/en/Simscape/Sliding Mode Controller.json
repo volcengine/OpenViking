@@ -29,27 +29,32 @@
   {
    "name": "Sliding factor",
    "default": "1",
-   "values": "Sliding factor 1 (default) | nonnegative scalar"
+   "values": "Sliding factor 1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Hysteresis band",
    "default": "0.2",
-   "values": "Total hysteresis bandwidth 0.2 (default)"
+   "values": "Total hysteresis bandwidth 0.2 (default)",
+   "group": ""
   },
   {
    "name": "Control action upper limit",
    "default": "10",
-   "values": "Control signal upper limit, u max 10 (default) | scalar greater than the value of the Control action lower limit parameter"
+   "values": "Control signal upper limit, u max 10 (default) | scalar greater than the value of the Control action lower limit parameter",
+   "group": ""
   },
   {
    "name": "Control action lower limit",
    "default": "-10",
-   "values": "Control signal lower limit, u min -10 (default) | scalar"
+   "values": "Control signal lower limit, u min -10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar"
+   "values": "Block sample time -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

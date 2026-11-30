@@ -24,7 +24,8 @@
   {
    "name": "Truth table",
    "default": "",
-   "values": "Matrix of outputs matrix"
+   "values": "Matrix of outputs matrix",
+   "group": ""
   }
  ]
 }

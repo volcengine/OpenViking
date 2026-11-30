@@ -24,17 +24,20 @@
   {
    "name": "Task number",
    "default": "1",
-   "values": "Task identification number 1 (default) | integer from 1 to 8"
+   "values": "Task identification number 1 (default) | integer from 1 to 8",
+   "group": ""
   },
   {
    "name": "Trigger condition",
    "default": "edge",
-   "values": "Condition to trigger an event Rising edge (default) | Input high"
+   "values": "Condition to trigger an event Rising edge (default) | Input high",
+   "group": ""
   },
   {
    "name": "Trigger type",
    "default": "Trig",
-   "values": "Trigger type Trig (default) | TrigAndWait(codegen)"
+   "values": "Trigger type Trig (default) | TrigAndWait(codegen)",
+   "group": ""
   }
  ]
 }

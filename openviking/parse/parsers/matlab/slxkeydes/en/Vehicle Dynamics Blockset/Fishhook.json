@@ -34,57 +34,68 @@
   {
    "name": "Maneuver start time, tStart [s]",
    "default": "2",
-   "values": "Start time 2 (default) | positive scalar"
+   "values": "Start time 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
    "default": "30",
-   "values": "Target velocity 30 (default) | positive scalar"
+   "values": "Target velocity 30 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
    "default": "mph",
-   "values": "Units mph (default)"
+   "values": "Units mph (default)",
+   "group": ""
   },
   {
    "name": "Steer and countersteer speed, steerRate [deg/s]",
    "default": "720",
-   "values": "Steer and countersteer rate 720 (default) | positive scalar"
+   "values": "Steer and countersteer rate 720 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
    "default": "540",
-   "values": "Handwheel steer amplitude 540 (default) | positive scalar"
+   "values": "Handwheel steer amplitude 540 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Use roll rate to determine initial steer dwell time",
    "default": "off",
-   "values": "Option to use roll rate to determine initial steer dwell time off (default) | on"
+   "values": "Option to use roll rate to determine initial steer dwell time off (default) | on",
+   "group": ""
   },
   {
    "name": "Initial dwell time, tDwellSteer [s]",
    "default": "0.5",
-   "values": "Initial dwell time 0.5 (default) | positive scalar"
+   "values": "Initial dwell time 0.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Countersteer dwell time, tDwellCntrSteer [s]",
    "default": "3",
-   "values": "Countersteer dwell time 3 (default) | positive scalar"
+   "values": "Countersteer dwell time 3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Return to center time, tZero [s]",
    "default": "2",
-   "values": "Time to return countersteer amplitude to zero steer 2 (default) | positive scalar"
+   "values": "Time to return countersteer amplitude to zero steer 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Roll rate countersteer initiation zero crossing threshold, pZero [deg/s]",
    "default": "1.5",
-   "values": "Roll rate tolerance 1.5 (default) | positive scalar"
+   "values": "Roll rate tolerance 1.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial steer direction",
    "default": "Right",
-   "values": "Initial steer direction Right (default) | Left"
+   "values": "Initial steer direction Right (default) | Left",
+   "group": ""
   }
  ]
 }

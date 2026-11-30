@@ -79,132 +79,158 @@
   {
    "name": "Input type",
    "default": "Object",
-   "values": "机器人模型源 RigidBodyTree Object (default) | Robot Library"
+   "values": "机器人模型源 RigidBodyTree Object (default) | Robot Library",
+   "group": "Parameters"
   },
   {
    "name": "Rigid body tree",
    "default": "twoJointRigidBodyTree",
-   "values": "机器人刚体树模型 twoJointRigidBodyTree (default) | rigidBodyTree object | Robot name in Robot Library"
+   "values": "机器人刚体树模型 twoJointRigidBodyTree (default) | rigidBodyTree object | Robot name in Robot Library",
+   "group": "Parameters"
   },
   {
    "name": "Actor name",
    "default": "SimulinkRobot1",
-   "values": "在 Unreal Engine 场景中表示机器人的 actor 的名称 SimulinkRobot1 (default) | string scalar"
+   "values": "在 Unreal Engine 场景中表示机器人的 actor 的名称 SimulinkRobot1 (default) | string scalar",
+   "group": "Parameters"
   },
   {
    "name": "Use existing Simulink 3D actor specified in the actor name prompt",
    "default": "off",
-   "values": "使用 Unreal Engine 场景中的现有 actor 来表示机器人 off (default) | on"
+   "values": "使用 Unreal Engine 场景中的现有 actor 来表示机器人 off (default) | on",
+   "group": "Parameters"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | positive scalar"
+   "values": "采样时间 -1 (default) | positive scalar",
+   "group": "Parameters"
   },
   {
    "name": "Initial base translation",
    "default": "0]",
-   "values": "机器人基座的初始平移 [0 0 0] (default)"
+   "values": "机器人基座的初始平移 [0 0 0] (default)",
+   "group": "Initial Values"
   },
   {
    "name": "Initial base rotation",
    "default": "0]",
-   "values": "机器人基座的初始旋转 [0 0 0] (default)"
+   "values": "机器人基座的初始旋转 [0 0 0] (default)",
+   "group": "Initial Values"
   },
   {
    "name": "Initial joint configuration",
    "default": "0]",
-   "values": "初始关节配置 [0 0] (default) | N -element row vector"
+   "values": "初始关节配置 [0 0] (default) | N -element row vector",
+   "group": "Initial Values"
   },
   {
    "name": "End effector",
    "default": "tool",
-   "values": "末端执行器刚体名称 tool (default)"
+   "values": "末端执行器刚体名称 tool (default)",
+   "group": "Grasp Settings"
   },
   {
    "name": "End effector to target actor offset as an input signal",
    "default": "",
-   "values": "off (default) | on"
+   "values": "off (default) | on",
+   "group": "Grasp Settings"
   },
   {
    "name": "End effector to target actor translation",
    "default": "0]",
-   "values": "[0 0 0] (default) |"
+   "values": "[0 0 0] (default) |",
+   "group": "Grasp Settings"
   },
   {
    "name": "End effector to target actor rotation",
    "default": "0]",
-   "values": "[0 0 0] (default) |"
+   "values": "[0 0 0] (default) |",
+   "group": "Grasp Settings"
   },
   {
    "name": "Enable region-based target actor grasp approach",
    "default": "off",
-   "values": "当目标 actor 位于末端执行器的指定边界内时自动抓取目标 actor off (default) | on"
+   "values": "当目标 actor 位于末端执行器的指定边界内时自动抓取目标 actor off (default) | on",
+   "group": "Grasp Settings"
   },
   {
    "name": "Enable target actor grasp region as an input signal",
    "default": "off",
-   "values": "在输入端口指定用于抓取目标 actor 的区域 off (default) | on"
+   "values": "在输入端口指定用于抓取目标 actor 的区域 off (default) | on",
+   "group": "Grasp Settings"
   },
   {
    "name": "End effector to target actor grasp region translation difference",
    "default": "0.2]",
-   "values": "抓取区域的平移差 [0.2 0.2 0.2] (default)"
+   "values": "抓取区域的平移差 [0.2 0.2 0.2] (default)",
+   "group": "Grasp Settings"
   },
   {
    "name": "End effector to target actor grasp region rotation difference",
    "default": "0]",
-   "values": "抓取区域的旋转差 [0 0 0] (default)"
+   "values": "抓取区域的旋转差 [0 0 0] (default)",
+   "group": "Grasp Settings"
   },
   {
    "name": "Enable visual geometry visualization in 3D scene",
    "default": "on",
-   "values": "在 3D 可视化环境中添加刚体树可视几何体 on (default) | off"
+   "values": "在 3D 可视化环境中添加刚体树可视几何体 on (default) | off",
+   "group": "rigidBodyTree Geometry Settings"
   },
   {
    "name": "Enable collision geometry visualization in 3D scene",
    "default": "off",
-   "values": "在 3D 可视化环境中可视化刚体树碰撞几何体 off (default) | on"
+   "values": "在 3D 可视化环境中可视化刚体树碰撞几何体 off (default) | on",
+   "group": "rigidBodyTree Geometry Settings"
   },
   {
    "name": "Collision geometry color",
    "default": "0]",
-   "values": "刚体树碰撞几何体的颜色 [0 1 0] (default) | vector"
+   "values": "刚体树碰撞几何体的颜色 [0 1 0] (default) | vector",
+   "group": "rigidBodyTree Geometry Settings"
   },
   {
    "name": "Collision geometry transparency",
    "default": "0.1",
-   "values": "刚体树碰撞几何体的透明度 0.1 (default) | scalar"
+   "values": "刚体树碰撞几何体的透明度 0.1 (default) | scalar",
+   "group": "rigidBodyTree Geometry Settings"
   },
   {
    "name": "Enable config input signal",
    "default": "on",
-   "values": "在输入端口指定所需机器人配置 on (default) | off"
+   "values": "在输入端口指定所需机器人配置 on (default) | off",
+   "group": "Inputs"
   },
   {
    "name": "Enable grasp settings input signals",
    "default": "",
-   "values": "off (default) | on"
+   "values": "off (default) | on",
+   "group": "Inputs"
   },
   {
    "name": "Enable translation and rotation input signals",
    "default": "off",
-   "values": "在输入端口指定机器人基座的平移和旋转 off (default) | on"
+   "values": "在输入端口指定机器人基座的平移和旋转 off (default) | on",
+   "group": "Inputs"
   },
   {
    "name": "Enable ground truth config output signal",
    "default": "off",
-   "values": "输出真值配置 off (default) | on"
+   "values": "输出真值配置 off (default) | on",
+   "group": "Outputs"
   },
   {
    "name": "Enable target grasped status output signal",
    "default": "off",
-   "values": "输出抓取状态 off (default) | on"
+   "values": "输出抓取状态 off (default) | on",
+   "group": "Outputs"
   },
   {
    "name": "Enable ground truth translation and rotation output signal",
    "default": "off",
-   "values": "输出机器人基座的真值位姿 off (default) | on"
+   "values": "输出机器人基座的真值位姿 off (default) | on",
+   "group": "Outputs"
   }
  ]
 }

@@ -34,32 +34,38 @@
   {
    "name": "PWM mode",
    "default": "(CPWM)",
-   "values": "Pulse width modulation method Continuous PWM (CPWM) (default) | Discontinuous PWM (DPWM)"
+   "values": "Pulse width modulation method Continuous PWM (CPWM) (default) | Discontinuous PWM (DPWM)",
+   "group": ""
   },
   {
    "name": "Continuous PWM",
    "default": "PWM",
-   "values": "Continuous pulse width modulation method SPWM: sinusoidal PWM (default) | SVM: space vector modulation"
+   "values": "Continuous pulse width modulation method SPWM: sinusoidal PWM (default) | SVM: space vector modulation",
+   "group": ""
   },
   {
    "name": "Sampling mode",
    "default": "Natural",
-   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric"
+   "values": "Wave-sampling method Natural (default) | Asymmetric | Symmetric",
+   "group": ""
   },
   {
    "name": "Switching frequency (Hz)",
    "default": "1e3",
-   "values": "Switching rate 1e3 (default) | positive number"
+   "values": "Switching rate 1e3 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Sample time (s)",
    "default": "5e-5",
-   "values": "Block sample time 5e-5 (default) | positive number"
+   "values": "Block sample time 5e-5 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Discontinuous PWM (DPWM)",
    "default": "PWM",
-   "values": "Clamping method 60 DPWM: 60 degree discontinuous PWM (default)"
+   "values": "Clamping method 60 DPWM: 60 degree discontinuous PWM (default)",
+   "group": ""
   }
  ]
 }

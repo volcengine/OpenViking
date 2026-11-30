@@ -44,47 +44,56 @@
   {
    "name": "SPI module",
    "default": "SPI_A",
-   "values": "SPI module to write and read data SPI_A (default) | SPI_B | SPI_C | SPI_D"
+   "values": "SPI module to write and read data SPI_A (default) | SPI_B | SPI_C | SPI_D",
+   "group": "Main"
   },
   {
    "name": "Clock polarity",
    "default": "Rising_edge",
-   "values": "SPI clock polarity Rising_edge (default) | Falling_edge"
+   "values": "SPI clock polarity Rising_edge (default) | Falling_edge",
+   "group": "Main"
   },
   {
    "name": "Clock phase",
    "default": "No_delay",
-   "values": "SPI clock phase No_delay (default) | Delay_half_cycle"
+   "values": "SPI clock phase No_delay (default) | Delay_half_cycle",
+   "group": "Main"
   },
   {
    "name": "Enable register address",
    "default": "on",
-   "values": "Enables SPI register address on (default) | off"
+   "values": "Enables SPI register address on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Register address",
    "default": "0",
-   "values": "SPI register address 0 (default) | positive integer scalar | positive integer vector"
+   "values": "SPI register address 0 (default) | positive integer scalar | positive integer vector",
+   "group": "Main"
   },
   {
    "name": "Data bits",
    "default": "8",
-   "values": "Number of bits in SPI transfer 8 (default) | integer in the range [1 16]"
+   "values": "Number of bits in SPI transfer 8 (default) | integer in the range [1 16]",
+   "group": "Advanced"
   },
   {
    "name": "Chip select calling method",
    "default": "peripheral",
-   "values": "Method to select SPI peripheral device Provided by the SPI peripheral (default) | Explicit GPIO calls"
+   "values": "Method to select SPI peripheral device Provided by the SPI peripheral (default) | Explicit GPIO calls",
+   "group": "Advanced"
   },
   {
    "name": "Chip select pin polarity",
    "default": "low",
-   "values": "SPI peripheral select pin polarity Active low (default) | Active high"
+   "values": "SPI peripheral select pin polarity Active low (default) | Active high",
+   "group": "Advanced"
   },
   {
    "name": "Chip select pin",
    "default": "1",
-   "values": "SPI peripheral select pin 1 (default) | positive integer scalar"
+   "values": "SPI peripheral select pin 1 (default) | positive integer scalar",
+   "group": "Advanced"
   }
  ]
 }

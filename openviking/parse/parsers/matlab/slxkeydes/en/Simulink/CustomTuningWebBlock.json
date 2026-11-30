@@ -23,107 +23,128 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Block parameter value to connect parameter value connection options"
+   "values": "Block parameter value to connect parameter value connection options",
+   "group": "Parameters"
   },
   {
    "name": "Minimum",
    "default": "0",
-   "values": "Minimum tick mark value 0 (default) | scalar"
+   "values": "Minimum tick mark value 0 (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Maximum",
    "default": "100",
-   "values": "Maximum tick mark value 100 (default) | scalar"
+   "values": "Maximum tick mark value 100 (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Tick Interval",
    "default": "auto",
-   "values": "Interval between major tick marks auto (default) | scalar"
+   "values": "Interval between major tick marks auto (default) | scalar",
+   "group": "Parameters"
   },
   {
    "name": "Scale Direction",
    "default": "right’",
-   "values": "Direction of increasing scale values ’Left to right’ (default) | ’Right to left’"
+   "values": "Direction of increasing scale values ’Left to right’ (default) | ’Right to left’",
+   "group": "Parameters"
   },
   {
    "name": "Label",
    "default": "Hide",
-   "values": "Position of label displaying name of connected element Hide (default) | Bottom | Top"
+   "values": "Position of label displaying name of connected element Hide (default) | Bottom | Top",
+   "group": "Parameters"
   },
   {
    "name": "Lock Aspect Ratio",
    "default": "on",
-   "values": "Option to maintain block aspect ratio on (default) | off"
+   "values": "Option to maintain block aspect ratio on (default) | off",
+   "group": "Parameters"
   },
   {
    "name": "Origin",
    "default": "auto",
-   "values": "Value on scale from which handle moves and value bar grows auto (default) | scalar"
+   "values": "Value on scale from which handle moves and value bar grows auto (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "X Offset",
    "default": "",
-   "values": "Horizontal offset of left edge of scale bounding box from left edge of block scalar"
+   "values": "Horizontal offset of left edge of scale bounding box from left edge of block scalar",
+   "group": "Design"
   },
   {
    "name": "Y Offset",
    "default": "",
-   "values": "Vertical offset of top edge of scale bounding box from top edge of block scalar"
+   "values": "Vertical offset of top edge of scale bounding box from top edge of block scalar",
+   "group": "Design"
   },
   {
    "name": "Width",
    "default": "",
-   "values": "Scale width scalar"
+   "values": "Scale width scalar",
+   "group": "Design"
   },
   {
    "name": "Height",
    "default": "",
-   "values": "Scale height scalar"
+   "values": "Scale height scalar",
+   "group": "Design"
   },
   {
    "name": "Tick Color",
    "default": "",
-   "values": "Color of scale tick marks, span line, and block name [r g b] vector"
+   "values": "Color of scale tick marks, span line, and block name [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Label Color",
    "default": "",
-   "values": "Scale label font color [r g b] vector"
+   "values": "Scale label font color [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Label Offset",
    "default": "0.3",
-   "values": "Vertical distance of scale labels from free end of scale tick marks 0.3 (default) | scalar"
+   "values": "Vertical distance of scale labels from free end of scale tick marks 0.3 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Offset from Scale",
    "default": "0",
-   "values": "Distance of top edge of value bar from span line 0 (default) | scalar"
+   "values": "Distance of top edge of value bar from span line 0 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Size",
    "default": "",
-   "values": "Value bar thickness scalar"
+   "values": "Value bar thickness scalar",
+   "group": "Design"
   },
   {
    "name": "Use Background Color",
    "default": "off",
-   "values": "Option to specify solid block background color off (default) | on"
+   "values": "Option to specify solid block background color off (default) | on",
+   "group": "Design"
   },
   {
    "name": "Color",
    "default": "",
-   "values": "Block background color [r g b] vector"
+   "values": "Block background color [r g b] vector",
+   "group": "Design"
   },
   {
    "name": "Opacity",
    "default": "1",
-   "values": "Block background opacity 1 (default) | scalar"
+   "values": "Block background opacity 1 (default) | scalar",
+   "group": "Design"
   },
   {
    "name": "Corner Radius",
    "default": "",
-   "values": "Corner radius of area with block background color scalar"
+   "values": "Corner radius of area with block background color scalar",
+   "group": "Design"
   }
  ]
 }

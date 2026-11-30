@@ -34,7 +34,8 @@
   {
    "name": "Input",
    "default": "1)",
-   "values": "Line spectral pairs or line spectral frequencies LSP in range (-1 1) (default) | LSF normalized in range (0 0.5) | LSF in range (0 pi)"
+   "values": "Line spectral pairs or line spectral frequencies LSP in range (-1 1) (default) | LSF normalized in range (0 0.5) | LSF in range (0 pi)",
+   "group": ""
   }
  ]
 }

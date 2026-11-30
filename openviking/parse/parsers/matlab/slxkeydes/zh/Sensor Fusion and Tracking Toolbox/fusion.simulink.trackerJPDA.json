@@ -59,187 +59,224 @@
   {
    "name": "Tracker identifier",
    "default": "0",
-   "values": "唯一跟踪器标识符 0 (default) | nonnegative integer"
+   "values": "唯一跟踪器标识符 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Filter initialization function",
    "default": "initcvekf",
-   "values": "滤波器初始化函数 initcvekf (default) | function name"
+   "values": "滤波器初始化函数 initcvekf (default) | function name",
+   "group": ""
   },
   {
    "name": "Value of k for k-best JPDA",
    "default": "inf",
-   "values": "k-best JPDA 的 k 值 inf (default) | positive integer"
+   "values": "k-best JPDA 的 k 值 inf (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Feasible joint events generation function name",
    "default": "jpdaEvents",
-   "values": "可行联合事件生成函数名称 jpdaEvents (default) | function name"
+   "values": "可行联合事件生成函数名称 jpdaEvents (default) | function name",
+   "group": ""
   },
   {
    "name": "Maximum number of tracks",
    "default": "100",
-   "values": "最大航迹数 100 (default) | positive integer"
+   "values": "最大航迹数 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum number of sensors",
    "default": "20",
-   "values": "最大传感器数 20 (default) | positive integer"
+   "values": "最大传感器数 20 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Absolute tolerance between time stamps of detections",
    "default": "20",
-   "values": "检测的时间戳之间的绝对容差 20 (default) | positive integer"
+   "values": "检测的时间戳之间的绝对容差 20 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Out-of-sequence measurements handling",
    "default": "Terminate",
-   "values": "乱序测量处理 Terminate (default) | Neglect | Retrodiction"
+   "values": "乱序测量处理 Terminate (default) | Neglect | Retrodiction",
+   "group": ""
   },
   {
    "name": "Maximum number of OOSM steps",
    "default": "3",
-   "values": "最大 OOSM 步数 3 (default) | positive integer"
+   "values": "最大 OOSM 步数 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Track state parameters",
    "default": "",
-   "values": "航迹状态参考系的参数 structure | structure array"
+   "values": "航迹状态参考系的参数 structure | structure array",
+   "group": ""
   },
   {
    "name": "Update track state parameters with time",
    "default": "off",
-   "values": "随时间更新航迹状态参数 off (default) | on"
+   "values": "随时间更新航迹状态参数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable memory management",
    "default": "off",
-   "values": "启用内存管理 off (default) | on"
+   "values": "启用内存管理 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "要运行的仿真类型 Interpreted Execution (default) | Code Generation"
+   "values": "要运行的仿真类型 Interpreted Execution (default) | Code Generation",
+   "group": ""
   },
   {
    "name": "Threshold for assigning detections to tracks",
    "default": "Inf]",
-   "values": "将检测分配给航迹的阈值 30*[1 Inf] (default) | positive scalar | 1-by-2 vector of positive values"
+   "values": "将检测分配给航迹的阈值 30*[1 Inf] (default) | positive scalar | 1-by-2 vector of positive values",
+   "group": ""
   },
   {
    "name": "Threshold to initialize a track",
    "default": "0",
-   "values": "初始化航迹的阈值 0 (default) | scalar in the range [0, 1]"
+   "values": "初始化航迹的阈值 0 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Probability of detection",
    "default": "0.9",
-   "values": "检测概率 0.9 (default) | scalar in the range [0, 1]"
+   "values": "检测概率 0.9 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Spatial density of clutter measurements",
    "default": "1e-5",
-   "values": "杂波测量的空间密度 1e-5 (default) | positive scalar"
+   "values": "杂波测量的空间密度 1e-5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Type of track confirmation and deletion logic",
    "default": "History",
-   "values": "确认和删除逻辑类型 History (default) | Integrated"
+   "values": "确认和删除逻辑类型 History (default) | Integrated",
+   "group": ""
   },
   {
    "name": "Confirmation threshold [M N]",
    "default": "3]",
-   "values": "历史逻辑的航迹确认阈值 [2, 3] (default) | real-valued 1-by-2 vector of positive integers"
+   "values": "历史逻辑的航迹确认阈值 [2, 3] (default) | real-valued 1-by-2 vector of positive integers",
+   "group": ""
   },
   {
    "name": "Deletion threshold [P Q]",
    "default": "5]",
-   "values": "历史逻辑的航迹删除阈值 [5, 5] (default) | real-valued 1-by-2 vector of positive integers"
+   "values": "历史逻辑的航迹删除阈值 [5, 5] (default) | real-valued 1-by-2 vector of positive integers",
+   "group": ""
   },
   {
    "name": "Threshold for registering ’hit’ or ’miss’",
    "default": "0.2",
-   "values": "注册 ’Hit’ 或 ’Miss’ 的阈值 0.2 (default) | scalar in the range [0, 1]"
+   "values": "注册 ’Hit’ 或 ’Miss’ 的阈值 0.2 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Confirmation threshold [Probability]",
    "default": "0.95",
-   "values": "积分逻辑的航迹确认阈值 0.95 (default) | positive scalar"
+   "values": "积分逻辑的航迹确认阈值 0.95 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Deletion threshold [Probability]",
    "default": "0.1",
-   "values": "积分逻辑的航迹删除阈值 0.1 (default) | positive scalar"
+   "values": "积分逻辑的航迹删除阈值 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Spatial density of new targets",
    "default": "1e-5",
-   "values": "新目标的空间密度 1e-5 (default) | positive scalar"
+   "values": "新目标的空间密度 1e-5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Time rate of true target deaths",
    "default": "0.01",
-   "values": "真实目标消亡的时间速率 0.01 (default) | scalar in the range [0, 1]"
+   "values": "真实目标消亡的时间速率 0.01 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Prediction time source",
    "default": "Auto",
-   "values": "预测时间来源 Auto (default) | Input port"
+   "values": "预测时间来源 Auto (default) | Input port",
+   "group": ""
   },
   {
    "name": "Enable cost matrix input",
    "default": "off",
-   "values": "启用代价矩阵输入端口 off (default) | on"
+   "values": "启用代价矩阵输入端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable detectable track IDs input",
    "default": "off",
-   "values": "启用可检测航迹 ID 输入 off (default) | on"
+   "values": "启用可检测航迹 ID 输入 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable tentative tracks output",
    "default": "off",
-   "values": "启用暂定航迹输出端口 off (default) | on"
+   "values": "启用暂定航迹输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable all tracks output",
    "default": "off",
-   "values": "启用所有航迹输出端口 off (default) | on"
+   "values": "启用所有航迹输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable information output",
    "default": "off",
-   "values": "启用分析信息的输出端口 off (default) | on"
+   "values": "启用分析信息的输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Source of output bus name",
    "default": "Auto",
-   "values": "输出航迹总线名称的来源 Auto (default) | Property"
+   "values": "输出航迹总线名称的来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Source of output info bus name",
    "default": "Auto",
-   "values": "输出信息总线名称的来源 Auto (default) | Property"
+   "values": "输出信息总线名称的来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Maximum number of detections per sensor",
    "default": "100",
-   "values": "每个传感器的最大检测数 100 (default) | positive integer"
+   "values": "每个传感器的最大检测数 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum number of detections per cluster",
    "default": "5",
-   "values": "每个聚类的最大检测数 5 (default) | positive integer"
+   "values": "每个聚类的最大检测数 5 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum number of tracks per cluster",
    "default": "5",
-   "values": "每个聚类的最大航迹数 5 (default) | positive integer"
+   "values": "每个聚类的最大航迹数 5 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Handle run-time violation of cluster size",
    "default": "Auto",
-   "values": "处理聚类大小的运行时违规 Auto (default) | Property"
+   "values": "处理聚类大小的运行时违规 Auto (default) | Property",
+   "group": ""
   }
  ]
 }

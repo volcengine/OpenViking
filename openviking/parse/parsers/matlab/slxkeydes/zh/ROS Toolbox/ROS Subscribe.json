@@ -24,27 +24,32 @@
   {
    "name": "Topic source",
    "default": "",
-   "values": "用于指定话题名称的来源 Select from ROS network | Specify your own"
+   "values": "用于指定话题名称的来源 Select from ROS network | Specify your own",
+   "group": ""
   },
   {
    "name": "Topic",
    "default": "",
-   "values": "要订阅的话题名称 string"
+   "values": "要订阅的话题名称 string",
+   "group": ""
   },
   {
    "name": "Message type",
    "default": "",
-   "values": "ROS 消息类型 string"
+   "values": "ROS 消息类型 string",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "–1",
-   "values": "输出之间的间隔 –1 (default) | scalar"
+   "values": "输出之间的间隔 –1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Length of subscribe callback queue",
    "default": "1",
-   "values": "消息队列长度 1 (default) | integer"
+   "values": "消息队列长度 1 (default) | integer",
+   "group": ""
   }
  ]
 }

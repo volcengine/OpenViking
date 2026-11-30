@@ -29,12 +29,14 @@
   {
    "name": "Function",
    "default": "min",
-   "values": "Specify minimum or maximum min (default) | max"
+   "values": "Specify minimum or maximum min (default) | max",
+   "group": ""
   },
   {
    "name": "Initial condition",
    "default": "0.0",
-   "values": "Value to reset output to 0.0 (default) | scalar or vector"
+   "values": "Value to reset output to 0.0 (default) | scalar or vector",
+   "group": ""
   }
  ]
 }

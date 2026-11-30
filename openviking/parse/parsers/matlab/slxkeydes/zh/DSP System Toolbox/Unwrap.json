@@ -24,17 +24,20 @@
   {
    "name": "Tolerance (radians)",
    "default": "pi",
-   "values": "跳变大小 pi (default) | scalar value"
+   "values": "跳变大小 pi (default) | scalar value",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Reset initial phase to zero for each input frame",
    "default": "off",
-   "values": "检查连续帧 off (default) | on"
+   "values": "检查连续帧 off (default) | on",
+   "group": ""
   }
  ]
 }

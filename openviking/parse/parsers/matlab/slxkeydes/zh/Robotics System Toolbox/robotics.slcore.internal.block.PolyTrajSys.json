@@ -54,42 +54,50 @@
   {
    "name": "Waypoint source",
    "default": "Internal",
-   "values": "路点来源 Internal (default) | External"
+   "values": "路点来源 Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Waypoints",
    "default": "",
-   "values": "沿轨迹的路点位置 n -by- p matrix"
+   "values": "沿轨迹的路点位置 n -by- p matrix",
+   "group": ""
   },
   {
    "name": "Time points",
    "default": "",
-   "values": "轨迹路点的时间点 p -element vector"
+   "values": "轨迹路点的时间点 p -element vector",
+   "group": ""
   },
   {
    "name": "Method",
    "default": "Polynomial",
-   "values": "轨迹生成方法 Cubic Polynomial (default) | Quintic Polynomial | B-Spline"
+   "values": "轨迹生成方法 Cubic Polynomial (default) | Quintic Polynomial | B-Spline",
+   "group": ""
   },
   {
    "name": "Parameter source",
    "default": "Internal",
-   "values": "路点来源 Internal (default) | External"
+   "values": "路点来源 Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Velocity boundary conditions",
    "default": "zeroes(2,5)",
-   "values": "路点的速度边界条件 zeroes(2,5) (default) | n -by- p matrix"
+   "values": "路点的速度边界条件 zeroes(2,5) (default) | n -by- p matrix",
+   "group": ""
   },
   {
    "name": "Acceleration boundary conditions",
    "default": "",
-   "values": "轨迹的加速度边界条件 n -by- p matrix"
+   "values": "轨迹的加速度边界条件 n -by- p matrix",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

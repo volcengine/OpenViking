@@ -34,32 +34,38 @@
   {
    "name": "Threshold for balancing",
    "default": "0.2",
-   "values": "均衡阈值 0.2 (default) | nonnegative scalar"
+   "values": "均衡阈值 0.2 (default) | nonnegative scalar",
+   "group": "Main"
   },
   {
    "name": "Hysteresis band for switching balancing off",
    "default": "0",
-   "values": "关闭无源均衡的迟滞带 0 (default) | nonnegative scalar"
+   "values": "关闭无源均衡的迟滞带 0 (default) | nonnegative scalar",
+   "group": "Main"
   },
   {
    "name": "ON delay time (s)",
    "default": "1",
-   "values": "均衡激活前的时间延迟 1 (default) | nonnegative scalar"
+   "values": "均衡激活前的时间延迟 1 (default) | nonnegative scalar",
+   "group": "Main"
   },
   {
    "name": "OFF delay time (s)",
    "default": "1",
-   "values": "均衡完成后的时间延迟 1 (default) | nonnegative scalar"
+   "values": "均衡完成后的时间延迟 1 (default) | nonnegative scalar",
+   "group": "Main"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive integer"
+   "values": "模块采样时间 -1 (default) | 0 | positive integer",
+   "group": "Main"
   },
   {
    "name": "Command Data Type",
    "default": "double",
-   "values": "Command 输出的数据类型 double (default) | single | boolean |"
+   "values": "Command 输出的数据类型 double (default) | single | boolean |",
+   "group": "Signal Attributes"
   }
  ]
 }

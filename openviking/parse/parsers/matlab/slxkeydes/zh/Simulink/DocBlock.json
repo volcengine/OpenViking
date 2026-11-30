@@ -14,12 +14,14 @@
   {
    "name": "代码生成模板符号",
    "default": "",
-   "values": "生成的代码的模板符号 ’’ | Abstract | Description | History | Modified History | Notes"
+   "values": "生成的代码的模板符号 ’’ | Abstract | Description | History | Modified History | Notes",
+   "group": ""
   },
   {
    "name": "文档类型",
    "default": "Text",
-   "values": "文档的类型 Text (默认) | RTF | HTML"
+   "values": "文档的类型 Text (默认) | RTF | HTML",
+   "group": ""
   }
  ]
 }

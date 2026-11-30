@@ -29,27 +29,32 @@
   {
    "name": "CTS",
    "default": "on",
-   "values": "Enables clear to send status output on (default) | off"
+   "values": "Enables clear to send status output on (default) | off",
+   "group": ""
   },
   {
    "name": "DSR",
    "default": "on",
-   "values": "Enables data set ready status output on (default) | off"
+   "values": "Enables data set ready status output on (default) | off",
+   "group": ""
   },
   {
    "name": "DCD",
    "default": "on",
-   "values": "Enables data carrier detect status output on (default) | off"
+   "values": "Enables data carrier detect status output on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Serial port",
    "default": "1",
-   "values": "Port that is being accessed Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8"
+   "values": "Port that is being accessed Legacy Serial Port 1 (default) |.. | Legacy Serial Port 8 | USB Serial Port 1 |.. | USB Serial Port 8",
+   "group": ""
   }
  ]
 }

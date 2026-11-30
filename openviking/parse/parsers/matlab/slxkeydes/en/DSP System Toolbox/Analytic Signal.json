@@ -24,12 +24,14 @@
   {
    "name": "Filter order (must be even)",
    "default": "100",
-   "values": "Filter order 100 (default) | even positive integer"
+   "values": "Filter order 100 (default) | even positive integer",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   }
  ]
 }

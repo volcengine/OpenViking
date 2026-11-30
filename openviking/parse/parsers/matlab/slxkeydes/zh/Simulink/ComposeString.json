@@ -34,17 +34,20 @@
   {
    "name": "Format",
    "default": "%f\"",
-   "values": "格式化输入数据 \"%d %f\" (default) | format string | character vector"
+   "values": "格式化输入数据 \"%d %f\" (default) | format string | character vector",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "string",
-   "values": "输出数据类型 string (default) |"
+   "values": "输出数据类型 string (default) |",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "string",
-   "values": "数据类别 string (default) | scalar"
+   "values": "数据类别 string (default) | scalar",
+   "group": ""
   }
  ]
 }

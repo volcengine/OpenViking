@@ -44,47 +44,56 @@
   {
    "name": "D-axis current proportional gain",
    "default": "1",
-   "values": "d -axis proportional gain 1 (default)"
+   "values": "d -axis proportional gain 1 (default)",
+   "group": ""
   },
   {
    "name": "D-axis current integral gain",
    "default": "100",
-   "values": "d -axis integral gain 100 (default)"
+   "values": "d -axis integral gain 100 (default)",
+   "group": ""
   },
   {
    "name": "D-axis current anti-windup gain",
    "default": "1",
-   "values": "d -axis anti-windup gain 1 (default)"
+   "values": "d -axis anti-windup gain 1 (default)",
+   "group": ""
   },
   {
    "name": "Q-axis current proportional gain",
    "default": "1",
-   "values": "q -axis proportional gain 1 (default)"
+   "values": "q -axis proportional gain 1 (default)",
+   "group": ""
   },
   {
    "name": "Q-axis current integral gain",
    "default": "100",
-   "values": "q -axis integral gain 100 (default)"
+   "values": "q -axis integral gain 100 (default)",
+   "group": ""
   },
   {
    "name": "Q-axis current anti-windup gain",
    "default": "1",
-   "values": "q -axis anti-windup gain 1 (default)"
+   "values": "q -axis anti-windup gain 1 (default)",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar"
+   "values": "Block sample time -1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Axis prioritization",
    "default": "Q-axis",
-   "values": "Axis prioritization for voltage limiter Q-axis (default) | D-axis | D-Q equivalence"
+   "values": "Axis prioritization for voltage limiter Q-axis (default) | D-axis | D-Q equivalence",
+   "group": ""
   },
   {
    "name": "Enable pre-control voltage",
    "default": "on",
-   "values": "Pre-control voltage on (default) | off"
+   "values": "Pre-control voltage on (default) | off",
+   "group": ""
   }
  ]
 }

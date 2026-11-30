@@ -13,7 +13,8 @@
   {
    "name": "Enable debugger",
    "default": "on",
-   "values": "Enable the debugger on (default) | off"
+   "values": "Enable the debugger on (default) | off",
+   "group": ""
   }
  ]
 }

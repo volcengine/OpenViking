@@ -26,52 +26,62 @@
   {
    "name": "Header",
    "default": "",
-   "values": "Header of the packet character array | array of numeric values less than 255"
+   "values": "Header of the packet character array | array of numeric values less than 255",
+   "group": ""
   },
   {
    "name": "Field name",
    "default": "Field1",
-   "values": "Name of the field in the packet structure Field1 (default) | string"
+   "values": "Name of the field in the packet structure Field1 (default) | string",
+   "group": ""
   },
   {
    "name": "Input field length",
    "default": "1",
-   "values": "Length of the input field as per the data type 1 (default) | numeric scalar"
+   "values": "Length of the input field as per the data type 1 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Input field data type",
    "default": "uint8",
-   "values": "Data type of the field uint8 (default) | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | single | double"
+   "values": "Data type of the field uint8 (default) | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | single | double",
+   "group": ""
   },
   {
    "name": "Byte order",
    "default": "endian",
-   "values": "Endianess of the field in the packet Little endian (default) | Big endian"
+   "values": "Endianess of the field in the packet Little endian (default) | Big endian",
+   "group": ""
   },
   {
    "name": "Specify logic to generate checksum for validation",
    "default": "",
-   "values": "Enable the logic for checksum validation and select the logic XOR of bytes | 2’s complement of sum of bytes | Custom algorithm"
+   "values": "Enable the logic for checksum validation and select the logic XOR of bytes | 2’s complement of sum of bytes | Custom algorithm",
+   "group": ""
   },
   {
    "name": "Checksum size",
    "default": "",
-   "values": "Size of checksum bytes specified in the function used for custom algorithm numeric scalar"
+   "values": "Size of checksum bytes specified in the function used for custom algorithm numeric scalar",
+   "group": ""
   },
   {
    "name": "File path",
    "default": "",
-   "values": "Path of the function (.m) used for custom checksum logic MATLAB ® path"
+   "values": "Path of the function (.m) used for custom checksum logic MATLAB ® path",
+   "group": ""
   },
   {
    "name": "Terminator",
    "default": "packet",
-   "values": "Terminator of the packet (default) | CR (’\\r’) | LF (’\\n’) | CR/LF (’\\r\\n’) | NULL (’\\0’) | Custom Terminator"
+   "values": "Terminator of the packet (default) | CR (’\\r’) | LF (’\\n’) | CR/LF (’\\r\\n’) | NULL (’\\0’) | Custom Terminator",
+   "group": ""
   },
   {
    "name": "Custom terminator",
    "default": "",
-   "values": "Custom terminator of the packet character array | array of numeric values less than 255"
+   "values": "Custom terminator of the packet character array | array of numeric values less than 255",
+   "group": ""
   }
  ]
 }

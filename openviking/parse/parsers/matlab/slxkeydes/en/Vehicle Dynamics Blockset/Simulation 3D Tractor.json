@@ -24,32 +24,38 @@
   {
    "name": "Type",
    "default": "tractor",
-   "values": "Tractor type Conventional tractor (default) | Cab-over tractor"
+   "values": "Tractor type Conventional tractor (default) | Cab-over tractor",
+   "group": ""
   },
   {
    "name": "Color",
    "default": "Red",
-   "values": "Vehicle color Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver | Dazzle camouflage"
+   "values": "Vehicle color Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver | Dazzle camouflage",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "SimulinkVehicle1",
-   "values": "Name of vehicle SimulinkVehicle1 (default) | character vector"
+   "values": "Name of vehicle SimulinkVehicle1 (default) | character vector",
+   "group": ""
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
    "default": ")",
-   "values": "Vehicle initial translation zeros( 7, 3 ) (default) | 7 -by- 3 array"
+   "values": "Vehicle initial translation zeros( 7, 3 ) (default) | 7 -by- 3 array",
+   "group": ""
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
    "default": ")",
-   "values": "Vehicle initial rotation zeros( 7, 3 ) (default) | 7 -by- 3 array"
+   "values": "Vehicle initial rotation zeros( 7, 3 ) (default) | 7 -by- 3 array",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | scalar"
+   "values": "Sample time -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

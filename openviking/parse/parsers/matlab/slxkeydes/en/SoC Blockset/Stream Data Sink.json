@@ -29,12 +29,14 @@
   {
    "name": "Save data in workspace",
    "default": "off",
-   "values": "Save data in workspace off (default) | on"
+   "values": "Save data in workspace off (default) | on",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "simOut",
-   "values": "Workspace variable name simOut (default) | any MATLAB-supported variable name"
+   "values": "Workspace variable name simOut (default) | any MATLAB-supported variable name",
+   "group": ""
   }
  ]
 }

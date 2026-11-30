@@ -24,27 +24,32 @@
   {
    "name": "Frame source",
    "default": "",
-   "values": "Source for specifying frames Select from ROS network | Specify your own"
+   "values": "Source for specifying frames Select from ROS network | Specify your own",
+   "group": ""
   },
   {
    "name": "Target",
    "default": "",
-   "values": "Target coordinate frame string"
+   "values": "Target coordinate frame string",
+   "group": ""
   },
   {
    "name": "Source",
    "default": "",
-   "values": "Source coordinate frame string"
+   "values": "Source coordinate frame string",
+   "group": ""
   },
   {
    "name": "Output format",
    "default": "bus",
-   "values": "Format of the output transformation value bus (default) | double"
+   "values": "Format of the output transformation value bus (default) | double",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "–1",
-   "values": "Interval between outputs –1 (default) | scalar"
+   "values": "Interval between outputs –1 (default) | scalar",
+   "group": ""
   }
  ]
 }

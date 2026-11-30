@@ -24,62 +24,74 @@
   {
    "name": "Show Memory Controller ports",
    "default": "on",
-   "values": "Show input and output ports on (default) | off"
+   "values": "Show input and output ports on (default) | off",
+   "group": ""
   },
   {
    "name": "Memory selection",
    "default": "memory",
-   "values": "Choose between memory regions PS memory (default) | PL memory"
+   "values": "Choose between memory regions PS memory (default) | PL memory",
+   "group": ""
   },
   {
    "name": "Request type",
    "default": "Writer",
-   "values": "Choose between write or read request Writer (default) | Reader"
+   "values": "Choose between write or read request Writer (default) | Reader",
+   "group": ""
   },
   {
    "name": "Total burst requests",
    "default": "100",
-   "values": "Number of burst requests to generate 100 (default) | integer greater than 1"
+   "values": "Number of burst requests to generate 100 (default) | integer greater than 1",
+   "group": ""
   },
   {
    "name": "Burst size (bytes)",
    "default": "256",
-   "values": "Size of generated burst transactions 256 (default) | scalar"
+   "values": "Size of generated burst transactions 256 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Time between bursts (s)",
    "default": "1e-6",
-   "values": "Simulation time between burst requests 1e-6 (default) | time, in seconds"
+   "values": "Simulation time between burst requests 1e-6 (default) | time, in seconds",
+   "group": ""
   },
   {
    "name": "Allow simulation only parameters",
    "default": "on",
-   "values": "Configure additional parameters for simulation only on (default) | off"
+   "values": "Configure additional parameters for simulation only on (default) | off",
+   "group": ""
   },
   {
    "name": "First burst time",
    "default": "10e-6",
-   "values": "Simulation time for initial burst request 10e-6 (default) | time, in seconds"
+   "values": "Simulation time for initial burst request 10e-6 (default) | time, in seconds",
+   "group": ""
   },
   {
    "name": "Random time between bursts (s)",
    "default": "1e-6]",
-   "values": "Range of simulation time for recurring requests [1e-6 1e-6] (default) | vector of the form [ min max ]"
+   "values": "Range of simulation time for recurring requests [1e-6 1e-6] (default) | vector of the form [ min max ]",
+   "group": ""
   },
   {
    "name": "Wait for burst done",
    "default": "off",
-   "values": "Wait for burst-done signal before generating next request off (default) | on"
+   "values": "Wait for burst-done signal before generating next request off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable assertion",
    "default": "off",
-   "values": "Enable verbose information off (default) | on"
+   "values": "Enable verbose information off (default) | on",
+   "group": ""
   },
   {
    "name": "View performance plots",
    "default": "",
-   "values": "Display performance metrics button"
+   "values": "Display performance metrics button",
+   "group": ""
   }
  ]
 }

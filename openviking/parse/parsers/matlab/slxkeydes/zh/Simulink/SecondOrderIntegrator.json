@@ -45,112 +45,134 @@
   {
    "name": "x 初始条件来源",
    "default": "内部",
-   "values": "状态 x 的初始条件来源 内部 (默认) | 外部"
+   "values": "状态 x 的初始条件来源 内部 (默认) | 外部",
+   "group": "x"
   },
   {
    "name": "x 初始条件",
    "default": "0.0",
-   "values": "状态 x 的初始条件 0.0 (默认) | 标量 | 向量 | 矩阵"
+   "values": "状态 x 的初始条件 0.0 (默认) | 标量 | 向量 | 矩阵",
+   "group": "x"
   },
   {
    "name": "x 限制",
    "default": "",
-   "values": "状态 x 的范围值 off | on"
+   "values": "状态 x 的范围值 off | on",
+   "group": "x"
   },
   {
    "name": "x 上限",
    "default": "",
-   "values": "状态 x 的上限 1 | inf | 标量 | 向量 | 矩阵"
+   "values": "状态 x 的上限 1 | inf | 标量 | 向量 | 矩阵",
+   "group": "x"
   },
   {
    "name": "x 下限",
    "default": "0",
-   "values": "状态 x 的下限 0 (默认) | -inf | 标量 | 向量 | 矩阵"
+   "values": "状态 x 的下限 0 (默认) | -inf | 标量 | 向量 | 矩阵",
+   "group": "x"
   },
   {
    "name": "绕回 x",
    "default": "off",
-   "values": "启用 x 的绕回 off (默认) | on"
+   "values": "启用 x 的绕回 off (默认) | on",
+   "group": "x"
   },
   {
    "name": "x 绕回上限值",
    "default": "pi",
-   "values": "绕回 x 的上限值 pi (默认) | 标量 | 向量 | 矩阵"
+   "values": "绕回 x 的上限值 pi (默认) | 标量 | 向量 | 矩阵",
+   "group": "x"
   },
   {
    "name": "x 绕回下限值",
    "default": "-pi",
-   "values": "绕回 x 的下限值 -pi (默认) | 标量 | 向量 | 矩阵"
+   "values": "绕回 x 的下限值 -pi (默认) | 标量 | 向量 | 矩阵",
+   "group": "x"
   },
   {
    "name": "x 绝对容差",
    "default": "auto",
-   "values": "用于计算状态 x 的绝对容差。 auto (默认) | -1 | 标量 | 向量"
+   "values": "用于计算状态 x 的绝对容差。 auto (默认) | -1 | 标量 | 向量",
+   "group": "x"
   },
   {
    "name": "x 状态名称",
    "default": "’’",
-   "values": "状态 x 的名称 ’’ (默认) | 字符向量 | 字符串"
+   "values": "状态 x 的名称 ’’ (默认) | 字符向量 | 字符串",
+   "group": "x"
   },
   {
    "name": "dx/dt 初始条件来源",
    "default": "内部",
-   "values": "状态 dx/dt 的初始条件来源 内部 (默认) | 外部"
+   "values": "状态 dx/dt 的初始条件来源 内部 (默认) | 外部",
+   "group": "dx/dt"
   },
   {
    "name": "dx/dt 初始条件",
    "default": "0.0",
-   "values": "状态 dx/dt 的初始条件 0.0 (默认) | 标量 | 向量 | 矩阵"
+   "values": "状态 dx/dt 的初始条件 0.0 (默认) | 标量 | 向量 | 矩阵",
+   "group": "dx/dt"
   },
   {
    "name": "dx/dt 限制",
    "default": "",
-   "values": "状态 dx/dt 的范围值 off | on"
+   "values": "状态 dx/dt 的范围值 off | on",
+   "group": "dx/dt"
   },
   {
    "name": "dx/dt 上限",
    "default": "inf",
-   "values": "状态 dx/dt 的上限 inf (默认) | 标量 | 向量 | 矩阵"
+   "values": "状态 dx/dt 的上限 inf (默认) | 标量 | 向量 | 矩阵",
+   "group": "dx/dt"
   },
   {
    "name": "dx/dt 下限",
    "default": "-inf",
-   "values": "状态 dx/dt 的下限 -inf (默认) | 标量 | 向量 | 矩阵"
+   "values": "状态 dx/dt 的下限 -inf (默认) | 标量 | 向量 | 矩阵",
+   "group": "dx/dt"
   },
   {
    "name": "dx/dt 绝对容差",
    "default": "auto",
-   "values": "用于计算状态 dx/dt 的绝对容差。 auto (默认) | -1 | 标量 | 向量"
+   "values": "用于计算状态 dx/dt 的绝对容差。 auto (默认) | -1 | 标量 | 向量",
+   "group": "dx/dt"
   },
   {
    "name": "dx/dt 状态名称",
    "default": "’",
-   "values": "状态 dx/dt 的名称 ’ ’ (默认) | 字符向量 | 字符串"
+   "values": "状态 dx/dt 的名称 ’ ’ (默认) | 字符向量 | 字符串",
+   "group": "dx/dt"
   },
   {
    "name": "外部重置",
    "default": "无",
-   "values": "将状态重置为其初始条件 无 (默认) | 上升沿 | 下降沿 | 任一沿"
+   "values": "将状态重置为其初始条件 无 (默认) | 上升沿 | 下降沿 | 任一沿",
+   "group": "属性"
   },
   {
    "name": "启用过零检测",
    "default": "on",
-   "values": "启用过零检测 on (默认) | off"
+   "values": "启用过零检测 on (默认) | off",
+   "group": "属性"
   },
   {
    "name": "当 x 达到饱和时重新初始化 dx/dt",
    "default": "off",
-   "values": "当 x 达到饱和时，重置 dx/dt off (默认) | on"
+   "values": "当 x 达到饱和时，重置 dx/dt off (默认) | on",
+   "group": "属性"
   },
   {
    "name": "忽略状态限制和重置以便于线性化",
    "default": "off",
-   "values": "忽略状态限制和外部重置以进行线性化 off (默认) | on"
+   "values": "忽略状态限制和外部重置以进行线性化 off (默认) | on",
+   "group": "属性"
   },
   {
    "name": "显示输出",
    "default": "两者",
-   "values": "要显示的输出端口 两者 (默认) | x | dxdt"
+   "values": "要显示的输出端口 两者 (默认) | x | dxdt",
+   "group": "属性"
   }
  ]
 }

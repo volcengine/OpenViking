@@ -29,47 +29,56 @@
   {
    "name": "Type of control",
    "default": "Proportional",
-   "values": "飞机动力学控制 Proportional (default) | Rate or velocity | Acceleration | Second order"
+   "values": "飞机动力学控制 Proportional (default) | Rate or velocity | Acceleration | Second order",
+   "group": ""
   },
   {
    "name": "Pilot gain",
    "default": "1",
-   "values": "飞行员增益 1 (default) | scalar"
+   "values": "飞行员增益 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pilot time delay(s)",
    "default": "0.1",
-   "values": "飞行员时间延迟 0.1 (default) | scalar"
+   "values": "飞行员时间延迟 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Equalizer lead constant",
    "default": "1",
-   "values": "均衡器超前常数 1 (default) | scalar"
+   "values": "均衡器超前常数 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Equalizer lag constant",
    "default": "5",
-   "values": "均衡器滞后常数 5 (default) | scalar"
+   "values": "均衡器滞后常数 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lag constant for neuromuscular system",
    "default": "0.1",
-   "values": "滞后常数 0.1 (default) | scalar"
+   "values": "滞后常数 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Undamped natural frequency neuromuscular system (rad/s)",
    "default": "20",
-   "values": "无阻尼自然频率 20 (default) | scalar"
+   "values": "无阻尼自然频率 20 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Damping neuromuscular system",
    "default": "0.7",
-   "values": "神经肌肉系统阻尼 0.7 (default) | scalar"
+   "values": "神经肌肉系统阻尼 0.7 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Controlled element undamped natural frequency (rad/s)",
    "default": "15",
-   "values": "受控对象无阻尼自然频率 15 (default) | scalar"
+   "values": "受控对象无阻尼自然频率 15 (default) | scalar",
+   "group": ""
   }
  ]
 }

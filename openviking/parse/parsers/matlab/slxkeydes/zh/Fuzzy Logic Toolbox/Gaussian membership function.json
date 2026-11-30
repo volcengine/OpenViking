@@ -24,12 +24,14 @@
   {
    "name": "Standard deviation sigma",
    "default": "1",
-   "values": "标准差 1 (default) | scalar"
+   "values": "标准差 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mean c",
    "default": "0",
-   "values": "均值 0 (default) | scalar"
+   "values": "均值 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

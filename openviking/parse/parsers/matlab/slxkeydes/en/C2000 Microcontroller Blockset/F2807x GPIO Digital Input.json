@@ -19,17 +19,20 @@
   {
    "name": "GPIO Group",
    "default": "GPIO0-GPIO7",
-   "values": "GPIO pins you want to configure GPIO0-GPIO7 (default) | GPIO8-GPIO15 GPIO16-GPIO23 …"
+   "values": "GPIO pins you want to configure GPIO0-GPIO7 (default) | GPIO8-GPIO15 GPIO16-GPIO23 …",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Frequency at which block reads input pin values -1 (default) | 0.1"
+   "values": "Frequency at which block reads input pin values -1 (default) | 0.1",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "auto",
-   "values": "Data type of GPIO input auto (default) | unit8 | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "Data type of GPIO input auto (default) | unit8 | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   }
  ]
 }

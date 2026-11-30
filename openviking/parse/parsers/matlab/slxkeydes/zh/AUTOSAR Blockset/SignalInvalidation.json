@@ -29,12 +29,14 @@
   {
    "name": "信号失效策略",
    "default": "保持",
-   "values": "失效策略 保持 (默认) | 替换 | DontInvalidate"
+   "values": "失效策略 保持 (默认) | 替换 | DontInvalidate",
+   "group": ""
   },
   {
    "name": "初始值",
    "default": "0",
-   "values": "数据元素初始值 0 (默认) | 双精度"
+   "values": "数据元素初始值 0 (默认) | 双精度",
+   "group": ""
   }
  ]
 }

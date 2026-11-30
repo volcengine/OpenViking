@@ -24,7 +24,8 @@
   {
    "name": "Number of channels",
    "default": "2",
-   "values": "Number of channels 2 (default) | positive scalar"
+   "values": "Number of channels 2 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -34,27 +34,32 @@
   {
    "name": "Number of input ports",
    "default": "2",
-   "values": "Specify the number of input ports 2 (default) | scalar"
+   "values": "Specify the number of input ports 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Active port selection",
    "default": "All",
-   "values": "Specify the active input port All (default) | Switch"
+   "values": "Specify the active input port All (default) | Switch",
+   "group": ""
   },
   {
    "name": "Switching criterion",
    "default": "robin",
-   "values": "Specify input port switch criterion Round robin (default) | From control port | Equiprobable"
+   "values": "Specify input port switch criterion Round robin (default) | From control port | Equiprobable",
+   "group": ""
   },
   {
    "name": "Initial port selection",
    "default": "1",
-   "values": "Specify the initial input port for entity entry 1 (default) | scalar"
+   "values": "Specify the initial input port for entity entry 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Seed",
    "default": "23453",
-   "values": "Specify the seed for the random number generator to determine the input port 23453 (default) | scalar"
+   "values": "Specify the seed for the random number generator to determine the input port 23453 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -34,17 +34,20 @@
   {
    "name": "Device name",
    "default": "ip:MM2S",
-   "values": "IP 核设备名称 ip:MM2S (default) | colon-separated list of IP core name and channel"
+   "values": "IP 核设备名称 ip:MM2S (default) | colon-separated list of IP core name and channel",
+   "group": ""
   },
   {
    "name": "Number of buffers",
    "default": "3",
-   "values": "数据缓冲区数量 3 (default) | positive integer"
+   "values": "数据缓冲区数量 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable event-based execution",
    "default": "on",
-   "values": "用于启用事件驱动任务执行的选项 on (default) | off"
+   "values": "用于启用事件驱动任务执行的选项 on (default) | off",
+   "group": ""
   }
  ]
 }

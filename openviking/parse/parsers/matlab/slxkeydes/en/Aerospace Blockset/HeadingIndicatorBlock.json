@@ -13,12 +13,14 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Connect to signal signal name"
+   "values": "Connect to signal signal name",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Block label location Top (default) | Bottom | Hide"
+   "values": "Block label location Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

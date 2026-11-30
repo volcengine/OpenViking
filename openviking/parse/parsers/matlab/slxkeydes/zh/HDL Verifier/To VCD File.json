@@ -22,17 +22,20 @@
   {
    "name": "VCD file name",
    "default": "",
-   "values": "生成的 VCD 文件名 string"
+   "values": "生成的 VCD 文件名 string",
+   "group": ""
   },
   {
    "name": "Number of input ports",
    "default": "",
-   "values": "要记录的输入信号数 integer"
+   "values": "要记录的输入信号数 integer",
+   "group": ""
   },
   {
    "name": "Timescale",
    "default": "",
-   "values": "Simulink 与 HDL 仿真器之间的时序关系 integer and time units"
+   "values": "Simulink 与 HDL 仿真器之间的时序关系 integer and time units",
+   "group": ""
   }
  ]
 }

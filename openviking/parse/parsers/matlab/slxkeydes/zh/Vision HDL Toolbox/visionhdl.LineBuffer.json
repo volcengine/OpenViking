@@ -39,22 +39,26 @@
   {
    "name": "Neighborhood size",
    "default": "3]",
-   "values": "输出邻域的大小 [3 3] (default) | 2-element row vector of integer dimensions"
+   "values": "输出邻域的大小 [3 3] (default) | 2-element row vector of integer dimensions",
+   "group": ""
   },
   {
    "name": "Padding method",
    "default": "Symmetric",
-   "values": "填充输入图像边界的方法 Symmetric (default) | Constant | Replicate | Reflection | None"
+   "values": "填充输入图像边界的方法 Symmetric (default) | Constant | Replicate | Reflection | None",
+   "group": ""
   },
   {
    "name": "Padding value",
    "default": "0",
-   "values": "用于填充输入图像边界的值 0 (default) | integer"
+   "values": "用于填充输入图像边界的值 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Line buffer size",
    "default": "2048",
-   "values": "行存储缓冲区的大小 2048 (default) | positive integer"
+   "values": "行存储缓冲区的大小 2048 (default) | positive integer",
+   "group": ""
   }
  ]
 }

@@ -13,17 +13,20 @@
   {
    "name": "System object name",
    "default": "",
-   "values": "指定 System object™ 的完整名称 character vector"
+   "values": "指定 System object™ 的完整名称 character vector",
+   "group": ""
   },
   {
    "name": "New",
    "default": "",
-   "values": "从模板创建 SimEvents System object SimEvents System object"
+   "values": "从模板创建 SimEvents System object SimEvents System object",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "指定仿真模式 Code generation (default) | Interpreted execution"
+   "values": "指定仿真模式 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

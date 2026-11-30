@@ -20,22 +20,26 @@
   {
    "name": "Enable assertion",
    "default": "on",
-   "values": "Enable or disable check on (default) | off"
+   "values": "Enable or disable check on (default) | off",
+   "group": ""
   },
   {
    "name": "Simulation callback when assertion fails",
    "default": "\"\"",
-   "values": "Expression to evaluate when assertion fails \"\" (default) | MATLAB expression"
+   "values": "Expression to evaluate when assertion fails \"\" (default) | MATLAB expression",
+   "group": ""
   },
   {
    "name": "Stop simulation when assertion fails",
    "default": "on",
-   "values": "Whether to stop simulation when check fails on (default) | off"
+   "values": "Whether to stop simulation when check fails on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

@@ -29,17 +29,20 @@
   {
    "name": "Pulse ordering",
    "default": "order",
-   "values": "Pulse ordering strategy Sequential device order (default) | Natural order of commutation"
+   "values": "Pulse ordering strategy Sequential device order (default) | Natural order of commutation",
+   "group": ""
   },
   {
    "name": "Pulse width (rad)",
    "default": "rad",
-   "values": "Pulse width 5*pi/6 rad (default) | positive scalar in range [0, pi]"
+   "values": "Pulse width 5*pi/6 rad (default) | positive scalar in range [0, pi]",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "1e-5",
-   "values": "Block sample time 1e-5 (default) | positive scalar"
+   "values": "Block sample time 1e-5 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

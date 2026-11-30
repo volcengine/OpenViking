@@ -25,57 +25,68 @@
   {
    "name": "M-ary number",
    "default": "16",
-   "values": "调制阶数 16 (default) | positive integer"
+   "values": "调制阶数 16 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Input type",
    "default": "Integer",
-   "values": "输入类型 Integer (default) | Bit"
+   "values": "输入类型 Integer (default) | Bit",
+   "group": "Main"
   },
   {
    "name": "Constellation ordering",
    "default": "Gray",
-   "values": "符号的映射顺序 Gray (default) | Binary | User-defined"
+   "values": "符号的映射顺序 Gray (default) | Binary | User-defined",
+   "group": "Main"
   },
   {
    "name": "Constellation mapping",
    "default": "[0:15]",
-   "values": "用户定义的星座映射 [0:15] (default) | vector"
+   "values": "用户定义的星座映射 [0:15] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Normalization method",
    "default": "symbols",
-   "values": "星座的缩放方法 Min. distance between symbols (default) | Average Power | Peak Power"
+   "values": "星座的缩放方法 Min. distance between symbols (default) | Average Power | Peak Power",
+   "group": "Main"
   },
   {
    "name": "Minimum distance",
    "default": "2",
-   "values": "两个最近星座点之间的距离 2 (default) | positive scalar"
+   "values": "两个最近星座点之间的距离 2 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Average power, referenced to 1 ohm (watts)",
    "default": "1",
-   "values": "平均功率 1 (default) | positive scalar"
+   "values": "平均功率 1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Peak power, referenced to 1 ohm (watts)",
    "default": "1",
-   "values": "最大功率 1 (default) | positive scalar"
+   "values": "最大功率 1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "信号星座的旋转 0 (default) | numeric scalar"
+   "values": "信号星座的旋转 0 (default) | numeric scalar",
+   "group": "Main"
   },
   {
    "name": "View constellation",
    "default": "",
-   "values": "绘制参考星座的选项 button"
+   "values": "绘制参考星座的选项 button",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit: Inherit via back propagation |"
+   "values": "输出数据类型 double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit: Inherit via back propagation |",
+   "group": "Data Types"
   }
  ]
 }

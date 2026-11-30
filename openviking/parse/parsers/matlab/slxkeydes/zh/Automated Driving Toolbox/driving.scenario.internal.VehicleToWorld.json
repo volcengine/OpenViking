@@ -29,17 +29,20 @@
   {
    "name": "Source of actors bus name",
    "default": "Auto",
-   "values": "目标位姿总线的名称源 Auto (default) | Property"
+   "values": "目标位姿总线的名称源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Actors bus name",
    "default": "",
-   "values": "目标位姿总线名称 valid bus name"
+   "values": "目标位姿总线名称 valid bus name",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

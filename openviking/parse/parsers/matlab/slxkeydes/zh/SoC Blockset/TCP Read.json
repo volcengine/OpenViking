@@ -29,42 +29,50 @@
   {
    "name": "Network role",
    "default": "Client",
-   "values": "将模块设置为客户端或服务器 Client (default) | Server"
+   "values": "将模块设置为客户端或服务器 Client (default) | Server",
+   "group": ""
   },
   {
    "name": "Remote address",
    "default": "127.0.0.1",
-   "values": "接收 TCP/IP 数据包的远程服务器的 IP 地址 127.0.0.1 (default) | dotted-quad expression"
+   "values": "接收 TCP/IP 数据包的远程服务器的 IP 地址 127.0.0.1 (default) | dotted-quad expression",
+   "group": ""
   },
   {
    "name": "Remote port",
    "default": "25000",
-   "values": "接收 TCP/IP 数据包的远程服务器上的 IP 端口 25000 (default) | integer from 1 to 65535"
+   "values": "接收 TCP/IP 数据包的远程服务器上的 IP 端口 25000 (default) | integer from 1 to 65535",
+   "group": ""
   },
   {
    "name": "Local port",
    "default": "-1",
-   "values": "接收数据所在主机的 IP 端口 -1 (default) | integer from 1 to 65,535"
+   "values": "接收数据所在主机的 IP 端口 -1 (default) | integer from 1 to 65,535",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "uint8",
-   "values": "接收的 TCP/IP 数据包的数据类型 uint8 (default) | single | double | int8 | int16 | int32 | uint16 | uint32"
+   "values": "接收的 TCP/IP 数据包的数据类型 uint8 (default) | single | double | int8 | int16 | int32 | uint16 | uint32",
+   "group": ""
   },
   {
    "name": "Maximum data length (elements)",
    "default": "1",
-   "values": "输出 TCP/IP 数据包的最大长度 1 (default) | positive scalar"
+   "values": "输出 TCP/IP 数据包的最大长度 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Enable event-based execution",
    "default": "off",
-   "values": "启用基于事件的任务执行 off (default) | on"
+   "values": "启用基于事件的任务执行 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | nonnegative scalar"
+   "values": "采样时间 -1 (default) | nonnegative scalar",
+   "group": ""
   }
  ]
 }

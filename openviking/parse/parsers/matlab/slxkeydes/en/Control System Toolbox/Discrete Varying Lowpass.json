@@ -29,17 +29,20 @@
   {
    "name": "Filter order",
    "default": "1",
-   "values": "Lowpass filter order 1 (default) | positive integer"
+   "values": "Lowpass filter order 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Pre-warping frequency w0 (rad/s)",
    "default": "0",
-   "values": "Pre-warping frequency 0 (default) | positive scalar"
+   "values": "Pre-warping frequency 0 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sample time Ts",
    "default": "1",
-   "values": "Sample time 1 (default) | positive scalar"
+   "values": "Sample time 1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

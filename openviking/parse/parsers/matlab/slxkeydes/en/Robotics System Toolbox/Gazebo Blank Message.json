@@ -19,12 +19,14 @@
   {
    "name": "Message type",
    "default": "ApplyLinkWrench",
-   "values": "Type of message ApplyLinkWrench (default) | ApplyJointTorque | SetLinkWorldPose | SetLinkLinearVelocity | SetLinkAngularVelocity | SetJointPosition | SetJointVelocity"
+   "values": "Type of message ApplyLinkWrench (default) | ApplyJointTorque | SetLinkWorldPose | SetLinkLinearVelocity | SetLinkAngularVelocity | SetJointPosition | SetJointVelocity",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.001",
-   "values": "Sampling time of input 0.001 (default) | positive"
+   "values": "Sampling time of input 0.001 (default) | positive",
+   "group": ""
   }
  ]
 }

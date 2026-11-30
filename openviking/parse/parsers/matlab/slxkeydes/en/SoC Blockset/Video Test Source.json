@@ -29,32 +29,38 @@
   {
    "name": "Frame size",
    "default": "160x120p",
-   "values": "Frame dimensions 160x120p (default) |..."
+   "values": "Frame dimensions 160x120p (default) |...",
+   "group": ""
   },
   {
    "name": "Video source",
    "default": "file",
-   "values": "Select video source type Video file (default) | Color bar | Ramp"
+   "values": "Select video source type Video file (default) | Color bar | Ramp",
+   "group": ""
   },
   {
    "name": "Input file name",
    "default": "handshake_left.avi",
-   "values": "Select input video file handshake_left.avi (default) | any supported video file format"
+   "values": "Select input video file handshake_left.avi (default) | any supported video file format",
+   "group": ""
   },
   {
    "name": "Color space",
    "default": "YCbCr422",
-   "values": "Color space YCbCr422 (default) | RGB | YOnly"
+   "values": "Color space YCbCr422 (default) | RGB | YOnly",
+   "group": ""
   },
   {
    "name": "Reorder output frame",
    "default": "off",
-   "values": "Output frame reordering off (default) | on"
+   "values": "Output frame reordering off (default) | on",
+   "group": ""
   },
   {
    "name": "Frame sample time",
    "default": "1/60",
-   "values": "Frame sample time 1/60 (default) | positive scalar"
+   "values": "Frame sample time 1/60 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

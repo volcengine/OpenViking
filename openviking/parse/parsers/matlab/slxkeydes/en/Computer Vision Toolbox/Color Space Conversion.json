@@ -179,27 +179,32 @@
   {
    "name": "Conversion",
    "default": "Y’CbCr",
-   "values": "Color space conversion R’G’B’ to Y’CbCr (default) | Y’CbCr to R’G’B’ | R’G’B’ to intensity |..."
+   "values": "Color space conversion R’G’B’ to Y’CbCr (default) | Y’CbCr to R’G’B’ | R’G’B’ to intensity |...",
+   "group": ""
   },
   {
    "name": "Use conversion specified by",
    "default": "(SDTV)",
-   "values": "Color conversion standard Rec. 601 (SDTV) (default) | Rec. 709 (HDTV)"
+   "values": "Color conversion standard Rec. 601 (SDTV) (default) | Rec. 709 (HDTV)",
+   "group": ""
   },
   {
    "name": "Scanning standard",
    "default": "1125/60/2:1",
-   "values": "Scanning standard 1125/60/2:1 (default) | 1250/50/2:1"
+   "values": "Scanning standard 1125/60/2:1 (default) | 1250/50/2:1",
+   "group": ""
   },
   {
    "name": "White point",
    "default": "D50",
-   "values": "White point D50 (default) | D55 | D65"
+   "values": "White point D50 (default) | D55 | D65",
+   "group": ""
   },
   {
    "name": "Image signal",
    "default": "signal",
-   "values": "Image signal input One multidimensional signal (default) | Separate color signals"
+   "values": "Image signal input One multidimensional signal (default) | Separate color signals",
+   "group": ""
   }
  ]
 }

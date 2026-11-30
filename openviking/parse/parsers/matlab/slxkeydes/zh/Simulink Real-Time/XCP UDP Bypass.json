@@ -20,12 +20,14 @@
   {
    "name": "Task Priority",
    "default": "191",
-   "values": "QNX Neutrino 调度器中的任务优先级 191 (默认) | 整数"
+   "values": "QNX Neutrino 调度器中的任务优先级 191 (默认) | 整数",
+   "group": ""
   },
   {
    "name": "Sample Time",
    "default": "-1",
-   "values": "采样时间 -1 (默认) | 双精度"
+   "values": "采样时间 -1 (默认) | 双精度",
+   "group": ""
   }
  ]
 }

@@ -19,7 +19,8 @@
   {
    "name": "State owner block",
    "default": "none",
-   "values": "Name of state owner block none (default)"
+   "values": "Name of state owner block none (default)",
+   "group": ""
   }
  ]
 }

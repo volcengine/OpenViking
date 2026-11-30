@@ -29,37 +29,44 @@
   {
    "name": "Source of interpolation points",
    "default": "dialog",
-   "values": "插值点输入方法 Specify via dialog (default) | Input port"
+   "values": "插值点输入方法 Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Interpolation points",
    "default": "3.2]’",
-   "values": "插值点 [1.1 4.8 2.67 1.6 3.2]’ (default) | scalar | vector | matrix | N -D array"
+   "values": "插值点 [1.1 4.8 2.67 1.6 3.2]’ (default) | scalar | vector | matrix | N -D array",
+   "group": ""
   },
   {
    "name": "Interpolation mode",
    "default": "Linear",
-   "values": "插值模式 Linear (default) | FIR"
+   "values": "插值模式 Linear (default) | FIR",
+   "group": ""
   },
   {
    "name": "Interpolation filter half-length",
    "default": "3",
-   "values": "FIR 插值滤波器的半长度 3 (default) | positive integer"
+   "values": "FIR 插值滤波器的半长度 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Interpolation points per input sample",
    "default": "3",
-   "values": "每个采样的插值点数 3 (default)"
+   "values": "每个采样的插值点数 3 (default)",
+   "group": ""
   },
   {
    "name": "Normalized input bandwidth",
    "default": "0.5",
-   "values": "归一化输入带宽 0.5 (default) | scalar in (0 1]"
+   "values": "归一化输入带宽 0.5 (default) | scalar in (0 1]",
+   "group": ""
   },
   {
    "name": "Out of range interpolation points",
    "default": "Clip",
-   "values": "超出范围点的错误处理 Clip (default) | Clip and warn | Error"
+   "values": "超出范围点的错误处理 Clip (default) | Clip and warn | Error",
+   "group": ""
   }
  ]
 }

@@ -35,22 +35,26 @@
   {
    "name": "Input",
    "default": "Real",
-   "values": "Real, imaginary, or both Real (default) | Imag | Real and imag"
+   "values": "Real, imaginary, or both Real (default) | Imag | Real and imag",
+   "group": ""
   },
   {
    "name": "Imag part",
    "default": "0",
-   "values": "Imaginary part of complex output 0 (default) | finite scalar, vector, or matrix"
+   "values": "Imaginary part of complex output 0 (default) | finite scalar, vector, or matrix",
+   "group": ""
   },
   {
    "name": "Real part",
    "default": "0",
-   "values": "Real part of complex output 0 (default) | finite scalar, vector, or matrix"
+   "values": "Real part of complex output 0 (default) | finite scalar, vector, or matrix",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

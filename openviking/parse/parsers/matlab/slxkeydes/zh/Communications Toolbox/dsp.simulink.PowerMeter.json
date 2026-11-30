@@ -50,72 +50,86 @@
   {
    "name": "Measurement",
    "default": "power",
-   "values": "所需的功率测量 Average power (default) | Peak power | Peak-to-average power ratio | All"
+   "values": "所需的功率测量 Average power (default) | Peak power | Peak-to-average power ratio | All",
+   "group": ""
   },
   {
    "name": "Reference load (ohms)",
    "default": "1",
-   "values": "参考负载，单位为欧姆 1 (default) | positive scalar in ohms"
+   "values": "参考负载，单位为欧姆 1 (default) | positive scalar in ohms",
+   "group": ""
   },
   {
    "name": "Output power units",
    "default": "dBm",
-   "values": "测量功率值的单位 dBm (default) | dBW | Watts"
+   "values": "测量功率值的单位 dBm (default) | dBW | Watts",
+   "group": ""
   },
   {
    "name": "Compute CCDF",
    "default": "off",
-   "values": "启用 CCDF 计算 off (default) | on"
+   "values": "启用 CCDF 计算 off (default) | on",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "256",
-   "values": "窗口长度 256 (default) | positive integer"
+   "values": "窗口长度 256 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Overlap length",
    "default": "255",
-   "values": "窗口之间的重叠长度 255 (default) | nonnegative integer"
+   "values": "窗口之间的重叠长度 255 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on"
+   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Power range (dB)",
    "default": "50",
-   "values": "功率范围 (dB) 50 (default) | positive scalar"
+   "values": "功率范围 (dB) 50 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Power resolution (dB)",
    "default": "0.1",
-   "values": "功率分辨率 (dB) 0.1 (default) | positive scalar"
+   "values": "功率分辨率 (dB) 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "CCDF output",
    "default": "power)",
-   "values": "CCDF 输出 Relative power (dB above average power) (default) | Probability (%) | Relative power and probability (whole CCDF curve)"
+   "values": "CCDF 输出 Relative power (dB above average power) (default) | Probability (%) | Relative power and probability (whole CCDF curve)",
+   "group": ""
   },
   {
    "name": "Specify probability (%) for relative power output",
    "default": "]",
-   "values": "指定用于相对功率输出的概率 [ 10; 1; 0.1; 0.01; 0.001; 0.0001 ] (default) | column vector"
+   "values": "指定用于相对功率输出的概率 [ 10; 1; 0.1; 0.01; 0.001; 0.0001 ] (default) | column vector",
+   "group": ""
   },
   {
    "name": "Specify relative power (dB) for probability output",
    "default": "]",
-   "values": "指定用于概率输出的相对功率 [ 0; 3; 6; 9; 12 ] (default) | column vector"
+   "values": "指定用于概率输出的相对功率 [ 0; 3; 6; 9; 12 ] (default) | column vector",
+   "group": ""
   },
   {
    "name": "Reset port",
    "default": "off",
-   "values": "启用复位端口 off (default) | on"
+   "values": "启用复位端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

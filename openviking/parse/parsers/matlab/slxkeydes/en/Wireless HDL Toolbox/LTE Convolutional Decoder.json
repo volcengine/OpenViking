@@ -34,7 +34,8 @@
   {
    "name": "Maximum message length",
    "default": "1024",
-   "values": "Maximum input frame size 1024 (default) | positive integer"
+   "values": "Maximum input frame size 1024 (default) | positive integer",
+   "group": ""
   }
  ]
 }

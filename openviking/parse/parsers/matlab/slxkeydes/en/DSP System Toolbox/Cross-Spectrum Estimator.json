@@ -29,77 +29,92 @@
   {
    "name": "Window length source",
    "default": "length",
-   "values": "Window length source Same as input frame length (default) | Specify on dialog"
+   "values": "Window length source Same as input frame length (default) | Specify on dialog",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "1024",
-   "values": "Length of window in samples 1024 (default) | positive integer"
+   "values": "Length of window in samples 1024 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Window overlap (%)",
    "default": "0",
-   "values": "Percentage of overlap between windows 0 (default) | scalar in the range [ 0, 100 )"
+   "values": "Percentage of overlap between windows 0 (default) | scalar in the range [ 0, 100 )",
+   "group": ""
   },
   {
    "name": "Averaging method",
    "default": "Running",
-   "values": "Averaging method Running (default) | Exponential"
+   "values": "Averaging method Running (default) | Exponential",
+   "group": ""
   },
   {
    "name": "Specify forgetting factor from input port",
    "default": "off",
-   "values": "Specify forgetting factor from input port off (default) | on"
+   "values": "Specify forgetting factor from input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Forgetting factor",
    "default": "0.9",
-   "values": "Exponential weighting forgetting factor 0.9 (default) | scalar in the range ( 0, 1 ]"
+   "values": "Exponential weighting forgetting factor 0.9 (default) | scalar in the range ( 0, 1 ]",
+   "group": ""
   },
   {
    "name": "Number of spectral averages",
    "default": "1",
-   "values": "Number of spectral averages 1 (default) | positive integer"
+   "values": "Number of spectral averages 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "FFT length source",
    "default": "Auto",
-   "values": "Source of FFT length value Auto (default) | Property"
+   "values": "Source of FFT length value Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "128",
-   "values": "FFT length 128 (default) | positive integer"
+   "values": "FFT length 128 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Window function",
    "default": "Hann",
-   "values": "Window function Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular"
+   "values": "Window function Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular",
+   "group": ""
   },
   {
    "name": "Sidelobe attenuation of window (dB)",
    "default": "60",
-   "values": "Sidelobe attenuation of window in dB 60 (default) | positive scalar"
+   "values": "Sidelobe attenuation of window in dB 60 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Frequency range",
    "default": "Centered",
-   "values": "Frequency range of the cross-spectrum estimate Centered (default) | One-sided | Two-sided"
+   "values": "Frequency range of the cross-spectrum estimate Centered (default) | One-sided | Two-sided",
+   "group": ""
   },
   {
    "name": "Inherit sample rate from input",
    "default": "on",
-   "values": "Inherit sample rate from input on (default) | off"
+   "values": "Inherit sample rate from input on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of input 44100 (default) | positive scalar"
+   "values": "Sample rate of input 44100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

@@ -45,112 +45,134 @@
   {
    "name": "Lock-up clutch configuration",
    "default": "Lock-up",
-   "values": "选择锁止离合器配置 Lock-up (default) | No lock-up | External lock-up input"
+   "values": "选择锁止离合器配置 Lock-up (default) | No lock-up | External lock-up input",
+   "group": ""
   },
   {
    "name": "Impeller shaft inertia, Ji",
    "default": ".1",
-   "values": "惯性 .1 (default) | scalar"
+   "values": "惯性 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Impeller shaft viscous damping, bi",
    "default": ".001",
-   "values": "粘性阻尼系数 .001 (default) | scalar"
+   "values": "粘性阻尼系数 .001 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Turbine shaft inertia, Jt",
    "default": ".1",
-   "values": "惯性 .1 (default) | scalar"
+   "values": "惯性 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Turbine shaft viscous damping, bt",
    "default": ".001",
-   "values": "粘性阻尼系数 .001 (default) | scalar"
+   "values": "粘性阻尼系数 .001 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial impeller shaft velocity, omegai_o",
    "default": "0",
-   "values": "角速度 0 (default) | scalar"
+   "values": "角速度 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial turbine shaft velocity, omegat_o",
    "default": "0",
-   "values": "角速度 0 (default) | scalar"
+   "values": "角速度 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Speed ratio vector, phi",
    "default": "0.97]",
-   "values": "比值 [ 0 0.50 0.60 0.70 0.80 0.87 0.92 0.94 0.96 0.97] (default) | vector"
+   "values": "比值 [ 0 0.50 0.60 0.70 0.80 0.87 0.92 0.94 0.96 0.97] (default) | vector",
+   "group": ""
   },
   {
    "name": "Capacity factor parameterization",
    "default": "torque)",
-   "values": "选择因子比类型 Input speed / sqrt(input torque) (default) | Absorbed torque / input speed^2"
+   "values": "选择因子比类型 Input speed / sqrt(input torque) (default) | Absorbed torque / input speed^2",
+   "group": ""
   },
   {
    "name": "Capacity vector, psi",
    "default": "50.00]",
-   "values": "向量 [12.2938 12.8588 13.1452 13.6285 14.6163 16.2675 19.3503 22.1046 29.9986 50.00] (default) | vector"
+   "values": "向量 [12.2938 12.8588 13.1452 13.6285 14.6163 16.2675 19.3503 22.1046 29.9986 50.00] (default) | vector",
+   "group": ""
   },
   {
    "name": "Torque ratio vector, zeta",
    "default": "0.9983]",
-   "values": "向量 [2.2320 1.5462 1.4058 1.2746 1.1528 1.0732 1.0192 0.9983 0.9983 0.9983] (default) | vector"
+   "values": "向量 [2.2320 1.5462 1.4058 1.2746 1.1528 1.0732 1.0192 0.9983 0.9983 0.9983] (default) | vector",
+   "group": ""
   },
   {
    "name": "Fluid torque response time constant (set to 0 to disable), tauTC",
    "default": ".02",
-   "values": "时间常数 .02 (default) | scalar"
+   "values": "时间常数 .02 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Interpolation method",
    "default": "Linear",
-   "values": "选择插值方法 Linear (default) | Flat | Nearest"
+   "values": "选择插值方法 Linear (default) | Flat | Nearest",
+   "group": ""
   },
   {
    "name": "Clutch force equivalent net radius, Reff",
    "default": ".3",
-   "values": "有效半径 .3 (default) | scalar"
+   "values": "有效半径 .3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Static friction coefficient, mus",
    "default": "1.2",
-   "values": "系数 1.2 (default) | scalar"
+   "values": "系数 1.2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Kinetic friction coefficient, muk",
    "default": "1",
-   "values": "系数 1 (default) | scalar"
+   "values": "系数 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Start simulation with clutch initially locked",
    "default": "off",
-   "values": "选择以初始锁定离合器 off (default) | on"
+   "values": "选择以初始锁定离合器 off (default) | on",
+   "group": ""
   },
   {
    "name": "Lock-up speed ratio threshold, philu",
    "default": ".85",
-   "values": "阈值 .85 (default) | scalar"
+   "values": "阈值 .85 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum lock-up engagement speed, omegal",
    "default": "900*pi/30",
-   "values": "角速度 900*pi/30 (default) | scalar"
+   "values": "角速度 900*pi/30 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lock-up disengagement speed, omegau",
    "default": "800*pi/30",
-   "values": "角速度 800*pi/30 (default) | scalar"
+   "values": "角速度 800*pi/30 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lock-up clutch force gain, K_c",
    "default": "5000",
-   "values": "Gain 5000 (default) | scalar"
+   "values": "Gain 5000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lock-up clutch time constant, tauC",
    "default": ".0500",
-   "values": "时间常数 .0500 (default) | scalar"
+   "values": "时间常数 .0500 (default) | scalar",
+   "group": ""
   }
  ]
 }

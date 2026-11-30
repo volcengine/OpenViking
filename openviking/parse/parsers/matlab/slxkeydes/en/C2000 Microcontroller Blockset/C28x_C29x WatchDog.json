@@ -37,12 +37,14 @@
   {
    "name": "Watchdog counter reset source",
    "default": "dialog",
-   "values": "Watchdog counter reset source Specify via dialog (default) | Input port"
+   "values": "Watchdog counter reset source Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "–1",
-   "values": "Frequency at which processor resets Watchdog timer –1 (default) | scalar"
+   "values": "Frequency at which processor resets Watchdog timer –1 (default) | scalar",
+   "group": ""
   }
  ]
 }

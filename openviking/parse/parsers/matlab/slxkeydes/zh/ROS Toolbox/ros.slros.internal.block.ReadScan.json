@@ -39,27 +39,32 @@
   {
    "name": "Maximum array length",
    "default": "100",
-   "values": "激光扫描数组的最大长度 100 (default) | positive scalar"
+   "values": "激光扫描数组的最大长度 100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Show Angles output port",
    "default": "off",
-   "values": "RGB 端口切换 off (default) | on"
+   "values": "RGB 端口切换 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show Intensity output port",
    "default": "off",
-   "values": "Intensity 端口切换 off (default) | on"
+   "values": "Intensity 端口切换 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show ErrorCode output port",
    "default": "on",
-   "values": "ErrorCode 端口切换 on (default) | off"
+   "values": "ErrorCode 端口切换 on (default) | off",
+   "group": ""
   },
   {
    "name": "Output variable-size signals",
    "default": "off",
-   "values": "可变大小信号输出切换 off (default) | on"
+   "values": "可变大小信号输出切换 off (default) | on",
+   "group": ""
   }
  ]
 }

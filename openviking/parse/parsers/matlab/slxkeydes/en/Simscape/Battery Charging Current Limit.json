@@ -29,37 +29,44 @@
   {
    "name": "Specify inputs as [Min,Max]",
    "default": "off",
-   "values": "Option to specify inputs as minimum and maximum values off (default) | on"
+   "values": "Option to specify inputs as minimum and maximum values off (default) | on",
+   "group": ""
   },
   {
    "name": "Cell overvoltage limit (V)",
    "default": "4.5",
-   "values": "Overvoltage limit for cell 4.5 (default) | positive scalar"
+   "values": "Overvoltage limit for cell 4.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Terminal resistance (ohm)",
    "default": "0.0025",
-   "values": "Terminal resistance 0.0025 (default) | positive scalar"
+   "values": "Terminal resistance 0.0025 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Vector of temperatures, T",
    "default": "333.15]",
-   "values": "Cell temperatures [243.15, 258.15, 273.15, 288.15, 303.15, 318.15, 333.15] (default) | vector of scalars"
+   "values": "Cell temperatures [243.15, 258.15, 273.15, 288.15, 303.15, 318.15, 333.15] (default) | vector of scalars",
+   "group": ""
   },
   {
    "name": "Current limit for coolest cell, iCool(T), (A)",
    "default": "100]",
-   "values": "Current limit for coolest cell [ 0, 0, 0, 0, 100, 100, 100] (default) | vector of positive scalars"
+   "values": "Current limit for coolest cell [ 0, 0, 0, 0, 100, 100, 100] (default) | vector of positive scalars",
+   "group": ""
   },
   {
    "name": "Current limit for hottest cell, iHot(T), (A)",
    "default": "0]",
-   "values": "Current limit for hottest cell [100, 100, 100, 100, 0, 0, 0] (default) | vector of positive scalars"
+   "values": "Current limit for hottest cell [100, 100, 100, 100, 0, 0, 0] (default) | vector of positive scalars",
+   "group": ""
   },
   {
    "name": "Algorithm data type",
    "default": "auto",
-   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |"
+   "values": "Option to choose data type for block algorithm Inherit: auto (default) | double | single |",
+   "group": ""
   }
  ]
 }

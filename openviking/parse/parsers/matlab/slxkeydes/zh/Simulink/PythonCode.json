@@ -24,27 +24,32 @@
   {
    "name": "Port and Parameter Symbols",
    "default": "",
-   "values": "符号和符号属性 table"
+   "values": "符号和符号属性 table",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样周期 -1 (default) | scalar | vector"
+   "values": "采样周期 -1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "",
-   "values": "输出代码 no default"
+   "values": "输出代码 no default",
+   "group": ""
   },
   {
    "name": "Start",
    "default": "",
-   "values": "初始化代码 no default"
+   "values": "初始化代码 no default",
+   "group": ""
   },
   {
    "name": "Terminate",
    "default": "",
-   "values": "终止代码 no default"
+   "values": "终止代码 no default",
+   "group": ""
   }
  ]
 }

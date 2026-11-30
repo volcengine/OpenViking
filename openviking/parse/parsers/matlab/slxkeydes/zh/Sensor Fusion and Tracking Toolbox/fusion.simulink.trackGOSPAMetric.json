@@ -59,92 +59,110 @@
   {
    "name": "Cutoff distance",
    "default": "30",
-   "values": "航迹与真值之间截断距离的阈值 30 (default) | real positive scalar"
+   "values": "航迹与真值之间截断距离的阈值 30 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Order",
    "default": "2",
-   "values": "GOSPA 指标的阶数 2 (default) | positive integer"
+   "values": "GOSPA 指标的阶数 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Alpha",
    "default": "2",
-   "values": "GOSPA 指标的 Alpha 参数 2 (default) | positive scalar in range [0, 2]"
+   "values": "GOSPA 指标的 Alpha 参数 2 (default) | positive scalar in range [0, 2]",
+   "group": ""
   },
   {
    "name": "Distance type",
    "default": "posnees",
-   "values": "距离类型 posnees (default) | velnees | posabserr | velabserr | custom"
+   "values": "距离类型 posnees (default) | velnees | posabserr | velabserr | custom",
+   "group": ""
   },
   {
    "name": "Custom distance function",
    "default": "",
-   "values": "自定义距离函数 function handle"
+   "values": "自定义距离函数 function handle",
+   "group": ""
   },
   {
    "name": "Motion model",
    "default": "constvel",
-   "values": "期望的平台运动模型 constvel (default) | constacc | constturn | singer"
+   "values": "期望的平台运动模型 constvel (default) | constacc | constturn | singer",
+   "group": ""
   },
   {
    "name": "Switching penalty",
    "default": "0",
-   "values": "分配切换惩罚 0 (default) | nonnegative real scalar"
+   "values": "分配切换惩罚 0 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation",
+   "group": ""
   },
   {
    "name": "Assignments",
    "default": "off",
-   "values": "启用分配输入 off (default) | on"
+   "values": "启用分配输入 off (default) | on",
+   "group": ""
   },
   {
    "name": "GOSPA metric without switching error",
    "default": "off",
-   "values": "启用不含切换误差输出的 GOSPA 指标 off (default) | on"
+   "values": "启用不含切换误差输出的 GOSPA 指标 off (default) | on",
+   "group": ""
   },
   {
    "name": "Switching error",
    "default": "off",
-   "values": "启用切换误差分量输出 off (default) | on"
+   "values": "启用切换误差分量输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Localization error",
    "default": "off",
-   "values": "启用定位误差分量输出 off (default) | on"
+   "values": "启用定位误差分量输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Missed target error",
    "default": "off",
-   "values": "启用漏检目标误差分量输出 off (default) | on"
+   "values": "启用漏检目标误差分量输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "False track error",
    "default": "off",
-   "values": "启用虚假航迹误差分量输出 off (default) | on"
+   "values": "启用虚假航迹误差分量输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Track bus",
    "default": "objectTrack",
-   "values": "航迹总线选择 objectTrack (default) | custom"
+   "values": "航迹总线选择 objectTrack (default) | custom",
+   "group": ""
   },
   {
    "name": "Truth bus",
    "default": "Platform",
-   "values": "真值总线选择 Platform (default) | Actor | custom"
+   "values": "真值总线选择 Platform (default) | Actor | custom",
+   "group": ""
   },
   {
    "name": "Track extractor function",
    "default": "",
-   "values": "航迹提取函数 function handle"
+   "values": "航迹提取函数 function handle",
+   "group": ""
   },
   {
    "name": "Truth extractor function",
    "default": "",
-   "values": "真值提取函数 function handle"
+   "values": "真值提取函数 function handle",
+   "group": ""
   }
  ]
 }

@@ -39,52 +39,62 @@
   {
    "name": "Filter coefficients source",
    "default": "Property",
-   "values": "Source to provide filter coefficients Property (default) | Input port"
+   "values": "Source to provide filter coefficients Property (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Filter coefficients",
    "default": "]",
-   "values": "Coefficients of filter [ 1, 0; 0, -1 ] (default) | matrix"
+   "values": "Coefficients of filter [ 1, 0; 0, -1 ] (default) | matrix",
+   "group": "Main"
   },
   {
    "name": "Padding method",
    "default": "Constant",
-   "values": "Method for padding Constant (default) | Replicate | Symmetric | Reflection | None"
+   "values": "Method for padding Constant (default) | Replicate | Symmetric | Reflection | None",
+   "group": "Main"
   },
   {
    "name": "Padding value",
    "default": "0",
-   "values": "Value used to pad boundary of input image 0 (default) | integer"
+   "values": "Value used to pad boundary of input image 0 (default) | integer",
+   "group": "Main"
   },
   {
    "name": "Line buffer size",
    "default": "2048",
-   "values": "Size of line buffer 2048 (default) | integer"
+   "values": "Size of line buffer 2048 (default) | integer",
+   "group": "Main"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
+   "values": "Rounding method for internal fixed-point calculations Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Overflow action for internal fixed-point calculations off (default) | on"
+   "values": "Overflow action for internal fixed-point calculations off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Coefficients",
    "default": "input",
-   "values": "Filter coefficients data type Inherit: Same as first input (default) | fixdt(1,16,0) |"
+   "values": "Filter coefficients data type Inherit: Same as first input (default) | fixdt(1,16,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Output",
    "default": "input",
-   "values": "Output data type Inherit: Same as first input (default) | Inherit: Inherit via internal rule | fixdt(1,16,0) |"
+   "values": "Output data type Inherit: Same as first input (default) | Inherit: Inherit via internal rule | fixdt(1,16,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Lock data type settings off (default) | on"
+   "values": "Lock data type settings off (default) | on",
+   "group": "Data Types"
   }
  ]
 }

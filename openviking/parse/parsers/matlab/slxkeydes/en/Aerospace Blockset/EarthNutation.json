@@ -39,22 +39,26 @@
   {
    "name": "Epoch",
    "default": "date",
-   "values": "Epoch Julian date (default) | T0 and elapsed Julian time"
+   "values": "Epoch Julian date (default) | T0 and elapsed Julian time",
+   "group": ""
   },
   {
    "name": "Ephemeris model",
    "default": "DE405",
-   "values": "Ephemeris model DE405 (default) | DE421 | DE423 | DE430"
+   "values": "Ephemeris model DE405 (default) | DE421 | DE423 | DE430",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error"
+   "values": "Out-of-range block behavior None (default) | Warning | Error",
+   "group": ""
   },
   {
    "name": "Calculate rates",
    "default": "on",
-   "values": "Calculate rate of Earth nutation on (default) | off"
+   "values": "Calculate rate of Earth nutation on (default) | off",
+   "group": ""
   }
  ]
 }

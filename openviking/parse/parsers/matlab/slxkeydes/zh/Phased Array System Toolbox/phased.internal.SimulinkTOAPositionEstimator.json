@@ -39,17 +39,20 @@
   {
    "name": "Signal propagation speed (m/s)",
    "default": "physconst(\"LightSpeed\")",
-   "values": "信号传播速度 physconst(\"LightSpeed\") (default) | positive real scalar"
+   "values": "信号传播速度 physconst(\"LightSpeed\") (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Output covariance of TOA position estimate",
    "default": "(0)",
-   "values": "TDOA 位置估计的输出协方差 false (0) (default) | true (1)"
+   "values": "TDOA 位置估计的输出协方差 false (0) (default) | true (1)",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

@@ -34,97 +34,116 @@
   {
    "name": "Port number",
    "default": "1",
-   "values": "Position of port on parent block 1 (default) | real integer"
+   "values": "Position of port on parent block 1 (default) | real integer",
+   "group": "Main"
   },
   {
    "name": "Signal name",
    "default": "’",
-   "values": "Signal name ’ ’ (default) | character vector"
+   "values": "Signal name ’ ’ (default) | character vector",
+   "group": "Main"
   },
   {
    "name": "Icon display",
    "default": "number",
-   "values": "Icon display Port number (default) | Signal name | Port number and signal name"
+   "values": "Icon display Port number (default) | Signal name | Port number and signal name",
+   "group": "Main"
   },
   {
    "name": "Specify output when source is unconnected",
    "default": "off",
-   "values": "Specify unconnected output value off (default) | on"
+   "values": "Specify unconnected output value off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Constant value",
    "default": "0",
-   "values": "Output value when the block is not connected 0 (default) | scalar | vector"
+   "values": "Output value when the block is not connected 0 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Interpret vector parameters as 1-D",
    "default": "on",
-   "values": "Treat vectors as 1-D on (default) | off"
+   "values": "Treat vectors as 1-D on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Ensure outport is virtual",
    "default": "off",
-   "values": "Ensure that outport is virtual off (default) | on"
+   "values": "Ensure that outport is virtual off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Output when disabled",
    "default": "held",
-   "values": "Output when disabled held (default) | reset"
+   "values": "Output when disabled held (default) | reset",
+   "group": "Main"
   },
   {
    "name": "Initial output",
    "default": "[]",
-   "values": "Initial output for conditionally executed subsystems [] (default) | scalar | structure"
+   "values": "Initial output for conditionally executed subsystems [] (default) | scalar | structure",
+   "group": "Main"
   },
   {
    "name": "Minimum",
    "default": "[]",
-   "values": "Minimum output value [] (default) | scalar"
+   "values": "Minimum output value [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Maximum",
    "default": "[]",
-   "values": "Maximum output value [] (default) | scalar"
+   "values": "Maximum output value [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type",
    "default": "auto",
-   "values": "Output data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 |..."
+   "values": "Output data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 |...",
+   "group": "Signal Attributes"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Option to prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output as nonvirtual bus in parent model",
    "default": "off",
-   "values": "Output as nonvirtual bus in parent model off (default) | on"
+   "values": "Output as nonvirtual bus in parent model off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Unit (e.g., m, m/s^2, N*m)",
    "default": "inherit",
-   "values": "Physical unit of the input signal to the block inherit (default) | <Enter unit>"
+   "values": "Physical unit of the input signal to the block inherit (default) | <Enter unit>",
+   "group": "Signal Attributes"
   },
   {
    "name": "Port dimensions (-1 for inherited)",
    "default": "-1",
-   "values": "Port dimensions -1 (default) | integer | [integer, integer]"
+   "values": "Port dimensions -1 (default) | integer | [integer, integer]",
+   "group": "Signal Attributes"
   },
   {
    "name": "Variable-size signal",
    "default": "Inherit",
-   "values": "Allow variable-size signals Inherit (default) | No | Yes"
+   "values": "Allow variable-size signals Inherit (default) | No | Yes",
+   "group": "Signal Attributes"
   },
   {
    "name": "Signal type",
    "default": "auto",
-   "values": "Output signal type auto (default) | real | complex"
+   "values": "Output signal type auto (default) | real | complex",
+   "group": "Signal Attributes"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   }
  ]
 }

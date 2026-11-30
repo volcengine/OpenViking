@@ -24,17 +24,20 @@
   {
    "name": "a",
    "default": "5",
-   "values": "Function shape parameter 5 (default) | scalar"
+   "values": "Function shape parameter 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "b",
    "default": "4",
-   "values": "Function shape parameter 4 (default) | positive scalar"
+   "values": "Function shape parameter 4 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "c",
    "default": "0",
-   "values": "Center point 0 (default) | scalar"
+   "values": "Center point 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

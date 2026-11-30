@@ -24,117 +24,140 @@
   {
    "name": "Design method",
    "default": "Butterworth",
-   "values": "Filter design method Butterworth (default) | Chebyshev | Inverse Chebyshev"
+   "values": "Filter design method Butterworth (default) | Chebyshev | Inverse Chebyshev",
+   "group": "Main"
   },
   {
    "name": "Filter type",
    "default": "Lowpass",
-   "values": "Filter response type Lowpass (default) | Highpass | Bandpass | Bandstop"
+   "values": "Filter response type Lowpass (default) | Highpass | Bandpass | Bandstop",
+   "group": "Main"
   },
   {
    "name": "Implement using filter order",
    "default": "off",
-   "values": "Implement using filter order off (default) | on"
+   "values": "Implement using filter order off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Filter order",
    "default": "3",
-   "values": "Filter order 3 (default) | integer greater than 2"
+   "values": "Filter order 3 (default) | integer greater than 2",
+   "group": "Main"
   },
   {
    "name": "Passband frequency (Hz)",
    "default": "1e9",
-   "values": "Passband frequency 1e9 (default) | positive real scalar | positive ascending two-tuple vector"
+   "values": "Passband frequency 1e9 (default) | positive real scalar | positive ascending two-tuple vector",
+   "group": "Main"
   },
   {
    "name": "Passband attenuation (dB)",
    "default": "10*log10(2)",
-   "values": "Passband attenuation 10*log10(2) (default) | positive real scalar"
+   "values": "Passband attenuation 10*log10(2) (default) | positive real scalar",
+   "group": "Main"
   },
   {
    "name": "Stopband frequencies (Hz)",
    "default": "2000000000",
-   "values": "Stopband frequencies for bandstop filters 2000000000 (default) | positive real scalar | positive ascending two-tuple vector"
+   "values": "Stopband frequencies for bandstop filters 2000000000 (default) | positive real scalar | positive ascending two-tuple vector",
+   "group": "Main"
   },
   {
    "name": "Stopband attenuation (dB)",
    "default": "40",
-   "values": "Stopband attenuation 40 (default) | positive real scalar"
+   "values": "Stopband attenuation 40 (default) | positive real scalar",
+   "group": "Main"
   },
   {
    "name": "RF frequency (Hz)",
    "default": "1000000000",
-   "values": "Center of signal bandwidth 1000000000 (default) | positive real scalar"
+   "values": "Center of signal bandwidth 1000000000 (default) | positive real scalar",
+   "group": "Main"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": "Main"
   },
   {
    "name": "Modeling domain",
    "default": "step)",
-   "values": "Modeling domain Time (Fixed step) (default) | Time (Continuous) | Frequency (Digital filter)"
+   "values": "Modeling domain Time (Fixed step) (default) | Time (Continuous) | Frequency (Digital filter)",
+   "group": "Modeling"
   },
   {
    "name": "Solver",
    "default": "NDF2",
-   "values": "Time-domain solvers NDF2 (default) | Trapezoidal | Backward Euler | ode15s | ode23s | ode23t (trap) | ode23tb (trap+BE)"
+   "values": "Time-domain solvers NDF2 (default) | Trapezoidal | Backward Euler | ode15s | ode23s | ode23t (trap) | ode23tb (trap+BE)",
+   "group": "Modeling"
   },
   {
    "name": "FIR filter length",
    "default": "128",
-   "values": "Filter length of 1-D digital filter 128 (default) | real positive integer"
+   "values": "Filter length of 1-D digital filter 128 (default) | real positive integer",
+   "group": "Modeling"
   },
   {
    "name": "First plot type",
    "default": "S21",
-   "values": "Plot type S21 (default) | Phase delay | Group delay | Impulse response | Step response"
+   "values": "Plot type S21 (default) | Phase delay | Group delay | Impulse response | Step response",
+   "group": "Visualization"
   },
   {
    "name": "Impulse response arguments",
    "default": "1e4]",
-   "values": "Input arguments to plot impulse response [ 1e-11, 1e4] (default) | two-element vector"
+   "values": "Input arguments to plot impulse response [ 1e-11, 1e4] (default) | two-element vector",
+   "group": "Visualization"
   },
   {
    "name": "Step response arguments",
    "default": "]",
-   "values": "Input arguments to plot step response [ 1e-11, 1e4, 1e-10 ] (default) | three-element vector"
+   "values": "Input arguments to plot step response [ 1e-11, 1e4, 1e-10 ] (default) | three-element vector",
+   "group": "Visualization"
   },
   {
    "name": "First plot y-axis units",
    "default": "(dB)",
-   "values": "Y-axis units of first plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
+   "values": "Y-axis units of first plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary",
+   "group": "Visualization"
   },
   {
    "name": "Second Plot type",
    "default": "None",
-   "values": "Plot type of second plot None (default) | S21 | Phase delay | Group delay | Impulse response | Step response"
+   "values": "Plot type of second plot None (default) | S21 | Phase delay | Group delay | Impulse response | Step response",
+   "group": "Visualization"
   },
   {
    "name": "Second plot y-axis units",
    "default": "(dB)",
-   "values": "Y-axis units of second plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary"
+   "values": "Y-axis units of second plot Magnitude (dB) (default) | Magnitude (linear) | Angle (degrees) | Real | Imaginary",
+   "group": "Visualization"
   },
   {
    "name": "X-axis frequency points (Hz)",
    "default": "logspace(8,10,2001)",
-   "values": "Frequency points to plot S-parameter data logspace(8,10,2001) (default) | positive real vector"
+   "values": "Frequency points to plot S-parameter data logspace(8,10,2001) (default) | positive real vector",
+   "group": "Visualization"
   },
   {
    "name": "X-axis scale",
    "default": "Linear",
-   "values": "Linear or logarithmic X-axis scale Linear (default) | Logarithmic"
+   "values": "Linear or logarithmic X-axis scale Linear (default) | Logarithmic",
+   "group": "Visualization"
   },
   {
    "name": "Y-axis scale",
    "default": "Linear",
-   "values": "Linear or logarithmic Y-axis scale Linear (default) | Logarithmic"
+   "values": "Linear or logarithmic Y-axis scale Linear (default) | Logarithmic",
+   "group": "Visualization"
   },
   {
    "name": "Plot Sparameter characteristics",
    "default": "",
-   "values": "Plot S-parameters data button"
+   "values": "Plot S-parameters data button",
+   "group": "Visualization"
   }
  ]
 }

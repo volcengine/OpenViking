@@ -13,57 +13,68 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "要连接并显示的信号 signal connection options"
+   "values": "要连接并显示的信号 signal connection options",
+   "group": "Signal"
   },
   {
    "name": "Minimum",
    "default": "0",
-   "values": "最小刻度线值 0 (default) | scalar"
+   "values": "最小刻度线值 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Maximum",
    "default": "100",
-   "values": "最大刻度标记值 100 (default) | scalar"
+   "values": "最大刻度标记值 100 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Tick Interval",
    "default": "auto",
-   "values": "主刻度标记之间的间隔 auto (default) | scalar"
+   "values": "主刻度标记之间的间隔 auto (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Scale Colors",
    "default": "",
-   "values": "仪表刻度上的颜色指示 colors for scale ranges"
+   "values": "仪表刻度上的颜色指示 colors for scale ranges",
+   "group": "Main"
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "模块标签位置 Top (default) | Bottom | Hide"
+   "values": "模块标签位置 Top (default) | Bottom | Hide",
+   "group": "Main"
   },
   {
    "name": "Scale Direction",
    "default": "Clockwise",
-   "values": "仪表刻度方向 Clockwise (default) | Counterclockwise"
+   "values": "仪表刻度方向 Clockwise (default) | Counterclockwise",
+   "group": "Main"
   },
   {
    "name": "Opacity",
    "default": "1",
-   "values": "模块背景不透明度 1 (default) | scalar"
+   "values": "模块背景不透明度 1 (default) | scalar",
+   "group": "Format"
   },
   {
    "name": "Foreground Color",
    "default": "",
-   "values": "模块前景色 [r g b] vector"
+   "values": "模块前景色 [r g b] vector",
+   "group": "Format"
   },
   {
    "name": "Background Color",
    "default": "",
-   "values": "模块背景色 [r g b] vector"
+   "values": "模块背景色 [r g b] vector",
+   "group": "Format"
   },
   {
    "name": "Font Color",
    "default": "",
-   "values": "模块字体颜色 [r g b] vector"
+   "values": "模块字体颜色 [r g b] vector",
+   "group": "Format"
   }
  ]
 }

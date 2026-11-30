@@ -30,97 +30,116 @@
   {
    "name": "M-ary number",
    "default": "16",
-   "values": "Modulation order 16 (default) | positive integer"
+   "values": "Modulation order 16 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Output type",
    "default": "Integer",
-   "values": "Output type Integer (default) | Bit"
+   "values": "Output type Integer (default) | Bit",
+   "group": "Main"
   },
   {
    "name": "Decision type",
    "default": "decision",
-   "values": "Demodulation decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
+   "values": "Demodulation decision type Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
+   "group": "Main"
   },
   {
    "name": "Noise variance source",
    "default": "Dialog",
-   "values": "Noise variance source Dialog (default) | Port"
+   "values": "Noise variance source Dialog (default) | Port",
+   "group": "Main"
   },
   {
    "name": "Noise variance",
    "default": "1",
-   "values": "Noise Variance 1 (default) | positive scalar | vector of positive values"
+   "values": "Noise Variance 1 (default) | positive scalar | vector of positive values",
+   "group": "Main"
   },
   {
    "name": "Constellation ordering",
    "default": "Binary",
-   "values": "Mapping order of symbols Binary (default) | Gray | User-defined"
+   "values": "Mapping order of symbols Binary (default) | Gray | User-defined",
+   "group": "Main"
   },
   {
    "name": "Constellation mapping",
    "default": "[0:15]",
-   "values": "User-defined constellation mapping [0:15] (default) | vector"
+   "values": "User-defined constellation mapping [0:15] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Normalization method",
    "default": "symbols",
-   "values": "Scaling method for constellation Min. distance between symbols (default) | Average Power | Peak Power"
+   "values": "Scaling method for constellation Min. distance between symbols (default) | Average Power | Peak Power",
+   "group": "Main"
   },
   {
    "name": "Minimum distance",
    "default": "2",
-   "values": "Distance between two nearest constellation points 2 (default) | positive scalar"
+   "values": "Distance between two nearest constellation points 2 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Average power, referenced to 1 ohm (watts)",
    "default": "1",
-   "values": "Average power 1 (default) | positive scalar"
+   "values": "Average power 1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Peak power, referenced to 1 ohm (watts)",
    "default": "1",
-   "values": "Maximum power 1 (default) | positive scalar"
+   "values": "Maximum power 1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "Rotation of signal constellation 0 (default) | numeric scalar"
+   "values": "Rotation of signal constellation 0 (default) | numeric scalar",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "Output data type Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": "Data Types"
   },
   {
    "name": "Derotate factor",
    "default": "input",
-   "values": "Derotate factor data type Inherit: Same word length as input (default) | fixdt(1,16) |"
+   "values": "Derotate factor data type Inherit: Same word length as input (default) | fixdt(1,16) |",
+   "group": "Data Types"
   },
   {
    "name": "Denormalization factor",
    "default": "input",
-   "values": "Denormalization factor data type Inherit: Same word length as input (default) | fixdt(1,16) |"
+   "values": "Denormalization factor data type Inherit: Same word length as input (default) | fixdt(1,16) |",
+   "group": "Data Types"
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | fixdt(1,16) |"
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | fixdt(1,16) |",
+   "group": "Data Types"
   },
   {
    "name": "Rounding mode",
    "default": "Wrap",
-   "values": "Rounding mode for fixed-point operations Wrap (default) | Saturate"
+   "values": "Rounding mode for fixed-point operations Wrap (default) | Saturate",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Option to saturate on integer overflow off (default) | on"
+   "values": "Option to saturate on integer overflow off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Sum",
    "default": "rule",
-   "values": "Sum data type Inherit: Inherit via internal rule (default) | Inherit: Same as product output | fixdt(1,16) |"
+   "values": "Sum data type Inherit: Inherit via internal rule (default) | Inherit: Same as product output | fixdt(1,16) |",
+   "group": "Data Types"
   }
  ]
 }

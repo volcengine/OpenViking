@@ -39,7 +39,8 @@
   {
    "name": "sampleTime",
    "default": "(inherited)",
-   "values": "Sample time for steering wheel data -1 (inherited) (default)"
+   "values": "Sample time for steering wheel data -1 (inherited) (default)",
+   "group": ""
   }
  ]
 }

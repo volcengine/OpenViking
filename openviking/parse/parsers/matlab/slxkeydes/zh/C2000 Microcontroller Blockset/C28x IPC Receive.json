@@ -26,32 +26,38 @@
   {
    "name": "Source",
    "default": "(CPU1/CPU2)/CPU1",
-   "values": "选择用于接收数据的源 C28x (CPU1/CPU2)/CPU1 (default) | ARM Cortex-M4 (CM)/CPU2"
+   "values": "选择用于接收数据的源 C28x (CPU1/CPU2)/CPU1 (default) | ARM Cortex-M4 (CM)/CPU2",
+   "group": ""
   },
   {
    "name": "Channel",
    "default": "0",
-   "values": "选择用于接收数据的通道 0 (default) | 0–31"
+   "values": "选择用于接收数据的通道 0 (default) | 0–31",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "uint16",
-   "values": "要接收的数据类型 uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean"
+   "values": "要接收的数据类型 uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Data length",
    "default": "1",
-   "values": "要接收的数据大小 1 (default) | positive integer"
+   "values": "要接收的数据大小 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable blocking",
    "default": "off",
-   "values": "指定内核是否必须等待读取数据 off (default) | on"
+   "values": "指定内核是否必须等待读取数据 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.001",
-   "values": "模块读取数据的时间间隔 0.001 (default) | –1 | positive scalar"
+   "values": "模块读取数据的时间间隔 0.001 (default) | –1 | positive scalar",
+   "group": ""
   }
  ]
 }

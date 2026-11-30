@@ -44,27 +44,32 @@
   {
    "name": "Event actions",
    "default": "Entry",
-   "values": "指定事件动作 Entry (default) | Unbatch | Exit | Blocked"
+   "values": "指定事件动作 Entry (default) | Unbatch | Exit | Blocked",
+   "group": ""
   },
   {
    "name": "Number of entities arrived, a",
    "default": "off",
-   "values": "输出已到达该模块的实体数 off (default) | on"
+   "values": "输出已到达该模块的实体数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of entities departed, d",
    "default": "off",
-   "values": "输出已离开该模块的实体数 off (default) | on"
+   "values": "输出已离开该模块的实体数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of entities remaining to depart, rem",
    "default": "off",
-   "values": "输出仍留在该模块中的实体数 off (default) | on"
+   "values": "输出仍留在该模块中的实体数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Pending entity in block, pe",
    "default": "off",
-   "values": "待处理实体 off (default) | on"
+   "values": "待处理实体 off (default) | on",
+   "group": ""
   }
  ]
 }

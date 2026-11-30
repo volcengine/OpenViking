@@ -29,52 +29,62 @@
   {
    "name": "Type of gravity model",
    "default": "Series",
-   "values": "重力模型方法 WGS84 Taylor Series (default) | WGS84 Close Approximation | WGS84 Exact"
+   "values": "重力模型方法 WGS84 Taylor Series (default) | WGS84 Close Approximation | WGS84 Exact",
+   "group": ""
   },
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English"
+   "values": "单位 Metric (MKS) (default) | English",
+   "group": ""
   },
   {
    "name": "Exclude Earth’s atmosphere",
    "default": "on",
-   "values": "地球大气 on (default) | off"
+   "values": "地球大气 on (default) | off",
+   "group": ""
   },
   {
    "name": "Precessing reference frame",
    "default": "on",
-   "values": "进动参考坐标系 on (default) | off"
+   "values": "进动参考坐标系 on (default) | off",
+   "group": ""
   },
   {
    "name": "Input Julian date",
    "default": "off",
-   "values": "儒略日 off (default) | on"
+   "values": "儒略日 off (default) | on",
+   "group": ""
   },
   {
    "name": "Month",
    "default": "January",
-   "values": "月份 January (default) | February | March | April | May | June | July | August | September | October | November | December"
+   "values": "月份 January (default) | February | March | April | May | June | July | August | September | October | November | December",
+   "group": ""
   },
   {
    "name": "Day",
    "default": "10",
-   "values": "日 10 (default) | 1 to 31"
+   "values": "日 10 (default) | 1 to 31",
+   "group": ""
   },
   {
    "name": "Year",
    "default": "2004",
-   "values": "年份 2004 (default) | any year"
+   "values": "年份 2004 (default) | any year",
+   "group": ""
   },
   {
    "name": "No centrifugal effects",
    "default": "on",
-   "values": "离心效应 on (default) | off"
+   "values": "离心效应 on (default) | off",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "Warning",
-   "values": "超出范围时的模块行为 Warning (default) | Error | None"
+   "values": "超出范围时的模块行为 Warning (default) | Error | None",
+   "group": ""
   }
  ]
 }

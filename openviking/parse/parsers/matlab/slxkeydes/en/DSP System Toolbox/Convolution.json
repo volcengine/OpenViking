@@ -29,47 +29,56 @@
   {
    "name": "Computation domain",
    "default": "Time",
-   "values": "Computation domain Time (default) | Frequency | Fastest"
+   "values": "Computation domain Time (default) | Frequency | Fastest",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Method of rounding operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0)"
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as first input | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as first input | Inherit: Same as product output | fixdt([],16,0)"
+   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as first input | Inherit: Same as product output | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "Data type of output Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt([],16,0)"
+   "values": "Data type of output Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "Minimum value that block can output [] (default) | scalar"
+   "values": "Minimum value that block can output [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "Maximum value that block can output [] (default) | scalar"
+   "values": "Maximum value that block can output [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

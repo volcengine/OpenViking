@@ -44,17 +44,20 @@
   {
    "name": "Number of columns in matrix A",
    "default": "4",
-   "values": "Number of columns in input matrix A 4 (default) | positive integer-valued scalar"
+   "values": "Number of columns in input matrix A 4 (default) | positive integer-valued scalar",
+   "group": ""
   },
   {
    "name": "Forgetting factor",
    "default": "0.99",
-   "values": "Forgetting factor applied after each row of matrix is factored 0.99 (default) | real positive scalar"
+   "values": "Forgetting factor applied after each row of matrix is factored 0.99 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Regularization parameter",
    "default": "0",
-   "values": "Regularization parameter 0 (default) | real nonnegative scalar"
+   "values": "Regularization parameter 0 (default) | real nonnegative scalar",
+   "group": ""
   }
  ]
 }

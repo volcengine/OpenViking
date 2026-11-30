@@ -19,7 +19,8 @@
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Sampling interval 1 (default) | scalar | vector"
+   "values": "Sampling interval 1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

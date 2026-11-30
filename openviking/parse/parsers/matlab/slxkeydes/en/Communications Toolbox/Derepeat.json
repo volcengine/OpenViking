@@ -24,22 +24,26 @@
   {
    "name": "Derepeat factor, N",
    "default": "5",
-   "values": "Derepeat factor 5 (default) | integer"
+   "values": "Derepeat factor 5 (default) | integer",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Block processing rate Allow multirate processing (default) | Enforce single-rate processing"
+   "values": "Block processing rate Allow multirate processing (default) | Enforce single-rate processing",
+   "group": ""
   },
   {
    "name": "Initial condition",
    "default": "0",
-   "values": "Initial condition 0 (default) | scalar | vector | matrix"
+   "values": "Initial condition 0 (default) | scalar | vector | matrix",
+   "group": ""
   }
  ]
 }

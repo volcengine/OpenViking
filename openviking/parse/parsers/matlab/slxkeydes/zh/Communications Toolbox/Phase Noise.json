@@ -24,32 +24,38 @@
   {
    "name": "Phase noise level (dBc/Hz)",
    "default": "-100]",
-   "values": "相位噪声电平 [-80 -100] (default) | vector of negative scalars"
+   "values": "相位噪声电平 [-80 -100] (default) | vector of negative scalars",
+   "group": ""
   },
   {
    "name": "Frequency offset (Hz)",
    "default": "20000]",
-   "values": "频率偏移 [2000 20000] (default) | vector of positive increasing values"
+   "values": "频率偏移 [2000 20000] (default) | vector of positive increasing values",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "采样率 1e6 (default) | positive scalar"
+   "values": "采样率 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial seed",
    "default": "2137",
-   "values": "噪声发生器的初始种子 2137 (default) | positive scalar"
+   "values": "噪声发生器的初始种子 2137 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "显示滤波器的幅值响应 button"
+   "values": "显示滤波器的幅值响应 button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

@@ -30,12 +30,14 @@
   {
    "name": "Approximation method",
    "default": "None",
-   "values": "Type of approximation used for atan2 computation None (default) | CORDIC | Lookup"
+   "values": "Type of approximation used for atan2 computation None (default) | CORDIC | Lookup",
+   "group": ""
   },
   {
    "name": "Output unit",
    "default": "Radians",
-   "values": "Unit of output values Radians (default) | PerUnit"
+   "values": "Unit of output values Radians (default) | PerUnit",
+   "group": ""
   }
  ]
 }

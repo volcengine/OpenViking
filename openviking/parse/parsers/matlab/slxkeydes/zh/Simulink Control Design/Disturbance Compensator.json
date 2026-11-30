@@ -74,112 +74,134 @@
   {
    "name": "Time domain",
    "default": "discrete-time",
-   "values": "控制器时域 discrete-time (default) | continuous-time"
+   "values": "控制器时域 discrete-time (default) | continuous-time",
+   "group": "Parameters Tab"
   },
   {
    "name": "LTI state-space variable",
    "default": "",
-   "values": "已知被控对象动态 ss object | idss object"
+   "values": "已知被控对象动态 ss object | idss object",
+   "group": "Parameters Tab"
   },
   {
    "name": "Use external source for model matrices (A,Bu,Cm)",
    "default": "off",
-   "values": "在模块输入端口指定模型矩阵 off (default) | on"
+   "values": "在模块输入端口指定模型矩阵 off (default) | on",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of states",
    "default": "1",
-   "values": "模型中的状态数 1 (default) | positive integer"
+   "values": "模型中的状态数 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of inputs",
    "default": "1",
-   "values": "模型中的输入数 1 (default) | positive integer"
+   "values": "模型中的输入数 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of outputs",
    "default": "1",
-   "values": "模型中的输出数 1 (default) | positive integer"
+   "values": "模型中的输出数 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Specify gain k (such that Bd = k*Bu)",
    "default": "1",
-   "values": "用于计算扰动输入矩阵的增益值 1 (default) | nonzero scalar"
+   "values": "用于计算扰动输入矩阵的增益值 1 (default) | nonzero scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Use external source for matrix Bd",
    "default": "off",
-   "values": "在模块输入端口指定扰动矩阵 off (default) | on"
+   "values": "在模块输入端口指定扰动矩阵 off (default) | on",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of disturbances",
    "default": "1",
-   "values": "模型中的扰动数 1 (default) | positive integer"
+   "values": "模型中的扰动数 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "扩展状态的初始条件 0 (default) | scalar | vector"
+   "values": "扩展状态的初始条件 0 (default) | scalar | vector",
+   "group": "Parameters Tab"
   },
   {
    "name": "Use external source for initial conditions S0 (x0,d0)",
    "default": "off",
-   "values": "在模块输入端口指定初始条件 off (default) | on"
+   "values": "在模块输入端口指定初始条件 off (default) | on",
+   "group": "Parameters Tab"
   },
   {
    "name": "Bandwidth (rad/s)",
    "default": "1",
-   "values": "观测器带宽 1 (default) | positive scalar"
+   "values": "观测器带宽 1 (default) | positive scalar",
+   "group": "Tuning Tab"
   },
   {
    "name": "Spacing (rad/s)",
    "default": "0.01",
-   "values": "观测器带宽间距 0.01 (default) | positive scalar"
+   "values": "观测器带宽间距 0.01 (default) | positive scalar",
+   "group": "Tuning Tab"
   },
   {
    "name": "Use external source for matrix L",
    "default": "off",
-   "values": "在模块输入端口指定观测器矩阵 off (default) | on"
+   "values": "在模块输入端口指定观测器矩阵 off (default) | on",
+   "group": "Tuning Tab"
   },
   {
    "name": "Use external source for matrix Kd",
    "default": "off",
-   "values": "在模块输入端口指定补偿增益矩阵 off (default) | on"
+   "values": "在模块输入端口指定补偿增益矩阵 off (default) | on",
+   "group": "Tuning Tab"
   },
   {
    "name": "Limit output (u)",
    "default": "off",
-   "values": "将模块输出限制为指定的饱和限值 off (default) | on"
+   "values": "将模块输出限制为指定的饱和限值 off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Upper limit",
    "default": "inf",
-   "values": "模块输出的饱和上限 inf (default) | scalar"
+   "values": "模块输出的饱和上限 inf (default) | scalar",
+   "group": "Block Tab"
   },
   {
    "name": "Lower limit",
    "default": "–inf",
-   "values": "模块输出的饱和下限 –inf (default) | scalar"
+   "values": "模块输出的饱和下限 –inf (default) | scalar",
+   "group": "Block Tab"
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "浮点精度 double (default) | single"
+   "values": "浮点精度 double (default) | single",
+   "group": "Block Tab"
   },
   {
    "name": "Time delay",
    "default": "1",
-   "values": "指定时间延迟 1 (default) | positive scalar | vector"
+   "values": "指定时间延迟 1 (default) | positive scalar | vector",
+   "group": "Block Tab"
   },
   {
    "name": "Output estimated model states xhat",
    "default": "off",
-   "values": "在模块输出端口输出估计状态 off (default) | on"
+   "values": "在模块输出端口输出估计状态 off (default) | on",
+   "group": "Block Tab"
   },
   {
    "name": "Output estimated model states dhat",
    "default": "off",
-   "values": "在模块输出端口输出估计扰动 off (default) | on"
+   "values": "在模块输出端口输出估计扰动 off (default) | on",
+   "group": "Block Tab"
   }
  ]
 }

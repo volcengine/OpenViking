@@ -24,62 +24,74 @@
   {
    "name": "Install new board",
    "default": ">",
-   "values": "Register a board < no board selected > (default)"
+   "values": "Register a board < no board selected > (default)",
+   "group": ""
   },
   {
    "name": "Delete current board",
    "default": "",
-   "values": "Delete the current board (button)"
+   "values": "Delete the current board (button)",
+   "group": ""
   },
   {
    "name": "Board setup",
    "default": "",
-   "values": "Set up the board (button)"
+   "values": "Set up the board (button)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double"
+   "values": "Sample time of block 0.1 (default) | double",
+   "group": ""
   },
   {
    "name": "Maximum missed ticks",
    "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show “Missed Ticks” port",
    "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Yield CPU when waiting",
    "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Input channels",
    "default": "1",
-   "values": "Select encoder input channels 1 (default) | vector"
+   "values": "Select encoder input channels 1 (default) | vector",
+   "group": ""
   },
   {
    "name": "Quadrature mode",
    "default": "quadruple",
-   "values": "To detect optically the amplitude and direction of movement, select encoder stripe edges quadruple (default) | double | single | two-pulse"
+   "values": "To detect optically the amplitude and direction of movement, select encoder stripe edges quadruple (default) | double | single | two-pulse",
+   "group": ""
   },
   {
    "name": "Reset input function",
    "default": "reset",
-   "values": "Select mode of reset pin reset (default) | gate | rising edge index | falling edge index"
+   "values": "Select mode of reset pin reset (default) | gate | rising edge index | falling edge index",
+   "group": ""
   },
   {
    "name": "Input filter clock frequency",
    "default": "Inf",
-   "values": "Cutoff frequency (Hz) of low-pass filter Inf (default) | scalar"
+   "values": "Cutoff frequency (Hz) of low-pass filter Inf (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Data type of block output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
+   "values": "Data type of block output double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
+   "group": ""
   }
  ]
 }

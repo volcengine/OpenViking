@@ -24,12 +24,14 @@
   {
    "name": "Gain, dB",
    "default": "-40",
-   "values": "Gain -40 (default) | scalar | matrix"
+   "values": "Gain -40 (default) | scalar | matrix",
+   "group": ""
   },
   {
    "name": "Input signal",
    "default": "Amplitude",
-   "values": "Input signal Amplitude (default) | Power"
+   "values": "Input signal Amplitude (default) | Power",
+   "group": ""
   }
  ]
 }

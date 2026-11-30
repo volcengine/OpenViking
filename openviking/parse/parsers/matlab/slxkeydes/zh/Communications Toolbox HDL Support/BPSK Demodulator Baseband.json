@@ -30,32 +30,38 @@
   {
    "name": "Decision type",
    "default": "decision",
-   "values": "判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
+   "values": "判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
+   "group": "Main"
   },
   {
    "name": "Noise variance source",
    "default": "Dialog",
-   "values": "噪声方差源 Dialog (default) | Port"
+   "values": "噪声方差源 Dialog (default) | Port",
+   "group": "Main"
   },
   {
    "name": "Noise variance",
    "default": "1",
-   "values": "噪声方差 1 (default) | positive scalar | vector of positive values"
+   "values": "噪声方差 1 (default) | positive scalar | vector of positive values",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "第 0 个点的相位 0 (default) | real-valued scalar"
+   "values": "第 0 个点的相位 0 (default) | real-valued scalar",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single |..."
+   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single |...",
+   "group": "Data Types"
   },
   {
    "name": "Derotate factor",
    "default": "input",
-   "values": "去旋转因子 Same word length as input (default) | Specify word length"
+   "values": "去旋转因子 Same word length as input (default) | Specify word length",
+   "group": "Data Types"
   }
  ]
 }

@@ -25,7 +25,8 @@
   {
    "name": "Threshold",
    "default": "255",
-   "values": "Threshold for outputting zero 255 (default) | scalar"
+   "values": "Threshold for outputting zero 255 (default) | scalar",
+   "group": ""
   }
  ]
 }

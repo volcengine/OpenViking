@@ -79,12 +79,14 @@
   {
    "name": "Control protocol",
    "default": "stream",
-   "values": "协议接口选择 Data stream (default) | Pixel stream | Random access read | Random access write"
+   "values": "协议接口选择 Data stream (default) | Pixel stream | Random access read | Random access write",
+   "group": ""
   },
   {
    "name": "Control type",
    "default": "Valid",
-   "values": "控制类型选择 Valid (default) | Ready"
+   "values": "控制类型选择 Valid (default) | Ready",
+   "group": ""
   }
  ]
 }

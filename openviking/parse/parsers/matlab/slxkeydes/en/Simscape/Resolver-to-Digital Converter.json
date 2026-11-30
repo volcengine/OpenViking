@@ -39,27 +39,32 @@
   {
    "name": "Number of pole pairs",
    "default": "4",
-   "values": "Pole pairs in the attached machine 4 (default) | positive scalar integer"
+   "values": "Pole pairs in the attached machine 4 (default) | positive scalar integer",
+   "group": ""
   },
   {
    "name": "Phase-looked loop proportional gain",
    "default": "15",
-   "values": "PLL proportional gain 15 (default) | positive scalar"
+   "values": "PLL proportional gain 15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Phase-looked loop integral gain",
    "default": "2.5e5",
-   "values": "PLL integral gain 2.5e5 (default) | positive scalar"
+   "values": "PLL integral gain 2.5e5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial position (rad)",
    "default": "rad",
-   "values": "Initial phase angle 0 rad (default) | scalar"
+   "values": "Initial phase angle 0 rad (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

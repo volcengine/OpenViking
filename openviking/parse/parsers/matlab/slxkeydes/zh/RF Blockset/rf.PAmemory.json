@@ -24,22 +24,26 @@
   {
    "name": "Model",
    "default": "polynomial",
-   "values": "用于设计放大器的模型 Memory polynomial (default) | Cross-term memory"
+   "values": "用于设计放大器的模型 Memory polynomial (default) | Cross-term memory",
+   "group": ""
   },
   {
    "name": "Coefficient matrix",
    "default": "1+0i",
-   "values": "系数矩阵 1+0i (default) | 2-D complex matrix"
+   "values": "系数矩阵 1+0i (default) | 2-D complex matrix",
+   "group": ""
   },
   {
    "name": "Measured interval of PA data (s)",
    "default": "1e-6",
-   "values": "测得输入-输出数据的采样时间 1e-6 (default) | positive scalar"
+   "values": "测得输入-输出数据的采样时间 1e-6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

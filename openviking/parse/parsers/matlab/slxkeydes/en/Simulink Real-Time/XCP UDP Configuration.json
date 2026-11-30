@@ -14,57 +14,68 @@
   {
    "name": "Config name",
    "default": "’UDP_Config1’",
-   "values": "Specify XCP UDP session name ’UDP_Config1’ (default)"
+   "values": "Specify XCP UDP session name ’UDP_Config1’ (default)",
+   "group": ""
   },
   {
    "name": "A2L File",
    "default": "",
-   "values": "Select an A2L file file name"
+   "values": "Select an A2L file file name",
+   "group": ""
   },
   {
    "name": "Enable seed/key security",
    "default": "off",
-   "values": "Select that key required to establish connection off (default) | on"
+   "values": "Select that key required to establish connection off (default) | on",
+   "group": ""
   },
   {
    "name": "File (*.DLL)",
    "default": "",
-   "values": "Select file for seed and key security file name"
+   "values": "Select file for seed and key security file name",
+   "group": ""
   },
   {
    "name": "User-defined connect mode",
    "default": "off",
-   "values": "Allow special connect mode off (default) | on"
+   "values": "Allow special connect mode off (default) | on",
+   "group": ""
   },
   {
    "name": "Output connection status",
    "default": "off",
-   "values": "Display connection status off (default) | on"
+   "values": "Display connection status off (default) | on",
+   "group": ""
   },
   {
    "name": "Disable CTR error detection",
    "default": "on",
-   "values": "Disable CTR error detection scheme on (default) | off"
+   "values": "Disable CTR error detection scheme on (default) | off",
+   "group": ""
   },
   {
    "name": "Error detection scheme",
    "default": "DTOs",
-   "values": "Select CTR error detection scheme One counter for all CTOs and DTOs (default) | Separate counters for (RES,ERR,EV,SERV) and (DAQ) | Separate counters for (RES,ERR), (EV,SERV) and (DAQ)"
+   "values": "Select CTR error detection scheme One counter for all CTOs and DTOs (default) | Separate counters for (RES,ERR,EV,SERV) and (DAQ) | Separate counters for (RES,ERR), (EV,SERV) and (DAQ)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Local IP Address",
    "default": "",
-   "values": "Client IP address x.x.x.x"
+   "values": "Client IP address x.x.x.x",
+   "group": ""
   },
   {
    "name": "Local Port",
    "default": "",
-   "values": "Client IP port 1–65535"
+   "values": "Client IP port 1–65535",
+   "group": ""
   }
  ]
 }

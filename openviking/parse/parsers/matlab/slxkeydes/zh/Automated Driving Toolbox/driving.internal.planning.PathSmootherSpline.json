@@ -44,27 +44,32 @@
   {
    "name": "Number of output poses",
    "default": "100",
-   "values": "要返回的平滑位姿数 100 (default) | positive integer"
+   "values": "要返回的平滑位姿数 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Minimum separation of input poses",
    "default": "1e-3",
-   "values": "位姿之间的最小间距 1e-3 (default) | positive real scalar"
+   "values": "位姿之间的最小间距 1e-3 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | positive real scalar"
+   "values": "采样时间 -1 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Show CumLengths and Curvatures output ports",
    "default": "off",
-   "values": "输出累积路径长度和曲率 off (default) | on"
+   "values": "输出累积路径长度和曲率 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Generation",
-   "values": "要运行的仿真类型 Code Generation (default) | Interpreted Execution"
+   "values": "要运行的仿真类型 Code Generation (default) | Interpreted Execution",
+   "group": ""
   }
  ]
 }

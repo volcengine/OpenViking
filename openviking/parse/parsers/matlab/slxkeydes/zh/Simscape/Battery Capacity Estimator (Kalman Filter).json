@@ -34,52 +34,62 @@
   {
    "name": "Specify Current input as cell current(s)",
    "default": "off",
-   "values": "将电流输入端口指定为向量的选项 off (default) | on"
+   "values": "将电流输入端口指定为向量的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Filter type",
    "default": "filter",
-   "values": "卡尔曼滤波器类型 Extended Kalman filter (default) | Extended Kalman-Bucy filter | Unscented Kalman filter | Unscented Kalman-Bucy filter"
+   "values": "卡尔曼滤波器类型 Extended Kalman filter (default) | Extended Kalman-Bucy filter | Unscented Kalman filter | Unscented Kalman-Bucy filter",
+   "group": ""
   },
   {
    "name": "Alpha",
    "default": "1",
-   "values": "Alpha 系数 1 (default) | scalar in the range [0, 1]"
+   "values": "Alpha 系数 1 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Beta",
    "default": "2",
-   "values": "Beta 系数 2 (default) | nonnegative scalar"
+   "values": "Beta 系数 2 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Kappa",
    "default": "0",
-   "values": "Kappa 系数 0 (default) | scalar in the range [0, 3]"
+   "values": "Kappa 系数 0 (default) | scalar in the range [0, 3]",
+   "group": ""
   },
   {
    "name": "Covariance of the process noise, Q",
    "default": "3e-4",
-   "values": "过程噪声的协方差 3e-4 (default) | scalar"
+   "values": "过程噪声的协方差 3e-4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Covariance of the measurement noise, R",
    "default": "5e-7",
-   "values": "测量噪声的协方差 5e-7 (default) | scalar"
+   "values": "测量噪声的协方差 5e-7 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial state error covariance, P0",
    "default": "1e-8",
-   "values": "初始状态误差协方差 1e-8 (default) | scalar | matrix"
+   "values": "初始状态误差协方差 1e-8 (default) | scalar | matrix",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "1",
-   "values": "模块采样时间 1 (default) | 0 | -1 | integer"
+   "values": "模块采样时间 1 (default) | 0 | -1 | integer",
+   "group": ""
   },
   {
    "name": "Algorithm data type",
    "default": "auto",
-   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |",
+   "group": ""
   }
  ]
 }

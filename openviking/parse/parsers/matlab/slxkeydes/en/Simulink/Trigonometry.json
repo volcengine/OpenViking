@@ -74,82 +74,98 @@
   {
    "name": "Function",
    "default": "sin",
-   "values": "Trigonometric function sin (default) | cos | tan | asin | acos | atan | atan2 | sinh | cosh | tanh | asinh | acosh | atanh | sincos | cos + jsin"
+   "values": "Trigonometric function sin (default) | cos | tan | asin | acos | atan | atan2 | sinh | cosh | tanh | asinh | acosh | atanh | sincos | cos + jsin",
+   "group": "Algorithm"
   },
   {
    "name": "Approximation method",
    "default": "None",
-   "values": "CORDIC, Lookup, or none None (default) | CORDIC | Lookup"
+   "values": "CORDIC, Lookup, or none None (default) | CORDIC | Lookup",
+   "group": "Algorithm"
   },
   {
    "name": "Interpolation method",
    "default": "point-slope",
-   "values": "Method of interpolation between breakpoint values Linear point-slope (default) | Flat"
+   "values": "Method of interpolation between breakpoint values Linear point-slope (default) | Flat",
+   "group": "Algorithm"
   },
   {
    "name": "Number of iterations",
    "default": "11",
-   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input"
+   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input",
+   "group": "Algorithm"
   },
   {
    "name": "Angle unit",
    "default": "radian",
-   "values": "Angle unit radian (default) | revolution"
+   "values": "Angle unit radian (default) | revolution",
+   "group": "Algorithm"
   },
   {
    "name": "Number of data points",
    "default": "16",
-   "values": "Number of data points for lookup table 16 (default) | scalar"
+   "values": "Number of data points for lookup table 16 (default) | scalar",
+   "group": "Algorithm"
   },
   {
    "name": "Output signal type",
    "default": "auto",
-   "values": "Complexity of output signal auto (default) | real | complex"
+   "values": "Complexity of output signal auto (default) | real | complex",
+   "group": "Algorithm"
   },
   {
    "name": "Remove protection against out-of-range input",
    "default": "off",
-   "values": "Remove protection against out-of-range input off (default) | on"
+   "values": "Remove protection against out-of-range input off (default) | on",
+   "group": "Algorithm"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": "Algorithm"
   },
   {
    "name": "Table data type",
    "default": "input",
-   "values": "Data type of table Inherit: Inherit via input (default) | double | single | fixdt(1,16,0) |"
+   "values": "Data type of table Inherit: Inherit via input (default) | double | single | fixdt(1,16,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "Category of data to specify Inherit (default) | Built in | Fixed point | Expression"
+   "values": "Category of data to specify Inherit (default) | Built in | Fixed point | Expression",
+   "group": "Data Types"
   },
   {
    "name": "Signedness",
    "default": "Signed",
-   "values": "Specify signed or unsigned Signed (default) | Unsigned"
+   "values": "Specify signed or unsigned Signed (default) | Unsigned",
+   "group": "Data Types"
   },
   {
    "name": "Scaling",
    "default": "point",
-   "values": "Method for scaling fixed-point data Binary point (default)"
+   "values": "Method for scaling fixed-point data Binary point (default)",
+   "group": "Data Types"
   },
   {
    "name": "Data type override",
    "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off"
+   "values": "Specify data type override mode for this signal Inherit | Off",
+   "group": "Data Types"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
+   "group": "Data Types"
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer"
+   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer",
+   "group": "Data Types"
   }
  ]
 }

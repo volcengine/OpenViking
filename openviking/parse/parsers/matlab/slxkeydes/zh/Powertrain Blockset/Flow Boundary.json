@@ -34,27 +34,32 @@
   {
    "name": "Pressure and temperature source",
    "default": "input",
-   "values": "选择源 External input (default) | Constant"
+   "values": "选择源 External input (default) | Constant",
+   "group": ""
   },
   {
    "name": "Image type",
    "default": "Cold",
-   "values": "图标颜色 Cold (default) | Hot"
+   "values": "图标颜色 Cold (default) | Hot",
+   "group": ""
   },
   {
    "name": "Pressure, Pcnst",
    "default": "101325",
-   "values": "常量 101325 (default) | scalar"
+   "values": "常量 101325 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Temperature, Tcnst",
    "default": "298.15",
-   "values": "常量 298.15 (default) | scalar"
+   "values": "常量 298.15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Specific heat at constant pressure, cp",
    "default": "1005",
-   "values": "常量 1005 (default) | scalar"
+   "values": "常量 1005 (default) | scalar",
+   "group": ""
   }
  ]
 }

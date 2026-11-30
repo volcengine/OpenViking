@@ -31,97 +31,116 @@
   {
    "name": "Enable task simulation",
    "default": "on",
-   "values": "启用任务持续时间仿真 on (default) | off"
+   "values": "启用任务持续时间仿真 on (default) | off",
+   "group": ""
   },
   {
    "name": "List of tasks",
    "default": "Task1",
-   "values": "任务列表 Task1 (default)"
+   "values": "任务列表 Task1 (default)",
+   "group": ""
   },
   {
    "name": "Add",
    "default": "",
-   "values": "添加任务 button"
+   "values": "添加任务 button",
+   "group": ""
   },
   {
    "name": "Delete",
    "default": "",
-   "values": "删除现有任务 button"
+   "values": "删除现有任务 button",
+   "group": ""
   },
   {
    "name": "Use Schedule Editor ordering",
    "default": "off",
-   "values": "使用 Schedule Editor 工具指定任务优先级 off (default) | on"
+   "values": "使用 Schedule Editor 工具指定任务优先级 off (default) | on",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "Task1",
-   "values": "任务名称 Task1 (default) | character vector"
+   "values": "任务名称 Task1 (default) | character vector",
+   "group": "Main"
   },
   {
    "name": "Type",
    "default": "Timer-driven",
-   "values": "任务的触发类型 Timer-driven (default) | Event-driven"
+   "values": "任务的触发类型 Timer-driven (default) | Event-driven",
+   "group": "Main"
   },
   {
    "name": "Period",
    "default": "0.1",
-   "values": "定时器周期 0.1 (default) | positive scalar"
+   "values": "定时器周期 0.1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Core",
    "default": "0",
-   "values": "执行任务的处理器核 0 (default) | non-negative integer | -1"
+   "values": "执行任务的处理器核 0 (default) | non-negative integer | -1",
+   "group": "Main"
   },
   {
    "name": "Priority",
    "default": "10",
-   "values": "任务在调度器中的优先级 10 (default) | positive integer"
+   "values": "任务在调度器中的优先级 10 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Drop tasks that overrun",
    "default": "off",
-   "values": "丢弃超限运行的任务 off (default) | on"
+   "values": "丢弃超限运行的任务 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Play recorded task execution sequence",
    "default": "off",
-   "values": "启用从文件回放 off (default) | on"
+   "values": "启用从文件回放 off (default) | on",
+   "group": "Simulation"
   },
   {
    "name": "Specify task duration via",
    "default": "Dialog",
-   "values": "任务执行时间的来源 Dialog (default) | Input port | Record task execution statistics"
+   "values": "任务执行时间的来源 Dialog (default) | Input port | Record task execution statistics",
+   "group": "Simulation"
   },
   {
    "name": "Percent",
    "default": "100",
-   "values": "分布的可能性 100 (default) | positive scalar"
+   "values": "分布的可能性 100 (default) | positive scalar",
+   "group": "Simulation"
   },
   {
    "name": "Mean",
    "default": "1e-06",
-   "values": "仿真中的平均任务持续时间 1e-06 (default) | positive scalar"
+   "values": "仿真中的平均任务持续时间 1e-06 (default) | positive scalar",
+   "group": "Simulation"
   },
   {
    "name": "SD",
    "default": "0",
-   "values": "仿真中任务持续时间的标准差 0 (default) | positive scalar"
+   "values": "仿真中任务持续时间的标准差 0 (default) | positive scalar",
+   "group": "Simulation"
   },
   {
    "name": "Min",
    "default": "1e-06",
-   "values": "任务持续时间的下限 1e-06 (default) | positive scalar"
+   "values": "任务持续时间的下限 1e-06 (default) | positive scalar",
+   "group": "Simulation"
   },
   {
    "name": "Max",
    "default": "1e-06",
-   "values": "任务持续时间的上限 1e-06 (default) | positive scalar"
+   "values": "任务持续时间的上限 1e-06 (default) | positive scalar",
+   "group": "Simulation"
   },
   {
    "name": "File name",
    "default": "",
-   "values": "包含诊断调度数据的文件 filepath"
+   "values": "包含诊断调度数据的文件 filepath",
+   "group": "Simulation"
   }
  ]
 }

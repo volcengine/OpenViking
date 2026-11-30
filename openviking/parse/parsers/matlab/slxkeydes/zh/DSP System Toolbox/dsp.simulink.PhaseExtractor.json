@@ -24,12 +24,14 @@
   {
    "name": "Unwrap phase only within the frame",
    "default": "off",
-   "values": "仅在帧内展开相位 off (default) | on"
+   "values": "仅在帧内展开相位 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

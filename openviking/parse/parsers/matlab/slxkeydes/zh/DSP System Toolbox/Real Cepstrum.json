@@ -24,12 +24,14 @@
   {
    "name": "Inherit FFT length from input port dimensions",
    "default": "on",
-   "values": "将 FFT 长度与输入端口的维度匹配 on (default) | off"
+   "values": "将 FFT 长度与输入端口的维度匹配 on (default) | off",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "64",
-   "values": "计算 FFT 长度 64 (default) | positive integer"
+   "values": "计算 FFT 长度 64 (default) | positive integer",
+   "group": ""
   }
  ]
 }

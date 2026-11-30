@@ -29,37 +29,44 @@
   {
    "name": "Shear direction",
    "default": "Horizontal",
-   "values": "Direction of transformation Horizontal (default) | Vertical"
+   "values": "Direction of transformation Horizontal (default) | Vertical",
+   "group": ""
   },
   {
    "name": "Output size after shear",
    "default": "Full",
-   "values": "Transformed image size Full (default) | Same as input image"
+   "values": "Transformed image size Full (default) | Same as input image",
+   "group": ""
   },
   {
    "name": "Shear values source",
    "default": "dialog",
-   "values": "Source of shear value offset limits Specify via dialog (default) | Input port"
+   "values": "Source of shear value offset limits Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Row/column shear values [first last]",
    "default": "3]",
-   "values": "Shear value offset limits [0 3] (default) | two-element vector"
+   "values": "Shear value offset limits [0 3] (default) | two-element vector",
+   "group": ""
   },
   {
    "name": "Maximum shear value",
    "default": "20",
-   "values": "Maximum row or column shear 20 (default) | scalar"
+   "values": "Maximum row or column shear 20 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Background fill value",
    "default": "0",
-   "values": "Intensity value of the background in transformed image 0 (default) | scalar | three-element vector"
+   "values": "Intensity value of the background in transformed image 0 (default) | scalar | three-element vector",
+   "group": ""
   },
   {
    "name": "Interpolation method",
    "default": "Bilinear",
-   "values": "Method for interpolating transformed pixel values Bilinear (default) | Nearest neighbor | Bicubic"
+   "values": "Method for interpolating transformed pixel values Bilinear (default) | Nearest neighbor | Bicubic",
+   "group": ""
   }
  ]
 }

@@ -49,37 +49,44 @@
   {
    "name": "Maximum number of estimates",
    "default": "1",
-   "values": "要报告的最大估计数 1 (default) | positive integer"
+   "values": "要报告的最大估计数 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable cluster ID input",
    "default": "off",
-   "values": "启用聚类 ID 输入 off (default) | on"
+   "values": "启用聚类 ID 输入 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output variance for parameter estimates",
    "default": "off",
-   "values": "启用输出方差端口 off (default) | on"
+   "values": "启用输出方差端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of pulses in Doppler processed waveform",
    "default": "2",
-   "values": "脉冲数 2 (default) | positive integer"
+   "values": "脉冲数 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of noise power",
    "default": "Property",
-   "values": "噪声功率值来源 Property (default) | Input port"
+   "values": "噪声功率值来源 Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Noise power",
    "default": "1.0",
-   "values": "噪声功率值 1.0 (default) | positive scalar"
+   "values": "噪声功率值 1.0 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

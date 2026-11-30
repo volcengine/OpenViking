@@ -24,7 +24,8 @@
   {
    "name": "Confidence threshold",
    "default": "0.5",
-   "values": "Pitch confidence threshold 0.5 (default) | scalar in the range [0, 1)"
+   "values": "Pitch confidence threshold 0.5 (default) | scalar in the range [0, 1)",
+   "group": ""
   }
  ]
 }

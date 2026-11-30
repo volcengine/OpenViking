@@ -29,37 +29,44 @@
   {
    "name": "Source of interpolation points",
    "default": "dialog",
-   "values": "Interpolation point input method Specify via dialog (default) | Input port"
+   "values": "Interpolation point input method Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Interpolation points",
    "default": "3.2]’",
-   "values": "Interpolation points [1.1 4.8 2.67 1.6 3.2]’ (default) | scalar | vector | matrix | N -D array"
+   "values": "Interpolation points [1.1 4.8 2.67 1.6 3.2]’ (default) | scalar | vector | matrix | N -D array",
+   "group": ""
   },
   {
    "name": "Interpolation mode",
    "default": "Linear",
-   "values": "Interpolation mode Linear (default) | FIR"
+   "values": "Interpolation mode Linear (default) | FIR",
+   "group": ""
   },
   {
    "name": "Interpolation filter half-length",
    "default": "3",
-   "values": "Half length of FIR interpolation filter 3 (default) | positive integer"
+   "values": "Half length of FIR interpolation filter 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Interpolation points per input sample",
    "default": "3",
-   "values": "Interpolation points per sample 3 (default)"
+   "values": "Interpolation points per sample 3 (default)",
+   "group": ""
   },
   {
    "name": "Normalized input bandwidth",
    "default": "0.5",
-   "values": "Normalized input bandwidth 0.5 (default) | scalar in (0 1]"
+   "values": "Normalized input bandwidth 0.5 (default) | scalar in (0 1]",
+   "group": ""
   },
   {
    "name": "Out of range interpolation points",
    "default": "Clip",
-   "values": "Error handling for out-of-range points Clip (default) | Clip and warn | Error"
+   "values": "Error handling for out-of-range points Clip (default) | Clip and warn | Error",
+   "group": ""
   }
  ]
 }

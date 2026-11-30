@@ -34,17 +34,20 @@
   {
    "name": "Format",
    "default": "%f\"",
-   "values": "Format input data \"%d %f\" (default) | format string | character vector"
+   "values": "Format input data \"%d %f\" (default) | format string | character vector",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "string",
-   "values": "Output data type string (default) |"
+   "values": "Output data type string (default) |",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "string",
-   "values": "Category of data string (default) | scalar"
+   "values": "Category of data string (default) | scalar",
+   "group": ""
   }
  ]
 }

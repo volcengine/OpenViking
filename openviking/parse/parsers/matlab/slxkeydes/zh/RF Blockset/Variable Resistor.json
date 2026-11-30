@@ -20,7 +20,8 @@
   {
    "name": "Simulate noise",
    "default": "on",
-   "values": "模拟热噪声 on (default) | off"
+   "values": "模拟热噪声 on (default) | off",
+   "group": ""
   }
  ]
 }

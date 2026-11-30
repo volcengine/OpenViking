@@ -29,52 +29,62 @@
   {
    "name": "Controller parameterization",
    "default": "polynomials",
-   "values": "Parameterization method Controller polynomials (default) | Generate polynomials"
+   "values": "Parameterization method Controller polynomials (default) | Generate polynomials",
+   "group": ""
   },
   {
    "name": "R polynomial",
    "default": "1",
-   "values": "R polynomial values 1 (default) | positive, scalar or vector"
+   "values": "R polynomial values 1 (default) | positive, scalar or vector",
+   "group": ""
   },
   {
    "name": "S polynomial",
    "default": "1",
-   "values": "S polynomial values 1 (default) | positive, scalar or vector"
+   "values": "S polynomial values 1 (default) | positive, scalar or vector",
+   "group": ""
   },
   {
    "name": "T polynomial",
    "default": "1",
-   "values": "T polynomial values 1 (default) | positive, scalar or vector"
+   "values": "T polynomial values 1 (default) | positive, scalar or vector",
+   "group": ""
   },
   {
    "name": "Model discrete transfer function numerator",
    "default": "1",
-   "values": "Transfer function numerator 1 (default) | scalar or vector"
+   "values": "Transfer function numerator 1 (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Model discrete transfer function denominator",
    "default": "0.5]",
-   "values": "Transfer function denominator [1 0.5] (default) | vector"
+   "values": "Transfer function denominator [1 0.5] (default) | vector",
+   "group": ""
   },
   {
    "name": "Control horizon (samples)",
    "default": "5",
-   "values": "Number of control-horizon samples 5 (default) | positive integer"
+   "values": "Number of control-horizon samples 5 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Control weighting factor",
    "default": "0.5",
-   "values": "Weighting factor 0.5 (default) | positive number"
+   "values": "Weighting factor 0.5 (default) | positive number",
+   "group": ""
   },
   {
    "name": "System dead time (samples)",
    "default": "2",
-   "values": "Number of dead-time samples 2 (default) | 0 or a positive integer"
+   "values": "Number of dead-time samples 2 (default) | 0 or a positive integer",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Sampling interval -1 (default) | default value or a positive number"
+   "values": "Sampling interval -1 (default) | default value or a positive number",
+   "group": ""
   }
  ]
 }

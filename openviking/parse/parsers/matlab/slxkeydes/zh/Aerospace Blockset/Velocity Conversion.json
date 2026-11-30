@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "ft/s",
-   "values": "输入单位 ft/s (default) | m/s | km/s | in/s | km/h | mph | kts | ft/min"
+   "values": "输入单位 ft/s (default) | m/s | km/s | in/s | km/h | mph | kts | ft/min",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "m/s",
-   "values": "输出单位 m/s (default) | ft/s | km/s | in/s | km/h | mph | kts | ft/min"
+   "values": "输出单位 m/s (default) | ft/s | km/s | in/s | km/h | mph | kts | ft/min",
+   "group": ""
   }
  ]
 }

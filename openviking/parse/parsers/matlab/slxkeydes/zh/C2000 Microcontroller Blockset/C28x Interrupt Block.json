@@ -24,27 +24,32 @@
   {
    "name": "CPU 中断编号",
    "default": "1]",
-   "values": "指定 CPU 中断向量 [1 1] (默认) | [1, 8] 范围内的整数"
+   "values": "指定 CPU 中断向量 [1 1] (默认) | [1, 8] 范围内的整数",
+   "group": ""
   },
   {
    "name": "PIE 中断编号",
    "default": "2]",
-   "values": "指定一个 PIE 中断向量 [1 2] (默认)"
+   "values": "指定一个 PIE 中断向量 [1 2] (默认)",
+   "group": ""
   },
   {
    "name": "Simulink 任务优先级",
    "default": "26]",
-   "values": "提供与异步中断相关任务的相对重要性 [30 26] (默认)"
+   "values": "提供与异步中断相关任务的相对重要性 [30 26] (默认)",
+   "group": ""
   },
   {
    "name": "抢占标志：preemptable-1、non-preemptable-0",
    "default": "0",
-   "values": "为中断指定一个抢占标志向量 0 0 (默认)"
+   "values": "为中断指定一个抢占标志向量 0 0 (默认)",
+   "group": ""
   },
   {
    "name": "启用仿真输入",
    "default": "off",
-   "values": "启用仿真端口以阻止 off (默认) | on"
+   "values": "启用仿真端口以阻止 off (默认) | on",
+   "group": ""
   }
  ]
 }

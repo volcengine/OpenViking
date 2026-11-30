@@ -44,27 +44,32 @@
   {
    "name": "Upsample factor (L)",
    "default": "3",
-   "values": "上采样因子 3 (default) | integer in the range [1, 2.^16]"
+   "values": "上采样因子 3 (default) | integer in the range [1, 2.^16]",
+   "group": "Main"
   },
   {
    "name": "Sample offset (0 to L-1)",
    "default": "0",
-   "values": "采样偏移 0 (default) | integer in the range [0, 2.^16 – 1]"
+   "values": "采样偏移 0 (default) | integer in the range [0, 2.^16 – 1]",
+   "group": "Main"
   },
   {
    "name": "Minimum number of cycles between valid input samples",
    "default": "1",
-   "values": "有效输入样本之间的最小周期数 1 (default) | factor or multiple of Upsample factor (L) | integer in the range [1, Inf]"
+   "values": "有效输入样本之间的最小周期数 1 (default) | factor or multiple of Upsample factor (L) | integer in the range [1, Inf]",
+   "group": "Main"
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "启用复位输入端口的选项 off (default) | on"
+   "values": "启用复位输入端口的选项 off (default) | on",
+   "group": "Control Ports"
   },
   {
    "name": "Enable ready output port",
    "default": "off",
-   "values": "用于启用 ready 输出端口的选项 off (default) | on"
+   "values": "用于启用 ready 输出端口的选项 off (default) | on",
+   "group": "Control Ports"
   }
  ]
 }

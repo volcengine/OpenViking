@@ -34,47 +34,56 @@
   {
    "name": "Codeword length, N",
    "default": "15",
-   "values": "Codeword length 15 (default) | integer"
+   "values": "Codeword length 15 (default) | integer",
+   "group": ""
   },
   {
    "name": "Message length, K",
    "default": "5",
-   "values": "Message length 5 (default) | integer"
+   "values": "Message length 5 (default) | integer",
+   "group": ""
   },
   {
    "name": "Shortened message length, S",
    "default": "5",
-   "values": "Shortened message length 5 (default) | integer"
+   "values": "Shortened message length 5 (default) | integer",
+   "group": ""
   },
   {
    "name": "Generator polynomial",
    "default": "1’",
-   "values": "Generator polynomial ’X^10 + X^8 + X^5 + X^4 + X^2 + X + 1’ (default) | polynomial character vector | binary row vector | binary Galois row vector"
+   "values": "Generator polynomial ’X^10 + X^8 + X^5 + X^4 + X^2 + X + 1’ (default) | polynomial character vector | binary row vector | binary Galois row vector",
+   "group": ""
   },
   {
    "name": "Primitive polynomial",
    "default": "1’",
-   "values": "Primitive polynomial ’X^4 + X + 1’ (default) | polynomial character vector | binary row vector"
+   "values": "Primitive polynomial ’X^4 + X + 1’ (default) | polynomial character vector | binary row vector",
+   "group": ""
   },
   {
    "name": "Disable generator polynomial checking",
    "default": "on",
-   "values": "Option to disable generator polynomial checking on (default) | off"
+   "values": "Option to disable generator polynomial checking on (default) | off",
+   "group": ""
   },
   {
    "name": "Puncture vector",
    "default": "zeros(2,1)]",
-   "values": "Puncture vector [ones(8,1); zeros(2,1)] (default) | column vector"
+   "values": "Puncture vector [ones(8,1); zeros(2,1)] (default) | column vector",
+   "group": ""
   },
   {
    "name": "Enable erasures input port",
    "default": "off",
-   "values": "Option to enable erasures input port off (default) | on"
+   "values": "Option to enable erasures input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output number of corrected errors",
    "default": "off",
-   "values": "Option to enable port to output number of corrected errors off (default) | on"
+   "values": "Option to enable port to output number of corrected errors off (default) | on",
+   "group": ""
   }
  ]
 }

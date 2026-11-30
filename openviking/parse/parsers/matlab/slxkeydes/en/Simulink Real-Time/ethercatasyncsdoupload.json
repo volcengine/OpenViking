@@ -34,42 +34,50 @@
   {
    "name": "Index",
    "default": "",
-   "values": "Index of CANopen register integer"
+   "values": "Index of CANopen register integer",
+   "group": ""
   },
   {
    "name": "Access Mode",
    "default": "Subindex",
-   "values": "Select access mode for CoE variables Single Subindex (default) | Complete Access"
+   "values": "Select access mode for CoE variables Single Subindex (default) | Complete Access",
+   "group": ""
   },
   {
    "name": "Subindex",
    "default": "",
-   "values": "Subindex of CANopen register integer"
+   "values": "Subindex of CANopen register integer",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "Data type of CANopen register double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "Data type of CANopen register double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "Dimension of CANopen register 1 (default)"
+   "values": "Dimension of CANopen register 1 (default)",
+   "group": ""
   },
   {
    "name": "Network Device Index",
    "default": "0",
-   "values": "EtherCAT network identifier 0 (default) | 0-11"
+   "values": "EtherCAT network identifier 0 (default) | 0-11",
+   "group": ""
   },
   {
    "name": "SubDevice Name",
    "default": "",
-   "values": "Name of device that contains CANopen register character vector"
+   "values": "Name of device that contains CANopen register character vector",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   }
  ]
 }

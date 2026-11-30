@@ -64,37 +64,44 @@
   {
    "name": "Codeword length",
    "default": "7",
-   "values": "Length of codeword 7 (default) | range from 7 to 65, 535"
+   "values": "Length of codeword 7 (default) | range from 7 to 65, 535",
+   "group": ""
   },
   {
    "name": "Message length",
    "default": "3",
-   "values": "Length of message 3 (default) | positive integer"
+   "values": "Length of message 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of primitive polynomial",
    "default": "Auto",
-   "values": "Primitive polynomial source Auto (default) | Property"
+   "values": "Primitive polynomial source Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Primitive polynomial",
    "default": "]",
-   "values": "Primitive polynomial [ 1 0 1 1 ] (default) | binary row vector"
+   "values": "Primitive polynomial [ 1 0 1 1 ] (default) | binary row vector",
+   "group": ""
   },
   {
    "name": "Source of B, the starting power for roots of the primitive polynomial",
    "default": "Auto",
-   "values": "Source of starting power for roots of primitive polynomial Auto (default) | Property"
+   "values": "Source of starting power for roots of primitive polynomial Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "B value",
    "default": "1",
-   "values": "Starting exponent of roots 1 (default) | positive integer"
+   "values": "Starting exponent of roots 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output number of corrected symbol errors",
    "default": "off",
-   "values": "Number of corrected symbol errors off (default) | on"
+   "values": "Number of corrected symbol errors off (default) | on",
+   "group": ""
   }
  ]
 }

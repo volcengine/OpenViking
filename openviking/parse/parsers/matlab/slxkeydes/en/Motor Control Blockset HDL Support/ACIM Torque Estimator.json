@@ -40,82 +40,98 @@
   {
    "name": "Number of pole pairs",
    "default": "2",
-   "values": "Number of pole pairs available in motor 2 (default) | scalar"
+   "values": "Number of pole pairs available in motor 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Motor parameter input method",
    "default": "parameters",
-   "values": "Type of motor parameters Linear model with lumped parameters (default) | Non-linear model with D,Q-flux linkage LUTs"
+   "values": "Type of motor parameters Linear model with lumped parameters (default) | Non-linear model with D,Q-flux linkage LUTs",
+   "group": ""
   },
   {
    "name": "Stator leakage inductance (H)",
    "default": "6.81e-3",
-   "values": "Leakage inductance of stator winding 6.81e-3 (default) | scalar"
+   "values": "Leakage inductance of stator winding 6.81e-3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rotor leakage inductance (H)",
    "default": "6.81e-3",
-   "values": "Leakage inductance of rotor winding 6.81e-3 (default) | scalar"
+   "values": "Leakage inductance of rotor winding 6.81e-3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Magnetizing Inductance (H)",
    "default": "30e-3",
-   "values": "Magnetizing inductance of induction motor 30e-3 (default) | scalar"
+   "values": "Magnetizing inductance of induction motor 30e-3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rated Flux (Wb)",
    "default": "38.2e-3",
-   "values": "Rated flux of motor 38.2e-3 (default) | scalar"
+   "values": "Rated flux of motor 38.2e-3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "D-axis current breakpoint vector, id (A)",
    "default": "500]",
-   "values": "d -axis current lookup vector [0, 150, 350, 500] (default) | vector"
+   "values": "d -axis current lookup vector [0, 150, 350, 500] (default) | vector",
+   "group": ""
   },
   {
    "name": "Q-axis current breakpoint vector, id (A)",
    "default": "500]",
-   "values": "q -axis current lookup vector [0, 250, 500] (default) | vector"
+   "values": "q -axis current lookup vector [0, 250, 500] (default) | vector",
+   "group": ""
   },
   {
    "name": "D-axis flux linkage LUT, FluxD (id,iq) (Wb)",
    "default": "3)",
-   "values": "Reference d -axis flux linkage lookup data 4.4e-2 * repmat([0, 150, 350, 500]’, 1, 3) (default) | vector"
+   "values": "Reference d -axis flux linkage lookup data 4.4e-2 * repmat([0, 150, 350, 500]’, 1, 3) (default) | vector",
+   "group": ""
   },
   {
    "name": "Q-axis flux linkage LUT, FluxD (id,iq) (Wb)",
    "default": "1)",
-   "values": "Reference q -axis flux linkage lookup data 2.1e-3 * repmat([0, 250, 500], 4, 1) (default) | vector"
+   "values": "Reference q -axis flux linkage lookup data 2.1e-3 * repmat([0, 250, 500], 4, 1) (default) | vector",
+   "group": ""
   },
   {
    "name": "Input units",
    "default": "(PU)",
-   "values": "Unit of input values Per-Unit (PU) (default) | SI Units"
+   "values": "Unit of input values Per-Unit (PU) (default) | SI Units",
+   "group": ""
   },
   {
    "name": "Base Voltage (V)",
    "default": "24/sqrt(3)",
-   "values": "Base voltage for per-unit system 24/sqrt(3) (default) | scalar"
+   "values": "Base voltage for per-unit system 24/sqrt(3) (default) | scalar",
+   "group": ""
   },
   {
    "name": "Base Current (A)",
    "default": "5.3611",
-   "values": "Base current for per-unit system 5.3611 (default) | scalar"
+   "values": "Base current for per-unit system 5.3611 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Base Speed (rpm)",
    "default": "1500",
-   "values": "Base speed for per-unit system 1500 (default) | scalar"
+   "values": "Base speed for per-unit system 1500 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Base torque (Nm)",
    "default": "0.50072",
-   "values": "Base torque for per-unit system 0.50072 (default) | scalar"
+   "values": "Base torque for per-unit system 0.50072 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Base power (W)",
    "default": "111.4284",
-   "values": "Base power for per-unit system 111.4284 (default) | scalar"
+   "values": "Base power for per-unit system 111.4284 (default) | scalar",
+   "group": ""
   }
  ]
 }

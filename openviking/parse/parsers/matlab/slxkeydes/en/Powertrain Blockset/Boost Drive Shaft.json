@@ -44,37 +44,44 @@
   {
    "name": "Configuration",
    "default": "Turbocharger",
-   "values": "Specify configuration Turbocharger (default) | Turbine only | Compressor only"
+   "values": "Specify configuration Turbocharger (default) | Turbine only | Compressor only",
+   "group": ""
   },
   {
    "name": "Additional torque input",
    "default": "input",
-   "values": "Specify external torque input External torque input (default) | No external torque"
+   "values": "Specify external torque input External torque input (default) | No external torque",
+   "group": ""
   },
   {
    "name": "Shaft inertia, J_shaft",
    "default": "1.55e-5",
-   "values": "Inertia 1.55e-5 (default) | scalar"
+   "values": "Inertia 1.55e-5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial shaft speed, w_0",
    "default": "1000",
-   "values": "Speed 1000 (default) | scalar"
+   "values": "Speed 1000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Min shaft speed, w_min",
    "default": "100",
-   "values": "Speed 100 (default) | scalar"
+   "values": "Speed 100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Max shaft speed, w_max",
    "default": "20000",
-   "values": "Speed 20000 (default) | scalar"
+   "values": "Speed 20000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Turbine mechanical efficiency, eta_mech",
    "default": "0.95",
-   "values": "Efficiency 0.95 (default) | scalar"
+   "values": "Efficiency 0.95 (default) | scalar",
+   "group": ""
   }
  ]
 }

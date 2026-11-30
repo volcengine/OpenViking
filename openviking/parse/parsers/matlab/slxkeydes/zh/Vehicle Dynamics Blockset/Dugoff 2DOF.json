@@ -109,427 +109,512 @@
   {
    "name": "Tire type",
    "default": "defined",
-   "values": "选择类型 User defined (default) | Light passenger car 205/60R15 | Light passenger car 245/60R16 | Mid-size passenger car 235/45R18 | Performance car 225/40R19 | SUV 265/50R20 | Light truck 275/65R18 | Commercial truck 295/75R22.5"
+   "values": "选择类型 User defined (default) | Light passenger car 205/60R15 | Light passenger car 245/60R16 | Mid-size passenger car 235/45R18 | Performance car 225/40R19 | SUV 265/50R20 | Light truck 275/65R18 | Commercial truck 295/75R22.5",
+   "group": "Block Options"
   },
   {
    "name": "Model slip type",
    "default": "",
-   "values": "Model slip type Nominal slip | Extended slip"
+   "values": "Model slip type Nominal slip | Extended slip",
+   "group": "Block Options"
   },
   {
    "name": "Brake type",
    "default": "",
-   "values": "Brake type None | Disc | Drum | Mapped"
+   "values": "Brake type None | Disc | Drum | Mapped",
+   "group": "Block Options"
   },
   {
    "name": "Rolling Resistance",
    "default": "None",
-   "values": "滚动阻力转矩 None (default) | Pressure and velocity | ISO 28580 | Magic Formula | Mapped torque"
+   "values": "滚动阻力转矩 None (default) | Pressure and velocity | ISO 28580 | Magic Formula | Mapped torque",
+   "group": "Block Options"
   },
   {
    "name": "Vertical Motion",
    "default": "None",
-   "values": "Vertical motion model None (default) | Mapped stiffness and damping | External deflection"
+   "values": "Vertical motion model None (default) | Mapped stiffness and damping | External deflection",
+   "group": "Block Options"
   },
   {
    "name": "Longitudinal stiffness, Ckappa",
    "default": "1e7",
-   "values": "Longitudinal stiffness 1e7 (default) | scalar | N -by- 1 vector"
+   "values": "Longitudinal stiffness 1e7 (default) | scalar | N -by- 1 vector",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Lateral stiffness per slip angle, Calpha",
    "default": "4.5e4",
-   "values": "Lateral stiffness 4.5e4 (default) | scalar | N -by- 1 vector"
+   "values": "Lateral stiffness 4.5e4 (default) | scalar | N -by- 1 vector",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Camber stiffness, Cgamma",
    "default": "1e3",
-   "values": "Camber stiffness 1e3 (default) | scalar | N -by- 1 vector"
+   "values": "Camber stiffness 1e3 (default) | scalar | N -by- 1 vector",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Maximum friction scaling coefficient, mu0",
    "default": "0.8",
-   "values": "Maximum friction scaling coefficient 0.8 (default) | scalar | N -by- 1 vector"
+   "values": "Maximum friction scaling coefficient 0.8 (default) | scalar | N -by- 1 vector",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Friction reduction factor, As",
    "default": "0.01",
-   "values": "Friction reduction factor 0.01 (default) | scalar | N -by- 1 vector"
+   "values": "Friction reduction factor 0.01 (default) | scalar | N -by- 1 vector",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Longitudinal relaxation length, Lrelx",
    "default": "0.05",
-   "values": "Longitudinal relaxation length 0.05 (default) | scalar | N -by- 1 vector"
+   "values": "Longitudinal relaxation length 0.05 (default) | scalar | N -by- 1 vector",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Lateral relaxation length, Lrely",
    "default": "0.15",
-   "values": "Lateral relaxation length 0.15 (default) | scalar | N -by- 1 vector"
+   "values": "Lateral relaxation length 0.15 (default) | scalar | N -by- 1 vector",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Longitudinal squared slip correction factor, gx1",
    "default": "1.14",
-   "values": "Longitudinal squared slip correction factor 1.14 (default) | scalar"
+   "values": "Longitudinal squared slip correction factor 1.14 (default) | scalar",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Longitudinal squared slip friction correction factor, gx2",
    "default": "-0.75",
-   "values": "纵向平方滑移摩擦修正因子 -0.75 (default) | scalar"
+   "values": "纵向平方滑移摩擦修正因子 -0.75 (default) | scalar",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Longitudinal linear slip correction factor, gx3",
    "default": "1.63",
-   "values": "纵向线性滑移修正因子 1.63 (default) | scalar"
+   "values": "纵向线性滑移修正因子 1.63 (default) | scalar",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Longitudinal linear slip friction correction factor, gx4",
    "default": "-0.75",
-   "values": "纵向线性滑移摩擦修正因子 -0.75 (default) | scalar"
+   "values": "纵向线性滑移摩擦修正因子 -0.75 (default) | scalar",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Longitudinal offset correction factor, gx5",
    "default": "1.5",
-   "values": "纵向偏移修正因子 1.5 (default) | scalar"
+   "values": "纵向偏移修正因子 1.5 (default) | scalar",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Lateral maximum friction correction factor, gy1",
    "default": "-1.6",
-   "values": "横向最大摩擦修正因子 -1.6 (default) | scalar"
+   "values": "横向最大摩擦修正因子 -1.6 (default) | scalar",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Lateral offset correction factor, gy2",
    "default": "1.5",
-   "values": "横向偏移修正因子 1.5 (default) | scalar"
+   "values": "横向偏移修正因子 1.5 (default) | scalar",
+   "group": "Longitudinal and Lateral"
   },
   {
    "name": "Velocity independent force coefficient, aMy",
    "default": "84e-4",
-   "values": "速度无关的力系数 84e-4 (default) | scalar"
+   "values": "速度无关的力系数 84e-4 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Linear velocity force component, bMy",
    "default": "6.2e-4",
-   "values": "线性速度力分量 6.2e-4 (default) | scalar"
+   "values": "线性速度力分量 6.2e-4 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Quadratic velocity force component, cMy",
    "default": "1.6e-4",
-   "values": "二次速度力分量 1.6e-4 (default) | scalar"
+   "values": "二次速度力分量 1.6e-4 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Tire pressure exponent, alphaMy",
    "default": "-0.003",
-   "values": "轮胎压力指数 -0.003 (default) | scalar"
+   "values": "轮胎压力指数 -0.003 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Normal force exponent, betaMy",
    "default": "0.97",
-   "values": "法向力指数 0.97 (default) | scalar"
+   "values": "法向力指数 0.97 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Parasitic losses force, Fpl",
    "default": "10",
-   "values": "寄生力损失 10 (default) | scalar"
+   "values": "寄生力损失 10 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Rolling resistance constant, Cr",
    "default": "1e-3",
-   "values": "滚动阻力常数 1e-3 (default) | scalar"
+   "values": "滚动阻力常数 1e-3 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Thermal correction factor, Kt",
    "default": "0.008",
-   "values": "热修正因子 0.008 (default) | scalar"
+   "values": "热修正因子 0.008 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Measured temperature, Tmeas",
    "default": "298.15",
-   "values": "测试期间温度 298.15 (default) | scalar"
+   "values": "测试期间温度 298.15 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Ambient temperature, Tamb",
    "default": "298.15",
-   "values": "应用环境中的温度 298.15 (default) | scalar"
+   "values": "应用环境中的温度 298.15 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Input ambient temperature",
    "default": "off",
-   "values": "输入环境温度的选项 off (default) | on"
+   "values": "输入环境温度的选项 off (default) | on",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Rolling resistance torque coefficient, QSY1",
    "default": "0.007",
-   "values": "扭矩系数 0.007 (default) | scalar"
+   "values": "扭矩系数 0.007 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Longitudinal force rolling resistance coefficient, QSY2",
    "default": "0",
-   "values": "力阻力系数 0 (default) | scalar"
+   "values": "力阻力系数 0 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Linear rotational speed rolling resistance coefficient, QSY3",
    "default": "0.0015",
-   "values": "线性速度系数 0.0015 (default) | scalar"
+   "values": "线性速度系数 0.0015 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Quartic rotational speed rolling resistance coefficient, QSY4",
    "default": "8.5e-05",
-   "values": "四次方速度系数 8.5e-05 (default) | scalar"
+   "values": "四次方速度系数 8.5e-05 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Camber squared rolling resistance torque, QSY5",
    "default": "0",
-   "values": "外倾阻力矩 0 (default) | scalar"
+   "values": "外倾阻力矩 0 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Load based camber squared rolling resistance torque, QSY6",
    "default": "0",
-   "values": "载荷阻力矩 0 (default) | scalar"
+   "values": "载荷阻力矩 0 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Normal load rolling resistance coefficient, QSY8",
    "default": "0.9",
-   "values": "法向阻力系数 0.9 (default) | scalar"
+   "values": "法向阻力系数 0.9 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Pressure load rolling resistance coefficient, QSY8",
    "default": "-0.4",
-   "values": "压力阻力系数 -0.4 (default) | scalar"
+   "values": "压力阻力系数 -0.4 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Rolling resistance scaling factor, lam_My",
    "default": "1",
-   "values": "缩放因子 1 (default) | scalar"
+   "values": "缩放因子 1 (default) | scalar",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Spin axis velocity breakpoints, VxMy",
    "default": "-20:1:20",
-   "values": "自旋轴速度断点 -20:1:20 (default) | vector"
+   "values": "自旋轴速度断点 -20:1:20 (default) | vector",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Normal force breakpoints, FzMy",
    "default": "0:200:1e4",
-   "values": "法向力断点 0:200:1e4 (default) | vector"
+   "values": "法向力断点 0:200:1e4 (default) | vector",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Rolling resistance torque map, MyMap",
    "default": "",
-   "values": "滚动阻力矩映射 array"
+   "values": "滚动阻力矩映射 array",
+   "group": "Rolling Resistance"
   },
   {
    "name": "Tire nominal section width, WIDTH",
    "default": "",
-   "values": "轮胎名义断面宽度 scalar"
+   "values": "轮胎名义断面宽度 scalar",
+   "group": "Aligning"
   },
   {
    "name": "Linear yaw rate resistance, bMz",
    "default": "",
-   "values": "线性横摆角速度阻力 0 | scalar"
+   "values": "线性横摆角速度阻力 0 | scalar",
+   "group": "Aligning"
   },
   {
    "name": "Static friction coefficient, mu_static",
    "default": "0.3",
-   "values": "静摩擦系数 0.3 (default) | scalar | N -by- 1 vector"
+   "values": "静摩擦系数 0.3 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Kinetic friction coefficient, mu_kinetic",
    "default": "0.2",
-   "values": "动摩擦 0.2 (default) | scalar | N -by- 1 vector"
+   "values": "动摩擦 0.2 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Disc brake actuator bore, disc_abore",
    "default": "0.05",
-   "values": "缸径距离 0.05 (default) | scalar | N -by- 1 vector"
+   "values": "缸径距离 0.05 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Brake pad mean radius, Rm",
    "default": "0.177",
-   "values": "半径 0.177 (default) | scalar | N -by- 1 vector"
+   "values": "半径 0.177 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Number of brake pads, num_pads",
    "default": "2",
-   "values": "制动片数量 2 (default) | scalar | N -by- 1 vector"
+   "values": "制动片数量 2 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Drum brake actuator bore, drum_abore",
    "default": "0.0508",
-   "values": "缸径距离 0.0508 (default) | scalar | N -by- 1 vector"
+   "values": "缸径距离 0.0508 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to drum center distance, drum_a",
    "default": "0.123",
-   "values": "制动蹄销到制动鼓中心的距离 0.123 (default) | scalar"
+   "values": "制动蹄销到制动鼓中心的距离 0.123 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin center to force application point distance, drum_c",
    "default": "0.212",
-   "values": "制动蹄销中心到力作用点的距离 0.212 (default) | scalar"
+   "values": "制动蹄销中心到力作用点的距离 0.212 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Drum internal radius, drum_r",
    "default": "0.15",
-   "values": "制动鼓内半径 0.15 (default) | scalar"
+   "values": "制动鼓内半径 0.15 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to pad start angle, drum_theta1",
    "default": "0",
-   "values": "制动蹄销到制动片起始角度 0 (default) | scalar"
+   "values": "制动蹄销到制动片起始角度 0 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to pad end angle, drum_theta2",
    "default": "126",
-   "values": "制动蹄销到制动片终止角度 126 (default) | scalar"
+   "values": "制动蹄销到制动片终止角度 126 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Brake actuator pressure breakpoints, brake_p_bpt",
    "default": "",
-   "values": "制动器执行器压力断点 vector"
+   "values": "制动器执行器压力断点 vector",
+   "group": "Brake"
   },
   {
    "name": "Wheel speed breakpoints, brake_n_bpt",
    "default": "",
-   "values": "车轮速度断点 vector"
+   "values": "车轮速度断点 vector",
+   "group": "Brake"
   },
   {
    "name": "Brake torque map, f_brake_t",
    "default": "",
-   "values": "制动扭矩查找表 array"
+   "values": "制动扭矩查找表 array",
+   "group": "Brake"
   },
   {
    "name": "Rotational damping, br",
    "default": "",
-   "values": "旋转阻尼 scalar | N -by- 1 vector"
+   "values": "旋转阻尼 scalar | N -by- 1 vector",
+   "group": "Wheel"
   },
   {
    "name": "Tire rotational inertia (rolling axis), IYY",
    "default": "",
-   "values": "轮胎转动惯量 scalar | N -by- 1 vector"
+   "values": "轮胎转动惯量 scalar | N -by- 1 vector",
+   "group": "Wheel"
   },
   {
    "name": "Initial wheel rotational velocity, omegao",
    "default": "",
-   "values": "初始车轮旋转速度 scalar | N -by- 1 vector"
+   "values": "初始车轮旋转速度 scalar | N -by- 1 vector",
+   "group": "Wheel"
   },
   {
    "name": "Tire unloaded radius, UNLOADED_RADIUS",
    "default": "0.309384029954441",
-   "values": "轮胎无载半径 0.309384029954441 (default) | scalar"
+   "values": "轮胎无载半径 0.309384029954441 (default) | scalar",
+   "group": "Wheel"
   },
   {
    "name": "Tire mass, MASS",
    "default": "9.46491996974568",
-   "values": "轮胎质量 9.46491996974568 (default) | scalar | N -by- 1 vector"
+   "values": "轮胎质量 9.46491996974568 (default) | scalar | N -by- 1 vector",
+   "group": "Vertical"
   },
   {
    "name": "Initial tire displacement, zo",
    "default": "0",
-   "values": "轮胎初始位移 0 (default) | scalar | N -by- 1 vector"
+   "values": "轮胎初始位移 0 (default) | scalar | N -by- 1 vector",
+   "group": "Vertical"
   },
   {
    "name": "Initial wheel vertical velocity (wheel fixed frame), zdoto",
    "default": "0",
-   "values": "车轮初始垂向速度 0 (default) | scalar | N -by- 1 vector"
+   "values": "车轮初始垂向速度 0 (default) | scalar | N -by- 1 vector",
+   "group": "Vertical"
   },
   {
    "name": "Gravitational acceleration, GRAVITY",
    "default": "-9.81",
-   "values": "重力加速度 -9.81 (default) | scalar"
+   "values": "重力加速度 -9.81 (default) | scalar",
+   "group": "Vertical"
   },
   {
    "name": "Vertical deflection breakpoints, zFz",
    "default": "[0.01.1]",
-   "values": "垂向变形断点 [0.01.1] (default) | vector"
+   "values": "垂向变形断点 [0.01.1] (default) | vector",
+   "group": "Vertical"
   },
   {
    "name": "Pressure breakpoints, pFz",
    "default": "1000000]",
-   "values": "压力断点 [10000 1000000] (default) | vector"
+   "values": "压力断点 [10000 1000000] (default) | vector",
+   "group": "Vertical"
   },
   {
    "name": "Force due to deflection, Fzz",
    "default": "1e5]",
-   "values": "由变形产生的力 [0 1e3 1e4; 0 1e4 1e5] (default) | vector"
+   "values": "由变形产生的力 [0 1e3 1e4; 0 1e4 1e5] (default) | vector",
+   "group": "Vertical"
   },
   {
    "name": "Vertical velocity breakpoints, zdotFz",
    "default": "20]",
-   "values": "垂向速度断点 [-20 0 20] (default) | vector"
+   "values": "垂向速度断点 [-20 0 20] (default) | vector",
+   "group": "Vertical"
   },
   {
    "name": "Force due to velocity, Fzzdot",
    "default": "-250]",
-   "values": "由速度产生的力 [500 0 -500;250 0 -250] (default) | array"
+   "values": "由速度产生的力 [500 0 -500;250 0 -250] (default) | array",
+   "group": "Vertical"
   },
   {
    "name": "Maximum normal force, FZMAX",
    "default": "10000",
-   "values": "最大法向力 10000 (default) | scalar"
+   "values": "最大法向力 10000 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Minimum normal force, FZMIN",
    "default": "0",
-   "values": "最小法向力 0 (default) | scalar"
+   "values": "最小法向力 0 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Maximum pressure, PRESMAX",
    "default": "1003118",
-   "values": "最大压力 1003118 (default) | scalar"
+   "values": "最大压力 1003118 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Minimum pressure, PRESMIN",
    "default": "9982",
-   "values": "最小压力 9982 (default) | scalar"
+   "values": "最小压力 9982 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Max allowable slip ratio (absolute), KPUMAX",
    "default": "0.999",
-   "values": "最大允许滑移率 0.999 (default) | scalar"
+   "values": "最大允许滑移率 0.999 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Minimum allowable slip ratio (absolute), KPUMIN",
    "default": "-0.999",
-   "values": "最小允许滑移率 -0.999 (default) | scalar"
+   "values": "最小允许滑移率 -0.999 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Max allowable slip angle (absolute), ALPMAX",
    "default": "1.5708",
-   "values": "最大允许侧偏角 1.5708 (default) | scalar"
+   "values": "最大允许侧偏角 1.5708 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Minimum allowable slip angle (absolute), ALPMIN",
    "default": "-1.5708",
-   "values": "最小允许侧偏角 -1.5708 (default) | scalar"
+   "values": "最小允许侧偏角 -1.5708 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Maximum allowable camber angle, CAMMAX",
    "default": "",
-   "values": "最大允许外倾角 0.173 | scalar"
+   "values": "最大允许外倾角 0.173 | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Minimum allowable camber angle, CAMMIN",
    "default": "",
-   "values": "最小允许外倾角 -0.173 | scalar"
+   "values": "最小允许外倾角 -0.173 | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Minimum ambient temperature, TMIN",
    "default": "0",
-   "values": "最低环境温度 0 (default) | scalar"
+   "values": "最低环境温度 0 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Maximum ambient temperature, TMAX",
    "default": "400",
-   "values": "最高环境温度 400 (default) | scalar"
+   "values": "最高环境温度 400 (default) | scalar",
+   "group": "Simulation Setup"
   },
   {
    "name": "Install Extended Tire Features",
    "default": "",
-   "values": "用于安装 Extended Tire Features for Vehicle Dynamics Blockset™ 支持包的选项 button"
+   "values": "用于安装 Extended Tire Features for Vehicle Dynamics Blockset™ 支持包的选项 button",
+   "group": "Plotting"
   },
   {
    "name": "Plot steady state force, moment response",
    "default": "",
-   "values": "用于绘制稳态力和力矩轮胎响应的选项 button"
+   "values": "用于绘制稳态力和力矩轮胎响应的选项 button",
+   "group": "Plotting"
   }
  ]
 }

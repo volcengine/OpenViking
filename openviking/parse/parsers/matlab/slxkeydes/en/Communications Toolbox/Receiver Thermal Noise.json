@@ -24,47 +24,56 @@
   {
    "name": "Specification method",
    "default": "temperature",
-   "values": "Thermal noise specification method Noise temperature (default) | Noise figure | Noise factor"
+   "values": "Thermal noise specification method Noise temperature (default) | Noise figure | Noise factor",
+   "group": ""
   },
   {
    "name": "Noise temperature (K)",
    "default": "290",
-   "values": "Noise temperature 290 (default) | scalar"
+   "values": "Noise temperature 290 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Noise figure (dB)",
    "default": "3.0103",
-   "values": "Receiver noise figure 3.0103 (default) | scalar"
+   "values": "Receiver noise figure 3.0103 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Noise factor",
    "default": "2",
-   "values": "Receiver noise factor 2 (default) | scalar"
+   "values": "Receiver noise factor 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Add 290K antenna noise",
    "default": "off",
-   "values": "Option to add 290 K antenna noise off (default) | on"
+   "values": "Option to add 290 K antenna noise off (default) | on",
+   "group": ""
   },
   {
    "name": "Reference load (ohm)",
    "default": "1",
-   "values": "Reference load 1 (default) | scalar"
+   "values": "Reference load 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Random number source",
    "default": "stream",
-   "values": "Source for random number stream Global stream (default) | mt19937ar with seed"
+   "values": "Source for random number stream Global stream (default) | mt19937ar with seed",
+   "group": ""
   },
   {
    "name": "Initial seed",
    "default": "67987",
-   "values": "Initial seed value 67987 (default) | scalar"
+   "values": "Initial seed value 67987 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

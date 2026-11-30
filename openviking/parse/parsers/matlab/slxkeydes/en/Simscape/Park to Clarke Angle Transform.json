@@ -61,32 +61,38 @@
   {
    "name": "Alpha-axis alignment",
    "default": "Q-axis",
-   "values": "dq0 reference frame alignment Q-axis (default) | D-axis"
+   "values": "dq0 reference frame alignment Q-axis (default) | D-axis",
+   "group": ""
   },
   {
    "name": "Use block for embedded implementation (requires Motor Control Blockset™)",
    "default": "off",
-   "values": "Option to use block for embedded implementation off (default) | on"
+   "values": "Option to use block for embedded implementation off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of inputs",
    "default": "inputs",
-   "values": "Number of block inputs Two inputs (default) | Three inputs"
+   "values": "Number of block inputs Two inputs (default) | Three inputs",
+   "group": ""
   },
   {
    "name": "Theta input",
    "default": "position",
-   "values": "Type of position input Sine and Cosine electrical position (default) | Electrical position"
+   "values": "Type of position input Sine and Cosine electrical position (default) | Electrical position",
+   "group": ""
   },
   {
    "name": "Theta units",
    "default": "Per-unit",
-   "values": "Unit of electrical position input Per-unit (default) | Radians | Degrees"
+   "values": "Unit of electrical position input Per-unit (default) | Radians | Degrees",
+   "group": ""
   },
   {
    "name": "Number of data points for lookup table",
    "default": "1024",
-   "values": "Size of lookup table array 1024 (default) | scalar"
+   "values": "Size of lookup table array 1024 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -24,12 +24,14 @@
   {
    "name": "Frequency deviation (Hz)",
    "default": "75e3",
-   "values": "调制器的频率偏差 75e3 (default) | positive scalar"
+   "values": "调制器的频率偏差 75e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

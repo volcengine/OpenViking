@@ -44,77 +44,92 @@
   {
    "name": "D-axis current proportional gain",
    "default": "1",
-   "values": "D-axis proportional gain 1 (default) | positive number"
+   "values": "D-axis proportional gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "D-axis current integral gain",
    "default": "100",
-   "values": "D-axis integral gain 100 (default) | positive number"
+   "values": "D-axis integral gain 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "D-axis current anti-windup gain",
    "default": "1",
-   "values": "D-axis anti-windup gain 1 (default) | positive number"
+   "values": "D-axis anti-windup gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current proportional gain",
    "default": "1",
-   "values": "Q-axis proportional gain 1 (default) | positive number"
+   "values": "Q-axis proportional gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current integral gain",
    "default": "100",
-   "values": "Q-axis integral gain 100 (default) | positive number"
+   "values": "Q-axis integral gain 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current anti-windup gain",
    "default": "1",
-   "values": "Q-axis anti-windup gain 1 (default) | positive number"
+   "values": "Q-axis anti-windup gain 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | -1 or positive number"
+   "values": "Block sample time -1 (default) | -1 or positive number",
+   "group": ""
   },
   {
    "name": "Axis prioritization",
    "default": "q-axis",
-   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence"
+   "values": "Axis prioritization for voltage limiter q-axis (default) | d-axis | d-q equivalence",
+   "group": ""
   },
   {
    "name": "Enable zero cancellation",
    "default": "off",
-   "values": "Feedforward zero-cancellation off (default) | on"
+   "values": "Feedforward zero-cancellation off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable pre-control voltage",
    "default": "on",
-   "values": "Pre-control voltage on (default) | off"
+   "values": "Pre-control voltage on (default) | off",
+   "group": ""
   },
   {
    "name": "D-axis current vector, id (A)",
    "default": "A",
-   "values": "D-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector"
+   "values": "D-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "Q-axis current vector, iq (A)",
    "default": "A",
-   "values": "Q-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector"
+   "values": "Q-axis current breakpoint vector [-200,0,200] A (default) | monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "Ld matrix, Ld(id,iq) (H)",
    "default": "H",
-   "values": "D-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix"
+   "values": "D-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix",
+   "group": ""
   },
   {
    "name": "Lq matrix, Lq(id,iq) (H)",
    "default": "H",
-   "values": "Q-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix"
+   "values": "Q-axis inductance lookup data 0.0002 * ones(3, 3) H (default) | positive matrix",
+   "group": ""
   },
   {
    "name": "Permanent magnet flux linkage matrix, PM(id,iq) (Wb)",
    "default": "Wb",
-   "values": "Flux linkage lookup data 0.04 * ones(3, 3) Wb (default) | real matrix"
+   "values": "Flux linkage lookup data 0.04 * ones(3, 3) Wb (default) | real matrix",
+   "group": ""
   }
  ]
 }

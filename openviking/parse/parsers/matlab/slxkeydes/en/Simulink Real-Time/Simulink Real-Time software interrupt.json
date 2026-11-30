@@ -24,12 +24,14 @@
   {
    "name": "Trigger Edge",
    "default": "Edge",
-   "values": "Selects trigger edge type Rising Edge (default) | Falling Edge | Both Edges"
+   "values": "Selects trigger edge type Rising Edge (default) | Falling Edge | Both Edges",
+   "group": ""
   },
   {
    "name": "ISR Task Priority",
    "default": "priority)",
-   "values": "Selects the ISR task priority for function 245 (high priority) (default) | 235 (medium priority) | 225 (low priority)"
+   "values": "Selects the ISR task priority for function 245 (high priority) (default) | 235 (medium priority) | 225 (low priority)",
+   "group": ""
   }
  ]
 }

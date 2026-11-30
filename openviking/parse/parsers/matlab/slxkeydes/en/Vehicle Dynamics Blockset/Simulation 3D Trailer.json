@@ -24,27 +24,32 @@
   {
    "name": "Type",
    "default": "trailer",
-   "values": "Trailer type Two-axle trailer (default) | Three-axle trailer | One-axle trailer"
+   "values": "Trailer type Two-axle trailer (default) | Three-axle trailer | One-axle trailer",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "SimulinkVehicle1",
-   "values": "Name of vehicle SimulinkVehicle1 (default) | character vector"
+   "values": "Name of vehicle SimulinkVehicle1 (default) | character vector",
+   "group": ""
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
    "default": ")",
-   "values": "Vehicle initial translation zeros( 5, 3 ) (default) | zeros( 7, 3 ) | zeros( 3, 3 )"
+   "values": "Vehicle initial translation zeros( 5, 3 ) (default) | zeros( 7, 3 ) | zeros( 3, 3 )",
+   "group": ""
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
    "default": ")",
-   "values": "Vehicle initial rotation zeros( 5, 3 ) (default) | zeros( 7, 3 ) | zeros( 3, 3 )"
+   "values": "Vehicle initial rotation zeros( 5, 3 ) (default) | zeros( 7, 3 ) | zeros( 3, 3 )",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | scalar"
+   "values": "Sample time -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

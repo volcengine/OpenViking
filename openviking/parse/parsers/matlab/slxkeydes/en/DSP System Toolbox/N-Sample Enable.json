@@ -25,32 +25,38 @@
   {
    "name": "Trigger count, N",
    "default": "8",
-   "values": "Number of samples to output the active value 8 (default) | scalar integer"
+   "values": "Number of samples to output the active value 8 (default) | scalar integer",
+   "group": ""
   },
   {
    "name": "Active level",
    "default": "(0)",
-   "values": "Active level Low (0) (default) | High (1)"
+   "values": "Active level Low (0) (default) | High (1)",
+   "group": ""
   },
   {
    "name": "Reset input",
    "default": "off",
-   "values": "Enable reset input port off (default) | on"
+   "values": "Enable reset input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Trigger type",
    "default": "edge",
-   "values": "Type of triggering event Rising edge (default) | Falling edge | Either edge | Non-zero sample"
+   "values": "Type of triggering event Rising edge (default) | Falling edge | Either edge | Non-zero sample",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Output sample period 1 (default) | positive scalar"
+   "values": "Output sample period 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "Logical",
-   "values": "Output data type Logical (default) | Boolean"
+   "values": "Output data type Logical (default) | Boolean",
+   "group": ""
   }
  ]
 }

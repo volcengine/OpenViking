@@ -24,42 +24,50 @@
   {
    "name": "Index",
    "default": "",
-   "values": "CANopen 寄存器的索引 integer"
+   "values": "CANopen 寄存器的索引 integer",
+   "group": ""
   },
   {
    "name": "Subindex",
    "default": "",
-   "values": "CANopen 寄存器的子索引 integer"
+   "values": "CANopen 寄存器的子索引 integer",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "CANopen 寄存器的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "CANopen 寄存器的数据类型 double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "CANopen 寄存器的维度 1 (default)"
+   "values": "CANopen 寄存器的维度 1 (default)",
+   "group": ""
   },
   {
    "name": "Network Device Index",
    "default": "0",
-   "values": "EtherCAT 网络标识符 0 (default) | 0-11"
+   "values": "EtherCAT 网络标识符 0 (default) | 0-11",
+   "group": ""
   },
   {
    "name": "SubDevice Name",
    "default": "",
-   "values": "包含 CANopen 寄存器的设备名称 character vector"
+   "values": "包含 CANopen 寄存器的设备名称 character vector",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "模块的采样时间 -1 (default) | numeric"
+   "values": "模块的采样时间 -1 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Timeout",
    "default": "",
-   "values": "等待从属设备响应的时间 numeric"
+   "values": "等待从属设备响应的时间 numeric",
+   "group": ""
   }
  ]
 }

@@ -49,22 +49,26 @@
   {
    "name": "Maximum current limit (A)",
    "default": "15",
-   "values": "Maximum allowed current during test 15 (default) | scalar"
+   "values": "Maximum allowed current during test 15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Step size during injected voltage ramp up (per-unit)",
    "default": "0.0001",
-   "values": "Step size during injected voltage ramp up 0.0001 (default) | scalar"
+   "values": "Step size during injected voltage ramp up 0.0001 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Number of sinusoidal voltage injections per frequency sweep step",
    "default": "5",
-   "values": "Number of sinusoidal voltage injections per frequency during frequency sweep 5 (default) | scalar"
+   "values": "Number of sinusoidal voltage injections per frequency during frequency sweep 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Number of sinusoidal voltage injections per frequency during Ld estimation",
    "default": "5",
-   "values": "Number of sinusoidal voltage injections per frequency during Ld estimation 5 (default) | scalar"
+   "values": "Number of sinusoidal voltage injections per frequency during Ld estimation 5 (default) | scalar",
+   "group": ""
   }
  ]
 }

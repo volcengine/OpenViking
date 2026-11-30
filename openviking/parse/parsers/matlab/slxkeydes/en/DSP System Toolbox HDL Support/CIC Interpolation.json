@@ -25,67 +25,80 @@
   {
    "name": "Coefficient source",
    "default": "parameters",
-   "values": "Source of filter information Dialog parameters (default) | Filter object"
+   "values": "Source of filter information Dialog parameters (default) | Filter object",
+   "group": ""
   },
   {
    "name": "Interpolation factor (R)",
    "default": "2",
-   "values": "Interpolation factor 2 (default) | integer"
+   "values": "Interpolation factor 2 (default) | integer",
+   "group": ""
   },
   {
    "name": "Differential Delay (M)",
    "default": "1",
-   "values": "Differential delay 1 (default) | positive integer"
+   "values": "Differential delay 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Number of sections (N)",
    "default": "2",
-   "values": "Number of filter sections 2 (default) | positive integer"
+   "values": "Number of filter sections 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Data type specification mode",
    "default": "precision",
-   "values": "Specify word length and fraction length of filter sections and output Full precision (default) | Minimum section word lengths | Specify word lengths | Binary point scaling"
+   "values": "Specify word length and fraction length of filter sections and output Full precision (default) | Minimum section word lengths | Specify word lengths | Binary point scaling",
+   "group": ""
   },
   {
    "name": "Section word lengths",
    "default": "]",
-   "values": "Word length of filter sections [ 16 16 16 16 ] (default) | scalar | row vector"
+   "values": "Word length of filter sections [ 16 16 16 16 ] (default) | scalar | row vector",
+   "group": ""
   },
   {
    "name": "Section fraction lengths",
    "default": "0",
-   "values": "Fraction length of filter sections 0 (default) | integer"
+   "values": "Fraction length of filter sections 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Output word length",
    "default": "32",
-   "values": "Word length of filter output 32 (default) | integer"
+   "values": "Word length of filter output 32 (default) | integer",
+   "group": ""
   },
   {
    "name": "Output fraction length",
    "default": "0",
-   "values": "Fraction length of filter output 0 (default) | integer"
+   "values": "Fraction length of filter output 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Method of processing input Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Method of processing input Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Rate processing rule Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Rate processing rule Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Filter object",
    "default": "",
-   "values": "Multirate filter object dsp.CICInterpolator System object"
+   "values": "Multirate filter object dsp.CICInterpolator System object",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "View filter response button"
+   "values": "View filter response button",
+   "group": ""
   }
  ]
 }

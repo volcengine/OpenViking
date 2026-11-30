@@ -19,22 +19,26 @@
   {
    "name": "Register name",
    "default": "RegA",
-   "values": "寄存器名称 RegA (default) | character vector"
+   "values": "寄存器名称 RegA (default) | character vector",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "uint16",
-   "values": "输出数据的数据类型 uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean | fixed point data type"
+   "values": "输出数据的数据类型 uint16 (default) | single | int8 | uint8 | int16 | int32 | uint32 | boolean | fixed point data type",
+   "group": ""
   },
   {
    "name": "Output vector size",
    "default": "1",
-   "values": "输出数据的向量大小 1 (default) | positive integer"
+   "values": "输出数据的向量大小 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样的仿真间隔 -1 (default) | nonnegative scalar"
+   "values": "采样的仿真间隔 -1 (default) | nonnegative scalar",
+   "group": ""
   }
  ]
 }

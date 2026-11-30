@@ -41,42 +41,50 @@
   {
    "name": "Maximum read size",
    "default": "1024",
-   "values": "Maximum number of characters returned by block 1024 (default) | integer"
+   "values": "Maximum number of characters returned by block 1024 (default) | integer",
+   "group": ""
   },
   {
    "name": "Minimum read size",
    "default": "1",
-   "values": "Minimum number of characters returned by block 1 (default) | integer"
+   "values": "Minimum number of characters returned by block 1 (default) | integer",
+   "group": ""
   },
   {
    "name": "Read to delimiter",
    "default": "on",
-   "values": "Return delimited element sets on (default) | off"
+   "values": "Return delimited element sets on (default) | off",
+   "group": ""
   },
   {
    "name": "Delimiter",
    "default": "13",
-   "values": "Terminator value for delimited element sets 13 (default) | uint"
+   "values": "Terminator value for delimited element sets 13 (default) | uint",
+   "group": ""
   },
   {
    "name": "Output vector type",
    "default": "terminated",
-   "values": "Specify output data type 8 bit uint null terminated (default) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated"
+   "values": "Specify output data type 8 bit uint null terminated (default) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated",
+   "group": ""
   },
   {
    "name": "Max and Min read size ports",
    "default": "off",
-   "values": "Enable maximum and minimum input ports off (default) | on"
+   "values": "Enable maximum and minimum input ports off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable passthrough",
    "default": "off",
-   "values": "Enable passthrough of MAX value off (default) | on"
+   "values": "Enable passthrough of MAX value off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   }
  ]
 }

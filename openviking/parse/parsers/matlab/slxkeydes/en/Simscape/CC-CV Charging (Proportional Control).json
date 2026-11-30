@@ -39,17 +39,20 @@
   {
    "name": "Specify CellVoltage input as [Min,Max]",
    "default": "off",
-   "values": "Option to specify CellVoltage input as minimum and maximum values off (default) | on"
+   "values": "Option to specify CellVoltage input as minimum and maximum values off (default) | on",
+   "group": ""
   },
   {
    "name": "Controller proportional gain",
    "default": "0.02",
-   "values": "Proportional gain of controller 0.02 (default) | scalar"
+   "values": "Proportional gain of controller 0.02 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "1",
-   "values": "Block sample time 1 (default) | -1 | positive integer"
+   "values": "Block sample time 1 (default) | -1 | positive integer",
+   "group": ""
   }
  ]
 }

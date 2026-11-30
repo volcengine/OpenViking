@@ -34,32 +34,38 @@
   {
    "name": "Coefficient source",
    "default": "parameters",
-   "values": "滤波器系数来源 Dialog parameters (default) | Input ports | Filter object"
+   "values": "滤波器系数来源 Dialog parameters (default) | Input ports | Filter object",
+   "group": ""
   },
   {
    "name": "Numerator coefficients of filter",
    "default": "]",
-   "values": "分子系数 [ 0.07795634 0 -0.15591268 0 0.07795634; 0.06188520 0 -0.12377039 0 0.06188520 ] (default) | P -by-5 matrix"
+   "values": "分子系数 [ 0.07795634 0 -0.15591268 0 0.07795634; 0.06188520 0 -0.12377039 0 0.06188520 ] (default) | P -by-5 matrix",
+   "group": ""
   },
   {
    "name": "Denominator coefficients of filter",
    "default": "]",
-   "values": "分母系数 [ 1 0 1.32091343 0 0.63273879; 1 0 1.04859957 0 0.29614035 ] (default) | P -by-5 matrix | P -by-4 matrix"
+   "values": "分母系数 [ 1 0 1.32091343 0 0.63273879; 1 0 1.04859957 0 0.29614035 ] (default) | P -by-5 matrix | P -by-4 matrix",
+   "group": ""
   },
   {
    "name": "Filter",
    "default": "",
-   "values": "滤波器对象 dsp.FourthOrderSectionFilter object"
+   "values": "滤波器对象 dsp.FourthOrderSectionFilter object",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "可视化频率响应 gui button"
+   "values": "可视化频率响应 gui button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

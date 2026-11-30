@@ -34,12 +34,14 @@
   {
    "name": "Transfer function order",
    "default": "1",
-   "values": "极点数量 N 1 (default) | positive integer"
+   "values": "极点数量 N 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable feedthrough",
    "default": "on",
-   "values": "为直接馈通项添加输入端口 on (default) | off"
+   "values": "为直接馈通项添加输入端口 on (default) | off",
+   "group": ""
   }
  ]
 }

@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "lbf",
-   "values": "输入单位 lbf (default) | N"
+   "values": "输入单位 lbf (default) | N",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "N",
-   "values": "输出单位 N (default) | lbf"
+   "values": "输出单位 N (default) | lbf",
+   "group": ""
   }
  ]
 }

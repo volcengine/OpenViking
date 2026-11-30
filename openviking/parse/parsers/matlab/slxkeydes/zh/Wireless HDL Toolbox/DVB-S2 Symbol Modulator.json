@@ -49,32 +49,38 @@
   {
    "name": "Modulation source",
    "default": "Property",
-   "values": "调制类型来源 Property (default) | Input port"
+   "values": "调制类型来源 Property (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Modulation",
    "default": "QPSK",
-   "values": "调制类型 QPSK (default) | 8-PSK | 16-APSK | 32-APSK | pi/2-BPSK"
+   "values": "调制类型 QPSK (default) | 8-PSK | 16-APSK | 32-APSK | pi/2-BPSK",
+   "group": "Main"
   },
   {
    "name": "Code rate",
    "default": "3/4",
-   "values": "码率 3/4 (default) | 2/3 | 4/5 | 5/6 | 8/9 | 9/10"
+   "values": "码率 3/4 (default) | 2/3 | 4/5 | 5/6 | 8/9 | 9/10",
+   "group": "Main"
   },
   {
    "name": "Unit average power",
    "default": "off",
-   "values": "频谱增长降低 off (default) | on"
+   "values": "频谱增长降低 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "Custom",
-   "values": "输出数据类型 Custom (default) | double | single"
+   "values": "输出数据类型 Custom (default) | double | single",
+   "group": "Data Types"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "字长 16 (default) | integer in the range [3, 32]"
+   "values": "字长 16 (default) | integer in the range [3, 32]",
+   "group": "Data Types"
   }
  ]
 }

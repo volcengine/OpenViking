@@ -24,22 +24,26 @@
   {
    "name": "Natural frequency",
    "default": "1",
-   "values": "自然频率 1 (default) | scalar"
+   "values": "自然频率 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Damping ratio",
    "default": "0.3",
-   "values": "阻尼比 0.3 (default) | scalar"
+   "values": "阻尼比 0.3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial position",
    "default": "0",
-   "values": "初始位置 0 (default) | scalar"
+   "values": "初始位置 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial velocity",
    "default": "0",
-   "values": "初始速度 0 (default) | scalar"
+   "values": "初始速度 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

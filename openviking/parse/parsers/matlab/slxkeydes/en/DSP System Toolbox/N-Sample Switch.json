@@ -34,22 +34,26 @@
   {
    "name": "Switch count, N",
    "default": "8",
-   "values": "Switch count 8 (default) | nonnegative integer"
+   "values": "Switch count 8 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Reset input",
    "default": "off",
-   "values": "Reset input off (default) | on"
+   "values": "Reset input off (default) | on",
+   "group": ""
   },
   {
    "name": "Trigger type",
    "default": "edge",
-   "values": "Trigger type Rising edge (default) | Falling edge | Either edge | Non-zero sample"
+   "values": "Trigger type Rising edge (default) | Falling edge | Either edge | Non-zero sample",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Sample time 0.1 (default) | positive scalar"
+   "values": "Sample time 0.1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

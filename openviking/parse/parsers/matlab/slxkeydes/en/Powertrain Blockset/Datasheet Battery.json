@@ -39,67 +39,80 @@
   {
    "name": "Initial battery capacity",
    "default": "Parameter",
-   "values": "Input or parameter Parameter (default) | External Input"
+   "values": "Input or parameter Parameter (default) | External Input",
+   "group": ""
   },
   {
    "name": "Output battery voltage",
    "default": "Unfiltered",
-   "values": "Unfiltered or Filter Unfiltered (default) | Filtered"
+   "values": "Unfiltered or Filter Unfiltered (default) | Filtered",
+   "group": ""
   },
   {
    "name": "Rated capacity at nominal temperature, BattChargeMax",
    "default": "100",
-   "values": "Constant 100 (default) | scalar"
+   "values": "Constant 100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Open circuit voltage table data, Em",
    "default": "",
-   "values": "1-D lookup table 1 -by- P matrix"
+   "values": "1-D lookup table 1 -by- P matrix",
+   "group": ""
   },
   {
    "name": "State of charge breakpoints for open circuit voltage, SOCEmBp",
    "default": "",
-   "values": "Breakpoints 1 -by- P matrix"
+   "values": "Breakpoints 1 -by- P matrix",
+   "group": ""
   },
   {
    "name": "Internal resistance table data, RInt",
    "default": "",
-   "values": "2-D lookup table N -by- M matrix"
+   "values": "2-D lookup table N -by- M matrix",
+   "group": ""
   },
   {
    "name": "Battery temperature breakpoints, BattTempBp",
    "default": "313.1]",
-   "values": "Breakpoints [243.1 253.1 263.1 273.1 283.1 298.1 313.1] (default) | 1 -by- N matrix"
+   "values": "Breakpoints [243.1 253.1 263.1 273.1 283.1 298.1 313.1] (default) | 1 -by- N matrix",
+   "group": ""
   },
   {
    "name": "State of charge breakpoints for internal resistance, SOCRintBp",
    "default": "1]",
-   "values": "Breakpoints [0 0.2 0.4 0.6 0.8 1] (default) | 1 -by- M matrix"
+   "values": "Breakpoints [0 0.2 0.4 0.6 0.8 1] (default) | 1 -by- M matrix",
+   "group": ""
   },
   {
    "name": "Number of cells in series, Ns",
    "default": "1",
-   "values": "Integer 1 (default) | scalar"
+   "values": "Integer 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Number of cells in parallel, Np",
    "default": "1",
-   "values": "Integer 1 (default) | scalar"
+   "values": "Integer 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial battery capacity, BattCapInit",
    "default": "100",
-   "values": "Capacity 100 (default) | scalar"
+   "values": "Capacity 100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output battery voltage time constant, Tc",
    "default": "1/1000",
-   "values": "Filter time constant 1/1000 (default) | scalar"
+   "values": "Filter time constant 1/1000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output battery voltage initial value, Vinit",
    "default": "4.221",
-   "values": "Filter initial voltage 4.221 (default) | scalar"
+   "values": "Filter initial voltage 4.221 (default) | scalar",
+   "group": ""
   }
  ]
 }

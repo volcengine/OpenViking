@@ -34,22 +34,26 @@
   {
    "name": "Full mass",
    "default": "2",
-   "values": "质量 2 (default) | scalar"
+   "values": "质量 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Empty mass",
    "default": "1",
-   "values": "空载质量 1 (default) | scalar"
+   "values": "空载质量 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Full inertia matrix",
    "default": "eye(3)",
-   "values": "满载惯性矩阵 eye(3) (default) | 3-element matrix"
+   "values": "满载惯性矩阵 eye(3) (default) | 3-element matrix",
+   "group": ""
   },
   {
    "name": "Empty inertia matrix",
    "default": "eye(3)/2",
-   "values": "空载惯性矩阵 eye(3)/2 (default) | scalar"
+   "values": "空载惯性矩阵 eye(3)/2 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -72,67 +72,80 @@
   {
    "name": "Mounting location (m)",
    "default": "0]",
-   "values": "Location of sensor on platform (m) [0 0 0] (default) | three-element real-valued vector of form [ x y z ]"
+   "values": "Location of sensor on platform (m) [0 0 0] (default) | three-element real-valued vector of form [ x y z ]",
+   "group": ""
   },
   {
    "name": "Roll (X-axis) accuracy (deg)",
    "default": "0.2",
-   "values": "Accuracy of roll measurement (deg) 0.2 (default) | nonnegative real scalar"
+   "values": "Accuracy of roll measurement (deg) 0.2 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Pitch (Y-axis) accuracy (deg)",
    "default": "0.2",
-   "values": "Accuracy of pitch measurement (deg) 0.2 (default) | nonnegative real scalar"
+   "values": "Accuracy of pitch measurement (deg) 0.2 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Yaw (Z-axis) accuracy (deg)",
    "default": "1",
-   "values": "Accuracy of yaw measurement (deg) 1 (default) | nonnegative real scalar"
+   "values": "Accuracy of yaw measurement (deg) 1 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Position accuracy (m)",
    "default": "1",
-   "values": "Accuracy of position measurement (m) 1 (default) | nonnegative real scalar | 1-by-3 vector of nonnegative values"
+   "values": "Accuracy of position measurement (m) 1 (default) | nonnegative real scalar | 1-by-3 vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Velocity accuracy (m/s)",
    "default": "0.05",
-   "values": "Accuracy of velocity measurement (m/s) 0.05 (default) | nonnegative real scalar"
+   "values": "Accuracy of velocity measurement (m/s) 0.05 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Use acceleration and angular velocity",
    "default": "off",
-   "values": "Use acceleration and angular velocity off (default) | on"
+   "values": "Use acceleration and angular velocity off (default) | on",
+   "group": ""
   },
   {
    "name": "Acceleration accuracy (m/s 2 )",
    "default": "0",
-   "values": "Accuracy of acceleration measurement (m/s 2 ) 0 (default) | nonnegative real scalar"
+   "values": "Accuracy of acceleration measurement (m/s 2 ) 0 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Angular velocity accuracy (deg/s)",
    "default": "0",
-   "values": "Accuracy of angular velocity measurement (deg/s) 0 (default) | nonnegative real scalar"
+   "values": "Accuracy of angular velocity measurement (deg/s) 0 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Enable HasGNSSFix port",
    "default": "off",
-   "values": "Enable HasGNSSFix input port off (default) | on"
+   "values": "Enable HasGNSSFix input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Position error factor",
    "default": "0]",
-   "values": "Position error factor (m) [0 0 0] (default) | nonnegative scalar | 1-by-3 real-valued vector"
+   "values": "Position error factor (m) [0 0 0] (default) | nonnegative scalar | 1-by-3 real-valued vector",
+   "group": ""
   },
   {
    "name": "Seed",
    "default": "67",
-   "values": "Initial seed for randomization 67 (default) | nonnegative integer"
+   "values": "Initial seed for randomization 67 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Generation",
-   "values": "Type of simulation to run Code Generation (default) | Interpreted Execution"
+   "values": "Type of simulation to run Code Generation (default) | Interpreted Execution",
+   "group": ""
   }
  ]
 }

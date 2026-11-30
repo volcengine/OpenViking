@@ -26,97 +26,116 @@
   {
    "name": "Data to output as",
    "default": "data",
-   "values": "选择数据信号 raw data (default) | manually specify signals | CANdb specified signals | ARXML specified signals"
+   "values": "选择数据信号 raw data (default) | manually specify signals | CANdb specified signals | ARXML specified signals",
+   "group": ""
   },
   {
    "name": "Database file",
    "default": "",
-   "values": "ARXML 或 CAN 数据库文件 character vector"
+   "values": "ARXML 或 CAN 数据库文件 character vector",
+   "group": ""
   },
   {
    "name": "Message list",
    "default": "",
-   "values": "Message 列表 array of character vectors"
+   "values": "Message 列表 array of character vectors",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "Msg",
-   "values": "Message 名称 CAN Msg (default) | character vector"
+   "values": "Message 名称 CAN Msg (default) | character vector",
+   "group": ""
   },
   {
    "name": "Identifier type",
    "default": "identifier)",
-   "values": "标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
+   "values": "标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)",
+   "group": ""
   },
   {
    "name": "Identifier",
    "default": "0",
-   "values": "消息标识符 0 (default) | 0.. 536870911"
+   "values": "消息标识符 0 (default) | 0.. 536870911",
+   "group": ""
   },
   {
    "name": "Length (bytes)",
    "default": "8",
-   "values": "CAN 消息长度 8 (default) | 0.. 8"
+   "values": "CAN 消息长度 8 (default) | 0.. 8",
+   "group": ""
   },
   {
    "name": "Add signal",
    "default": "",
-   "values": "添加 CAN 信号"
+   "values": "添加 CAN 信号",
+   "group": ""
   },
   {
    "name": "Delete signal",
    "default": "",
-   "values": "移除 CAN 信号"
+   "values": "移除 CAN 信号",
+   "group": ""
   },
   {
    "name": "Signals",
    "default": "",
-   "values": "Signals 表 table"
+   "values": "Signals 表 table",
+   "group": ""
   },
   {
    "name": "Output identifier",
    "default": "off",
-   "values": "添加 CAN ID 输出端口 off (default) | on"
+   "values": "添加 CAN ID 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output timestamp",
    "default": "off",
-   "values": "添加 Timestamp 输出端口 off (default) | on"
+   "values": "添加 Timestamp 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output error",
    "default": "off",
-   "values": "添加 Error 输出端口 off (default) | on"
+   "values": "添加 Error 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output remote",
    "default": "off",
-   "values": "添加 Remote 输出端口 off (default) | on"
+   "values": "添加 Remote 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output length",
    "default": "off",
-   "values": "添加 Length 输出端口 off (default) | on"
+   "values": "添加 Length 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output status",
    "default": "off",
-   "values": "添加 Status 输出端口 off (default) | on"
+   "values": "添加 Status 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Bit Rate Switch (BRS)",
    "default": "off",
-   "values": "添加 BRS 输出端口 off (default) | on"
+   "values": "添加 BRS 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Error Status Indicator (ESI)",
    "default": "off",
-   "values": "添加 ESI 输出端口 off (default) | on"
+   "values": "添加 ESI 输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Data Length Code (DLC)",
    "default": "off",
-   "values": "添加 DLC 输出端口 off (default) | on"
+   "values": "添加 DLC 输出端口 off (default) | on",
+   "group": ""
   }
  ]
 }

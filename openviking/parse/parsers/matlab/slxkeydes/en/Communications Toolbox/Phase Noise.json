@@ -24,32 +24,38 @@
   {
    "name": "Phase noise level (dBc/Hz)",
    "default": "-100]",
-   "values": "Phase noise level [-80 -100] (default) | vector of negative scalars"
+   "values": "Phase noise level [-80 -100] (default) | vector of negative scalars",
+   "group": ""
   },
   {
    "name": "Frequency offset (Hz)",
    "default": "20000]",
-   "values": "Frequency offset [2000 20000] (default) | vector of positive increasing values"
+   "values": "Frequency offset [2000 20000] (default) | vector of positive increasing values",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sample rate 1e6 (default) | positive scalar"
+   "values": "Sample rate 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial seed",
    "default": "2137",
-   "values": "Initial seed of noise generator 2137 (default) | positive scalar"
+   "values": "Initial seed of noise generator 2137 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "Display magnitude response of filter button"
+   "values": "Display magnitude response of filter button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

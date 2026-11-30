@@ -34,17 +34,20 @@
   {
    "name": "Type of conversion",
    "default": "autocorrelation",
-   "values": "转换类型 LPC to autocorrelation (default) | RC to autocorrelation"
+   "values": "转换类型 LPC to autocorrelation (default) | RC to autocorrelation",
+   "group": ""
   },
   {
    "name": "Specify P",
    "default": "1",
-   "values": "指定预测误差功率 P 的方法 Assume P = 1 (default) | Via input port"
+   "values": "指定预测误差功率 P 的方法 Assume P = 1 (default) | Via input port",
+   "group": ""
   },
   {
    "name": "If first input value is not 1",
    "default": "1",
-   "values": "第一个输入值不为 1 时采取的操作 Replace it with 1 (default) | Normalize | Normalize and warn | Error"
+   "values": "第一个输入值不为 1 时采取的操作 Replace it with 1 (default) | Normalize | Normalize and warn | Error",
+   "group": ""
   }
  ]
 }

@@ -29,22 +29,26 @@
   {
    "name": "Action for out of range index value",
    "default": "Clip",
-   "values": "Action for out of range index value Clip (default) | Clip and warn | Error"
+   "values": "Action for out of range index value Clip (default) | Clip and warn | Error",
+   "group": "Main Tab"
   },
   {
    "name": "Source of codebook",
    "default": "dialog",
-   "values": "Source of codebook Specify via dialog (default) | Input port"
+   "values": "Source of codebook Specify via dialog (default) | Input port",
+   "group": "Main Tab"
   },
   {
    "name": "Codebook values",
    "default": "8.8]",
-   "values": "Codebook values [1.5 13.3 136.4 6.8; 2.5 14.3 137.4 7.8; 3.5 15.3 138.4 8.8] (default)"
+   "values": "Codebook values [1.5 13.3 136.4 6.8; 2.5 14.3 137.4 7.8; 3.5 15.3 138.4 8.8] (default)",
+   "group": "Main Tab"
   },
   {
    "name": "Codebook and output data type",
    "default": "double",
-   "values": "Codebook and output data type double (default) | Inherit: Inherit via back propagation | Inherit: Same as input | single | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "Codebook and output data type double (default) | Inherit: Inherit via back propagation | Inherit: Same as input | single | fixdt(1,16) | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   }
  ]
 }

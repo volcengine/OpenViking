@@ -19,47 +19,56 @@
   {
    "name": "Resolution bandwidth (Hz)",
    "default": "30e3",
-   "values": "Smallest positive frequency that can be resolved 30e3 (default) | real positive scalar"
+   "values": "Smallest positive frequency that can be resolved 30e3 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "No. of spectral averages",
    "default": "4",
-   "values": "Number of spectral averages 4 (default) | positive integer scalar"
+   "values": "Number of spectral averages 4 (default) | positive integer scalar",
+   "group": ""
   },
   {
    "name": "Hold off time (s)",
    "default": "0",
-   "values": "Delays measurement analysis to avoid transients 0 (default) | real nonnegative scalar"
+   "values": "Delays measurement analysis to avoid transients 0 (default) | real nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Frequency offset vector (Hz)",
    "default": "10e6]",
-   "values": "Frequency points relative to fundamental frequency where phase noise is calculated [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector"
+   "values": "Frequency points relative to fundamental frequency where phase noise is calculated [30e3 100e3 1e6 3e6 10e6] (default) | real valued vector",
+   "group": ""
   },
   {
    "name": "Specify target",
    "default": "off",
-   "values": "Specify target phase noise vector off (default) | on"
+   "values": "Specify target phase noise vector off (default) | on",
+   "group": ""
   },
   {
    "name": "Phase noise vector (dBc/Hz)",
    "default": "-300]",
-   "values": "Target phase noise profile for given frequency offset vector [-300 -300 -300 -300 -300] (default) | real valued vector"
+   "values": "Target phase noise profile for given frequency offset vector [-300 -300 -300 -300 -300] (default) | real valued vector",
+   "group": ""
   },
   {
    "name": "Set stop time",
    "default": "",
-   "values": "Set recommended minimum simulation stop time as model stop time button"
+   "values": "Set recommended minimum simulation stop time as model stop time button",
+   "group": ""
   },
   {
    "name": "Plot phase noise",
    "default": "",
-   "values": "Plot phase noise profile of input signal button"
+   "values": "Plot phase noise profile of input signal button",
+   "group": ""
   },
   {
    "name": "Export measurement results",
    "default": "",
-   "values": "Export measurement results after simulation button"
+   "values": "Export measurement results after simulation button",
+   "group": ""
   }
  ]
 }

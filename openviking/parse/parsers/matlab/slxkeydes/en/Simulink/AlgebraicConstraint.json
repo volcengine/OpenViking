@@ -24,22 +24,26 @@
   {
    "name": "Constraint",
    "default": "0",
-   "values": "Constraint on input signal f(z) = 0 (default) | f(z) = z"
+   "values": "Constraint on input signal f(z) = 0 (default) | f(z) = z",
+   "group": ""
   },
   {
    "name": "Solver",
    "default": "auto",
-   "values": "Algebraic Loop Solver auto (default) | Trust region | Line search"
+   "values": "Algebraic Loop Solver auto (default) | Trust region | Line search",
+   "group": ""
   },
   {
    "name": "Tolerance",
    "default": "auto",
-   "values": "Solver Tolerance auto (default) | positive scalar"
+   "values": "Solver Tolerance auto (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial Guess",
    "default": "0",
-   "values": "Initial guess of solution value 0 (default) | scalar"
+   "values": "Initial guess of solution value 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

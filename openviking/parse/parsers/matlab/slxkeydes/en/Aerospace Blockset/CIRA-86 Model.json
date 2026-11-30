@@ -39,27 +39,32 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": ""
   },
   {
    "name": "Coordinate type",
    "default": "Pressure",
-   "values": "Coordinate type representation Pressure (default) | GPHeight"
+   "values": "Coordinate type representation Pressure (default) | GPHeight",
+   "group": ""
   },
   {
    "name": "Mean value type",
    "default": "Monthly",
-   "values": "Mean value types Monthly (default) | Annual"
+   "values": "Mean value types Monthly (default) | Annual",
+   "group": ""
   },
   {
    "name": "Month",
    "default": "January",
-   "values": "Month of mean value January (default) | February | March | April | May | June | July | August | September | October | November | December"
+   "values": "Month of mean value January (default) | February | March | April | May | June | July | August | September | October | November | December",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error"
+   "values": "Out-of-range block behavior None (default) | Warning | Error",
+   "group": ""
   }
  ]
 }

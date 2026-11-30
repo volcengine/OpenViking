@@ -59,52 +59,62 @@
   {
    "name": "UAV type",
    "default": "fixed-wing",
-   "values": "Type of UAV fixed-wing (default) | multirotor"
+   "values": "Type of UAV fixed-wing (default) | multirotor",
+   "group": ""
   },
   {
    "name": "StartFrom",
    "default": "first",
-   "values": "Waypoint start behavior first (default) | closest"
+   "values": "Waypoint start behavior first (default) | closest",
+   "group": ""
   },
   {
    "name": "Transition radius source",
    "default": "internal",
-   "values": "Source of transition radius internal (default) | external"
+   "values": "Source of transition radius internal (default) | external",
+   "group": ""
   },
   {
    "name": "Transition radius (r)",
    "default": "10",
-   "values": "Transition radius for waypoints 10 (default) | positive numeric scalar"
+   "values": "Transition radius for waypoints 10 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Minimum lookahead distance (m)",
    "default": "0.1",
-   "values": "Minimum lookahead distance 0.1 (default) | positive numeric scalar"
+   "values": "Minimum lookahead distance 0.1 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Hover at last waypoint",
    "default": "off",
-   "values": "Lookahead point location at last waypoint off (default) | on"
+   "values": "Lookahead point location at last waypoint off (default) | on",
+   "group": ""
   },
   {
    "name": "Show Yaw input variable",
    "default": "off",
-   "values": "Accept yaw input for waypoints off (default) | on"
+   "values": "Accept yaw input for waypoints off (default) | on",
+   "group": ""
   },
   {
    "name": "Show CrossTrackError output port",
    "default": "off",
-   "values": "Output cross track error off (default) | on"
+   "values": "Output cross track error off (default) | on",
+   "group": ""
   },
   {
    "name": "Show UAV Status output port",
    "default": "off",
-   "values": "Output UAV waypoint status off (default) | on"
+   "values": "Output UAV waypoint status off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

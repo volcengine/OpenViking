@@ -30,7 +30,8 @@
   {
    "name": "Derating threshold",
    "default": "0.9",
-   "values": "Threshold beyond which derating must occur 0.9 (default) | scalar in the range [0,1)"
+   "values": "Threshold beyond which derating must occur 0.9 (default) | scalar in the range [0,1)",
+   "group": ""
   }
  ]
 }

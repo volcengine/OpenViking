@@ -25,57 +25,68 @@
   {
    "name": "M-ary number",
    "default": "16",
-   "values": "Modulation order 16 (default) | positive integer"
+   "values": "Modulation order 16 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Input type",
    "default": "Integer",
-   "values": "Input type Integer (default) | Bit"
+   "values": "Input type Integer (default) | Bit",
+   "group": "Main"
   },
   {
    "name": "Constellation ordering",
    "default": "Gray",
-   "values": "Mapping order of symbols Gray (default) | Binary | User-defined"
+   "values": "Mapping order of symbols Gray (default) | Binary | User-defined",
+   "group": "Main"
   },
   {
    "name": "Constellation mapping",
    "default": "[0:15]",
-   "values": "User-defined constellation mapping [0:15] (default) | vector"
+   "values": "User-defined constellation mapping [0:15] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Normalization method",
    "default": "symbols",
-   "values": "Scaling method for constellation Min. distance between symbols (default) | Average Power | Peak Power"
+   "values": "Scaling method for constellation Min. distance between symbols (default) | Average Power | Peak Power",
+   "group": "Main"
   },
   {
    "name": "Minimum distance",
    "default": "2",
-   "values": "Distance between two nearest constellation points 2 (default) | positive scalar"
+   "values": "Distance between two nearest constellation points 2 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Average power, referenced to 1 ohm (watts)",
    "default": "1",
-   "values": "Average power 1 (default) | positive scalar"
+   "values": "Average power 1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Peak power, referenced to 1 ohm (watts)",
    "default": "1",
-   "values": "Maximum power 1 (default) | positive scalar"
+   "values": "Maximum power 1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "Rotation of signal constellation 0 (default) | numeric scalar"
+   "values": "Rotation of signal constellation 0 (default) | numeric scalar",
+   "group": "Main"
   },
   {
    "name": "View constellation",
    "default": "",
-   "values": "Option to plot reference constellation button"
+   "values": "Option to plot reference constellation button",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit: Inherit via back propagation |"
+   "values": "Output data type double (default) | single | fixdt(1,16) | fixdt(1,16,0) | Inherit: Inherit via back propagation |",
+   "group": "Data Types"
   }
  ]
 }

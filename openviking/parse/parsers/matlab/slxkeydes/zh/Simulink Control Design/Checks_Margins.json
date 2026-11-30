@@ -25,142 +25,170 @@
   {
    "name": "Plot type",
    "default": "Bode",
-   "values": "选择绘图类型 Bode (default) | Nichols | Nyquist | Tabular"
+   "values": "选择绘图类型 Bode (default) | Nichols | Nyquist | Tabular",
+   "group": ""
   },
   {
    "name": "Show Plot",
    "default": "",
-   "values": "打开图 button"
+   "values": "打开图 button",
+   "group": ""
   },
   {
    "name": "Show plot on block open",
    "default": "off",
-   "values": "打开模块时打开图 off (default) | on"
+   "values": "打开模块时打开图 off (default) | on",
+   "group": ""
   },
   {
    "name": "Response Optimization",
    "default": "",
-   "values": "打开 Response Optimizer button"
+   "values": "打开 Response Optimizer button",
+   "group": ""
   },
   {
    "name": "Linearization inputs/outputs",
    "default": "",
-   "values": "指定要线性化的模型部分 linear analysis points"
+   "values": "指定要线性化的模型部分 linear analysis points",
+   "group": "Linearizations"
   },
   {
    "name": "Enable regular expression",
    "default": "on",
-   "values": "启用使用正则表达式进行信号搜索 on (default) | off"
+   "values": "启用使用正则表达式进行信号搜索 on (default) | off",
+   "group": "Linearizations"
   },
   {
    "name": "Show filtered results as a flat list",
    "default": "off",
-   "values": "使用平铺列表显示筛选后的总线信号层次结构 off (default) | on"
+   "values": "使用平铺列表显示筛选后的总线信号层次结构 off (default) | on",
+   "group": "Linearizations"
   },
   {
    "name": "Linearize on",
    "default": "snapshots",
-   "values": "何时计算线性模型 Simulation snapshots (default) | External trigger"
+   "values": "何时计算线性模型 Simulation snapshots (default) | External trigger",
+   "group": "Linearizations"
   },
   {
    "name": "Snapshot times",
    "default": "0",
-   "values": "计算线性模型的仿真时间 0 (default) | positive real value | vector of positive real values"
+   "values": "计算线性模型的仿真时间 0 (default) | positive real value | vector of positive real values",
+   "group": "Linearizations"
   },
   {
    "name": "Trigger type",
    "default": "edge",
-   "values": "要检测的外部触发类型 Rising edge (default) | Falling edge"
+   "values": "要检测的外部触发类型 Rising edge (default) | Falling edge",
+   "group": "Linearizations"
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "启用过零检测 on (default) | off"
+   "values": "启用过零检测 on (default) | off",
+   "group": "Linearizations"
   },
   {
    "name": "Use exact delays",
    "default": "off",
-   "values": "在线性模型中使用精确延迟 off (default) | on"
+   "values": "在线性模型中使用精确延迟 off (default) | on",
+   "group": "Linearizations"
   },
   {
    "name": "Linear system sample time",
    "default": "’auto’",
-   "values": "线性系统的采样时间 ’auto’ (default) | positive finite value | 0"
+   "values": "线性系统的采样时间 ’auto’ (default) | positive finite value | 0",
+   "group": "Linearizations"
   },
   {
    "name": "Sample time rate conversion method",
    "default": "Hold",
-   "values": "速率转换方法 Zero-Order Hold (default) | Tustin (bilinear) | Tustin with Prewarping |..."
+   "values": "速率转换方法 Zero-Order Hold (default) | Tustin (bilinear) | Tustin with Prewarping |...",
+   "group": "Linearizations"
   },
   {
    "name": "Prewarp frequency",
    "default": "’10’",
-   "values": "Tustin 速率转换的预扭曲频率 ’10’ (default) | positive scalar"
+   "values": "Tustin 速率转换的预扭曲频率 ’10’ (default) | positive scalar",
+   "group": "Linearizations"
   },
   {
    "name": "Use full block names",
    "default": "off",
-   "values": "在状态、输入和输出名称中使用完整模块路径 off (default) | on"
+   "values": "在状态、输入和输出名称中使用完整模块路径 off (default) | on",
+   "group": "Linearizations"
   },
   {
    "name": "Use bus signal names",
    "default": "off",
-   "values": "在线性系统中使用总线信号名称 off (default) | on"
+   "values": "在线性系统中使用总线信号名称 off (default) | on",
+   "group": "Linearizations"
   },
   {
    "name": "Include gain and phase margins in assertion",
    "default": "",
-   "values": "检查增益裕度和相位裕度是否违反边界 on | off"
+   "values": "检查增益裕度和相位裕度是否违反边界 on | off",
+   "group": "Bounds"
   },
   {
    "name": "Gain margin",
    "default": "",
-   "values": "最小增益裕度边界 positive finite value"
+   "values": "最小增益裕度边界 positive finite value",
+   "group": "Bounds"
   },
   {
    "name": "Phase margin",
    "default": "",
-   "values": "最小相位裕度边界 positive finite value"
+   "values": "最小相位裕度边界 positive finite value",
+   "group": "Bounds"
   },
   {
    "name": "Feedback sign",
    "default": "feedback",
-   "values": "用于计算裕度的反馈符号 negative feedback (default) | positive feedback"
+   "values": "用于计算裕度的反馈符号 negative feedback (default) | positive feedback",
+   "group": "Bounds"
   },
   {
    "name": "Save data to workspace",
    "default": "off",
-   "values": "保存线性系统以供进一步分析 off (default) | on"
+   "values": "保存线性系统以供进一步分析 off (default) | on",
+   "group": "Logging"
   },
   {
    "name": "Variable name",
    "default": "sys",
-   "values": "用于保存线性系统的数据结构名称 sys (default) | character vector"
+   "values": "用于保存线性系统的数据结构名称 sys (default) | character vector",
+   "group": "Logging"
   },
   {
    "name": "Save operating points for each linearization",
    "default": "off",
-   "values": "保存线性化工作点 off (default) | on"
+   "values": "保存线性化工作点 off (default) | on",
+   "group": "Logging"
   },
   {
    "name": "Enable assertion",
    "default": "on",
-   "values": "启用边界检查 on (default) | off"
+   "values": "启用边界检查 on (default) | off",
+   "group": "Assertion"
   },
   {
    "name": "Simulation callback when assertion fails",
    "default": "’’",
-   "values": "违反边界时要计算的表达式 ’’ (default) | MATLAB expression"
+   "values": "违反边界时要计算的表达式 ’’ (default) | MATLAB expression",
+   "group": "Assertion"
   },
   {
    "name": "Stop simulation when assertion fails",
    "default": "off",
-   "values": "违反边界时停止仿真 off (default) | on"
+   "values": "违反边界时停止仿真 off (default) | on",
+   "group": "Assertion"
   },
   {
    "name": "Output assertion signal",
    "default": "off",
-   "values": "添加断言输出端口 off (default) | on"
+   "values": "添加断言输出端口 off (default) | on",
+   "group": "Assertion"
   }
  ]
 }

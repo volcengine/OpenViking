@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "psi",
-   "values": "Input units psi (default) | Pa | psf | atm"
+   "values": "Input units psi (default) | Pa | psf | atm",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "Pa",
-   "values": "Output units Pa (default) | psi | psf | atm"
+   "values": "Output units Pa (default) | psi | psf | atm",
+   "group": ""
   }
  ]
 }

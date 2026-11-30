@@ -29,67 +29,80 @@
   {
    "name": "Source",
    "default": "",
-   "values": "Source for specifying service name Select from ROS network | Specify your own"
+   "values": "Source for specifying service name Select from ROS network | Specify your own",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "",
-   "values": "Service name character vector"
+   "values": "Service name character vector",
+   "group": ""
   },
   {
    "name": "Type",
    "default": "",
-   "values": "Service type character vector"
+   "values": "Service type character vector",
+   "group": ""
   },
   {
    "name": "Connection timeout",
    "default": "5",
-   "values": "Timeout for service server connection 5 (default) | positive numeric scalar"
+   "values": "Timeout for service server connection 5 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Show ErrorCode output port",
    "default": "on",
-   "values": "Enable error code output port on (default) | off"
+   "values": "Enable error code output port on (default) | off",
+   "group": ""
   },
   {
    "name": "History",
    "default": "last",
-   "values": "Mode of storing requests in the queue Keep last (default) | Keep all"
+   "values": "Mode of storing requests in the queue Keep last (default) | Keep all",
+   "group": ""
   },
   {
    "name": "Depth",
    "default": "1",
-   "values": "Size of the request queue 1 (default) | positive scalar"
+   "values": "Size of the request queue 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Reliability",
    "default": "Reliable",
-   "values": "Delivery guarantee of requests Reliable (default) | Best effort"
+   "values": "Delivery guarantee of requests Reliable (default) | Best effort",
+   "group": ""
   },
   {
    "name": "Durability",
    "default": "Volatile",
-   "values": "Persistence of requests Volatile (default) | Transient local"
+   "values": "Persistence of requests Volatile (default) | Transient local",
+   "group": ""
   },
   {
    "name": "Deadline",
    "default": "Inf",
-   "values": "Maximum amount of time allowed between sending service request and receiving response Inf (default) | positive scalar"
+   "values": "Maximum amount of time allowed between sending service request and receiving response Inf (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Lifespan",
    "default": "Inf",
-   "values": "Length of time a service request is considered valid Inf (default) | positive scalar"
+   "values": "Length of time a service request is considered valid Inf (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Liveliness",
    "default": "automatic",
-   "values": "Level of liveliness reporting provided by the block and expected from service server automatic (default)"
+   "values": "Level of liveliness reporting provided by the block and expected from service server automatic (default)",
+   "group": ""
   },
   {
    "name": "Lease Duration",
    "default": "Inf",
-   "values": "Maximum amount of time before which connected service server has to assert liveliness Inf (default) | positive scalar"
+   "values": "Maximum amount of time before which connected service server has to assert liveliness Inf (default) | positive scalar",
+   "group": ""
   }
  ]
 }

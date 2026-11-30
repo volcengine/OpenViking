@@ -39,7 +39,8 @@
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -49,232 +49,278 @@
   {
    "name": "Winding Type",
    "default": "Wye-wound",
-   "values": "控制参数化 Wye-wound (default) | Delta-wound"
+   "values": "控制参数化 Wye-wound (default) | Delta-wound",
+   "group": ""
   },
   {
    "name": "Control Mode",
    "default": "control",
-   "values": "控制模式策略 Torque control (default) | Velocity control"
+   "values": "控制模式策略 Torque control (default) | Velocity control",
+   "group": ""
   },
   {
    "name": "Nominal dc-link voltage (V)",
    "default": "300",
-   "values": "额定直流电压 300 (default) | positive number"
+   "values": "额定直流电压 300 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Maximum power (W)",
    "default": "35000",
-   "values": "最大功率 35000 (default) | positive number"
+   "values": "最大功率 35000 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Maximum torque (N*m)",
    "default": "250",
-   "values": "最大转矩 250 (default) | positive number"
+   "values": "最大转矩 250 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Number of rotor pole pairs",
    "default": "8",
-   "values": "极对数 8 (default) | positive integer"
+   "values": "极对数 8 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Inverter dc-link voltage threshold (V)",
    "default": "100",
-   "values": "直流母线电压阈值 100 (default) | positive number"
+   "values": "直流母线电压阈值 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Fundamental sample time (s)",
    "default": "5e-6",
-   "values": "模块采样时间 5e-6 (default) | positive number"
+   "values": "模块采样时间 5e-6 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Control sample time (s)",
    "default": "1e-4",
-   "values": "控制采样时间 1e-4 (default) | positive number"
+   "values": "控制采样时间 1e-4 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Control Type",
    "default": "control",
-   "values": "控制类型策略 PI control (default) | P control | P-PI control"
+   "values": "控制类型策略 PI control (default) | P control | P-PI control",
+   "group": ""
   },
   {
    "name": "Controller proportional gain",
    "default": "1",
-   "values": "PI 控制器的比例增益 1 (default) | positive number"
+   "values": "PI 控制器的比例增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Controller integral gain",
    "default": "1",
-   "values": "PI 控制器的积分增益 1 (default) | positive number"
+   "values": "PI 控制器的积分增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "P controller proportional gain",
    "default": "1",
-   "values": "P 控制器的比例增益 1 (default) | positive number"
+   "values": "P 控制器的比例增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Integral anti-windup gain",
    "default": "1",
-   "values": "抗积分饱和增益 1 (default) | positive number"
+   "values": "抗积分饱和增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Current references",
    "default": "control",
-   "values": "电流参考策略 Zero d-axis control (default) | Lookup-table based | Automatically generated lookup-table"
+   "values": "电流参考策略 Zero d-axis control (default) | Lookup-table based | Automatically generated lookup-table",
+   "group": ""
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
    "default": "3000]",
-   "values": "转子转速查找向量 [0, 3000] (default) | positive monotonically increasing vector"
+   "values": "转子转速查找向量 [0, 3000] (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
    "default": "100]",
-   "values": "转矩参考查找向量 [-100, 0, 100] (default) | positive monotonically increasing vector"
+   "values": "转矩参考查找向量 [-100, 0, 100] (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
    "default": "350]",
-   "values": "直流母线电压查找向量 [300, 350] (default) | positive monotonically increasing vector"
+   "values": "直流母线电压查找向量 [300, 350] (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc) (A)",
    "default": "zeros(2,3,2)",
-   "values": "参考 d 轴电流值 zeros(2,3,2) (default) | real matrix"
+   "values": "参考 d 轴电流值 zeros(2,3,2) (default) | real matrix",
+   "group": ""
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc) (A)",
    "default": "zeros(2,3,2)",
-   "values": "参考 q 轴电流值 zeros(2,3,2) (default) | real matrix"
+   "values": "参考 q 轴电流值 zeros(2,3,2) (default) | real matrix",
+   "group": ""
   },
   {
    "name": "Modulation factor",
    "default": "1",
-   "values": "调制因子 1 (default) | positive scalar"
+   "values": "调制因子 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
    "default": "0.04",
-   "values": "永磁体磁链 0.04 (default) | positive scalar"
+   "values": "永磁体磁链 0.04 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "D-axis inductance (H)",
    "default": "0.00024",
-   "values": "d 轴电感 0.00024 (default) | positive scalar"
+   "values": "d 轴电感 0.00024 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Q-axis inductance (H)",
    "default": "0.00029",
-   "values": "q 轴电感 0.00029 (default) | positive scalar"
+   "values": "q 轴电感 0.00029 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Stator resistance (Ohm)",
    "default": "0.01",
-   "values": "定子电阻 0.01 (default) | positive scalar"
+   "values": "定子电阻 0.01 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "D-axis current proportional gain",
    "default": "1",
-   "values": "D 轴比例增益 1 (default) | positive number"
+   "values": "D 轴比例增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "D-axis current integral gain",
    "default": "100",
-   "values": "D 轴积分增益 100 (default) | positive number"
+   "values": "D 轴积分增益 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "D-axis current anti-windup gain",
    "default": "1",
-   "values": "D 轴抗积分饱和增益 1 (default) | positive number"
+   "values": "D 轴抗积分饱和增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current proportional gain",
    "default": "1",
-   "values": "Q 轴比例增益 1 (default) | positive number"
+   "values": "Q 轴比例增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current integral gain",
    "default": "100",
-   "values": "Q 轴积分增益 100 (default) | positive number"
+   "values": "Q 轴积分增益 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Q-axis current anti-windup gain",
    "default": "1",
-   "values": "Q 轴抗积分饱和增益 1 (default) | positive number"
+   "values": "Q 轴抗积分饱和增益 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Axis prioritization",
    "default": "q-axis",
-   "values": "电压限幅器的轴优先级 q-axis (default) | d-axis | d-q equivalence"
+   "values": "电压限幅器的轴优先级 q-axis (default) | d-axis | d-q equivalence",
+   "group": ""
   },
   {
    "name": "Enable zero cancellation",
    "default": "off",
-   "values": "前馈零消去 off (default) | on"
+   "values": "前馈零消去 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable pre-control voltage",
    "default": "on",
-   "values": "预控制电压 on (default) | off"
+   "values": "预控制电压 on (default) | off",
+   "group": ""
   },
   {
    "name": "Machine parameters",
    "default": "parameters",
-   "values": "电机参数化 Constant parameters (default) | Lookup table based parameters"
+   "values": "电机参数化 Constant parameters (default) | Lookup table based parameters",
+   "group": ""
   },
   {
    "name": "D-axis inductance for feed-forward pre-control (H)",
    "default": "0.00024",
-   "values": "前馈 d 轴电感 0.00024 (default) | positive scalar"
+   "values": "前馈 d 轴电感 0.00024 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Q-axis inductance for feed-forward pre-control (H)",
    "default": "0.00029",
-   "values": "前馈 q 轴电感 0.00029 (default) | positive scalar"
+   "values": "前馈 q 轴电感 0.00029 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Permanent magnet flux linkage for feed-forward pre-control (H)",
    "default": "0.04",
-   "values": "前馈磁链 0.04 (default) | scalar"
+   "values": "前馈磁链 0.04 (default) | scalar",
+   "group": ""
   },
   {
    "name": "D-axis current vector, id (A)",
    "default": "[-200,0,200]",
-   "values": "D 轴电流断点向量 [-200,0,200] (default) | monotonically increasing vector"
+   "values": "D 轴电流断点向量 [-200,0,200] (default) | monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "Q-axis current vector, iq (A)",
    "default": "[-200,0,200]",
-   "values": "Q 轴电流断点向量 [-200,0,200] (default) | monotonically increasing vector"
+   "values": "Q 轴电流断点向量 [-200,0,200] (default) | monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "Ld matrix, Ld(id,iq) (H)",
    "default": "3)",
-   "values": "D 轴电感查找表数据 0.0002 * ones(3, 3) (default) | positive matrix"
+   "values": "D 轴电感查找表数据 0.0002 * ones(3, 3) (default) | positive matrix",
+   "group": ""
   },
   {
    "name": "Lq matrix, Lq(id,iq) (H)",
    "default": "3)",
-   "values": "Q 轴电感查找表数据 0.0002 * ones(3, 3) (default) | positive matrix"
+   "values": "Q 轴电感查找表数据 0.0002 * ones(3, 3) (default) | positive matrix",
+   "group": ""
   },
   {
    "name": "Permanent magnet flux linkage matrix, PM(id,iq) (Wb)",
    "default": "3)",
-   "values": "磁链查找表数据 0.04 * ones(3, 3) (default) | real matrix"
+   "values": "磁链查找表数据 0.04 * ones(3, 3) (default) | real matrix",
+   "group": ""
   },
   {
    "name": "PWM method",
    "default": "modulation",
-   "values": "脉宽调制方法 SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
+   "values": "脉宽调制方法 SVM: space vector modulation (default) | SPWM: sinusoidal PWM",
+   "group": ""
   },
   {
    "name": "Sampling mode",
    "default": "Natural",
-   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric"
+   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric",
+   "group": ""
   },
   {
    "name": "Switching frequency (Hz)",
    "default": "1000",
-   "values": "开关速率 1000 (default) | positive integer"
+   "values": "开关速率 1000 (default) | positive integer",
+   "group": ""
   }
  ]
 }

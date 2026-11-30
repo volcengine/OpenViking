@@ -34,12 +34,14 @@
   {
    "name": "Send using",
    "default": "",
-   "values": "List of IP address and port pairs Read-only: x.x.x.x:y"
+   "values": "List of IP address and port pairs Read-only: x.x.x.x:y",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   }
  ]
 }

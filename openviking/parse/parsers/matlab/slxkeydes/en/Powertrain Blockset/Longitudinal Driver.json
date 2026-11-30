@@ -95,192 +95,230 @@
   {
    "name": "Accelerator override",
    "default": "off",
-   "values": "Override acceleration command off (default) | on"
+   "values": "Override acceleration command off (default) | on",
+   "group": ""
   },
   {
    "name": "Accelerator hold",
    "default": "off",
-   "values": "Hold acceleration command off (default) | on"
+   "values": "Hold acceleration command off (default) | on",
+   "group": ""
   },
   {
    "name": "Accelerator disable",
    "default": "off",
-   "values": "Disable acceleration command off (default) | on"
+   "values": "Disable acceleration command off (default) | on",
+   "group": ""
   },
   {
    "name": "Decelerator override",
    "default": "off",
-   "values": "Override deceleration command off (default) | on"
+   "values": "Override deceleration command off (default) | on",
+   "group": ""
   },
   {
    "name": "Decelerator hold",
    "default": "off",
-   "values": "Hold deceleration command off (default) | on"
+   "values": "Hold deceleration command off (default) | on",
+   "group": ""
   },
   {
    "name": "Decelerator disable",
    "default": "off",
-   "values": "Disable deceleration command off (default) | on"
+   "values": "Disable deceleration command off (default) | on",
+   "group": ""
   },
   {
    "name": "Control type, cntrlType",
    "default": "PI",
-   "values": "Longitudinal control PI (default) | Scheduled PI | Predictive"
+   "values": "Longitudinal control PI (default) | Scheduled PI | Predictive",
+   "group": ""
   },
   {
    "name": "Shift type, shftType",
    "default": "None",
-   "values": "Shift type None (default) | Reverse, Neutral, Drive | Scheduled | External"
+   "values": "Shift type None (default) | Reverse, Neutral, Drive | Scheduled | External",
+   "group": ""
   },
   {
    "name": "Reference and feedback units, velUnits",
    "default": "m/s",
-   "values": "Velocity units m/s (default)"
+   "values": "Velocity units m/s (default)",
+   "group": ""
   },
   {
    "name": "Output gear signal",
    "default": "off",
-   "values": "Create GearCmd output port off (default) | on"
+   "values": "Create GearCmd output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Proportional gain, Kp",
    "default": "10",
-   "values": "Gain 10 (default) | scalar"
+   "values": "Gain 10 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Integral gain, Ki",
    "default": "5",
-   "values": "Gain 5 (default) | scalar"
+   "values": "Gain 5 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Velocity feed-forward, Kff",
    "default": ".1",
-   "values": "Gain .1 (default) | scalar"
+   "values": "Gain .1 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Grade angle feed-forward, Kg",
    "default": "0",
-   "values": "Gain 0 (default) | scalar"
+   "values": "Gain 0 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Velocity gain breakpoints, VehVelVec",
    "default": "100]",
-   "values": "Breakpoints [0 100] (default) | vector"
+   "values": "Breakpoints [0 100] (default) | vector",
+   "group": "Control"
   },
   {
    "name": "Velocity feed-forward gain values, KffVec",
    "default": "[.1.1]",
-   "values": "Gain [.1.1] (default) | vector"
+   "values": "Gain [.1.1] (default) | vector",
+   "group": "Control"
   },
   {
    "name": "Proportional gain values, KpVec",
    "default": "10]",
-   "values": "Gain [10 10] (default) | vector"
+   "values": "Gain [10 10] (default) | vector",
+   "group": "Control"
   },
   {
    "name": "Integral gain values, KiVec",
    "default": "5]",
-   "values": "Gain [5 5] (default) | vector"
+   "values": "Gain [5 5] (default) | vector",
+   "group": "Control"
   },
   {
    "name": "Grade angle feed-forward values, KgVec",
    "default": "0]",
-   "values": "Grade gain [0 0] (default) | vector"
+   "values": "Grade gain [0 0] (default) | vector",
+   "group": "Control"
   },
   {
    "name": "Nominal speed, vnom",
    "default": "5",
-   "values": "Nominal vehicle speed 5 (default) | scalar"
+   "values": "Nominal vehicle speed 5 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Anti-windup, Kaw",
    "default": "1",
-   "values": "Gain 1 (default) | scalar"
+   "values": "Gain 1 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Error filter time constant, tauerr",
    "default": ".01",
-   "values": "Filter .01 (default) | scalar"
+   "values": "Filter .01 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Vehicle mass, m",
    "default": "1500",
-   "values": "Mass 1500 (default) | scalar"
+   "values": "Mass 1500 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Effective vehicle total tractive force, Kpt",
    "default": "3000",
-   "values": "Tractive force 3000 (default) | scalar"
+   "values": "Tractive force 3000 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Driver response time, tau",
    "default": ".1",
-   "values": "Tau .1 (default) | scalar"
+   "values": "Tau .1 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Preview distance, L",
    "default": "2",
-   "values": "Distance 2 (default) | scalar"
+   "values": "Distance 2 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Rolling resistance coefficient, aR",
    "default": "200",
-   "values": "Resistance 200 (default) | scalar"
+   "values": "Resistance 200 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Rolling and driveline resistance coefficient, bR",
    "default": "2.5",
-   "values": "Resistance 2.5 (default) | scalar"
+   "values": "Resistance 2.5 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Aerodynamic drag coefficient, cR",
    "default": ".5",
-   "values": "Drag .5 (default) | scalar"
+   "values": "Drag .5 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Gravitational constant, g",
    "default": "9.81",
-   "values": "Gravitational constant 9.81 (default) | scalar"
+   "values": "Gravitational constant 9.81 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Initial gear, GearInit",
    "default": "0",
-   "values": "Initial gear 0 (default) | scalar"
+   "values": "Initial gear 0 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Time required to shift, tShift",
    "default": ".1",
-   "values": "Time .1 (default) | scalar"
+   "values": "Time .1 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Up and down shift accelerator pedal positions, pdlVec",
    "default": "0.9]",
-   "values": "Pedal position breakpoints [0.1 0.4 0.5 0.9] (default) | [1-by-m] vector"
+   "values": "Pedal position breakpoints [0.1 0.4 0.5 0.9] (default) | [1-by-m] vector",
+   "group": "Shift"
   },
   {
    "name": "Upshift velocity data table, upShftTbl",
    "default": "",
-   "values": "Table [m-by-n] array"
+   "values": "Table [m-by-n] array",
+   "group": "Shift"
   },
   {
    "name": "Downshift velocity data table, dwnShftTbl",
    "default": "",
-   "values": "Table [m-by-n] array"
+   "values": "Table [m-by-n] array",
+   "group": "Shift"
   },
   {
    "name": "Time required to shift, tClutch",
    "default": ".5",
-   "values": "Time .5 (default) | scalar"
+   "values": "Time .5 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Time required to engage reverse from neutral, tRev",
    "default": ".5",
-   "values": "Time .5 (default) | scalar"
+   "values": "Time .5 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Time required to engage park from neutral, tPark",
    "default": "120",
-   "values": "Time 120 (default) | scalar"
+   "values": "Time 120 (default) | scalar",
+   "group": "Shift"
   }
  ]
 }

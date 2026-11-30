@@ -68,102 +68,122 @@
   {
    "name": "Number of inputs",
    "default": "2",
-   "values": "Control number of inputs and type of operation 2 (default) | scalar | * or / for each input port"
+   "values": "Control number of inputs and type of operation 2 (default) | scalar | * or / for each input port",
+   "group": "Main"
   },
   {
    "name": "Multiplication",
    "default": "Element-wise(.*)",
-   "values": "Element-wise (.*) or Matrix (*) multiplication Element-wise(.*) (default) | Matrix(*)"
+   "values": "Element-wise (.*) or Matrix (*) multiplication Element-wise(.*) (default) | Matrix(*)",
+   "group": "Main"
   },
   {
    "name": "Apply over",
    "default": "dimensions",
-   "values": "How to apply function along specified dimensions All dimensions (default) | Specified dimension"
+   "values": "How to apply function along specified dimensions All dimensions (default) | Specified dimension",
+   "group": "Main"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "Dimension along which to multiply 1 (default) | positive integer"
+   "values": "Dimension along which to multiply 1 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Require all inputs to have the same data type",
    "default": "off",
-   "values": "Require that all inputs have the same data type off (default) | on"
+   "values": "Require that all inputs have the same data type off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output minimum",
    "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar"
+   "values": "Minimum output value for range checking [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output maximum",
    "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar"
+   "values": "Maximum output value for range checking [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Specify the output data type Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "Specify the output data type Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Signal Attributes"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on"
+   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Signal Attributes"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "Select data type mode Inherit (default) | Built in | Fixed Point"
+   "values": "Select data type mode Inherit (default) | Built in | Fixed Point",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type override",
    "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off"
+   "values": "Specify data type override mode for this signal Inherit | Off",
+   "group": "Signal Attributes"
   },
   {
    "name": "Signedness",
    "default": "Signed",
-   "values": "Specify signed or unsigned Signed (default) | Unsigned"
+   "values": "Specify signed or unsigned Signed (default) | Unsigned",
+   "group": "Signal Attributes"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
+   "group": "Signal Attributes"
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer"
+   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer",
+   "group": "Signal Attributes"
   },
   {
    "name": "Scaling",
    "default": "precision",
-   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias"
+   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias",
+   "group": "Signal Attributes"
   },
   {
    "name": "Slope",
    "default": "2^0",
-   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar"
+   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Bias",
    "default": "0",
-   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar"
+   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar",
+   "group": "Signal Attributes"
   }
  ]
 }

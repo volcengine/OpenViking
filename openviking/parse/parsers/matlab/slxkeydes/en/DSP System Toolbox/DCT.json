@@ -24,52 +24,62 @@
   {
    "name": "Sine and cosine computation",
    "default": "lookup",
-   "values": "Sine and cosine computation Table lookup (default) | Trigonometric fcn"
+   "values": "Sine and cosine computation Table lookup (default) | Trigonometric fcn",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Saturate on integer overflow off (default) | on"
+   "values": "Saturate on integer overflow off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Sine table",
    "default": "input",
-   "values": "Sine table Inherit: Same word length as input (default) | fixdt(1,16)"
+   "values": "Sine table Inherit: Same word length as input (default) | fixdt(1,16)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "Product output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
+   "values": "Product output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "Accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "Accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "rule",
-   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "Output minimum [] (default) | scalar"
+   "values": "Output minimum [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "Output maximum [] (default) | scalar"
+   "values": "Output maximum [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

@@ -24,22 +24,26 @@
   {
    "name": "Function name",
    "default": "",
-   "values": "Name of function character vector | string scalar"
+   "values": "Name of function character vector | string scalar",
+   "group": ""
   },
   {
    "name": "Port specification",
    "default": "",
-   "values": "Port properties table"
+   "values": "Port properties table",
+   "group": ""
   },
   {
    "name": "Available Functions",
    "default": "",
-   "values": "List of available functions cell array"
+   "values": "List of available functions cell array",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample period -1 (default) | scalar | vector"
+   "values": "Sample period -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

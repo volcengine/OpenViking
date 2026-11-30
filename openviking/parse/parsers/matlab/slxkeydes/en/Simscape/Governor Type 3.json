@@ -29,87 +29,104 @@
   {
    "name": "Speed reference (pu)",
    "default": "1",
-   "values": "Speed reference 1 (default) | scalar"
+   "values": "Speed reference 1 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Initial torque (pu)",
    "default": "0.45",
-   "values": "Initial torque 0.45 (default) | scalar"
+   "values": "Initial torque 0.45 (default) | scalar",
+   "group": "General"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": "General"
   },
   {
    "name": "Gate servomotor time constant, T_g (s)",
    "default": "0.52",
-   "values": "Time constant for gate servomotor 0.52 (default) | scalar"
+   "values": "Time constant for gate servomotor 0.52 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Pilot value time constant, T_p (s)",
    "default": "0.07",
-   "values": "Time constant for pilot value 0.07 (default) | scalar"
+   "values": "Time constant for pilot value 0.07 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Opening gate rate limit, U_o (pu/s)",
    "default": "0.15",
-   "values": "Limit of opening gate rate 0.15 (default) | scalar"
+   "values": "Limit of opening gate rate 0.15 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Closing gate rate limit, U_c (pu/s)",
    "default": "-0.15",
-   "values": "Limit of closing gate rate -0.15 (default) | scalar"
+   "values": "Limit of closing gate rate -0.15 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Maximum gate position, on MVA capability, P_max (pu)",
    "default": "0.75",
-   "values": "Maximum position of gate 0.75 (default) | scalar"
+   "values": "Maximum position of gate 0.75 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Minimum gate position, on MVA capability, P_min (pu)",
    "default": "0",
-   "values": "Minimum position of gate 0 (default) | scalar"
+   "values": "Minimum position of gate 0 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Permanent speed droop coefficient, R_perm (pu)",
    "default": "0.05",
-   "values": "Permanent speed droop coefficient 0.05 (default) | scalar"
+   "values": "Permanent speed droop coefficient 0.05 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Transient speed droop coefficient, R_temp (pu)",
    "default": "0.6",
-   "values": "Transient speed droop coefficient 0.6 (default) | scalar"
+   "values": "Transient speed droop coefficient 0.6 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Governor time constant, T_r (s)",
    "default": "25",
-   "values": "Time constant of governor 25 (default) | scalar"
+   "values": "Time constant of governor 25 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Water starting time constant, T_w (s)",
    "default": "5",
-   "values": "Water starting time constant 5 (default) | scalar"
+   "values": "Water starting time constant 5 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Penstock coefficient, a_11",
    "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar"
+   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Penstock coefficient, a_13",
    "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar"
+   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Penstock coefficient, a_21",
    "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar"
+   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
+   "group": "Governor"
   },
   {
    "name": "Penstock coefficient, a_23",
    "default": "0.75",
-   "values": "Penstock dynamics coefficient 0.75 (default) | scalar"
+   "values": "Penstock dynamics coefficient 0.75 (default) | scalar",
+   "group": "Governor"
   }
  ]
 }

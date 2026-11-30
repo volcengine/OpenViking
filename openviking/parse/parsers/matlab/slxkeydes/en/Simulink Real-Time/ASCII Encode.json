@@ -24,22 +24,26 @@
   {
    "name": "Format string",
    "default": "%d\\r",
-   "values": "Format specifiers for converting values to ASCII %d\\r (default) | %c | %i | %o | %u | %x | %e | %f | %g"
+   "values": "Format specifiers for converting values to ASCII %d\\r (default) | %c | %i | %o | %u | %x | %e | %f | %g",
+   "group": ""
   },
   {
    "name": "Number of variables",
    "default": "1",
-   "values": "Number of block inputs 1 (default) | integer"
+   "values": "Number of block inputs 1 (default) | integer",
+   "group": ""
   },
   {
    "name": "Max output string length",
    "default": "128",
-   "values": "Maximum length of converted character vector, in bytes 128 (default) | integer"
+   "values": "Maximum length of converted character vector, in bytes 128 (default) | integer",
+   "group": ""
   },
   {
    "name": "Variable types",
    "default": "{’double’}",
-   "values": "Simulink ® data types allowed for input ports {’double’} (default) | {’int8’} | {’uint8’} | {’int16} | {’uint16’} | {’int32’} | {’uint32’}"
+   "values": "Simulink ® data types allowed for input ports {’double’} (default) | {’int8’} | {’uint8’} | {’int16} | {’uint16’} | {’int32’} | {’uint32’}",
+   "group": ""
   }
  ]
 }

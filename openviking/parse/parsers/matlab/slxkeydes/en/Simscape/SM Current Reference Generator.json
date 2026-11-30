@@ -44,67 +44,80 @@
   {
    "name": "Nominal dc-link voltage (V)",
    "default": "V",
-   "values": "Rated DC voltage 300 V (default) | positive number"
+   "values": "Rated DC voltage 300 V (default) | positive number",
+   "group": ""
   },
   {
    "name": "Maximum power (W)",
    "default": "W",
-   "values": "Maximum power 30000 W (default) | positive number"
+   "values": "Maximum power 30000 W (default) | positive number",
+   "group": ""
   },
   {
    "name": "Maximum torque (N*m)",
    "default": "N*m",
-   "values": "Maximum torque 250 N*m (default) | positive number"
+   "values": "Maximum torque 250 N*m (default) | positive number",
+   "group": ""
   },
   {
    "name": "Maximum field current (A)",
    "default": "A",
-   "values": "Maximum field current 25 A (default) | positive number"
+   "values": "Maximum field current 25 A (default) | positive number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | -1 or positive number"
+   "values": "Block sample time -1 (default) | -1 or positive number",
+   "group": ""
   },
   {
    "name": "Current references",
    "default": "control",
-   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based"
+   "values": "Current reference strategy Zero d-axis control (default) | Lookup-table based",
+   "group": ""
   },
   {
    "name": "Torque constant (N*m/A)",
    "default": "0.0375",
-   "values": "Torque constant 0.0375 (default) | positive number"
+   "values": "Torque constant 0.0375 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Mechanical speed vector, wMechanical (rpm)",
    "default": "3000]",
-   "values": "Rotor speed lookup vector [0, 3000] (default) | positive monotonically increasing vector"
+   "values": "Rotor speed lookup vector [0, 3000] (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "Torque reference vector, TqRef (N*m)",
    "default": "100]",
-   "values": "Torque reference lookup vector [-100, 0, 100] (default) | positive monotonically increasing vector"
+   "values": "Torque reference lookup vector [-100, 0, 100] (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "DC-link voltage vector, Vdc (V)",
    "default": "350]",
-   "values": "DC-link voltage lookup vector [300, 350] (default) | positive monotonically increasing vector"
+   "values": "DC-link voltage lookup vector [300, 350] (default) | positive monotonically increasing vector",
+   "group": ""
   },
   {
    "name": "D-axis current reference matrix, id(wMechanical,TqRef,Vdc), (A)",
    "default": "zeros(2,3,2)",
-   "values": "Reference d-axis current values zeros(2,3,2) (default) | real matrix"
+   "values": "Reference d-axis current values zeros(2,3,2) (default) | real matrix",
+   "group": ""
   },
   {
    "name": "Q-axis current reference matrix, iq(wMechanical,TqRef,Vdc), (A)",
    "default": "zeros(2,3,2)",
-   "values": "Reference q-axis current values zeros(2,3,2) (default) | real matrix"
+   "values": "Reference q-axis current values zeros(2,3,2) (default) | real matrix",
+   "group": ""
   },
   {
    "name": "Field current reference matrix, iq(wMechanical,TqRef,Vdc), (A)",
    "default": "zeros(2,3,2)",
-   "values": "Reference field current values zeros(2,3,2) (default) | real matrix"
+   "values": "Reference field current values zeros(2,3,2) (default) | real matrix",
+   "group": ""
   }
  ]
 }

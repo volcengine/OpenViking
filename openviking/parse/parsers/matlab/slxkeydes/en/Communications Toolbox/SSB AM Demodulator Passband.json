@@ -24,37 +24,44 @@
   {
    "name": "Carrier frequency (Hz)",
    "default": "300",
-   "values": "Carrier frequency in Hz 300 (default) | positive scalar"
+   "values": "Carrier frequency in Hz 300 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial phase (rad)",
    "default": "0",
-   "values": "Initial phase offset in radians 0 (default) | scalar"
+   "values": "Initial phase offset in radians 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lowpass filter design method",
    "default": "Butterworth",
-   "values": "Design method for lowpass filter Butterworth (default) | Chebyshev type I | Chebyshev type II | Elliptic"
+   "values": "Design method for lowpass filter Butterworth (default) | Chebyshev type I | Chebyshev type II | Elliptic",
+   "group": ""
   },
   {
    "name": "Filter order",
    "default": "4",
-   "values": "Order of lowpass filter 4 (default) | positive scalar"
+   "values": "Order of lowpass filter 4 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Cutoff frequency",
    "default": "300",
-   "values": "Cutoff frequency in Hz 300 (default) | positive scalar"
+   "values": "Cutoff frequency in Hz 300 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Passband ripple (dB)",
    "default": "0.1",
-   "values": "Peak-to-peak passband ripple in dB 0.1 (default) | positive scalar"
+   "values": "Peak-to-peak passband ripple in dB 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Stopband ripple (dB)",
    "default": "0.1",
-   "values": "Peak-to-peak stopband ripple in dB 0.1 (default) | positive scalar"
+   "values": "Peak-to-peak stopband ripple in dB 0.1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

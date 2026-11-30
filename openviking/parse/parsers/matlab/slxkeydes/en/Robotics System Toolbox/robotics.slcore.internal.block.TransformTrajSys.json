@@ -59,47 +59,56 @@
   {
    "name": "Waypoint source",
    "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External"
+   "values": "Source for waypoints Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Initial transform",
    "default": "-1])",
-   "values": "Initial transformation matrix trvec2tform([1 10 -1]) (default) | 4-by-4 homogeneous transformation"
+   "values": "Initial transformation matrix trvec2tform([1 10 -1]) (default) | 4-by-4 homogeneous transformation",
+   "group": ""
   },
   {
    "name": "Final transform",
    "default": "pi/2])",
-   "values": "Final transformation matrix eul2tform([0 pi pi/2]) (default) | 4-by-4 homogeneous transformation"
+   "values": "Final transformation matrix eul2tform([0 pi pi/2]) (default) | 4-by-4 homogeneous transformation",
+   "group": ""
   },
   {
    "name": "Time interval",
    "default": "",
-   "values": "Start and end times for trajectory [2 3] | two-element vector"
+   "values": "Start and end times for trajectory [2 3] | two-element vector",
+   "group": ""
   },
   {
    "name": "Use custom time scaling",
    "default": "off",
-   "values": "Enable custom time scaling off (default) | on"
+   "values": "Enable custom time scaling off (default) | on",
+   "group": ""
   },
   {
    "name": "Parameter source",
    "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External"
+   "values": "Source for waypoints Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Time scaling time",
    "default": "2:0.1:3",
-   "values": "Time scaling time points 2:0.1:3 (default) | scalar | p -element vector"
+   "values": "Time scaling time points 2:0.1:3 (default) | scalar | p -element vector",
+   "group": ""
   },
   {
    "name": "Time scaling values",
    "default": "zeros(1,11)]",
-   "values": "Time scaling vector and first two derivatives [0:0.1:1; ones(1,11); zeros(1,11)] (default) | three-element vector | 3-by- m matrix"
+   "values": "Time scaling vector and first two derivatives [0:0.1:1; ones(1,11); zeros(1,11)] (default) | three-element vector | 3-by- m matrix",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

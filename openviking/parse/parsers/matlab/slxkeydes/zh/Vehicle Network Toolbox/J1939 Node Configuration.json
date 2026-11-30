@@ -25,32 +25,38 @@
   {
    "name": "Config name",
    "default": "ConfigX",
-   "values": "要与此节点关联的 J1939 网络配置的 ID ConfigX (default) | character vector"
+   "values": "要与此节点关联的 J1939 网络配置的 ID ConfigX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Node name",
    "default": "NodeX",
-   "values": "此 J1939 节点的名称 NodeX (default) | character vector"
+   "values": "此 J1939 节点的名称 NodeX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Message",
    "default": "",
-   "values": "由与 J1939 协议一致的数据库文件定义的九个网络属性 vector array"
+   "values": "由与 J1939 协议一致的数据库文件定义的九个网络属性 vector array",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.01",
-   "values": "仿真刷新率 0.01 (default) | double"
+   "values": "仿真刷新率 0.01 (default) | double",
+   "group": ""
   },
   {
    "name": "Output current node address",
    "default": "off",
-   "values": "启用或禁用 Address 端口显示 off (default) | on"
+   "values": "启用或禁用 Address 端口显示 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output address claim status",
    "default": "off",
-   "values": "启用或禁用地址声明 AC Status 显示 off (default) | on"
+   "values": "启用或禁用地址声明 AC Status 显示 off (default) | on",
+   "group": ""
   }
  ]
 }

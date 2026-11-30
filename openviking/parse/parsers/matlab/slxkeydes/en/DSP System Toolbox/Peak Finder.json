@@ -39,42 +39,50 @@
   {
    "name": "Peak type(s)",
    "default": "Minima",
-   "values": "Type of peaks to identify Maxima and Minima (default) | Maxima | Minima"
+   "values": "Type of peaks to identify Maxima and Minima (default) | Maxima | Minima",
+   "group": ""
   },
   {
    "name": "Index base",
    "default": "Zero",
-   "values": "Index base Zero (default) | One"
+   "values": "Index base Zero (default) | One",
+   "group": ""
   },
   {
    "name": "Output peak indices",
    "default": "off",
-   "values": "Enable output of peak indices off (default) | on"
+   "values": "Enable output of peak indices off (default) | on",
+   "group": ""
   },
   {
    "name": "Output peak values",
    "default": "off",
-   "values": "Enable output of peak values off (default) | on"
+   "values": "Enable output of peak values off (default) | on",
+   "group": ""
   },
   {
    "name": "Maximum number of peaks to find",
    "default": "10",
-   "values": "Maximum number of peak values to identify 10 (default) | integer greater than or equal to 1"
+   "values": "Maximum number of peak values to identify 10 (default) | integer greater than or equal to 1",
+   "group": ""
   },
   {
    "name": "Ignore peaks within threshold of neighboring values",
    "default": "off",
-   "values": "Ignore peaks below a threshold off (default) | on"
+   "values": "Ignore peaks below a threshold off (default) | on",
+   "group": ""
   },
   {
    "name": "Threshold",
    "default": "0",
-   "values": "Threshold below which peaks are ignored 0 (default) | positive real scalar | vector"
+   "values": "Threshold below which peaks are ignored 0 (default) | positive real scalar | vector",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": ""
   }
  ]
 }

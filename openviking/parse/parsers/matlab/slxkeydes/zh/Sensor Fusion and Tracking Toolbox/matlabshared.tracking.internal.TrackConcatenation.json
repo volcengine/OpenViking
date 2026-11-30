@@ -24,22 +24,26 @@
   {
    "name": "Number of input tracks to combine",
    "default": "2",
-   "values": "输入航迹端口数 2 (default) | positive integer"
+   "values": "输入航迹端口数 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of output bus name",
    "default": "Auto",
-   "values": "输出总线名称的来源 Auto (default) | Property"
+   "values": "输出总线名称的来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Specify an output bus name",
    "default": "",
-   "values": "输出总线名称 BusTrackConcatenation"
+   "values": "输出总线名称 BusTrackConcatenation",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

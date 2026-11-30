@@ -24,7 +24,8 @@
   {
    "name": "Reduction Mode",
    "default": "AND",
-   "values": "Reduction operation on input AND (default) | OR | XOR"
+   "values": "Reduction operation on input AND (default) | OR | XOR",
+   "group": ""
   }
  ]
 }

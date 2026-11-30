@@ -24,7 +24,8 @@
   {
    "name": "Rotation order",
    "default": "ZYX",
-   "values": "旋转顺序 ZYX (default) | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX"
+   "values": "旋转顺序 ZYX (default) | ZYZ | ZXY | ZXZ | YXZ | YXY | YZX | YZY | XYZ | XYX | XZY | XZX",
+   "group": ""
   }
  ]
 }

@@ -34,27 +34,32 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "输入和输出单位 Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": ""
   },
   {
    "name": "Wind speed source",
    "default": "Internal",
-   "values": "风速源 Internal (default) | External"
+   "values": "风速源 Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Wind speed at altitude (m/s)",
    "default": "15",
-   "values": "风速 15 (default) | scalar"
+   "values": "风速 15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Wind direction source",
    "default": "Internal",
-   "values": "风向源 Internal (default) | External"
+   "values": "风向源 Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Wind direction at altitude (degrees clockwise from north)",
    "default": "0",
-   "values": "风向 0 (default)"
+   "values": "风向 0 (default)",
+   "group": ""
   }
  ]
 }

@@ -29,22 +29,26 @@
   {
    "name": "Target histogram",
    "default": "Uniform",
-   "values": "所需直方图的类型 Uniform (default) | User-defined"
+   "values": "所需直方图的类型 Uniform (default) | User-defined",
+   "group": ""
   },
   {
    "name": "Number of bins",
    "default": "64",
-   "values": "目标直方图的 bin 数量 64 (default) | integer greater than one"
+   "values": "目标直方图的 bin 数量 64 (default) | integer greater than one",
+   "group": ""
   },
   {
    "name": "Histogram source",
    "default": "dialog",
-   "values": "目标直方图的来源 Specify via dialog (default) | Input port"
+   "values": "目标直方图的来源 Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Histogram",
    "default": "ones(1,64)",
-   "values": "目标直方图的 bin 计数 ones(1,64) (default) | vector of integers"
+   "values": "目标直方图的 bin 计数 ones(1,64) (default) | vector of integers",
+   "group": ""
   }
  ]
 }

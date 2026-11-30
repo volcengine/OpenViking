@@ -19,72 +19,86 @@
   {
    "name": "Channel number",
    "default": "0",
-   "values": "ThingSpeak channel being accessed Read-only: 0 (default) | numeric"
+   "values": "ThingSpeak channel being accessed Read-only: 0 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Configure channel parameters",
    "default": "",
-   "values": "Select and configure channel to access (button)"
+   "values": "Select and configure channel to access (button)",
+   "group": ""
   },
   {
    "name": "ThingSpeak server",
    "default": "api.thingspeak.com",
-   "values": "Server for data transfer api.thingspeak.com (default) | character vector"
+   "values": "Server for data transfer api.thingspeak.com (default) | character vector",
+   "group": ""
   },
   {
    "name": "Channel ID",
    "default": "0",
-   "values": "Unique channel 0 (default) | numeric"
+   "values": "Unique channel 0 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Write API key",
    "default": "",
-   "values": "Access key for writing to channel character vector"
+   "values": "Access key for writing to channel character vector",
+   "group": ""
   },
   {
    "name": "Update period (secs)",
    "default": "20",
-   "values": "Write update period, in seconds 20 (default) | numeric"
+   "values": "Write update period, in seconds 20 (default) | numeric",
+   "group": ""
   },
   {
    "name": "View channel web page",
    "default": "",
-   "values": "Access web page for channel (button)"
+   "values": "Access web page for channel (button)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double"
+   "values": "Sample time of block 0.1 (default) | double",
+   "group": ""
   },
   {
    "name": "Maximum missed ticks",
    "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show “Missed Ticks” port",
    "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Yield CPU when waiting",
    "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Output fields",
    "default": "1",
-   "values": "Define which parts of data to write 1 (default) | [1–8]"
+   "values": "Define which parts of data to write 1 (default) | [1–8]",
+   "group": ""
   },
   {
    "name": "Initial value",
    "default": "[]",
-   "values": "First value transmitted [] (default) | [integer]"
+   "values": "First value transmitted [] (default) | [integer]",
+   "group": ""
   },
   {
    "name": "Final value",
    "default": "[]",
-   "values": "Last value transmitted [] (default) | [integer]"
+   "values": "Last value transmitted [] (default) | [integer]",
+   "group": ""
   }
  ]
 }

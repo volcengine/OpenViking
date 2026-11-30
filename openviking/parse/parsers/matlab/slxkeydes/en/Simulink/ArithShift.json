@@ -30,32 +30,38 @@
   {
    "name": "Bits to shift: Source",
    "default": "Dialog",
-   "values": "Source of bits to shift Dialog (default) | Input port"
+   "values": "Source of bits to shift Dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Bits to shift: Direction",
    "default": "Bidirectional",
-   "values": "Direction in which to shift bits Bidirectional (default) | Left | Right"
+   "values": "Direction in which to shift bits Bidirectional (default) | Left | Right",
+   "group": ""
   },
   {
    "name": "Bits to shift: Number",
    "default": "8",
-   "values": "Bits to shift 8 (default) | scalar | vector | array"
+   "values": "Bits to shift 8 (default) | scalar | vector | array",
+   "group": ""
   },
   {
    "name": "Binary points to shift: Number",
    "default": "0",
-   "values": "Number of places to shift binary point 0 (default) | scalar"
+   "values": "Number of places to shift binary point 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Diagnostic for out of range shift value",
    "default": "None",
-   "values": "Diagnostic action None (default) | Warning | Error"
+   "values": "Diagnostic action None (default) | Warning | Error",
+   "group": ""
   },
   {
    "name": "Check for out-of-range ’Bits to shift’ in generated code",
    "default": "off",
-   "values": "Check for out-of-range bits to shift in generated code off (default) | on"
+   "values": "Check for out-of-range bits to shift in generated code off (default) | on",
+   "group": ""
   }
  ]
 }

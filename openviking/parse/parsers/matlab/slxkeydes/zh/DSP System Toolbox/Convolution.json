@@ -29,47 +29,56 @@
   {
    "name": "计算域",
    "default": "时间",
-   "values": "计算域 时间 (默认) | 频率 | 最快"
+   "values": "计算域 时间 (默认) | 频率 | 最快",
+   "group": "“主要”选项卡"
   },
   {
    "name": "舍入模式",
    "default": "向下",
-   "values": "舍入运算方法 向下 (默认) | 向上 | 收敛 | 最邻近值 | 舍入 | 最简 | 零"
+   "values": "舍入运算方法 向下 (默认) | 向上 | 收敛 | 最邻近值 | 舍入 | 最简 | 零",
+   "group": "“数据类型”选项卡"
   },
   {
    "name": "对整数溢出进行饱和处理",
    "default": "off",
-   "values": "溢出操作的方法 off (默认) | on"
+   "values": "溢出操作的方法 off (默认) | on",
+   "group": "“数据类型”选项卡"
   },
   {
    "name": "乘积输出",
    "default": "继承:通过内部规则继承",
-   "values": "乘积输出数据类型 继承:通过内部规则继承 (默认) | 继承:与第一个输入相同 | fixdt([],16,0)"
+   "values": "乘积输出数据类型 继承:通过内部规则继承 (默认) | 继承:与第一个输入相同 | fixdt([],16,0)",
+   "group": "“数据类型”选项卡"
   },
   {
    "name": "累加器",
    "default": "rule",
-   "values": "累加器的数据类型 Inherit: Inherit via internal rule (默认) | Inherit: Same as first input | Inherit: Same as product output | fixdt([],16,0)"
+   "values": "累加器的数据类型 Inherit: Inherit via internal rule (默认) | Inherit: Same as first input | Inherit: Same as product output | fixdt([],16,0)",
+   "group": "“数据类型”选项卡"
   },
   {
    "name": "输出",
    "default": "继承:与累加器相同",
-   "values": "输出的数据类型 继承:与累加器相同 (默认) | 继承:与输入相同 | 继承:与乘积输出相同 | fixdt([],16,0)"
+   "values": "输出的数据类型 继承:与累加器相同 (默认) | 继承:与输入相同 | 继承:与乘积输出相同 | fixdt([],16,0)",
+   "group": "“数据类型”选项卡"
   },
   {
    "name": "输出最小值",
    "default": "[]",
-   "values": "模块可以输出的最小值 [] (默认) | 标量"
+   "values": "模块可以输出的最小值 [] (默认) | 标量",
+   "group": "“数据类型”选项卡"
   },
   {
    "name": "输出最大值",
    "default": "[]",
-   "values": "模块可以输出的最大值 [] (默认) | 标量"
+   "values": "模块可以输出的最大值 [] (默认) | 标量",
+   "group": "“数据类型”选项卡"
   },
   {
    "name": "锁定数据类型设置以防止被定点工具更改",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (默认) | on"
+   "values": "防止定点工具覆盖数据类型 off (默认) | on",
+   "group": "“数据类型”选项卡"
   }
  ]
 }

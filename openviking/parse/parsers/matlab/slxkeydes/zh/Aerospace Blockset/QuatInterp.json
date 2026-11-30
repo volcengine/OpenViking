@@ -34,12 +34,14 @@
   {
    "name": "Methods",
    "default": "SLERP",
-   "values": "四元数插值方法 SLERP (default) | LERP | NLERP"
+   "values": "四元数插值方法 SLERP (default) | LERP | NLERP",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "超出范围时的模块行为 None (default) | Warning | Error"
+   "values": "超出范围时的模块行为 None (default) | Warning | Error",
+   "group": ""
   }
  ]
 }

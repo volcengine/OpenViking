@@ -29,32 +29,38 @@
   {
    "name": "Server",
    "default": "",
-   "values": "Define OPC UA server for block drop-down list"
+   "values": "Define OPC UA server for block drop-down list",
+   "group": ""
   },
   {
    "name": "Nodes",
    "default": "",
-   "values": "List of OPC UA server nodes table"
+   "values": "List of OPC UA server nodes table",
+   "group": ""
   },
   {
    "name": "Show quality port",
    "default": "on",
-   "values": "Add quality output to block on (default) | off"
+   "values": "Add quality output to block on (default) | off",
+   "group": ""
   },
   {
    "name": "Show timestamp port",
    "default": "on",
-   "values": "Add timestamp output to block on (default) | off"
+   "values": "Add timestamp output to block on (default) | off",
+   "group": ""
   },
   {
    "name": "Show timestamp port as",
    "default": "start",
-   "values": "Set timestamp basis Seconds since start (default) | Serial date number"
+   "values": "Set timestamp basis Seconds since start (default) | Serial date number",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time for read operation -1 (default) | nonnegative scalar"
+   "values": "Sample time for read operation -1 (default) | nonnegative scalar",
+   "group": ""
   }
  ]
 }

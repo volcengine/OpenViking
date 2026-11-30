@@ -64,87 +64,104 @@
   {
    "name": "Time domain",
    "default": "discrete-time",
-   "values": "Controller time domain discrete-time (default) | continuous-time"
+   "values": "Controller time domain discrete-time (default) | continuous-time",
+   "group": "Parameters Tab"
   },
   {
    "name": "LTI state-space variable",
    "default": "",
-   "values": "Known plant dynamics ss object | idss object"
+   "values": "Known plant dynamics ss object | idss object",
+   "group": "Parameters Tab"
   },
   {
    "name": "Use external source for model matrices (A,Bu,Cm)",
    "default": "off",
-   "values": "Specify model matrices at block input ports off (default) | on"
+   "values": "Specify model matrices at block input ports off (default) | on",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of states",
    "default": "1",
-   "values": "Number of states in the model 1 (default) | positive integer"
+   "values": "Number of states in the model 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of inputs",
    "default": "1",
-   "values": "Number of inputs in the model 1 (default) | positive integer"
+   "values": "Number of inputs in the model 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of outputs",
    "default": "1",
-   "values": "Number of outputs in the model 1 (default) | positive integer"
+   "values": "Number of outputs in the model 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Specify gain k (such that Bd = k*Bu)",
    "default": "1",
-   "values": "Gain value for computing disturbance input matrix 1 (default) | nonzero scalar"
+   "values": "Gain value for computing disturbance input matrix 1 (default) | nonzero scalar",
+   "group": "Parameters Tab"
   },
   {
    "name": "Use external source for matrix Bd",
    "default": "off",
-   "values": "Specify disturbance matrix at block input port off (default) | on"
+   "values": "Specify disturbance matrix at block input port off (default) | on",
+   "group": "Parameters Tab"
   },
   {
    "name": "Number of disturbances",
    "default": "1",
-   "values": "Number of disturbances in the model 1 (default) | positive integer"
+   "values": "Number of disturbances in the model 1 (default) | positive integer",
+   "group": "Parameters Tab"
   },
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "Initial conditions for the extended states 0 (default) | scalar | vector"
+   "values": "Initial conditions for the extended states 0 (default) | scalar | vector",
+   "group": "Parameters Tab"
   },
   {
    "name": "Use external source for initial conditions S0 (x0,d0)",
    "default": "off",
-   "values": "Specify initial conditions at block input port off (default) | on"
+   "values": "Specify initial conditions at block input port off (default) | on",
+   "group": "Parameters Tab"
   },
   {
    "name": "Bandwidth (rad/s)",
    "default": "1",
-   "values": "Observer bandwidth 1 (default) | positive scalar"
+   "values": "Observer bandwidth 1 (default) | positive scalar",
+   "group": "Tuning Tab"
   },
   {
    "name": "Spacing (rad/s)",
    "default": "0.01",
-   "values": "Observer bandwidth spacing 0.01 (default) | positive scalar"
+   "values": "Observer bandwidth spacing 0.01 (default) | positive scalar",
+   "group": "Tuning Tab"
   },
   {
    "name": "Use external source for matrix L",
    "default": "off",
-   "values": "Specify observer matrix at block input port off (default) | on"
+   "values": "Specify observer matrix at block input port off (default) | on",
+   "group": "Tuning Tab"
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "Floating point precision double (default) | single"
+   "values": "Floating point precision double (default) | single",
+   "group": "Block Tab"
   },
   {
    "name": "Time delay",
    "default": "1",
-   "values": "Specify time delays 1 (default) | positive scalar | vector"
+   "values": "Specify time delays 1 (default) | positive scalar | vector",
+   "group": "Block Tab"
   },
   {
    "name": "Output estimated model states xhat",
    "default": "on",
-   "values": "Output estimated states at block output port on (default) | off"
+   "values": "Output estimated states at block output port on (default) | off",
+   "group": "Block Tab"
   }
  ]
 }

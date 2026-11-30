@@ -39,22 +39,26 @@
   {
    "name": "Idle cycles between samples",
    "default": "0",
-   "values": "在每个样本后插入的空闲周期数 0 (default) | integer"
+   "values": "在每个样本后插入的空闲周期数 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Idle cycles between frames",
    "default": "0",
-   "values": "在每个帧末尾插入的空闲周期数 0 (default) | integer"
+   "values": "在每个帧末尾插入的空闲周期数 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Output size",
    "default": "1",
-   "values": "表示每个样本的值的数量 1 (default) | positive integer"
+   "values": "表示每个样本的值的数量 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Compose output from interleaved input samples",
    "default": "off",
-   "values": "输出样本相对于输入顺序的顺序 off (default) | on"
+   "values": "输出样本相对于输入顺序的顺序 off (default) | on",
+   "group": ""
   }
  ]
 }

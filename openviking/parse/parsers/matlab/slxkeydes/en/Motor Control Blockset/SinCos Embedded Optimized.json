@@ -29,37 +29,44 @@
   {
    "name": "Optimize for selected embedded target hardware",
    "default": "off",
-   "values": "Optimize block for selected hardware off (default) | on"
+   "values": "Optimize block for selected hardware off (default) | on",
+   "group": ""
   },
   {
    "name": "Approximation method",
    "default": "Lookup",
-   "values": "Approximation method for computing sine and cosine signals Lookup (default) | None | CORDIC | TI IQMATH"
+   "values": "Approximation method for computing sine and cosine signals Lookup (default) | None | CORDIC | TI IQMATH",
+   "group": ""
   },
   {
    "name": "Theta units",
    "default": "Per-unit",
-   "values": "Unit of θ e Per-unit (default) | Radians | Degrees"
+   "values": "Unit of θ e Per-unit (default) | Radians | Degrees",
+   "group": ""
   },
   {
    "name": "Number of data points for lookup table",
    "default": "1024",
-   "values": "Size of lookup table array 1024 (default) | scalar"
+   "values": "Size of lookup table array 1024 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Table data type",
    "default": "input",
-   "values": "Data type of lookup table array Inherit: Inherit via input (default) | double | single | fixdt(1,16,0) |"
+   "values": "Data type of lookup table array Inherit: Inherit via input (default) | double | single | fixdt(1,16,0) |",
+   "group": ""
   },
   {
    "name": "Number of iterations",
    "default": "11",
-   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input"
+   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input",
+   "group": ""
   },
   {
    "name": "Theta data type",
    "default": "fixdt([],16,0)",
-   "values": "Data type of lookup table array fixdt([],16,0) (default) | double | single |"
+   "values": "Data type of lookup table array fixdt([],16,0) (default) | double | single |",
+   "group": ""
   }
  ]
 }

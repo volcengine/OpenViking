@@ -19,17 +19,20 @@
   {
    "name": "String",
    "default": "\"Hello!\"",
-   "values": "Input string \"Hello!\" (default) | scalar"
+   "values": "Input string \"Hello!\" (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "string",
-   "values": "Output data type string (default) |"
+   "values": "Output data type string (default) |",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "string",
-   "values": "Category of data string (default) | scalar"
+   "values": "Category of data string (default) | scalar",
+   "group": ""
   }
  ]
 }

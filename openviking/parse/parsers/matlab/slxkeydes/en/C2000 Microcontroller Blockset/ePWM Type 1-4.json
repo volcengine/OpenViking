@@ -30,407 +30,488 @@
   {
    "name": "Allow use of 16 HRPWMs (for C28044) instead of 6 PWMs",
    "default": "off",
-   "values": "Enable HRPWM when PWM resolution is too low off (default) | on"
+   "values": "Enable HRPWM when PWM resolution is too low off (default) | on",
+   "group": "General"
   },
   {
    "name": "Module",
    "default": "ePWM1",
-   "values": "Indicates which ePWM module to use ePWM1 (default) | ePWM2 | ePWM3 | …"
+   "values": "Indicates which ePWM module to use ePWM1 (default) | ePWM2 | ePWM3 | …",
+   "group": "General"
   },
   {
    "name": "ePWMLink TBPRD",
    "default": "Linked",
-   "values": "Indicates TBPRD linking of ePWM module Not Linked (default) | ePWM2 | ePWM3 | …"
+   "values": "Indicates TBPRD linking of ePWM module Not Linked (default) | ePWM2 | ePWM3 | …",
+   "group": "General"
   },
   {
    "name": "Timer period units",
    "default": "cycles",
-   "values": "Indicates time period units Clock cycles (default) | Seconds"
+   "values": "Indicates time period units Clock cycles (default) | Seconds",
+   "group": "General"
   },
   {
    "name": "Specify timer period via",
    "default": "dialog",
-   "values": "Configure source of timer period value Specify via dialog (default) | Input port"
+   "values": "Configure source of timer period value Specify via dialog (default) | Input port",
+   "group": "General"
   },
   {
    "name": "Timer period",
    "default": "64000",
-   "values": "Indicates period of ePWM counter 64000 (default)"
+   "values": "Indicates period of ePWM counter 64000 (default)",
+   "group": "General"
   },
   {
    "name": "Timer initial period",
    "default": "64000",
-   "values": "Indicates initial ePWM period of the waveform 64000 (default) | 0 |..."
+   "values": "Indicates initial ePWM period of the waveform 64000 (default) | 0 |...",
+   "group": "General"
   },
   {
    "name": "Active period register load option (PRDLD)",
    "default": "zero",
-   "values": "Event at which counter period register is reloaded Counter equals to zero (default) | Counter equals to zero or SYNC event | SYNC event | Immediate without using shadow"
+   "values": "Event at which counter period register is reloaded Counter equals to zero (default) | Counter equals to zero or SYNC event | SYNC event | Immediate without using shadow",
+   "group": "General"
   },
   {
    "name": "Counting mode",
    "default": "Up-Down",
-   "values": "Indicates counting mode of ePWM counter Up-Down (default) | Up | Down"
+   "values": "Indicates counting mode of ePWM counter Up-Down (default) | Up | Down",
+   "group": "General"
   },
   {
    "name": "Synchronization action",
    "default": "Disable",
-   "values": "Specify source of phase offset Disable (default) | Set counter to phase value specified via dialog | Set counter to phase value specified via input port"
+   "values": "Specify source of phase offset Disable (default) | Set counter to phase value specified via dialog | Set counter to phase value specified via input port",
+   "group": "General"
   },
   {
    "name": "Counting direction after phase synchronization",
    "default": "sync",
-   "values": "Counter direction after phase synchronization Count down after sync (default) | Count up after sync"
+   "values": "Counter direction after phase synchronization Count down after sync (default) | Count up after sync",
+   "group": "General"
   },
   {
    "name": "Phase offset value (TBPHS)",
    "default": "0",
-   "values": "Specify Phase offset value (TBPHS) 0 (default)"
+   "values": "Specify Phase offset value (TBPHS) 0 (default)",
+   "group": "General"
   },
   {
    "name": "Specify software synchronization via input port (SWFSYNC)",
    "default": "off",
-   "values": "Indicates phase offset value off (default) | on"
+   "values": "Indicates phase offset value off (default) | on",
+   "group": "General"
   },
   {
    "name": "Enable digital compare A event1 synchronization (DCAEVT1)",
    "default": "off",
-   "values": "Synchronize ePWM time based on DCAEVT1 digital compare event off (default) | on"
+   "values": "Synchronize ePWM time based on DCAEVT1 digital compare event off (default) | on",
+   "group": "General"
   },
   {
    "name": "Enable digital compare B event1 synchronization (DCBEVT1)",
    "default": "off",
-   "values": "Synchronize ePWM time based on DCBEVT1 digital compare event off (default) | on"
+   "values": "Synchronize ePWM time based on DCBEVT1 digital compare event off (default) | on",
+   "group": "General"
   },
   {
    "name": "Synchronization output (SYNCO)",
    "default": "Disable",
-   "values": "Event which generates a time base synchronization output signal Disable (default) | Pass through (EPWMxSYNCI or SWFSYNC) | Counter equals to zero (CTR=Zero) | Counter equals to compare B (CTR=CMPB) | Counter equals to compare C (CTR=CMPC) | Counter equals to compare D (CTR=CMPD) | Enable DCBEVT1 sync event to SYNCO signal | Enable DCAEVT1 sync event to SYNCO signal | Enable counter equals to compa"
+   "values": "Event which generates a time base synchronization output signal Disable (default) | Pass through (EPWMxSYNCI or SWFSYNC) | Counter equals to zero (CTR=Zero) | Counter equals to compare B (CTR=CMPB) | Counter equals to compare C (CTR=CMPC) | Counter equals to compare D (CTR=CMPD) | Enable DCBEVT1 sync event to SYNCO signal | Enable DCAEVT1 sync event to SYNCO signal | Enable counter equals to compa",
+   "group": "General"
   },
   {
    "name": "Peripheral synchronization event (PWMSYNCSEL)",
    "default": "(CTR=PRD)",
-   "values": "Time-Base Counter Peripheral Synchronization Counter equals to period (CTR=PRD) (default) | Counter equals to zero (CTR=Zero) | Counter is incrementing and equals to compare C register (CTRU=CMPC) | Counter is decrementing and equals to compare C register (CTRD=CMPC) | Counter is incrementing and equals to compare D register (CTRU=CMPD) | Counter is decrementing and equals to compare D register (C"
+   "values": "Time-Base Counter Peripheral Synchronization Counter equals to period (CTR=PRD) (default) | Counter equals to zero (CTR=Zero) | Counter is incrementing and equals to compare C register (CTRU=CMPC) | Counter is decrementing and equals to compare C register (CTRD=CMPC) | Counter is incrementing and equals to compare D register (CTRU=CMPD) | Counter is decrementing and equals to compare D register (C",
+   "group": "General"
   },
   {
    "name": "Time base clock (TBCLK) prescaler divider",
    "default": "1",
-   "values": "Time base clock (TBCLK) prescaler divider corresponding to CLKDIV 1 (default) | 2 | 4 | …"
+   "values": "Time base clock (TBCLK) prescaler divider corresponding to CLKDIV 1 (default) | 2 | 4 | …",
+   "group": "General"
   },
   {
    "name": "High speed time base clock (HSPCLKDIV) prescaler divider",
    "default": "1",
-   "values": "High speed time base clock (HSPCLKDIV) prescaler divider 1 (default) | 2 | 4 |..."
+   "values": "High speed time base clock (HSPCLKDIV) prescaler divider 1 (default) | 2 | 4 |...",
+   "group": "General"
   },
   {
    "name": "Enable swap module A and B",
    "default": "off",
-   "values": "Swap output signals for module A and B off (default) | on"
+   "values": "Swap output signals for module A and B off (default) | on",
+   "group": "General"
   },
   {
    "name": "Enable ePWM#x",
    "default": "off",
-   "values": "Enables ePWMx output signals off (default) | on"
+   "values": "Enables ePWMx output signals off (default) | on",
+   "group": "ePWMA and ePWMB"
   },
   {
    "name": "Action when counter=ZERO, Action when counter=period (PRD), Action when counter=CMPA on up-count (CAU), Action when counter=CMPA on down-count (CAD), Action when counter=CMPB on up-count (CBU), Action when counter=CMPB on down-count (CBD)",
    "default": "Set",
-   "values": "Determine Action Qualifier (AQ) submodule behavior Set (default)"
+   "values": "Determine Action Qualifier (AQ) submodule behavior Set (default)",
+   "group": "ePWMA and ePWMB"
   },
   {
    "name": "Add continuous software force input port, Continuous software force logic, Reload condition for software force",
    "default": "(CTR=Zero)",
-   "values": "Determines how action-qualifier (AQ) submodule handles S/W force event Load on counter equals to zero (CTR=Zero) (default)"
+   "values": "Determines how action-qualifier (AQ) submodule handles S/W force event Load on counter equals to zero (CTR=Zero) (default)",
+   "group": "ePWMA and ePWMB"
   },
   {
    "name": "Inverted version of ePWM#A",
    "default": "off",
-   "values": "Invert ePWM#A signal off (default) | on"
+   "values": "Invert ePWM#A signal off (default) | on",
+   "group": "ePWMA and ePWMB"
   },
   {
    "name": "Enable high resolution PWM (HRPWM)",
    "default": "off",
-   "values": "Enables high resolution PWM settings off (default) | on"
+   "values": "Enables high resolution PWM settings off (default) | on",
+   "group": "ePWMA and ePWMB"
   },
   {
    "name": "ePWMLink CMPx",
    "default": "Linked",
-   "values": "Linking of ePWM module Not Linked (default) | ePWM1 | ePWM2 |..."
+   "values": "Linking of ePWM module Not Linked (default) | ePWM1 | ePWM2 |...",
+   "group": "Counter Compare"
   },
   {
    "name": "CMPx Units",
    "default": "cycles",
-   "values": "Units used by compare registers Clock cycles (default) | Percentages"
+   "values": "Units used by compare registers Clock cycles (default) | Percentages",
+   "group": "Counter Compare"
   },
   {
    "name": "Specify CMPx Via",
    "default": "dialog",
-   "values": "Pulse width source Specify via dialog (default) | Input port"
+   "values": "Pulse width source Specify via dialog (default) | Input port",
+   "group": "Counter Compare"
   },
   {
    "name": "CMPx Value/CMPx Initial Value",
    "default": "32000",
-   "values": "Pulse width value 32000 (default)"
+   "values": "Pulse width value 32000 (default)",
+   "group": "Counter Compare"
   },
   {
    "name": "Reload for compare x Register (SHDWxMODE)",
    "default": "(CTR=Zero)",
-   "values": "Time at which the counter period is reset Counter equals to zero (CTR=Zero) (default) | Counter equals to period (CTR=PRD) | Counter equals to Zero or period (CTR=Zero or CTR=PRD) |..."
+   "values": "Time at which the counter period is reset Counter equals to zero (CTR=Zero) (default) | Counter equals to period (CTR=PRD) | Counter equals to Zero or period (CTR=Zero or CTR=PRD) |...",
+   "group": "Counter Compare"
   },
   {
    "name": "Use deadband for ePWM#A, Use deadband for ePWM#B",
    "default": "off",
-   "values": "Enables deadband area off (default) | on"
+   "values": "Enables deadband area off (default) | on",
+   "group": "Deadband Unit"
   },
   {
    "name": "Enable half-cycle clocking",
    "default": "off",
-   "values": "Double deadband resolution off (default) | on"
+   "values": "Double deadband resolution off (default) | on",
+   "group": "Deadband Unit"
   },
   {
    "name": "Deadband Polarity",
    "default": "(AH)",
-   "values": "ePWM output state at deadband time Active high (AH) (default) | Active low (AL) | Active high complementary (AHC) | Active low complementary (ALC)"
+   "values": "ePWM output state at deadband time Active high (AH) (default) | Active low (AL) | Active high complementary (AHC) | Active low complementary (ALC)",
+   "group": "Deadband Unit"
   },
   {
    "name": "Signal source for rising edge (RED)",
    "default": "ePWMxA",
-   "values": "Raising edge source ePWMxA (default) | ePWMxB"
+   "values": "Raising edge source ePWMxA (default) | ePWMxB",
+   "group": "Deadband Unit"
   },
   {
    "name": "Signal source for falling edge (FED)",
    "default": "ePWMxA",
-   "values": "Falling edge source ePWMxA (default) | ePWMxB"
+   "values": "Falling edge source ePWMxA (default) | ePWMxB",
+   "group": "Deadband Unit"
   },
   {
    "name": "Deadband period units",
    "default": "cycles",
-   "values": "Indicates deadband period units Clock cycles (default) | Seconds"
+   "values": "Indicates deadband period units Clock cycles (default) | Seconds",
+   "group": "Deadband Unit"
   },
   {
    "name": "Deadband period source",
    "default": "dialog",
-   "values": "Source of control logic Specify via dialog (default) | Input port"
+   "values": "Source of control logic Specify via dialog (default) | Input port",
+   "group": "Deadband Unit"
   },
   {
    "name": "Deadband Rising edge (RED) period (0-16383)",
    "default": "0",
-   "values": "RED delay time value 0 (default)"
+   "values": "RED delay time value 0 (default)",
+   "group": "Deadband Unit"
   },
   {
    "name": "Deadband Falling edge (FED) period",
    "default": "0",
-   "values": "FED delay time value 0 (default)"
+   "values": "FED delay time value 0 (default)",
+   "group": "Deadband Unit"
   },
   {
    "name": "Reload for DBRED register (SHDWDBRED), Reload for DBFED register (SHDWDBFED)",
    "default": "shadow",
-   "values": "Event at which shadow register is transferred to active register Immediate without using shadow (default) | Freeze | Counter equals to zero (CTR=Zero) | Counter equals to period (CTR=PRD) | Counter equals to either zero or period (CTR=Zero or CTR=PRD) |..."
+   "values": "Event at which shadow register is transferred to active register Immediate without using shadow (default) | Freeze | Counter equals to zero (CTR=Zero) | Counter equals to period (CTR=PRD) | Counter equals to either zero or period (CTR=Zero or CTR=PRD) |...",
+   "group": "Deadband Unit"
   },
   {
    "name": "Enable ADC start of conversion for module A",
    "default": "off",
-   "values": "Start of ADC conversion event off (default) | on"
+   "values": "Start of ADC conversion event off (default) | on",
+   "group": "Event Trigger"
   },
   {
    "name": "Number of event for start of conversion for Module A (SOCA) to be generated",
    "default": "event",
-   "values": "Event start number First event (default) | Second event | Third event |..."
+   "values": "Event start number First event (default) | Second event | Third event |...",
+   "group": "Event Trigger"
   },
   {
    "name": "Start of conversion for module A event selection",
    "default": "(CTR=Zero)",
-   "values": "Indicates counter match condition that triggers ADC start of conversion event Counter equals to zero (CTR=Zero) (default) | Digital Compare Module A Event 1 start of conversion (DCAEVT1.soc) |..."
+   "values": "Indicates counter match condition that triggers ADC start of conversion event Counter equals to zero (CTR=Zero) (default) | Digital Compare Module A Event 1 start of conversion (DCAEVT1.soc) |...",
+   "group": "Event Trigger"
   },
   {
    "name": "Enable ADC start of conversion for module B",
    "default": "off",
-   "values": "Start of ADC conversion event off (default) | on"
+   "values": "Start of ADC conversion event off (default) | on",
+   "group": "Event Trigger"
   },
   {
    "name": "Number of event for start of conversion for Module B (SOCB) to be generated",
    "default": "event",
-   "values": "Event start number First event (default) | Second event | Third event |..."
+   "values": "Event start number First event (default) | Second event | Third event |...",
+   "group": "Event Trigger"
   },
   {
    "name": "Start of conversion for module B event selection",
    "default": "(CTR=Zero)",
-   "values": "Indicates the counter match condition that triggers an ADC start of conversion event Counter equals to zero (CTR=Zero) (default) |"
+   "values": "Indicates the counter match condition that triggers an ADC start of conversion event Counter equals to zero (CTR=Zero) (default) |",
+   "group": "Event Trigger"
   },
   {
    "name": "Enable ePWM interrupt",
    "default": "Disabled",
-   "values": "Generates ePWM interrupts Disabled (default) | Enabled"
+   "values": "Generates ePWM interrupts Disabled (default) | Enabled",
+   "group": "Event Trigger"
   },
   {
    "name": "Number of event for interrupt to be generated",
    "default": "event",
-   "values": "Specifies the number of the event that triggers the ePWM interrupt First event (default) | Second event to fifteenth event"
+   "values": "Specifies the number of the event that triggers the ePWM interrupt First event (default) | Second event to fifteenth event",
+   "group": "Event Trigger"
   },
   {
    "name": "Interrupt counter match event condition",
    "default": "(CTR=Zero)",
-   "values": "Indicates the counter match condition that triggers ePWM interrupt Counter equals to zero (CTR=Zero) (default)"
+   "values": "Indicates the counter match condition that triggers ePWM interrupt Counter equals to zero (CTR=Zero) (default)",
+   "group": "Event Trigger"
   },
   {
    "name": "Enable High Resolution Period on ePWM#A (HRPWM - period), Enable High Resolution Period on ePWM#B (HRPWM - period)",
    "default": "off",
-   "values": "Indicates the effective resolution for conventionally generated PWM off (default) | on"
+   "values": "Indicates the effective resolution for conventionally generated PWM off (default) | on",
+   "group": "HRPWM Tab"
   },
   {
    "name": "Enable HRPWM Duty on ePWM#A(HRPWM - duty)",
    "default": "off",
-   "values": "Indicates decimal part of the compare value off (default) | on"
+   "values": "Indicates decimal part of the compare value off (default) | on",
+   "group": "HRPWM Tab"
   },
   {
    "name": "High resolution PWM (HRPWM) Load mode on ePWM#A",
    "default": "(CTR=PRD)",
-   "values": "Determines when to transfer CMPAHR shadow value to active register Counter equals to period (CTR=PRD) (default) | Counter equals to zero (CTR=ZERO) | Counter equals to either zero or period (CTR=ZERO or CTR=PRD)"
+   "values": "Determines when to transfer CMPAHR shadow value to active register Counter equals to period (CTR=PRD) (default) | Counter equals to zero (CTR=ZERO) | Counter equals to either zero or period (CTR=ZERO or CTR=PRD)",
+   "group": "HRPWM Tab"
   },
   {
    "name": "High resolution PWM (HRPWM) control mode on ePWM#A",
    "default": "mode",
-   "values": "Indicates the control mode Duty control mode (default) | Phase control mode"
+   "values": "Indicates the control mode Duty control mode (default) | Phase control mode",
+   "group": "HRPWM Tab"
   },
   {
    "name": "High resolution PWM (HRPWM) edge control mode",
    "default": "Edge",
-   "values": "Indicates the edge control mode Both Edge (default) | Rising Edge | Falling Edge"
+   "values": "Indicates the edge control mode Both Edge (default) | Rising Edge | Falling Edge",
+   "group": "HRPWM Tab"
   },
   {
    "name": "Enable high resolution deadband rising edge (RED), Enable high resolution deadband falling edge (FED)",
    "default": "off",
-   "values": "Enables HRPWM capabilities on Deadband Rising Edge Delay and Falling Edge Delay off (default) | on"
+   "values": "Enables HRPWM capabilities on Deadband Rising Edge Delay and Falling Edge Delay off (default) | on",
+   "group": "HRPWM Tab"
   },
   {
    "name": "Use scale factor optimizer (SFO) software",
    "default": "off",
-   "values": "Indicates scale factor off (default) | on"
+   "values": "Indicates scale factor off (default) | on",
+   "group": "HRPWM Tab"
   },
   {
    "name": "Enable auto convert",
    "default": "off",
-   "values": "Indicates auto convert off (default) | on"
+   "values": "Indicates auto convert off (default) | on",
+   "group": "HRPWM Tab"
   },
   {
    "name": "Chopper module enable",
    "default": "off",
-   "values": "Enables chopper module off (default) | on"
+   "values": "Enables chopper module off (default) | on",
+   "group": "PWM Chopper Control Tab"
   },
   {
    "name": "Chopper frequency divider",
    "default": "1",
-   "values": "Determines frequency of chopper clock 1 (default) | 2 |..."
+   "values": "Determines frequency of chopper clock 1 (default) | 2 |...",
+   "group": "PWM Chopper Control Tab"
   },
   {
    "name": "Chopper clock cycles width of first pulse",
    "default": "1",
-   "values": "High-energy first pulse to turn on hard and fast power switch 1 (default) | 2 |..."
+   "values": "High-energy first pulse to turn on hard and fast power switch 1 (default) | 2 |...",
+   "group": "PWM Chopper Control Tab"
   },
   {
    "name": "Chopper pulse duty cycle",
    "default": "12.5%",
-   "values": "Determines duty cycles of second and subsequent pulses 12.5% (default) | 25% |..."
+   "values": "Determines duty cycles of second and subsequent pulses 12.5% (default) | 25% |...",
+   "group": "PWM Chopper Control Tab"
   },
   {
    "name": "Trip zone source",
    "default": "dialog",
-   "values": "Determines source of control logic for trip zone signals Specify via dialog (default) | Input port"
+   "values": "Determines source of control logic for trip zone signals Specify via dialog (default) | Input port",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Enable one-shot Trip-zone# (TZ#)",
    "default": "off",
-   "values": "Enables corresponding trip zone signal in one-shot mode off (default) | on"
+   "values": "Enables corresponding trip zone signal in one-shot mode off (default) | on",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Enable one-shot digital compare A event 1 (DCAEVT1), Enable one-shot digital compare B event 1 (DCBEVT1)",
    "default": "off",
-   "values": "Enables corresponding event signal as OST trip source for event 1 off (default) | on"
+   "values": "Enables corresponding event signal as OST trip source for event 1 off (default) | on",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Enable cyclic Trip-zone# (TZ#)",
    "default": "off",
-   "values": "Enables corresponding trip zone signal in cycle-by-cycle mode off (default) | on"
+   "values": "Enables corresponding trip zone signal in cycle-by-cycle mode off (default) | on",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Enable cyclic digital compare A event 2 (DCAEVT2), Enable cyclic digital compare B event 2 (DCBEVT2)",
    "default": "off",
-   "values": "Enables corresponding event signal as cyclic trip source for event 2 off (default) | on"
+   "values": "Enables corresponding event signal as cyclic trip source for event 2 off (default) | on",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Enable trip-zone one-shot interrupt (OST)",
    "default": "off",
-   "values": "Enables trip zone one-shot interrupt off (default) | on"
+   "values": "Enables trip zone one-shot interrupt off (default) | on",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Enable trip-zone cycle-by-cycle interrupt (CBC)",
    "default": "off",
-   "values": "Enables trip-zone cycle-by-cycle interrupt off (default) | on"
+   "values": "Enables trip-zone cycle-by-cycle interrupt off (default) | on",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Digital comparator output A event 1 interrupt enable (DCAEVT1), Digital comparator output A event 2 interrupt enable (DCAEVT2), Digital comparator output B event 1 interrupt enable (DCBEVT1), Digital comparator output B event 2 interrupt enable (DCBEVT2)",
    "default": "off",
-   "values": "Enables digital comparator output off (default) | on"
+   "values": "Enables digital comparator output off (default) | on",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Clear cycle-by-cycle trip latch at",
    "default": "(CTR=Zero)",
-   "values": "Select clear cycle by cycle trip latch Counter equals to zero (CTR=Zero) (default) | Counter equals to period (CTR=Prd) | Counter equals to zero or period (CTR=Zero or CTR=Prd) | Latch not cleared"
+   "values": "Select clear cycle by cycle trip latch Counter equals to zero (CTR=Zero) (default) | Counter equals to period (CTR=Prd) | Counter equals to zero or period (CTR=Zero or CTR=Prd) | Latch not cleared",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "ePWM#A forced (TZ) to, ePWM#B forced (TZ) to, ePWM#A forced (DCAEVT#) to, ePWM#B forced (DCBEVT#) to",
    "default": "action",
-   "values": "Determines action to consider on ePWM output No action (default) | High | Low | Hi-Z (High Impedance)"
+   "values": "Determines action to consider on ePWM output No action (default) | High | Low | Hi-Z (High Impedance)",
+   "group": "Trip Zone Unit"
   },
   {
    "name": "Source for digital compare A high signal (DCAH), Source for digital compare B high signal (DCBH)",
    "default": "DCBH",
-   "values": "Source for digital compare high signal GPTRIP1SEL/(TZ1) for DCAH/GPTRIP1SEL/(TZ1) for DCBH (default) | GPTRIP3SEL/(TZ3) for DCAH/GPTRIP7SEL for DCBH |..."
+   "values": "Source for digital compare high signal GPTRIP1SEL/(TZ1) for DCAH/GPTRIP1SEL/(TZ1) for DCBH (default) | GPTRIP3SEL/(TZ3) for DCAH/GPTRIP7SEL for DCBH |...",
+   "group": "Digital Compare"
   },
   {
    "name": "Source for digital compare A low signal (DCAL), Source for digital compare B low signal (DCBL)",
    "default": "DCBL",
-   "values": "Source for digital compare low signal GPTRIP1SEL/(TZ1) for DCAL/GPTRIP1SEL/(TZ1) for DCBL (default) | TRIPIN1(ECCDBLERR) for DCAL/Select From DCBLTRIPSEL for DCBL |..."
+   "values": "Source for digital compare low signal GPTRIP1SEL/(TZ1) for DCAL/GPTRIP1SEL/(TZ1) for DCBL (default) | TRIPIN1(ECCDBLERR) for DCAL/Select From DCBLTRIPSEL for DCBL |...",
+   "group": "Digital Compare"
   },
   {
    "name": "Digital compare output A event # selection (DCAEVT#), Digital Compare output B event # selection (DCBEVT#)",
    "default": "disabled",
-   "values": "Qualify signals that generate DC events Event disabled (default) | DCAH=low and DCAL=don’t care/DCBH=low and DCBL=don’t care |..."
+   "values": "Qualify signals that generate DC events Event disabled (default) | DCAH=low and DCAL=don’t care/DCBH=low and DCBL=don’t care |...",
+   "group": "Digital Compare"
   },
   {
    "name": "DCAEVT# source select, DCBEVT# source select",
    "default": "disabled",
-   "values": "Digital compare event source Event disabled (default) | DCAH=low and DCAL=don’t care/DCBH=low and DCBL=don’t care |..."
+   "values": "Digital compare event source Event disabled (default) | DCAH=low and DCAL=don’t care/DCBH=low and DCBL=don’t care |...",
+   "group": "Digital Compare"
   },
   {
    "name": "Pulse select",
    "default": "(CTR=Zero)",
-   "values": "Indicates blanking window which filters out event occurrences Counter equals to zero (CTR=Zero) (default) | Counter equals to period (CTR=PRD)"
+   "values": "Indicates blanking window which filters out event occurrences Counter equals to zero (CTR=Zero) (default) | Counter equals to period (CTR=PRD)",
+   "group": "Digital Compare"
   },
   {
    "name": "Blanking window inverted",
    "default": "off",
-   "values": "Indicates the inverted blanking window off (default) | on"
+   "values": "Indicates the inverted blanking window off (default) | on",
+   "group": "Digital Compare"
   },
   {
    "name": "Blanking window offset",
    "default": "0",
-   "values": "Indicates offset blanking window 0 (default)"
+   "values": "Indicates offset blanking window 0 (default)",
+   "group": "Digital Compare"
   },
   {
    "name": "Blanking window width",
    "default": "0",
-   "values": "Indicates duration of blanking window 0 (default)"
+   "values": "Indicates duration of blanking window 0 (default)",
+   "group": "Digital Compare"
   },
   {
    "name": "Filter output DCEVTFILT",
    "default": "(DCAEVT1FILT)",
-   "values": "Indicates source select for filter Filtered version of DCAEVT1 (DCAEVT1FILT) (default) | Filtered version of DCAEVT2 (DCAEVT2FILT) | Filtered version of DCBEVT1 (DCBEVT1FILT) | Filtered version of DCBEVT2 (DCBEVT2FILT)"
+   "values": "Indicates source select for filter Filtered version of DCAEVT1 (DCAEVT1FILT) (default) | Filtered version of DCAEVT2 (DCAEVT2FILT) | Filtered version of DCBEVT1 (DCBEVT1FILT) | Filtered version of DCBEVT2 (DCBEVT2FILT)",
+   "group": "Digital Compare"
   },
   {
    "name": "Enable counter capture",
    "default": "off",
-   "values": "Indicates counter capture off (default) | on"
+   "values": "Indicates counter capture off (default) | on",
+   "group": "Digital Compare"
   }
  ]
 }

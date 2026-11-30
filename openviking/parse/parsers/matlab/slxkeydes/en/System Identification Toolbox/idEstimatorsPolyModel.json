@@ -69,142 +69,170 @@
   {
    "name": "Initial Estimate",
    "default": "None",
-   "values": "Source of initial parameter estimates None (default) | Internal | External"
+   "values": "Source of initial parameter estimates None (default) | Internal | External",
+   "group": "Model Parameters"
   },
   {
    "name": "Number of Parameters in A(q) (na)",
    "default": "1",
-   "values": "Number of estimated parameters in the A ( q ) polynomial 1 (default) | non-negative integer"
+   "values": "Number of estimated parameters in the A ( q ) polynomial 1 (default) | non-negative integer",
+   "group": "Model Parameters"
   },
   {
    "name": "Number of Parameters in B(q) (nb)",
    "default": "1",
-   "values": "Number of estimated parameters in the B ( q ) polynomial 1 (default) | vector of positive integers"
+   "values": "Number of estimated parameters in the B ( q ) polynomial 1 (default) | vector of positive integers",
+   "group": "Model Parameters"
   },
   {
    "name": "Number of Parameters in C(q) (nc)",
    "default": "1",
-   "values": "Number of estimated parameters in the C ( q ) polynomial 1 (default) | positive integer"
+   "values": "Number of estimated parameters in the C ( q ) polynomial 1 (default) | positive integer",
+   "group": "Model Parameters"
   },
   {
    "name": "Number of Parameters in D(q) (nd)",
    "default": "1",
-   "values": "Number of estimated parameters in the D ( q ) polynomial 1 (default) | positive integer"
+   "values": "Number of estimated parameters in the D ( q ) polynomial 1 (default) | positive integer",
+   "group": "Model Parameters"
   },
   {
    "name": "Number of Parameters in F(q) (nf)",
    "default": "1",
-   "values": "Number of estimated parameters in the F ( q ) polynomial 1 (default) | positive integer"
+   "values": "Number of estimated parameters in the F ( q ) polynomial 1 (default) | positive integer",
+   "group": "Model Parameters"
   },
   {
    "name": "Input Delay (nk)",
    "default": "1",
-   "values": "Input delay 1 (default) | vector of non-negative integers"
+   "values": "Input delay 1 (default) | vector of non-negative integers",
+   "group": "Model Parameters"
   },
   {
    "name": "Parameter Covariance Matrix",
    "default": "1e4",
-   "values": "Initial parameter covariance 1e4 (default) | scalar | vector | matrix"
+   "values": "Initial parameter covariance 1e4 (default) | scalar | vector | matrix",
+   "group": "Model Parameters"
   },
   {
    "name": "Initial A(q)",
    "default": "eps]",
-   "values": "Initial values of the A ( q ) polynomial coefficients [1 eps] (default) | vector"
+   "values": "Initial values of the A ( q ) polynomial coefficients [1 eps] (default) | vector",
+   "group": "Model Parameters"
   },
   {
    "name": "Initial B(q)",
    "default": "eps]",
-   "values": "Initial values of the B ( q ) polynomial coefficients [0 eps] (default) | vector | matrix"
+   "values": "Initial values of the B ( q ) polynomial coefficients [0 eps] (default) | vector | matrix",
+   "group": "Model Parameters"
   },
   {
    "name": "Initial C(q)",
    "default": "eps]",
-   "values": "Initial values of the C ( q ) polynomial coefficients [1 eps] (default) | vector"
+   "values": "Initial values of the C ( q ) polynomial coefficients [1 eps] (default) | vector",
+   "group": "Model Parameters"
   },
   {
    "name": "Initial D(q)",
    "default": "eps]",
-   "values": "Initial values of the D ( q ) polynomial coefficients [1 eps] (default) | vector"
+   "values": "Initial values of the D ( q ) polynomial coefficients [1 eps] (default) | vector",
+   "group": "Model Parameters"
   },
   {
    "name": "Initial F(q)",
    "default": "eps]",
-   "values": "Initial values of the F ( q ) polynomial coefficients [1 eps] (default) | vector"
+   "values": "Initial values of the F ( q ) polynomial coefficients [1 eps] (default) | vector",
+   "group": "Model Parameters"
   },
   {
    "name": "Initial Inputs",
    "default": "0",
-   "values": "Initial values of the inputs buffer 0 (default) | matrix"
+   "values": "Initial values of the inputs buffer 0 (default) | matrix",
+   "group": "Model Parameters"
   },
   {
    "name": "Initial Outputs",
    "default": "0",
-   "values": "Initial values of the measured outputs buffer 0 (default) | vector"
+   "values": "Initial values of the measured outputs buffer 0 (default) | vector",
+   "group": "Model Parameters"
   },
   {
    "name": "Input Processing",
    "default": "Sample-based",
-   "values": "Choose sample-based or frame-based processing Sample-based (default) | Frame-based"
+   "values": "Choose sample-based or frame-based processing Sample-based (default) | Frame-based",
+   "group": "Input Processing and Sample Time"
   },
   {
    "name": "Sample Time",
    "default": "–1",
-   "values": "Block sample time –1 (default) | positive scalar"
+   "values": "Block sample time –1 (default) | positive scalar",
+   "group": "Input Processing and Sample Time"
   },
   {
    "name": "History",
    "default": "Infinite",
-   "values": "Choose infinite or finite data history Infinite (default) | Finite"
+   "values": "Choose infinite or finite data history Infinite (default) | Finite",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Window Length",
    "default": "200",
-   "values": "Window size for finite sliding-window estimation 200 (default) | positive integer"
+   "values": "Window size for finite sliding-window estimation 200 (default) | positive integer",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Estimation Method",
    "default": "Factor",
-   "values": "Recursive estimation algorithm Forgetting Factor (default) | Kalman Filter | Normalized Gradient | Gradient"
+   "values": "Recursive estimation algorithm Forgetting Factor (default) | Kalman Filter | Normalized Gradient | Gradient",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Forgetting Factor",
    "default": "1",
-   "values": "Discount old data using forgetting factor 1 (default) | positive scalar in (0 1] range"
+   "values": "Discount old data using forgetting factor 1 (default) | positive scalar in (0 1] range",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Process Noise Covariance",
    "default": "1",
-   "values": "Process noise covariance for Kalman filter estimation method 1 (default) | nonnegative scalar | vector of nonnegative scalars | symmetric positive semidefinite matrix"
+   "values": "Process noise covariance for Kalman filter estimation method 1 (default) | nonnegative scalar | vector of nonnegative scalars | symmetric positive semidefinite matrix",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Adaptation Gain",
    "default": "1",
-   "values": "Adaptation gain specification for gradient estimation methods 1 (default) | positive scalar"
+   "values": "Adaptation gain specification for gradient estimation methods 1 (default) | positive scalar",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Normalization Bias",
    "default": "eps",
-   "values": "Bias for adaptation gain scaling for normalized gradient estimation method eps (default) | nonnegative scalar"
+   "values": "Bias for adaptation gain scaling for normalized gradient estimation method eps (default) | nonnegative scalar",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Output estimation error",
    "default": "off",
-   "values": "Add Error outport to block off (default) | on"
+   "values": "Add Error outport to block off (default) | on",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Output parameter covariance matrix",
    "default": "off",
-   "values": "Add covariance outport to block off (default) | on"
+   "values": "Add covariance outport to block off (default) | on",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "Add enable port",
    "default": "off",
-   "values": "Add Enable inport to block off (default) | on"
+   "values": "Add Enable inport to block off (default) | on",
+   "group": "Algorithm and Block Options"
   },
   {
    "name": "External reset",
    "default": "None",
-   "values": "Specify trigger for external reset None (default) | Rising | Falling | Either | Level | Level hold"
+   "values": "Specify trigger for external reset None (default) | Rising | Falling | Either | Level | Level hold",
+   "group": "Algorithm and Block Options"
   }
  ]
 }

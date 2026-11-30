@@ -39,102 +39,122 @@
   {
    "name": "Controller type",
    "default": "P",
-   "values": "PID controller type P (default) | I | PI | PD | PDN | PID | PIDN"
+   "values": "PID controller type P (default) | I | PI | PD | PDN | PID | PIDN",
+   "group": ""
   },
   {
    "name": "Use for gain scheduling",
    "default": "on",
-   "values": "Enable block for gain scheduling on (default) | off"
+   "values": "Enable block for gain scheduling on (default) | off",
+   "group": ""
   },
   {
    "name": "Save breakpoints in gain array",
    "default": "off",
-   "values": "Save breakpoints along with PID gains off (default) | on"
+   "values": "Save breakpoints along with PID gains off (default) | on",
+   "group": ""
   },
   {
    "name": "Breakpoints",
    "default": "3]",
-   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector"
+   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector",
+   "group": ""
   },
   {
    "name": "Number of breakpoints",
    "default": "3",
-   "values": "Number of breakpoints 3 (default) | positive scalar"
+   "values": "Number of breakpoints 3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Use external signal",
    "default": "off",
-   "values": "Specify breakpoints from input port off (default) | on"
+   "values": "Specify breakpoints from input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Gain index tolerance",
    "default": "1e-3",
-   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar"
+   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar",
+   "group": ""
   },
   {
    "name": "Method of storing gains",
    "default": "memory",
-   "values": "Method of storing gains Data store memory (default) | Goto/from | Output from block"
+   "values": "Method of storing gains Data store memory (default) | Goto/from | Output from block",
+   "group": ""
   },
   {
    "name": "P Gain Parameter Name",
    "default": "PGain",
-   "values": "Proportional gain data name PGain (default) | string"
+   "values": "Proportional gain data name PGain (default) | string",
+   "group": ""
   },
   {
    "name": "P Gain initial conditions",
    "default": "0",
-   "values": "Proportional gain initial value 0 (default) | scalar | vector"
+   "values": "Proportional gain initial value 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "I Gain Parameter Name",
    "default": "IGain",
-   "values": "Integral gain data name IGain (default) | string"
+   "values": "Integral gain data name IGain (default) | string",
+   "group": ""
   },
   {
    "name": "I Gain initial conditions",
    "default": "0",
-   "values": "Integral gain initial value 0 (default) | scalar | vector"
+   "values": "Integral gain initial value 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "D Gain Parameter Name",
    "default": "DGain",
-   "values": "Derivative gain data name DGain (default) | string"
+   "values": "Derivative gain data name DGain (default) | string",
+   "group": ""
   },
   {
    "name": "D Gain initial conditions",
    "default": "0",
-   "values": "Derivative gain initial value 0 (default) | scalar | vector"
+   "values": "Derivative gain initial value 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "N Gain Parameter Name",
    "default": "NGain",
-   "values": "Filter gain data name NGain (default) | string"
+   "values": "Filter gain data name NGain (default) | string",
+   "group": ""
   },
   {
    "name": "N Gain initial conditions",
    "default": "100",
-   "values": "Filter gain initial value 100 (default) | scalar | vector"
+   "values": "Filter gain initial value 100 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Method to trigger gain update",
    "default": "gains",
-   "values": "Update trigger method Detect change in PID gains (default) | External trigger"
+   "values": "Update trigger method Detect change in PID gains (default) | External trigger",
+   "group": ""
   },
   {
    "name": "Number of samples to delay update",
    "default": "1",
-   "values": "Number of samples to delay update 1 (default) | nonnegative scalar"
+   "values": "Number of samples to delay update 1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar"
+   "values": "Sample time -1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "Double",
-   "values": "Floating point precision Double (default) | Single"
+   "values": "Floating point precision Double (default) | Single",
+   "group": ""
   }
  ]
 }

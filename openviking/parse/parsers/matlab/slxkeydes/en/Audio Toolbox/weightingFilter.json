@@ -24,47 +24,56 @@
   {
    "name": "Weighting method",
    "default": "A-weighting",
-   "values": "Type of frequency weighting A-weighting (default) | C-weighting | K-weighting"
+   "values": "Type of frequency weighting A-weighting (default) | C-weighting | K-weighting",
+   "group": ""
   },
   {
    "name": "Inherit sample rate from input",
    "default": "off",
-   "values": "Specify source of input sample rate off (default) | on"
+   "values": "Specify source of input sample rate off (default) | on",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of input 44100 (default) | positive scalar"
+   "values": "Sample rate of input 44100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   },
   {
    "name": "Mask for attenuation limits",
    "default": "mask",
-   "values": "Creates a mask for filter response visualization No mask (default) | Class 1 | Class 2"
+   "values": "Creates a mask for filter response visualization No mask (default) | Class 1 | Class 2",
+   "group": ""
   },
   {
    "name": "Visualize filter response",
    "default": "",
-   "values": "Open plot to visualize magnitude response and compliance mask button"
+   "values": "Open plot to visualize magnitude response and compliance mask button",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "myFilt",
-   "values": "Variable name of exported filter myFilt (default) | valid variable name"
+   "values": "Variable name of exported filter myFilt (default) | valid variable name",
+   "group": ""
   },
   {
    "name": "Overwrite variable if it already exists",
    "default": "on",
-   "values": "Overwrite variable if it already exists on (default) | off"
+   "values": "Overwrite variable if it already exists on (default) | off",
+   "group": ""
   },
   {
    "name": "Export filter to workspace",
    "default": "",
-   "values": "Export filter to workspace button"
+   "values": "Export filter to workspace button",
+   "group": ""
   }
  ]
 }

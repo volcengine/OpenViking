@@ -34,47 +34,56 @@
   {
    "name": "Maneuver start time, tStart [s]",
    "default": "2",
-   "values": "开始时间 2 (default) | positive scalar"
+   "values": "开始时间 2 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
    "default": "50",
-   "values": "目标速度 50 (default) | positive scalar"
+   "values": "目标速度 50 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
    "default": "mph",
-   "values": "单位 mph (default)"
+   "values": "单位 mph (default)",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Steer and countersteer speed, steerRate [deg/s]",
    "default": "13.5",
-   "values": "转向和反向转向速率 13.5 (default) | positive scalar"
+   "values": "转向和反向转向速率 13.5 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
    "default": "270",
-   "values": "方向盘转向幅度 270 (default) | positive scalar"
+   "values": "方向盘转向幅度 270 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Steering hold time after max angle reached, tStop [s]",
    "default": "2",
-   "values": "转向保持时间 2 (default) | positive scalar"
+   "values": "转向保持时间 2 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Lateral acceleration absolute threshold, ay_max [g]",
    "default": "0.5",
-   "values": "横向加速度阈值 0.5 (default) | positive scalar"
+   "values": "横向加速度阈值 0.5 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Initial steer direction",
    "default": "Right",
-   "values": "初始转向方向 Right (default) | Left"
+   "values": "初始转向方向 Right (default) | Left",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Stop simulation at lateral acceleration threshold",
    "default": "off",
-   "values": "用于在横向加速度阈值处停止仿真的选项 off (default) | on"
+   "values": "用于在横向加速度阈值处停止仿真的选项 off (default) | on",
+   "group": "Maneuver Parameters"
   }
  ]
 }

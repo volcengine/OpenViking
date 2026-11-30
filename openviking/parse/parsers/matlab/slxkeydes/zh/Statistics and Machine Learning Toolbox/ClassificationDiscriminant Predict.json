@@ -34,107 +34,128 @@
   {
    "name": "Select trained machine learning model",
    "default": "daMdl",
-   "values": "判别分析分类模型 daMdl (default) | ClassificationDiscriminant object"
+   "values": "判别分析分类模型 daMdl (default) | ClassificationDiscriminant object",
+   "group": "Main"
   },
   {
    "name": "Add output port for predicted class scores",
    "default": "off",
-   "values": "为预测类分数添加可选输出端口 off (default) | on"
+   "values": "为预测类分数添加可选输出端口 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Add output port for expected classification cost",
    "default": "off",
-   "values": "为预期分类成本添加可选输出端口 off (default) | on"
+   "values": "为预期分类成本添加可选输出端口 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "溢出操作的方法 off (default) | on"
+   "values": "溢出操作的方法 off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Label data type",
    "default": "",
-   "values": "label 输出的数据类型 Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |"
+   "values": "label 输出的数据类型 Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
+   "group": "Data Types"
   },
   {
    "name": "Label data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的标签输出最小值 [] (default) | scalar"
+   "values": "用于范围检查的标签输出最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Label data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的标签输出最大值 [] (default) | scalar"
+   "values": "用于范围检查的标签输出最大值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Score data type",
    "default": "auto",
-   "values": "分数输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "分数输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Score data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的分数输出最小值 [] (default) | scalar"
+   "values": "用于范围检查的分数输出最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Score data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的分数输出最大值 [] (default) | scalar"
+   "values": "用于范围检查的分数输出最大值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Raw score data type",
    "default": "auto",
-   "values": "未变换的分数数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "未变换的分数数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Raw score data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的未变换分数最小值 [] (default) | scalar"
+   "values": "用于范围检查的未变换分数最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Raw score data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的未变换分数最大值 [] (default) | scalar"
+   "values": "用于范围检查的未变换分数最大值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Estimated cost data type",
    "default": "auto",
-   "values": "代价输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "代价输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Estimated cost data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的代价输出最小值 [] (default) | scalar"
+   "values": "用于范围检查的代价输出最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Estimated cost data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的代价输出最大值 [] (default) | scalar"
+   "values": "用于范围检查的代价输出最大值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Mahalanobis distance data type",
    "default": "auto",
-   "values": "距离度量的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "距离度量的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Mahalanobis distance data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的距离最小值 [] (default) | scalar"
+   "values": "用于范围检查的距离最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Mahalanobis distance data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的距离最大值 [] (default) | scalar"
+   "values": "用于范围检查的距离最大值 [] (default) | scalar",
+   "group": "Data Types"
   }
  ]
 }

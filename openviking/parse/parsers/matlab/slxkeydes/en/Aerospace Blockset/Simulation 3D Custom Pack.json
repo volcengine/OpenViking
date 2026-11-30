@@ -594,567 +594,680 @@
   {
    "name": "Engine 1 translation",
    "default": "off",
-   "values": "Option to enable Engine1_T input port off (default) | on"
+   "values": "Option to enable Engine1_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 1 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine1_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine1_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 2 translation",
    "default": "off",
-   "values": "Option to enable Engine2_T input port off (default) | on"
+   "values": "Option to enable Engine2_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 2 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine2_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine2_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 3 translation",
    "default": "off",
-   "values": "Option to enable Engine3_T input port off (default) | on"
+   "values": "Option to enable Engine3_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 3 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine3_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine3_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 4 translation",
    "default": "off",
-   "values": "Option to enable Engine4_T input port off (default) | on"
+   "values": "Option to enable Engine4_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 4 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine4_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine4_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 5 translation",
    "default": "off",
-   "values": "Option to enable Engine5_T input port off (default) | on"
+   "values": "Option to enable Engine5_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 5 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine5_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine5_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 6 translation",
    "default": "off",
-   "values": "Option to enable Engine6_T input port off (default) | on"
+   "values": "Option to enable Engine6_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 6 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine6_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine6_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 7 translation",
    "default": "off",
-   "values": "Option to enable Engine7_T input port off (default) | on"
+   "values": "Option to enable Engine7_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 7 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine7_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine7_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 8 translation",
    "default": "off",
-   "values": "Option to enable Engine8_T input port off (default) | on"
+   "values": "Option to enable Engine8_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 8 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine8_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine8_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 9 translation",
    "default": "off",
-   "values": "Option to enable Engine9_T input port off (default) | on"
+   "values": "Option to enable Engine9_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 9 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine9_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine9_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 10 translation",
    "default": "off",
-   "values": "Option to enable Engine10_T input port off (default) | on"
+   "values": "Option to enable Engine10_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 10 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine10_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine10_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 11 translation",
    "default": "off",
-   "values": "Option to enable Engine11_T input port off (default) | on"
+   "values": "Option to enable Engine11_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 11 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine11_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine11_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 12 translation",
    "default": "off",
-   "values": "Option to enable Engine12_T input port off (default) | on"
+   "values": "Option to enable Engine12_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 12 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine12_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine12_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 13 translation",
    "default": "off",
-   "values": "Option to enable Engine13_T input port off (default) | on"
+   "values": "Option to enable Engine13_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 13 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine13_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine13_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 14 translation",
    "default": "off",
-   "values": "Option to enable Engine14_T input port off (default) | on"
+   "values": "Option to enable Engine14_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 14 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine14_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine14_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 15 translation",
    "default": "off",
-   "values": "Option to enable Engine15_T input port off (default) | on"
+   "values": "Option to enable Engine15_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 15 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine15_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine15_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 16 translation",
    "default": "off",
-   "values": "Option to enable Engine16_T input port off (default) | on"
+   "values": "Option to enable Engine16_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 16 propeller translation",
    "default": "off",
-   "values": "Option to enable Engine16_Prop_T input port off (default) | on"
+   "values": "Option to enable Engine16_Prop_T input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 1 rotation",
    "default": "off",
-   "values": "Option to enable Engine1_R input port off (default) | on"
+   "values": "Option to enable Engine1_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 1 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine1_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine1_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 2 rotation",
    "default": "off",
-   "values": "Option to enable Engine2_R input port off (default) | on"
+   "values": "Option to enable Engine2_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 2 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine2_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine2_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 3 rotation",
    "default": "off",
-   "values": "Option to enable Engine3_R input port off (default) | on"
+   "values": "Option to enable Engine3_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 3 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine3_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine3_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 4 rotation",
    "default": "off",
-   "values": "Option to enable Engine4_R input port off (default) | on"
+   "values": "Option to enable Engine4_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 4 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine4_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine4_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 5 rotation",
    "default": "off",
-   "values": "Option to enable Engine5_R input port off (default) | on"
+   "values": "Option to enable Engine5_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 5 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine5_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine5_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 6 rotation",
    "default": "off",
-   "values": "Option to enable Engine6_R input port off (default) | on"
+   "values": "Option to enable Engine6_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 6 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine6_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine6_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 7 rotation",
    "default": "off",
-   "values": "Option to enable Engine7_R input port off (default) | on"
+   "values": "Option to enable Engine7_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 7 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine7_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine7_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 8 rotation",
    "default": "off",
-   "values": "Option to enable Engine8_R input port off (default) | on"
+   "values": "Option to enable Engine8_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 8 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine8_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine8_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 9 rotation",
    "default": "off",
-   "values": "Option to enable Engine9_R input port off (default) | on"
+   "values": "Option to enable Engine9_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 9 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine9_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine9_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 10 rotation",
    "default": "off",
-   "values": "Option to enable Engine10_R input port off (default) | on"
+   "values": "Option to enable Engine10_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 10 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine10_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine10_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 11 rotation",
    "default": "off",
-   "values": "Option to enable Engine11_R input port off (default) | on"
+   "values": "Option to enable Engine11_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 11 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine11_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine11_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 12 rotation",
    "default": "off",
-   "values": "Option to enable Engine12_R input port off (default) | on"
+   "values": "Option to enable Engine12_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 12 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine12_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine12_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 13 rotation",
    "default": "off",
-   "values": "Option to enable Engine13_R input port off (default) | on"
+   "values": "Option to enable Engine13_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 13 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine13_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine13_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 14 rotation",
    "default": "off",
-   "values": "Option to enable Engine14_R input port off (default) | on"
+   "values": "Option to enable Engine14_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 14 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine14_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine14_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 15 rotation",
    "default": "off",
-   "values": "Option to enable Engine15_R input port off (default) | on"
+   "values": "Option to enable Engine15_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 15 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine15_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine15_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 16 rotation",
    "default": "off",
-   "values": "Option to enable Engine16_R input port off (default) | on"
+   "values": "Option to enable Engine16_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 16 propeller rotation",
    "default": "off",
-   "values": "Option to enable Engine16_Prop_R input port off (default) | on"
+   "values": "Option to enable Engine16_Prop_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Wing 1 translation",
    "default": "off",
-   "values": "Option to enable Wing1_T input port off (default) | on"
+   "values": "Option to enable Wing1_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 left flap translation",
    "default": "off",
-   "values": "Option to enable Wing1_Left_Flap_T input port off (default) | on"
+   "values": "Option to enable Wing1_Left_Flap_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 right flap translation",
    "default": "off",
-   "values": "Option to enable Wing1_Right_Flap_T input port off (default) | on"
+   "values": "Option to enable Wing1_Right_Flap_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 left aileron translation",
    "default": "off",
-   "values": "Option to enable Wing1_Left_Aileron_T input port off (default) | on"
+   "values": "Option to enable Wing1_Left_Aileron_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 right aileron translation",
    "default": "off",
-   "values": "Option to enable Wing1_Right_Aileron_T input port off (default) | on"
+   "values": "Option to enable Wing1_Right_Aileron_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 left spoiler translation",
    "default": "off",
-   "values": "Option to enable Wing1_Left_Spoiler_T input port off (default) | on"
+   "values": "Option to enable Wing1_Left_Spoiler_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 right spoiler translation",
    "default": "off",
-   "values": "Option to enable Wing1_Right_Spoiler_T input port off (default) | on"
+   "values": "Option to enable Wing1_Right_Spoiler_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 2 translation",
    "default": "off",
-   "values": "Option to enable Wing2_T input port off (default) | on"
+   "values": "Option to enable Wing2_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 2 left flap translation",
    "default": "off",
-   "values": "Option to enable Wing2_Left_Flap_T input port off (default) | on"
+   "values": "Option to enable Wing2_Left_Flap_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 2 right flap translation",
    "default": "off",
-   "values": "Option to enable Wing2_Right_Flap_T input port off (default) | on"
+   "values": "Option to enable Wing2_Right_Flap_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Horizontal stab translation",
    "default": "off",
-   "values": "Option to enable Horizontal_Stab_T input port off (default) | on"
+   "values": "Option to enable Horizontal_Stab_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left elevator translation",
    "default": "off",
-   "values": "Option to enable Left_Elevator_T input port off (default) | on"
+   "values": "Option to enable Left_Elevator_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right elevator translation",
    "default": "off",
-   "values": "Option to enable Right_Elevator_T input port off (default) | on"
+   "values": "Option to enable Right_Elevator_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left rudder translation",
    "default": "off",
-   "values": "Option to enable Left_Rudder_T input port off (default) | on"
+   "values": "Option to enable Left_Rudder_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right rudder translation",
    "default": "off",
-   "values": "Option to enable Right_Rudder_T input port off (default) | on"
+   "values": "Option to enable Right_Rudder_T input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 rotation",
    "default": "off",
-   "values": "Option to enable Wing1_R input port off (default) | on"
+   "values": "Option to enable Wing1_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 left flap rotation",
    "default": "off",
-   "values": "Option to enable Wing1_Left_Flap_R input port off (default) | on"
+   "values": "Option to enable Wing1_Left_Flap_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 right flap rotation",
    "default": "off",
-   "values": "Option to enable Wing1_Right_Flap_R input port off (default) | on"
+   "values": "Option to enable Wing1_Right_Flap_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 left aileron rotation",
    "default": "off",
-   "values": "Option to enable Wing1_Left_Aileron_R input port off (default) | on"
+   "values": "Option to enable Wing1_Left_Aileron_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 right aileron rotation",
    "default": "off",
-   "values": "Option to enable Wing1_Right_Aileron_R input port off (default) | on"
+   "values": "Option to enable Wing1_Right_Aileron_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 left spoiler rotation",
    "default": "off",
-   "values": "Option to enable Wing1_Left_Spoiler_R input port off (default) | on"
+   "values": "Option to enable Wing1_Left_Spoiler_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 1 right spoiler rotation",
    "default": "off",
-   "values": "Option to enable Wing1_Right_Spoiler_R input port off (default) | on"
+   "values": "Option to enable Wing1_Right_Spoiler_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 2 rotation",
    "default": "off",
-   "values": "Option to enable Wing2_R input port off (default) | on"
+   "values": "Option to enable Wing2_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 2 left flap rotation",
    "default": "off",
-   "values": "Option to enable Wing2_Left_Flap_R input port off (default) | on"
+   "values": "Option to enable Wing2_Left_Flap_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Wing 2 right flap rotation",
    "default": "off",
-   "values": "Option to enable Wing2_Right_Flap_R input port off (default) | on"
+   "values": "Option to enable Wing2_Right_Flap_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Horizontal stab rotation",
    "default": "off",
-   "values": "Option to enable Horizontal_Stab_R input port off (default) | on"
+   "values": "Option to enable Horizontal_Stab_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left elevator rotation",
    "default": "off",
-   "values": "Option to enable Left_Elevator_R input port off (default) | on"
+   "values": "Option to enable Left_Elevator_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right elevator rotation",
    "default": "off",
-   "values": "Option to enable Right_Elevator_R input port off (default) | on"
+   "values": "Option to enable Right_Elevator_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left rudder rotation",
    "default": "off",
-   "values": "Option to enable Left_Rudder_R input port off (default) | on"
+   "values": "Option to enable Left_Rudder_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right rudder rotation",
    "default": "off",
-   "values": "Option to enable Right_Rudder_R input port off (default) | on"
+   "values": "Option to enable Right_Rudder_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Nose gear translation",
    "default": "off",
-   "values": "Option to enable Nose_Gear_T input port off (default) | on"
+   "values": "Option to enable Nose_Gear_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose wheel translation",
    "default": "off",
-   "values": "Option to enable Nose_Wheel_T input port off (default) | on"
+   "values": "Option to enable Nose_Wheel_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear door translation",
    "default": "off",
-   "values": "Option to enable Nose_Gear_Door_T input port off (default) | on"
+   "values": "Option to enable Nose_Gear_Door_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear translation",
    "default": "off",
-   "values": "Option to enable Left_Gear_T input port off (default) | on"
+   "values": "Option to enable Left_Gear_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left wheel translation",
    "default": "off",
-   "values": "Option to enable Left_Wheel_T input port off (default) | on"
+   "values": "Option to enable Left_Wheel_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear door translation",
    "default": "off",
-   "values": "Option to enable Left_Gear_Door_T input port off (default) | on"
+   "values": "Option to enable Left_Gear_Door_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear translation",
    "default": "off",
-   "values": "Option to enable Right_Gear_T input port off (default) | on"
+   "values": "Option to enable Right_Gear_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right wheel translation",
    "default": "off",
-   "values": "Option to enable Right_Wheel_T input port off (default) | on"
+   "values": "Option to enable Right_Wheel_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear door translation",
    "default": "off",
-   "values": "Option to enable Right_Gear_Door_T input port off (default) | on"
+   "values": "Option to enable Right_Gear_Door_T input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear rotation",
    "default": "off",
-   "values": "Option to enable Nose_Gear_R input port off (default) | on"
+   "values": "Option to enable Nose_Gear_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose wheel rotation",
    "default": "off",
-   "values": "Option to enable Nose_Wheel_R input port off (default) | on"
+   "values": "Option to enable Nose_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear door rotation",
    "default": "off",
-   "values": "Option to enable Nose_Gear_Door_R input port off (default) | on"
+   "values": "Option to enable Nose_Gear_Door_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear rotation",
    "default": "off",
-   "values": "Option to enable Left_Gear_R input port off (default) | on"
+   "values": "Option to enable Left_Gear_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left wheel rotation",
    "default": "off",
-   "values": "Option to enable Left_Wheel_R input port off (default) | on"
+   "values": "Option to enable Left_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear door rotation",
    "default": "off",
-   "values": "Option to enable Left_Gear_Door_R input port off (default) | on"
+   "values": "Option to enable Left_Gear_Door_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear rotation",
    "default": "off",
-   "values": "Option to enable Right_Gear_R input port off (default) | on"
+   "values": "Option to enable Right_Gear_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right wheel rotation",
    "default": "off",
-   "values": "Option to enable Right_Wheel_R input port off (default) | on"
+   "values": "Option to enable Right_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear door rotation",
    "default": "off",
-   "values": "Option to enable Right_Gear_Door_R input port off (default) | on"
+   "values": "Option to enable Right_Gear_Door_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Select input coordinate frame",
    "default": "NED",
-   "values": "Input coordinate frame NED (default) | Fixed-frame | ICRF"
+   "values": "Input coordinate frame NED (default) | Fixed-frame | ICRF",
+   "group": "Input"
   }
  ]
 }

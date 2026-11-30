@@ -24,22 +24,26 @@
   {
    "name": "Image size",
    "default": "160x120",
-   "values": "图像大小 160x120 (default) | 320x240 | 640x480 | 800x600 | custom"
+   "values": "图像大小 160x120 (default) | 320x240 | 640x480 | 800x600 | custom",
+   "group": ""
   },
   {
    "name": "Image size ([width, height])",
    "default": "240]",
-   "values": "图像大小 [320, 240] (default) | 2 -element vector of positive integers"
+   "values": "图像大小 [320, 240] (default) | 2 -element vector of positive integers",
+   "group": ""
   },
   {
    "name": "Pixel format",
    "default": "RGB",
-   "values": "像素数据的格式 RGB (default) | YCbCr 4:2:2"
+   "values": "像素数据的格式 RGB (default) | YCbCr 4:2:2",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间，单位为秒 -1 (default) | positive scalar"
+   "values": "采样时间，单位为秒 -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

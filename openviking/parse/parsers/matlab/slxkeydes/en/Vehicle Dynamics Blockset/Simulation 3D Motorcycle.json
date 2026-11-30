@@ -29,92 +29,110 @@
   {
    "name": "Type",
    "default": "bike",
-   "values": "Type Sports bike (default) | Motor bike | Scooter"
+   "values": "Type Sports bike (default) | Motor bike | Scooter",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Color",
    "default": "Red",
-   "values": "Color of vehicle Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver | Dazzle Camouflage"
+   "values": "Color of vehicle Red (default) | Orange | Yellow | Green | Blue | Black | White | Silver | Dazzle Camouflage",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Name",
    "default": "SimulinkVehicle1",
-   "values": "Name of motorcycle SimulinkVehicle1 (default) | character vector"
+   "values": "Name of motorcycle SimulinkVehicle1 (default) | character vector",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | scalar"
+   "values": "Sample time -1 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Enable light controls, VehLightsControl",
    "default": "off",
-   "values": "Control vehicle lights off (default) | on"
+   "values": "Control vehicle lights off (default) | on",
+   "group": "Light Controls"
   },
   {
    "name": "Headlight color [R,G,B], HeadlightColor",
    "default": "[1,1,1]",
-   "values": "Headlight color [1,1,1] (default) | 1-by-3 vector of RGB triplet values"
+   "values": "Headlight color [1,1,1] (default) | 1-by-3 vector of RGB triplet values",
+   "group": "Light Controls"
   },
   {
    "name": "High beam intensity, HighBeamIntensity",
    "default": "100000",
-   "values": "High beam intensity 100000 (default) | positive scalar"
+   "values": "High beam intensity 100000 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Low beam intensity, LowBeamIntensity",
    "default": "60000",
-   "values": "Low beam intensity 60000 (default) | positive scalar"
+   "values": "Low beam intensity 60000 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "High beam cone half angle, HighBeamConeAngle",
    "default": "1.22",
-   "values": "High beam cone half angle 1.22 (default) | positive scalar less than pi/2"
+   "values": "High beam cone half angle 1.22 (default) | positive scalar less than pi/2",
+   "group": "Light Controls"
   },
   {
    "name": "Low beam cone half angle, LowBeamConeAngle",
    "default": "1.22",
-   "values": "Low beam cone half angle 1.22 (default) | positive scalar less than pi/2"
+   "values": "Low beam cone half angle 1.22 (default) | positive scalar less than pi/2",
+   "group": "Light Controls"
   },
   {
    "name": "Left headlight beam orientation [Pitch, Yaw], LeftHeadlightOrientation",
    "default": "[0,0]",
-   "values": "Left headlight beam orientation [0,0] (default) | 1-by-2 vector greater with values between -pi and pi"
+   "values": "Left headlight beam orientation [0,0] (default) | 1-by-2 vector greater with values between -pi and pi",
+   "group": "Light Controls"
   },
   {
    "name": "Right headlight beam orientation [Pitch, Yaw], RightHeadlightOrientation",
    "default": "[0,0]",
-   "values": "Right headlight beam orientation [0,0] (default) | 1-by-2 vector greater with values between -pi and pi"
+   "values": "Right headlight beam orientation [0,0] (default) | 1-by-2 vector greater with values between -pi and pi",
+   "group": "Light Controls"
   },
   {
    "name": "Brake light intensity, BrakelightIntensity",
    "default": "500",
-   "values": "Intensity 500 (default) | positive scalar"
+   "values": "Intensity 500 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Turn signal light intensity, SignallightIntensity",
    "default": "500",
-   "values": "Intensity 500 (default) | positive scalar"
+   "values": "Intensity 500 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Period, SignallightPeriod",
    "default": "1",
-   "values": "Turn signal light period 1 (default) | positive scalar"
+   "values": "Turn signal light period 1 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Pulse width, SignalPulseWidth",
    "default": "50",
-   "values": "Pulse width 50 (default) | positive scalar less than 100"
+   "values": "Pulse width 50 (default) | positive scalar less than 100",
+   "group": "Light Controls"
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
    "default": ")",
-   "values": "Motorcycle initial translation zeros( 4, 3 ) (default) | 4 -by- 3 array"
+   "values": "Motorcycle initial translation zeros( 4, 3 ) (default) | 4 -by- 3 array",
+   "group": "Initial Values"
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
    "default": ")",
-   "values": "Motorcycle initial rotation zeros( 4, 3 ) (default) | 4 -by- 3 array"
+   "values": "Motorcycle initial rotation zeros( 4, 3 ) (default) | 4 -by- 3 array",
+   "group": "Initial Values"
   }
  ]
 }

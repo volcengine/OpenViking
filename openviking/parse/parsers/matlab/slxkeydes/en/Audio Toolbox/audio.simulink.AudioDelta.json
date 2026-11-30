@@ -24,12 +24,14 @@
   {
    "name": "Delta window length",
    "default": "9",
-   "values": "Window length over which to calculate delta 9 (default) | odd integer greater than 2"
+   "values": "Window length over which to calculate delta 9 (default) | odd integer greater than 2",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

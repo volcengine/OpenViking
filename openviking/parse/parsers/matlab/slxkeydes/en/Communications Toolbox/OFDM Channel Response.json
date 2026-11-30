@@ -34,27 +34,32 @@
   {
    "name": "FFT length",
    "default": "512",
-   "values": "FFT length 512 (default) | positive integer"
+   "values": "FFT length 512 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Cyclic prefix length",
    "default": "16",
-   "values": "Cyclic prefix length of one OFDM symbol 16 (default) | nonnegative integer"
+   "values": "Cyclic prefix length of one OFDM symbol 16 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Active subcarrier indices",
    "default": "1:512",
-   "values": "Number of active subcarriers 1:512 (default) | positive integer | column vector"
+   "values": "Number of active subcarriers 1:512 (default) | positive integer | column vector",
+   "group": ""
   },
   {
    "name": "Enable timing offset input port",
    "default": "off",
-   "values": "Option to add input port for timing offset off (default) | on"
+   "values": "Option to add input port for timing offset off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

@@ -54,42 +54,50 @@
   {
    "name": "Number of actions",
    "default": "1",
-   "values": "Number of control actions 1 (default) | positive integer"
+   "values": "Number of control actions 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Passivity index",
    "default": "0.1",
-   "values": "Passivity index 0.1 (default) | nonnegative scalar | nonnegative vector"
+   "values": "Passivity index 0.1 (default) | nonnegative scalar | nonnegative vector",
+   "group": ""
   },
   {
    "name": "Use external source for upper bound",
    "default": "off",
-   "values": "Add upper action bound input port off (default) | on"
+   "values": "Add upper action bound input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Use external source for lower bound",
    "default": "off",
-   "values": "Add lower action bound input port off (default) | on"
+   "values": "Add lower action bound input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Optimization sample time 0.1 (default) | positive scalar"
+   "values": "Optimization sample time 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Maximum iterations",
    "default": "200",
-   "values": "Maximum optimization iterations 200 (default) | positive integer"
+   "values": "Maximum optimization iterations 200 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Constraint tolerance",
    "default": "1e-6",
-   "values": "Tolerance for constraint violations 1e-6 (default) | nonnegative scalar"
+   "values": "Tolerance for constraint violations 1e-6 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Optimization status",
    "default": "off",
-   "values": "Add exit flag output port off (default) | on"
+   "values": "Add exit flag output port off (default) | on",
+   "group": ""
   }
  ]
 }

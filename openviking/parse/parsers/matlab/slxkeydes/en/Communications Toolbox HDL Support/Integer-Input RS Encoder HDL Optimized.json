@@ -54,42 +54,50 @@
   {
    "name": "Codeword length",
    "default": "7",
-   "values": "Length of codeword 7 (default) | range from 7 to 65, 535"
+   "values": "Length of codeword 7 (default) | range from 7 to 65, 535",
+   "group": ""
   },
   {
    "name": "Message length",
    "default": "3",
-   "values": "Length of message 3 (default) | positive integer"
+   "values": "Length of message 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of primitive polynomial",
    "default": "Auto",
-   "values": "Primitive polynomial source Auto (default) | Property"
+   "values": "Primitive polynomial source Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Primitive polynomial",
    "default": "]",
-   "values": "Primitive polynomial provider [ 1 0 1 1 ] (default) | binary row vector"
+   "values": "Primitive polynomial provider [ 1 0 1 1 ] (default) | binary row vector",
+   "group": ""
   },
   {
    "name": "Source of puncture pattern",
    "default": "None",
-   "values": "Puncture pattern source None (default) | Property"
+   "values": "Puncture pattern source None (default) | Property",
+   "group": ""
   },
   {
    "name": "Puncture pattern vector",
    "default": "zeros(2,1)]",
-   "values": "Puncture vector [ones(2,1); zeros(2,1)] (default) | binary column vector"
+   "values": "Puncture vector [ones(2,1); zeros(2,1)] (default) | binary column vector",
+   "group": ""
   },
   {
    "name": "Source of B, the starting power for roots of the primitive polynomial",
    "default": "Auto",
-   "values": "Starting power for roots of primitive polynomial Auto (default) | Property"
+   "values": "Starting power for roots of primitive polynomial Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "B value",
    "default": "1",
-   "values": "Starting exponent of roots 1 (default) | positive integer"
+   "values": "Starting exponent of roots 1 (default) | positive integer",
+   "group": ""
   }
  ]
 }

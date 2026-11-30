@@ -39,32 +39,38 @@
   {
    "name": "Initial gear, G_o",
    "default": "0",
-   "values": "已啮合挡位 0 (default) | scalar"
+   "values": "已啮合挡位 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Clutch actuation time, tc",
    "default": ".1",
-   "values": "时间 .1 (default) | scalar"
+   "values": "时间 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Synchronizer time, ts",
    "default": ".01",
-   "values": "时间 .01 (default) | scalar"
+   "values": "时间 .01 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample period, dt",
    "default": "-1",
-   "values": "时间 -1 (default) | scalar"
+   "values": "时间 -1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Start simulation with clutch locked",
    "default": "off",
-   "values": "选择以初始锁定离合器 off (default) | on"
+   "values": "选择以初始锁定离合器 off (default) | on",
+   "group": ""
   },
   {
    "name": "Start simulation with synchronizer locked",
    "default": "off",
-   "values": "选择以初始锁定同步器 off (default) | on"
+   "values": "选择以初始锁定同步器 off (default) | on",
+   "group": ""
   }
  ]
 }

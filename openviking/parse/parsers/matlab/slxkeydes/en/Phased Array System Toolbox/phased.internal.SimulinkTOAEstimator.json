@@ -69,62 +69,74 @@
   {
    "name": "Signal propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar"
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar",
+   "group": ""
   },
   {
    "name": "TOA/TDOA measurement",
    "default": "TOA",
-   "values": "Measurement type TOA (default) | TDOA"
+   "values": "Measurement type TOA (default) | TDOA",
+   "group": ""
   },
   {
    "name": "TOA spectrum analysis method",
    "default": "FFT",
-   "values": "Spectrum analysis method FFT (default) | MUSIC"
+   "values": "Spectrum analysis method FFT (default) | MUSIC",
+   "group": ""
   },
   {
    "name": "Enable known delay offset input",
    "default": "0",
-   "values": "Enable input of delay offsets 0 (default) | 1"
+   "values": "Enable input of delay offsets 0 (default) | 1",
+   "group": ""
   },
   {
    "name": "Output variance of TOA/TDOA estimates",
    "default": "0",
-   "values": "Enable output variance of TOA/TDOA estimates 0 (default) | 1"
+   "values": "Enable output variance of TOA/TDOA estimates 0 (default) | 1",
+   "group": ""
   },
   {
    "name": "Output FFT-based TOA response",
    "default": "0",
-   "values": "Enable output of FFT-based TOA response 0 (default) | 1"
+   "values": "Enable output of FFT-based TOA response 0 (default) | 1",
+   "group": ""
   },
   {
    "name": "Enable forward-backward averaging",
    "default": "0",
-   "values": "Enable forward-backward averaging 0 (default) | 1"
+   "values": "Enable forward-backward averaging 0 (default) | 1",
+   "group": ""
   },
   {
    "name": "Spatial smoothing",
    "default": "0",
-   "values": "Spatial smoothing parameter 0 (default) | nonnegative integer"
+   "values": "Spatial smoothing parameter 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Output estimated target position",
    "default": "0",
-   "values": "Enable output of estimated target position 0 (default) | 1"
+   "values": "Enable output of estimated target position 0 (default) | 1",
+   "group": ""
   },
   {
    "name": "Source of noise power",
    "default": "Property",
-   "values": "Source of noise power Property (default) | Input port"
+   "values": "Source of noise power Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Noise power (W)",
    "default": "scalar",
-   "values": "Gaussian white noise power positive scalar (default) | 1-by- L real-valued vector of positive values"
+   "values": "Gaussian white noise power positive scalar (default) | 1-by- L real-valued vector of positive values",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

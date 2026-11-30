@@ -25,47 +25,56 @@
   {
    "name": "Sample rate of input signal (Hz)",
    "default": "48e3",
-   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar"
+   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sample rate of output signal (Hz)",
    "default": "96e3",
-   "values": "Sample rate of output signal in Hz 96e3 (default) | positive scalar"
+   "values": "Sample rate of output signal in Hz 96e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Tolerance for output sample rate",
    "default": "0",
-   "values": "Maximum tolerance for output sample rate 0 (default) | positive scalar in the range [ 0, 0.5 ]"
+   "values": "Maximum tolerance for output sample rate 0 (default) | positive scalar in the range [ 0, 0.5 ]",
+   "group": ""
   },
   {
    "name": "Two-sided bandwidth of interest (Hz)",
    "default": "40e3",
-   "values": "Two-sided bandwidth of interest in Hz 40e3 (default) | positive scalar"
+   "values": "Two-sided bandwidth of interest in Hz 40e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Stopband attenuation (dB)",
    "default": "80",
-   "values": "Minimum attenuation for aliased components in dB 80 (default) | positive scalar"
+   "values": "Minimum attenuation for aliased components in dB 80 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "View Filter Response button"
+   "values": "View Filter Response button",
+   "group": ""
   },
   {
    "name": "View Info",
    "default": "",
-   "values": "Display information about filter button"
+   "values": "Display information about filter button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

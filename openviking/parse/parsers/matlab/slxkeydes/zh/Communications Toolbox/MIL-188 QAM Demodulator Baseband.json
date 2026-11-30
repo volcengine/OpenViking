@@ -30,42 +30,50 @@
   {
    "name": "Modulation order",
    "default": "16",
-   "values": "调制阶数 16 (default) | 32 | 64 | 256"
+   "values": "调制阶数 16 (default) | 32 | 64 | 256",
+   "group": ""
   },
   {
    "name": "Constellation scaling",
    "default": "standard",
-   "values": "星座缩放 As specified in standard (default) | Unit average power"
+   "values": "星座缩放 As specified in standard (default) | Unit average power",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "Integer",
-   "values": "输入类型 Integer (default) | Bit"
+   "values": "输入类型 Integer (default) | Bit",
+   "group": ""
   },
   {
    "name": "Decision type",
    "default": "decision",
-   "values": "解调判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
+   "values": "解调判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
+   "group": ""
   },
   {
    "name": "Noise variance source",
    "default": "Property",
-   "values": "噪声方差源 Property (default) | Input port"
+   "values": "噪声方差源 Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Noise variance",
    "default": "1",
-   "values": "噪声方差 1 (default) | positive scalar | vector of positive values"
+   "values": "噪声方差 1 (default) | positive scalar | vector of positive values",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) |..."
+   "values": "输出数据类型 double (default) |...",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

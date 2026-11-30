@@ -13,7 +13,8 @@
   {
    "name": "Enable debugger",
    "default": "on",
-   "values": "启用调试器 on (default) | off"
+   "values": "启用调试器 on (default) | off",
+   "group": ""
   }
  ]
 }

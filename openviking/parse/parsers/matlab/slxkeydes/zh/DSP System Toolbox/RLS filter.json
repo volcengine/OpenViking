@@ -54,42 +54,50 @@
   {
    "name": "Filter length",
    "default": "32",
-   "values": "FIR 滤波器系数向量的长度 32 (default) | positive integer"
+   "values": "FIR 滤波器系数向量的长度 32 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Specify forgetting factor via",
    "default": "Dialog",
-   "values": "指定遗忘因子 Dialog (default) | Input port"
+   "values": "指定遗忘因子 Dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Forgetting factor (0 to 1)",
    "default": "1.0",
-   "values": "RLS 遗忘因子 1.0 (default) | scalar in the range [0,1]"
+   "values": "RLS 遗忘因子 1.0 (default) | scalar in the range [0,1]",
+   "group": ""
   },
   {
    "name": "Initial value of filter weights",
    "default": "0",
-   "values": "FIR 滤波器权重的初始值 0 (default) | vector"
+   "values": "FIR 滤波器权重的初始值 0 (default) | vector",
+   "group": ""
   },
   {
    "name": "Initial input variance estimate",
    "default": "0.1",
-   "values": "初始输入协方差估计 0.1 (default) | scalar | square matrix"
+   "values": "初始输入协方差估计 0.1 (default) | scalar | square matrix",
+   "group": ""
   },
   {
    "name": "Adapt port",
    "default": "off",
-   "values": "启用 Adapt 端口 off (default) | on"
+   "values": "启用 Adapt 端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "启用 Reset 端口 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "启用 Reset 端口 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": ""
   },
   {
    "name": "Output filter weights",
    "default": "on",
-   "values": "输出滤波器权重 on (default) | off"
+   "values": "输出滤波器权重 on (default) | off",
+   "group": ""
   }
  ]
 }

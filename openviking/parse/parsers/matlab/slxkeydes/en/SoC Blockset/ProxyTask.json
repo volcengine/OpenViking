@@ -19,12 +19,14 @@
   {
    "name": "Type",
    "default": "Timer-driven",
-   "values": "Type of task Timer-driven (default) | Event-driven"
+   "values": "Type of task Timer-driven (default) | Event-driven",
+   "group": ""
   },
   {
    "name": "Sample Time",
    "default": "1",
-   "values": "Sample time 1 (default) | positive scalar"
+   "values": "Sample time 1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

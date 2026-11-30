@@ -25,7 +25,8 @@
   {
    "name": "Number of inputs",
    "default": "1",
-   "values": "Number of block inputs 1 (default) | integer"
+   "values": "Number of block inputs 1 (default) | integer",
+   "group": ""
   }
  ]
 }

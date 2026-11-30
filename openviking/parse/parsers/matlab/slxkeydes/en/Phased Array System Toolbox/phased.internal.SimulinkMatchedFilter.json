@@ -34,57 +34,68 @@
   {
    "name": "Source of coefficients",
    "default": "Property",
-   "values": "Source of matched filter coefficients Property (default) | Input port"
+   "values": "Source of matched filter coefficients Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Coefficients",
    "default": "[1;1]",
-   "values": "Matched filter coefficients [1;1] (default)"
+   "values": "Matched filter coefficients [1;1] (default)",
+   "group": ""
   },
   {
    "name": "Spectrum window",
    "default": "None",
-   "values": "Window for spectrum weighting None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor"
+   "values": "Window for spectrum weighting None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor",
+   "group": ""
   },
   {
    "name": "Spectrum window range (Hz)",
    "default": "1e5]",
-   "values": "Spectrum window coverage region [0, 1e5] (default)"
+   "values": "Spectrum window coverage region [0, 1e5] (default)",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "Inherit sample rate from upstream blocks on (default) | off"
+   "values": "Inherit sample rate from upstream blocks on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar"
+   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sidelobe attenuation level",
    "default": "30",
-   "values": "Window sidelobe attenuation level 30 (default)"
+   "values": "Window sidelobe attenuation level 30 (default)",
+   "group": ""
   },
   {
    "name": "Kaiser shape parameter",
    "default": "0.5",
-   "values": "Kaiser shape parameter 0.5 (default)"
+   "values": "Kaiser shape parameter 0.5 (default)",
+   "group": ""
   },
   {
    "name": "Number of constant level sidelobes",
    "default": "4",
-   "values": "Number of nearly constant sidelobes in Taylor window 4 (default)"
+   "values": "Number of nearly constant sidelobes in Taylor window 4 (default)",
+   "group": ""
   },
   {
    "name": "Enable SNR gain output",
    "default": "off",
-   "values": "Enable SNR gain output off (default) | on"
+   "values": "Enable SNR gain output off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

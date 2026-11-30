@@ -24,22 +24,26 @@
   {
    "name": "Uncertain system variable (uss)",
    "default": "ss(ureal(’a’,-5),5,1,1)",
-   "values": "不确定系统 ss(ureal(’a’,-5),5,1,1) (default) | uss model | model or element that can be converted to uss"
+   "values": "不确定系统 ss(ureal(’a’,-5),5,1,1) (default) | uss model | model or element that can be converted to uss",
+   "group": ""
   },
   {
    "name": "Uncertainty value (struct or [] to use nominal value)",
    "default": "[]",
-   "values": "用于替换不确定变量的值 [] (default) | structure"
+   "values": "用于替换不确定变量的值 [] (default) | structure",
+   "group": ""
   },
   {
    "name": "Initial states (nominal dynamics)",
    "default": "[]",
-   "values": "标称系统的初始状态值 [] (default) | vector"
+   "values": "标称系统的初始状态值 [] (default) | vector",
+   "group": ""
   },
   {
    "name": "Initial states (uncertain dynamics)",
    "default": "",
-   "values": "不确定动态的初始状态值 [] | vector"
+   "values": "不确定动态的初始状态值 [] | vector",
+   "group": ""
   }
  ]
 }

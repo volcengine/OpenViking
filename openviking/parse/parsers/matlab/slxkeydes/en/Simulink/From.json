@@ -20,22 +20,26 @@
   {
    "name": "Goto Tag",
    "default": "A",
-   "values": "Tag of the Goto block that forwards its signal to this block A (default) | <More Tags...> |..."
+   "values": "Tag of the Goto block that forwards its signal to this block A (default) | <More Tags...> |...",
+   "group": ""
   },
   {
    "name": "Update Tags",
    "default": "",
-   "values": "Update list of visible tags button"
+   "values": "Update list of visible tags button",
+   "group": ""
   },
   {
    "name": "Goto Source",
    "default": "",
-   "values": "Path to connected Goto block block path"
+   "values": "Path to connected Goto block block path",
+   "group": ""
   },
   {
    "name": "Icon Display",
    "default": "",
-   "values": "Text to display on block icon Tag | Tag and signal name | Signal name"
+   "values": "Text to display on block icon Tag | Tag and signal name | Signal name",
+   "group": ""
   }
  ]
 }

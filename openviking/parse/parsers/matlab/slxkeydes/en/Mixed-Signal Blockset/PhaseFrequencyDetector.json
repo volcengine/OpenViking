@@ -34,42 +34,50 @@
   {
    "name": "Deadband compensation (s)",
    "default": "30e-12",
-   "values": "Delay added for active output near zero phase offset 30e-12 (default) | positive real scalar"
+   "values": "Delay added for active output near zero phase offset 30e-12 (default) | positive real scalar",
+   "group": "Configuration"
   },
   {
    "name": "Enable increased buffer size",
    "default": "off",
-   "values": "Enable increased buffer size off (default) | on"
+   "values": "Enable increased buffer size off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Buffer size",
    "default": "10",
-   "values": "Number of samples of the input buffering available during simulation 10 (default) | positive integer scalar"
+   "values": "Number of samples of the input buffering available during simulation 10 (default) | positive integer scalar",
+   "group": "Configuration"
   },
   {
    "name": "Enable impairments",
    "default": "on",
-   "values": "Add circuit impairments to simulation on (default) | off"
+   "values": "Add circuit impairments to simulation on (default) | off",
+   "group": "Impairments"
   },
   {
    "name": "Output step size calculation",
    "default": "Default",
-   "values": "Determine how output step size is calculated Default (default) | Advanced"
+   "values": "Determine how output step size is calculated Default (default) | Advanced",
+   "group": "Impairments"
   },
   {
    "name": "Maximum frequency of interest (Hz)",
    "default": "10e9",
-   "values": "Maximum frequency of interest at output 10e9 (default) | positive real scalar"
+   "values": "Maximum frequency of interest at output 10e9 (default) | positive real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Rise/fall time (s)",
    "default": "3e-11",
-   "values": "20% – 80% rise/fall time for up output port of PFD 3e-11 (default) | positive real scalar"
+   "values": "20% – 80% rise/fall time for up output port of PFD 3e-11 (default) | positive real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Propagation Delay (s)",
    "default": "50e-12",
-   "values": "Delay from input port to output port of PFD 50e-12 (default) | positive real scalar"
+   "values": "Delay from input port to output port of PFD 50e-12 (default) | positive real scalar",
+   "group": "Impairments"
   }
  ]
 }

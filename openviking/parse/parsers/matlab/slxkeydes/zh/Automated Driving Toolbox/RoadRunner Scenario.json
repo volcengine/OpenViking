@@ -13,22 +13,26 @@
   {
    "name": "Action name",
    "default": "",
-   "values": "用户定义动作的名称 string"
+   "values": "用户定义动作的名称 string",
+   "group": "Actions"
   },
   {
    "name": "Bus object name",
    "default": "",
-   "values": "总线对象的名称 string"
+   "values": "总线对象的名称 string",
+   "group": "Actions"
   },
   {
    "name": "Event name",
    "default": "",
-   "values": "用户定义事件的名称 string"
+   "values": "用户定义事件的名称 string",
+   "group": "Events"
   },
   {
    "name": "Maximum Points on Path",
    "default": "500",
-   "values": "路径上的最大点数 500 (default) | positive scalar"
+   "values": "路径上的最大点数 500 (default) | positive scalar",
+   "group": "Configuration"
   }
  ]
 }

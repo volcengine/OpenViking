@@ -24,12 +24,14 @@
   {
    "name": "Input table",
    "default": "",
-   "values": "Matrix of input permutations matrix"
+   "values": "Matrix of input permutations matrix",
+   "group": ""
   },
   {
    "name": "Output table",
    "default": "",
-   "values": "Matrix of outputs matrix"
+   "values": "Matrix of outputs matrix",
+   "group": ""
   }
  ]
 }

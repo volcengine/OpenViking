@@ -34,52 +34,62 @@
   {
    "name": "Number of angular sectors",
    "default": "180",
-   "values": "用于创建直方图的 bin 数 180 (default) | scalar"
+   "values": "用于创建直方图的 bin 数 180 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Range distance limits (m)",
    "default": "2]",
-   "values": "距离读数的限值 [0.05 2] (default) | two-element vector of scalars"
+   "values": "距离读数的限值 [0.05 2] (default) | two-element vector of scalars",
+   "group": ""
   },
   {
    "name": "Histogram thresholds",
    "default": "10]",
-   "values": "用于计算二值直方图的阈值 [3 10] (default) | two-element vector of scalars"
+   "values": "用于计算二值直方图的阈值 [3 10] (default) | two-element vector of scalars",
+   "group": ""
   },
   {
    "name": "vehicle radius (m)",
    "default": "0.1",
-   "values": "车辆半径 0.1 (default) | scalar"
+   "values": "车辆半径 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Safety distance (m)",
    "default": "0.1",
-   "values": "车辆周围的安全距离 0.1 (default) | scalar"
+   "values": "车辆周围的安全距离 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum turning radius (m)",
    "default": "0.1",
-   "values": "当前速度下的最小转弯半径 0.1 (default) | scalar"
+   "values": "当前速度下的最小转弯半径 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   },
   {
    "name": "Target direction weight",
    "default": "5",
-   "values": "目标方向的代价函数权重 5 (default) | scalar"
+   "values": "目标方向的代价函数权重 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Current direction weight",
    "default": "2",
-   "values": "当前方向的代价函数权重 2 (default) | scalar"
+   "values": "当前方向的代价函数权重 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Previous direction weight",
    "default": "2",
-   "values": "先前方向的代价函数权重 2 (default) | scalar"
+   "values": "先前方向的代价函数权重 2 (default) | scalar",
+   "group": ""
   }
  ]
 }

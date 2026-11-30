@@ -13,32 +13,38 @@
   {
    "name": "Zeros",
    "default": "[1]",
-   "values": "Matrix of zeros [1] (default) | vector | matrix"
+   "values": "Matrix of zeros [1] (default) | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "Poles",
    "default": "0.5]",
-   "values": "Vector of poles [0 0.5] (default) | vector"
+   "values": "Vector of poles [0 0.5] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Gain",
    "default": "1",
-   "values": "Gain value 1 (default) | scalar | vector"
+   "values": "Gain value 1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "",
-   "values": "Interval between samples -1 | scalar | vector"
+   "values": "Interval between samples -1 | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "State name",
    "default": "''''''''",
-   "values": "Unique name for block state '''''''' (default) | alphanumeric string"
+   "values": "Unique name for block state '''''''' (default) | alphanumeric string",
+   "group": "State Attributes"
   },
   {
    "name": "State name must resolve to Simulink signal object",
    "default": "off",
-   "values": "Require state name resolve to a signal object off (default) | on"
+   "values": "Require state name resolve to a signal object off (default) | on",
+   "group": "State Attributes"
   }
  ]
 }

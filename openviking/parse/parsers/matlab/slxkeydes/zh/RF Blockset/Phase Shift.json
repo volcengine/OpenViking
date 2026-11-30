@@ -13,7 +13,8 @@
   {
    "name": "Phase shift",
    "default": "deg",
-   "values": "相移角度 90 deg (default) | non-negative scalar integer"
+   "values": "相移角度 90 deg (default) | non-negative scalar integer",
+   "group": ""
   }
  ]
 }

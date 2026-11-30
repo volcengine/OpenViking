@@ -29,17 +29,20 @@
   {
    "name": "Sampling mode",
    "default": "Natural",
-   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric"
+   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric",
+   "group": ""
   },
   {
    "name": "Switching frequency (Hz)",
    "default": "1e3",
-   "values": "开关速率 1e3 (default) | positive scalar"
+   "values": "开关速率 1e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sample time (s)",
    "default": "5e-5",
-   "values": "模块采样时间 5e-5 (default) | positive scalar"
+   "values": "模块采样时间 5e-5 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

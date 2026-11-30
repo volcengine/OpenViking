@@ -29,22 +29,26 @@
   {
    "name": "Source of range losses",
    "default": "Property",
-   "values": "距离损耗来源 Property (default) | Input Port"
+   "values": "距离损耗来源 Property (default) | Input Port",
+   "group": ""
   },
   {
    "name": "Range losses (dB)",
    "default": "0",
-   "values": "每个输入样本距离处的损耗 0 (default) | vector"
+   "values": "每个输入样本距离处的损耗 0 (default) | vector",
+   "group": ""
   },
   {
    "name": "Reference range loss (dB)",
    "default": "0",
-   "values": "参考距离处的损耗 0 (default) | scalar"
+   "values": "参考距离处的损耗 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

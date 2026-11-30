@@ -19,37 +19,44 @@
   {
    "name": "Network Device Index",
    "default": "0",
-   "values": "EtherCAT network identifier 0 (default) | 0-15"
+   "values": "EtherCAT network identifier 0 (default) | 0-15",
+   "group": ""
   },
   {
    "name": "Signal name",
    "default": "",
-   "values": "EtherCAT device variable name character vector"
+   "values": "EtherCAT device variable name character vector",
+   "group": ""
   },
   {
    "name": "Signal Offset",
    "default": "",
-   "values": "Location in the process of signal data Read-only: integer"
+   "values": "Location in the process of signal data Read-only: integer",
+   "group": ""
   },
   {
    "name": "Signal Type",
    "default": "",
-   "values": "Data type for EtherCAT data Read-only: character vector"
+   "values": "Data type for EtherCAT data Read-only: character vector",
+   "group": ""
   },
   {
    "name": "Type Size (bits)",
    "default": "",
-   "values": "Size of EtherCAT data type Read-only: integer"
+   "values": "Size of EtherCAT data type Read-only: integer",
+   "group": ""
   },
   {
    "name": "Signal Dimension",
    "default": "",
-   "values": "Dimension of the signal Read-only: integer"
+   "values": "Dimension of the signal Read-only: integer",
+   "group": ""
   },
   {
    "name": "Sample Time",
    "default": "",
-   "values": "Rate at which this block is executed Read-only: numeric"
+   "values": "Rate at which this block is executed Read-only: numeric",
+   "group": ""
   }
  ]
 }

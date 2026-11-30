@@ -24,52 +24,62 @@
   {
    "name": "Output type",
    "default": "Integer",
-   "values": "Output type Integer (default) | Bit"
+   "values": "Output type Integer (default) | Bit",
+   "group": "Modulation"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "Phase of zeroth point of signal constellation 0 (default) | scalar"
+   "values": "Phase of zeroth point of signal constellation 0 (default) | scalar",
+   "group": "Modulation"
   },
   {
    "name": "Symbol mapping",
    "default": "Gray",
-   "values": "Signal constellation bit mapping Gray (default) | Binary | custom 4-element numeric vector of integers with values from 0 to 3"
+   "values": "Signal constellation bit mapping Gray (default) | Binary | custom 4-element numeric vector of integers with values from 0 to 3",
+   "group": "Modulation"
   },
   {
    "name": "Pulse shape",
    "default": "sine",
-   "values": "Filtering pulse shape Half sine (default) | Normal raised cosine | Root raised cosine | Custom"
+   "values": "Filtering pulse shape Half sine (default) | Normal raised cosine | Root raised cosine | Custom",
+   "group": "Filtering"
   },
   {
    "name": "Rolloff factor",
    "default": "0.2",
-   "values": "Raised cosine filter rolloff factor 0.2 (default) | scalar"
+   "values": "Raised cosine filter rolloff factor 0.2 (default) | scalar",
+   "group": "Filtering"
   },
   {
    "name": "Filter span (in symbols)",
    "default": "10",
-   "values": "Filter length 10 (default) | scalar"
+   "values": "Filter length 10 (default) | scalar",
+   "group": "Filtering"
   },
   {
    "name": "Filter numerator",
    "default": "0.7071]",
-   "values": "FIR filter numerator [0.7071 0.7071] (default) | row vector"
+   "values": "FIR filter numerator [0.7071 0.7071] (default) | row vector",
+   "group": "Filtering"
   },
   {
    "name": "Samples per symbol",
    "default": "4",
-   "values": "Number of samples per symbol 4 (default) | positive even integer"
+   "values": "Number of samples per symbol 4 (default) | positive even integer",
+   "group": "Filtering"
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Processing rate option Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Processing rate option Enforce single-rate processing (default) | Allow multirate processing",
+   "group": "Other Parameters"
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | single | uint8"
+   "values": "Output data type double (default) | single | uint8",
+   "group": "Other Parameters"
   }
  ]
 }

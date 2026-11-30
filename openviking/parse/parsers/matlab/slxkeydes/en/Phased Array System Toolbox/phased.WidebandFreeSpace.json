@@ -44,37 +44,44 @@
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Signal carrier frequency (Hz)",
    "default": "3e8",
-   "values": "Signal carrier frequency 3e8 (default) | positive scalar"
+   "values": "Signal carrier frequency 3e8 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Perform two-way propagation",
    "default": "off",
-   "values": "Perform two-way propagation off (default) | on"
+   "values": "Perform two-way propagation off (default) | on",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "Inherit sample rate from upstream blocks on (default) | off"
+   "values": "Inherit sample rate from upstream blocks on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Maximum one-way propagation distance (m)",
    "default": "10e3",
-   "values": "Maximum one-way propagation distance 10e3 (default)"
+   "values": "Maximum one-way propagation distance 10e3 (default)",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

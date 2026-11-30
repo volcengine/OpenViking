@@ -29,7 +29,8 @@
   {
    "name": "Entity message type",
    "default": "geometry_msgs/QuaternionStamped",
-   "values": "Type of input entity message geometry_msgs/QuaternionStamped (default) | geometry_msgs/Vector3Stamped | geometry_msgs/PointStamped | geometry_msgs/PoseStamped"
+   "values": "Type of input entity message geometry_msgs/QuaternionStamped (default) | geometry_msgs/Vector3Stamped | geometry_msgs/PointStamped | geometry_msgs/PoseStamped",
+   "group": ""
   }
  ]
 }

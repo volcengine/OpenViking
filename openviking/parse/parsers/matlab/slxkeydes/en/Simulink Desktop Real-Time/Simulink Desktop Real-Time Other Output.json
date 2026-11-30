@@ -24,57 +24,68 @@
   {
    "name": "Install new board",
    "default": ">",
-   "values": "Register a board < no board selected > (default)"
+   "values": "Register a board < no board selected > (default)",
+   "group": ""
   },
   {
    "name": "Delete current board",
    "default": "",
-   "values": "Delete the current board (button)"
+   "values": "Delete the current board (button)",
+   "group": ""
   },
   {
    "name": "Board setup",
    "default": "",
-   "values": "Set up the board (button)"
+   "values": "Set up the board (button)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Sample time of block 0.1 (default) | double"
+   "values": "Sample time of block 0.1 (default) | double",
+   "group": ""
   },
   {
    "name": "Maximum missed ticks",
    "default": "10",
-   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer"
+   "values": "Number of timer ticks by which your model can trail the kernel 10 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show “Missed Ticks” port",
    "default": "’off’",
-   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’"
+   "values": "Send number of missed ticks to port Missed Ticks ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Yield CPU when waiting",
    "default": "’off’",
-   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’"
+   "values": "Yield CPU while kernel waits for hardware ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Output channels",
    "default": "1",
-   "values": "Channel vector that selects other output channels 1 (default) | vector"
+   "values": "Channel vector that selects other output channels 1 (default) | vector",
+   "group": ""
   },
   {
    "name": "Optional parameters",
    "default": "0",
-   "values": "Specify optional parameters that the driver requires 0 (default) | vector"
+   "values": "Specify optional parameters that the driver requires 0 (default) | vector",
+   "group": ""
   },
   {
    "name": "Initial value",
    "default": "",
-   "values": "Specify the value that the channel generates before execution starts vector"
+   "values": "Specify the value that the channel generates before execution starts vector",
+   "group": ""
   },
   {
    "name": "Final value",
    "default": "",
-   "values": "Specify the value that the channel generates after execution ends vector"
+   "values": "Specify the value that the channel generates after execution ends vector",
+   "group": ""
   }
  ]
 }

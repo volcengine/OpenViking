@@ -34,42 +34,50 @@
   {
    "name": "Associated block",
    "default": "Parent",
-   "values": "Associated block Parent (default) | Parent reference block"
+   "values": "Associated block Parent (default) | Parent reference block",
+   "group": ""
   },
   {
    "name": "Library block name",
    "default": "",
-   "values": "Block name Block name"
+   "values": "Block name Block name",
+   "group": ""
   },
   {
    "name": "Transferred power",
    "default": "on",
-   "values": "Power transferred between blocks on (default) | off"
+   "values": "Power transferred between blocks on (default) | off",
+   "group": ""
   },
   {
    "name": "Not transferred power",
    "default": "on",
-   "values": "Power crossing block boundary on (default) | off"
+   "values": "Power crossing block boundary on (default) | off",
+   "group": ""
   },
   {
    "name": "Stored power",
    "default": "on",
-   "values": "Stored energy rate of change on (default) | off"
+   "values": "Stored energy rate of change on (default) | off",
+   "group": ""
   },
   {
    "name": "Signal name",
    "default": "",
-   "values": "Name of signal char"
+   "values": "Name of signal char",
+   "group": ""
   },
   {
    "name": "Associated Port",
    "default": "",
-   "values": "Name of ports that transfer power {’PortA’,’PortB’,’PortC’}"
+   "values": "Name of ports that transfer power {’PortA’,’PortB’,’PortC’}",
+   "group": ""
   },
   {
    "name": "Description",
    "default": "",
-   "values": "Signal description char"
+   "values": "Signal description char",
+   "group": ""
   }
  ]
 }

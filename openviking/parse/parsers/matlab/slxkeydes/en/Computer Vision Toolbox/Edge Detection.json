@@ -49,52 +49,62 @@
   {
    "name": "Method",
    "default": "Sobel",
-   "values": "Edge detection method Sobel (default) | Prewitt | Roberts | Canny"
+   "values": "Edge detection method Sobel (default) | Prewitt | Roberts | Canny",
+   "group": ""
   },
   {
    "name": "Output Type",
    "default": "image",
-   "values": "Output image type Binary image (default) | Gradient components | Binary image and gradient components"
+   "values": "Output image type Binary image (default) | Gradient components | Binary image and gradient components",
+   "group": ""
   },
   {
    "name": "User-defined threshold",
    "default": "off",
-   "values": "User-defined threshold off (default) | on"
+   "values": "User-defined threshold off (default) | on",
+   "group": ""
   },
   {
    "name": "Threshold source",
    "default": "port",
-   "values": "Threshold source Input port (default) | Specify via dialog"
+   "values": "Threshold source Input port (default) | Specify via dialog",
+   "group": ""
   },
   {
    "name": "Threshold",
    "default": "20",
-   "values": "Threshold 20 (default) | scalar"
+   "values": "Threshold 20 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Threshold, [Low High]",
    "default": "0.60]",
-   "values": "Threshold for Canny edge detection [0.25 0.60] (default) | vector"
+   "values": "Threshold for Canny edge detection [0.25 0.60] (default) | vector",
+   "group": ""
   },
   {
    "name": "Threshold scale factor:(used to automatically calculate threshold value)",
    "default": "4",
-   "values": "Threshold scale factor 4 (default) | scalar"
+   "values": "Threshold scale factor 4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Edge Thinning",
    "default": "off",
-   "values": "Edge thinning off (default) | on"
+   "values": "Edge thinning off (default) | on",
+   "group": ""
   },
   {
    "name": "Approximate percentage of weak edge and nonedge pixels (used to automatically calculate threshold values)",
    "default": "70",
-   "values": "Approximate percentage of weak edge and nonedge pixels 70 (default) | scalar"
+   "values": "Approximate percentage of weak edge and nonedge pixels 70 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Standard deviation of Gaussian filter",
    "default": "1",
-   "values": "Standard deviation of Gaussian filter 1 (default) | scalar"
+   "values": "Standard deviation of Gaussian filter 1 (default) | scalar",
+   "group": ""
   }
  ]
 }

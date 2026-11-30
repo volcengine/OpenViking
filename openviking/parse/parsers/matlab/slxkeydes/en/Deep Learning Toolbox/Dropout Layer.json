@@ -24,7 +24,8 @@
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   }
  ]
 }

@@ -34,62 +34,74 @@
   {
    "name": "Number of bits",
    "default": "8",
-   "values": "物理输出位数 8 (default) | positive real integer in the range [1, 26]"
+   "values": "物理输出位数 8 (default) | positive real integer in the range [1, 26]",
+   "group": "Configuration"
   },
   {
    "name": "Input range (V)",
    "default": "1]",
-   "values": "ADC 动态范围 [-1 1] (default) | 2-element row vector"
+   "values": "ADC 动态范围 [-1 1] (default) | 2-element row vector",
+   "group": "Configuration"
   },
   {
    "name": "Use external start clock",
    "default": "on",
-   "values": "连接到外部启动转换时钟 on (default) | off"
+   "values": "连接到外部启动转换时钟 on (default) | off",
+   "group": "Configuration"
   },
   {
    "name": "Conversion start frequency (Hz)",
    "default": "10e3",
-   "values": "内部启动转换时钟的频率 10e3 (default) | positive real scalar"
+   "values": "内部启动转换时钟的频率 10e3 (default) | positive real scalar",
+   "group": "Configuration"
   },
   {
    "name": "RMS aperture jitter (s)",
    "default": "0",
-   "values": "添加到启动转换时钟的 RMS 孔径抖动 0 (default) | real nonnegative scalar"
+   "values": "添加到启动转换时钟的 RMS 孔径抖动 0 (default) | real nonnegative scalar",
+   "group": "Configuration"
   },
   {
    "name": "SAR Frequency (Hz)",
    "default": "2e7",
-   "values": "SAR 时钟的频率 2e7 (default) | real scalar"
+   "values": "SAR 时钟的频率 2e7 (default) | real scalar",
+   "group": "Configuration"
   },
   {
    "name": "Match input scale",
    "default": "off",
-   "values": "从输入继承输出极性和数据类型 off (default) | on"
+   "values": "从输入继承输出极性和数据类型 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Output polarity",
    "default": "Auto",
-   "values": "定义 ADC 输出极性 Auto (default) | Bipolar | Unipolar"
+   "values": "定义 ADC 输出极性 Auto (default) | Bipolar | Unipolar",
+   "group": "Configuration"
   },
   {
    "name": "Output data type",
    "default": "fixdt(1,Nbits)",
-   "values": "定义 ADC 输出数据类型 fixdt(1,Nbits) (default) | fixdt(0,Nbits) | double | single | int8 | int16 | int32 | uint8 | uint16 | uint32 | Inherit: Inherit via back propagation"
+   "values": "定义 ADC 输出数据类型 fixdt(1,Nbits) (default) | fixdt(0,Nbits) | double | single | int8 | int16 | int32 | uint8 | uint16 | uint32 | Inherit: Inherit via back propagation",
+   "group": "Configuration"
   },
   {
    "name": "Enable Linearity Impairments",
    "default": "off",
-   "values": "在 ADC 仿真中启用线性度损伤 off (default) | on"
+   "values": "在 ADC 仿真中启用线性度损伤 off (default) | on",
+   "group": "Impairments"
   },
   {
    "name": "Offset error",
    "default": "LSB",
-   "values": "按特定值移动量化步长 1 LSB (default) | real scalar"
+   "values": "按特定值移动量化步长 1 LSB (default) | real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Gain error",
    "default": "LSB",
-   "values": "ADC 转换曲线斜率的误差 2 LSB (default) | real scalar"
+   "values": "ADC 转换曲线斜率的误差 2 LSB (default) | real scalar",
+   "group": "Impairments"
   }
  ]
 }

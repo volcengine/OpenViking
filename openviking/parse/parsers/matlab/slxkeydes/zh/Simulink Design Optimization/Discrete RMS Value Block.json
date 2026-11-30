@@ -24,7 +24,8 @@
   {
    "name": "Sampling interval",
    "default": "1",
-   "values": "采样时间 1 (default) | positive scalar"
+   "values": "采样时间 1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

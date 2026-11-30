@@ -84,212 +84,254 @@
   {
    "name": "Controller type",
    "default": "PIDN",
-   "values": "PID 控制器作用 PIDN (default) | P | I | PI | PD | PDN | PID |..."
+   "values": "PID 控制器作用 PIDN (default) | P | I | PI | PD | PDN | PID |...",
+   "group": "Controller Settings"
   },
   {
    "name": "Form",
    "default": "Parallel",
-   "values": "PID 控制器形式 Parallel (default) | Ideal"
+   "values": "PID 控制器形式 Parallel (default) | Ideal",
+   "group": "Controller Settings"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "0.1",
-   "values": "PID 控制器的采样时间 0.1 (default) | positive scalar | –1"
+   "values": "PID 控制器的采样时间 0.1 (default) | positive scalar | –1",
+   "group": "Controller Settings"
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "浮点精度 double (default) | single"
+   "values": "浮点精度 double (default) | single",
+   "group": "Controller Settings"
   },
   {
    "name": "Tune at different sample time",
    "default": "off",
-   "values": "启用与 PID 控制器和实验不同的采样时间进行整定 off (default) | on"
+   "values": "启用与 PID 控制器和实验不同的采样时间进行整定 off (default) | on",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Tuning sample time (sec)",
    "default": "0.2",
-   "values": "整定算法的采样时间 0.2 (default) | positive scalar"
+   "values": "整定算法的采样时间 0.2 (default) | positive scalar",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "积分项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "积分项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Filter method",
    "default": "Euler",
-   "values": "微分滤波项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "微分滤波项的离散积分公式 Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Target bandwidth (rad/sec)",
    "default": "1",
-   "values": "整定后响应的目标穿越频率 1 (default) | positive scalar"
+   "values": "整定后响应的目标穿越频率 1 (default) | positive scalar",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Target phase margin (degrees)",
    "default": "60",
-   "values": "开环响应的目标最小相位裕度 60 (default) | scalar in range 0–90"
+   "values": "开环响应的目标最小相位裕度 60 (default) | scalar in range 0–90",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Experiment Mode",
    "default": "Superposition",
-   "values": "扰动信号类型 Superposition (default) | Sinestream | PRBS"
+   "values": "扰动信号类型 Superposition (default) | Sinestream | PRBS",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Plant Type",
    "default": "Stable",
-   "values": "被控对象稳定性 Stable (default) | Integrating"
+   "values": "被控对象稳定性 Stable (default) | Integrating",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Plant Sign",
    "default": "Positive",
-   "values": "被控对象符号 Positive (default) | Negative"
+   "values": "被控对象符号 Positive (default) | Negative",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Signal Amplitudes",
    "default": "1",
-   "values": "扰动幅值 1 (default) | scalar | vector of length 5"
+   "values": "扰动幅值 1 (default) | scalar | vector of length 5",
+   "group": "Autotuner Tab"
   },
   {
    "name": "Breakpoints",
    "default": "3]",
-   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector"
+   "values": "Gain scheduling breakpoints [1 2 3] (default) | vector",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Use external signal",
    "default": "off",
-   "values": "Specify breakpoints from input port off (default) | on"
+   "values": "Specify breakpoints from input port off (default) | on",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Number of breakpoints",
    "default": "3",
-   "values": "断点数 3 (default) | positive scalar"
+   "values": "断点数 3 (default) | positive scalar",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Gain index tolerance",
    "default": "1e-3",
-   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar"
+   "values": "Gain index tolerance 1e-3 (default) | nonegative scalar",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Use y as scheduling variable",
    "default": "on",
-   "values": "Schedule breakpoints using plant output on (default) | off"
+   "values": "Schedule breakpoints using plant output on (default) | off",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Method of storing gains",
    "default": "block",
-   "values": "Method of storing gains Internal to block (default) | Data store memory"
+   "values": "Method of storing gains Internal to block (default) | Data store memory",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "P Gain initial conditions",
    "default": "0",
-   "values": "Proportional gain initial value 0 (default) | scalar | vector"
+   "values": "Proportional gain initial value 0 (default) | scalar | vector",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "P Gain Parameter Name",
    "default": "PGain",
-   "values": "比例增益数据名称 PGain (default) | string"
+   "values": "比例增益数据名称 PGain (default) | string",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "I Gain initial conditions",
    "default": "0",
-   "values": "积分增益初始值 0 (default) | scalar | vector"
+   "values": "积分增益初始值 0 (default) | scalar | vector",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "I Gain Parameter Name",
    "default": "IGain",
-   "values": "积分增益数据名称 IGain (default) | string"
+   "values": "积分增益数据名称 IGain (default) | string",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "D Gain initial conditions",
    "default": "0",
-   "values": "微分增益初始值 0 (default) | scalar | vector"
+   "values": "微分增益初始值 0 (default) | scalar | vector",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "D Gain Parameter Name",
    "default": "DGain",
-   "values": "微分增益数据名称 DGain (default) | string"
+   "values": "微分增益数据名称 DGain (default) | string",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "N Gain initial conditions",
    "default": "100",
-   "values": "滤波器增益初始值 100 (default) | scalar | vector"
+   "values": "滤波器增益初始值 100 (default) | scalar | vector",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "N Gain Parameter Name",
    "default": "NGain",
-   "values": "滤波器增益数据名称 NGain (default) | string"
+   "values": "滤波器增益数据名称 NGain (default) | string",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Save breakpoints in gain array",
    "default": "off",
-   "values": "将断点与 PID 增益一起保存 off (default) | on"
+   "values": "将断点与 PID 增益一起保存 off (default) | on",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Method to trigger gain update",
    "default": "gains",
-   "values": "更新触发方法 Detect change in PID gains (default) | External trigger"
+   "values": "更新触发方法 Detect change in PID gains (default) | External trigger",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Number of samples to delay update",
    "default": "1",
-   "values": "延迟更新的采样点数 1 (default) | nonnegative scalar"
+   "values": "延迟更新的采样点数 1 (default) | nonnegative scalar",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "P gain lookup method",
    "default": "Values",
-   "values": "比例增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
+   "values": "比例增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "I gain lookup method",
    "default": "Values",
-   "values": "积分增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
+   "values": "积分增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "D gain lookup method",
    "default": "Values",
-   "values": "微分增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
+   "values": "微分增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "N gain lookup method",
    "default": "Values",
-   "values": "微分滤波器增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above"
+   "values": "微分滤波器增益查找方法 Interpolation-Use End Values (default) | Interpolation-Extrapolation | Use Input Nearest | Use Input Below | Use Input Above",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Saturate to max or min when overflows occur",
    "default": "off",
-   "values": "溢出操作的方法 off (default) | on"
+   "values": "溢出操作的方法 off (default) | on",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "用于防止定点工具覆盖输出数据类型的选项 off (default) | on"
+   "values": "用于防止定点工具覆盖输出数据类型的选项 off (default) | on",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Gain Scheduling Tab"
   },
   {
    "name": "Output Signal Configuration",
    "default": "perturbation",
-   "values": "提供控制信号加扰动或仅提供扰动 control action + perturbation (default) | perturbation only"
+   "values": "提供控制信号加扰动或仅提供扰动 control action + perturbation (default) | perturbation only",
+   "group": "Block Tab"
   },
   {
    "name": "Display Bode plot",
    "default": "off",
-   "values": "绘制估计频率响应 off (default) | on"
+   "values": "绘制估计频率响应 off (default) | on",
+   "group": "Visualization Tab"
   },
   {
    "name": "Baseline plant model",
    "default": "[]",
-   "values": "Bode 图基线模型 [] (default) | LTI model"
+   "values": "Bode 图基线模型 [] (default) | LTI model",
+   "group": "Visualization Tab"
   },
   {
    "name": "Display gain surface plot",
    "default": "off",
-   "values": "显示增益曲面图 off (default) | on"
+   "values": "显示增益曲面图 off (default) | on",
+   "group": "Visualization Tab"
   }
  ]
 }

@@ -24,47 +24,56 @@
   {
    "name": "M (mass)",
    "default": "1",
-   "values": "Mass matrix 1 (default) | scalar | Nq -by- Nq sparse matrix"
+   "values": "Mass matrix 1 (default) | scalar | Nq -by- Nq sparse matrix",
+   "group": ""
   },
   {
    "name": "C (damping)",
    "default": "0",
-   "values": "Damping matrix 0 (default) | scalar | Nq -by- Nq sparse matrix"
+   "values": "Damping matrix 0 (default) | scalar | Nq -by- Nq sparse matrix",
+   "group": ""
   },
   {
    "name": "K (stiffness)",
    "default": "1",
-   "values": "Stiffness matrix 1 (default) | scalar | Nq -by- Nq sparse matrix"
+   "values": "Stiffness matrix 1 (default) | scalar | Nq -by- Nq sparse matrix",
+   "group": ""
   },
   {
    "name": "B",
    "default": "1",
-   "values": "Input-to-state matrix 1 (default) | scalar | Nq -by- Nu sparse matrix"
+   "values": "Input-to-state matrix 1 (default) | scalar | Nq -by- Nu sparse matrix",
+   "group": ""
   },
   {
    "name": "F",
    "default": "1",
-   "values": "Displacement-to-output matrix 1 (default) | scalar | Ny -by- Nq sparse matrix"
+   "values": "Displacement-to-output matrix 1 (default) | scalar | Ny -by- Nq sparse matrix",
+   "group": ""
   },
   {
    "name": "G",
    "default": "0",
-   "values": "Velocity-to-output matrix 0 (default) | scalar | Ny -by- Nq sparse matrix"
+   "values": "Velocity-to-output matrix 0 (default) | scalar | Ny -by- Nq sparse matrix",
+   "group": ""
   },
   {
    "name": "D",
    "default": "0",
-   "values": "Input-to-output matrix 0 (default) | scalar | Ny -by- Nu sparse matrix"
+   "values": "Input-to-output matrix 0 (default) | scalar | Ny -by- Nu sparse matrix",
+   "group": ""
   },
   {
    "name": "Initial position q(0)",
    "default": "0",
-   "values": "Initial values for displacement vector 0 (default) | scalar | vector of doubles"
+   "values": "Initial values for displacement vector 0 (default) | scalar | vector of doubles",
+   "group": ""
   },
   {
    "name": "Initial velocity q’(0)",
    "default": "0",
-   "values": "Initial values for velocity vector 0 (default) | scalar | vector of doubles"
+   "values": "Initial values for velocity vector 0 (default) | scalar | vector of doubles",
+   "group": ""
   }
  ]
 }

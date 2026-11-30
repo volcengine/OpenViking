@@ -40,72 +40,86 @@
   {
    "name": "Generator polynomial",
    "default": "1’",
-   "values": "Generator polynomial ’z^6 + z + 1’ (default) | character vector | string scalar | binary row vector | integer vector"
+   "values": "Generator polynomial ’z^6 + z + 1’ (default) | character vector | string scalar | binary row vector | integer vector",
+   "group": ""
   },
   {
    "name": "Initial states",
    "default": "1]",
-   "values": "Initial shift register states [0 0 0 0 0 1] (default) | binary row vector"
+   "values": "Initial shift register states [0 0 0 0 0 1] (default) | binary row vector",
+   "group": ""
   },
   {
    "name": "Output mask source",
    "default": "parameter",
-   "values": "Output mask source Dialog parameter (default) | Input port"
+   "values": "Output mask source Dialog parameter (default) | Input port",
+   "group": ""
   },
   {
    "name": "Output mask vector (or scalar shift value)",
    "default": "0",
-   "values": "Output mask vector or scalar shift value 0 (default) | integer scalar | binary vector"
+   "values": "Output mask vector or scalar shift value 0 (default) | integer scalar | binary vector",
+   "group": ""
   },
   {
    "name": "Output variable-size signals",
    "default": "off",
-   "values": "Option to output variable-length signals off (default) | on"
+   "values": "Option to output variable-length signals off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Output sample time 1 (default) | -1 | positive scalar"
+   "values": "Output sample time 1 (default) | -1 | positive scalar",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer"
+   "values": "Samples per frame 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum output size source",
    "default": "parameter",
-   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port"
+   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port",
+   "group": ""
   },
   {
    "name": "Maximum output size",
    "default": "1]",
-   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]"
+   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]",
+   "group": ""
   },
   {
    "name": "Reset on nonzero input",
    "default": "off",
-   "values": "Reset on nonzero input off (default) | on"
+   "values": "Reset on nonzero input off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable bit-packed outputs",
    "default": "off",
-   "values": "Enable bit-packed outputs off (default) | on"
+   "values": "Enable bit-packed outputs off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of packed bits",
    "default": "8",
-   "values": "Number of packed bits 8 (default) | integer in the range [1, 32]"
+   "values": "Number of packed bits 8 (default) | integer in the range [1, 32]",
+   "group": ""
   },
   {
    "name": "Interpret bit-packed values as signed",
    "default": "off",
-   "values": "Interpret bit-packed values as signed off (default) | on"
+   "values": "Interpret bit-packed values as signed off (default) | on",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | boolean | Smallest unsigned integer"
+   "values": "Output data type double (default) | boolean | Smallest unsigned integer",
+   "group": ""
   }
  ]
 }

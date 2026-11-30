@@ -24,32 +24,38 @@
   {
    "name": "Input sample rate (Hz)",
    "default": "1e6",
-   "values": "输入信号采样率 1e6 (default) | positive scalar"
+   "values": "输入信号采样率 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Frequency offsets (Hz)",
    "default": "1e6]",
-   "values": "频率偏移 [0 1e6] (default) | scalar | 1-by- N chan vector"
+   "values": "频率偏移 [0 1e6] (default) | scalar | 1-by- N chan vector",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "处理速率选项 Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "处理速率选项 Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Output sample rate options",
    "default": "Auto",
-   "values": "输出采样率选项 Auto (default) | Specify via property"
+   "values": "输出采样率选项 Auto (default) | Specify via property",
+   "group": ""
   },
   {
    "name": "Output sample rate (Hz)",
    "default": "3e6",
-   "values": "输出信号采样率 3e6 (default) | positive scalar"
+   "values": "输出信号采样率 3e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Output delay (samples)",
    "default": "36",
-   "values": "输出延迟 Read-only: 36 (default) | positive scalar"
+   "values": "输出延迟 Read-only: 36 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

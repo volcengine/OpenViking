@@ -24,57 +24,68 @@
   {
    "name": "Actor Name",
    "default": "Sim3dActor1",
-   "values": "角色名称 Sim3dActor1 (default) | string"
+   "values": "角色名称 Sim3dActor1 (default) | string",
+   "group": "Main"
   },
   {
    "name": "Parent Name",
    "default": "Origin",
-   "values": "角色的父级 Scene Origin (default) | string"
+   "values": "角色的父级 Scene Origin (default) | string",
+   "group": "Main"
   },
   {
    "name": "Operation",
    "default": "setup",
-   "values": "模块的操作模式 Create at setup (default) | Create at step | Reference by name | Reference by instance number"
+   "values": "模块的操作模式 Create at setup (default) | Create at step | Reference by name | Reference by instance number",
+   "group": "Main"
   },
   {
    "name": "Path to source file",
    "default": "",
-   "values": "角色来源文件 string"
+   "values": "角色来源文件 string",
+   "group": "Main"
   },
   {
    "name": "Initialization script",
    "default": "",
-   "values": "用于初始化角色的代码 MATLAB script"
+   "values": "用于初始化角色的代码 MATLAB script",
+   "group": "Main"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | scalar"
+   "values": "采样时间 -1 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Translation",
    "default": "[0,0,0]",
-   "values": "相对平移 [0,0,0] (default) | real 1-by-3 vector"
+   "values": "相对平移 [0,0,0] (default) | real 1-by-3 vector",
+   "group": "Transform"
   },
   {
    "name": "Rotation",
    "default": "[0,0,0]",
-   "values": "相对旋转 [0,0,0] (default) | real 1-by-3 vector"
+   "values": "相对旋转 [0,0,0] (default) | real 1-by-3 vector",
+   "group": "Transform"
   },
   {
    "name": "Scale",
    "default": "[1,1,1]",
-   "values": "相对缩放 [1,1,1] (default) | real 1-by-3 vector"
+   "values": "相对缩放 [1,1,1] (default) | real 1-by-3 vector",
+   "group": "Transform"
   },
   {
    "name": "Input ports",
    "default": "",
-   "values": "用户选择的输入端口列表 text area"
+   "values": "用户选择的输入端口列表 text area",
+   "group": "Inputs"
   },
   {
    "name": "Output ports",
    "default": "",
-   "values": "用户选择的输出端口列表 text area"
+   "values": "用户选择的输出端口列表 text area",
+   "group": "Outputs"
   }
  ]
 }

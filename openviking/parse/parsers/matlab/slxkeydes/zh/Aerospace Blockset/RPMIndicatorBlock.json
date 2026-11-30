@@ -13,17 +13,20 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "连接到信号 signal name"
+   "values": "连接到信号 signal name",
+   "group": ""
   },
   {
    "name": "Scale Colors",
    "default": "0",
-   "values": "色带范围 0 (default) | double | scalar"
+   "values": "色带范围 0 (default) | double | scalar",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "模块标签位置 Top (default) | Bottom | Hide"
+   "values": "模块标签位置 Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

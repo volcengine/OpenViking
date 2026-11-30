@@ -40,27 +40,32 @@
   {
    "name": "Circular FIFO depth",
    "default": "1",
-   "values": "存储缓冲区数量 1 (default) | positive integer"
+   "values": "存储缓冲区数量 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Propagation delay",
    "default": "1e-6",
-   "values": "数据通过通道的传播延迟 1e-6 (default) | non-negative number"
+   "values": "数据通过通道的传播延迟 1e-6 (default) | non-negative number",
+   "group": ""
   },
   {
    "name": "Show event port",
    "default": "off",
-   "values": "启用任务事件端口的选项 off (default) | on"
+   "values": "启用任务事件端口的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show number of used circular FIFO",
    "default": "off",
-   "values": "启用循环 FIFO 计数端口的选项 off (default) | on"
+   "values": "启用循环 FIFO 计数端口的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show when circular FIFO is overwritten",
    "default": "off",
-   "values": "启用显示循环 FIFO 覆盖的端口 off (default) | on"
+   "values": "启用显示循环 FIFO 覆盖的端口 off (default) | on",
+   "group": ""
   }
  ]
 }

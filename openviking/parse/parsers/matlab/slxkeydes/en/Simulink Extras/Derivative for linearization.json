@@ -24,7 +24,8 @@
   {
    "name": "Coefficient c in the transfer function approximation s/(c*s + 1) used for linearization",
    "default": "inf",
-   "values": "Time constant of pole in transfer function that approximates linearization for block inf (default) | finite positive scalar number"
+   "values": "Time constant of pole in transfer function that approximates linearization for block inf (default) | finite positive scalar number",
+   "group": ""
   }
  ]
 }

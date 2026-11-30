@@ -24,12 +24,14 @@
   {
    "name": "Topic",
    "default": "",
-   "values": "Topic name to extract from log file string"
+   "values": "Topic name to extract from log file string",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "–1",
-   "values": "Interval between outputs –1 (default) | scalar"
+   "values": "Interval between outputs –1 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -24,12 +24,14 @@
   {
    "name": "Number of Input Connections",
    "default": "one",
-   "values": "Number of array of electrical nodes to concatenate one (default) | two | three | four |..."
+   "values": "Number of array of electrical nodes to concatenate one (default) | two | three | four |...",
+   "group": ""
   },
   {
    "name": "Number of Elements in Node k",
    "default": "1",
-   "values": "Number of elements in connection node k 1 (default)"
+   "values": "Number of elements in connection node k 1 (default)",
+   "group": ""
   }
  ]
 }

@@ -25,17 +25,20 @@
   {
    "name": "Select",
    "default": "Rows",
-   "values": "Select input dimension Rows (default) | Columns"
+   "values": "Select input dimension Rows (default) | Columns",
+   "group": ""
   },
   {
    "name": "Indices to output",
    "default": "}",
-   "values": "Indices to output { 4, [1:2 5], [7; 8], 10:-1:6 } (default) | cell array"
+   "values": "Indices to output { 4, [1:2 5], [7; 8], 10:-1:6 } (default) | cell array",
+   "group": ""
   },
   {
    "name": "Invalid index",
    "default": "Index",
-   "values": "Action to take for invalid index Clip Index (default) | Clip and Warn | Generate Error"
+   "values": "Action to take for invalid index Clip Index (default) | Clip and Warn | Generate Error",
+   "group": ""
   }
  ]
 }

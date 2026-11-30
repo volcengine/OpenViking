@@ -19,17 +19,20 @@
   {
    "name": "Destination IP address",
    "default": "127.0.0.1",
-   "values": "Destination IP address for remote computer 127.0.0.1 (default) | scalar"
+   "values": "Destination IP address for remote computer 127.0.0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Destination port",
    "default": "5502",
-   "values": "Destination port for remote computer 5502 (default) | scalar"
+   "values": "Destination port for remote computer 5502 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1/30",
-   "values": "Sample time 1/30 (default) | scalar"
+   "values": "Sample time 1/30 (default) | scalar",
+   "group": ""
   }
  ]
 }

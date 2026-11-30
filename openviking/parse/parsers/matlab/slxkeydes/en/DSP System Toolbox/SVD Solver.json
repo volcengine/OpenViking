@@ -34,7 +34,8 @@
   {
    "name": "Show error status port (E)",
    "default": "off",
-   "values": "Select to report failure to converge off (default) | on"
+   "values": "Select to report failure to converge off (default) | on",
+   "group": ""
   }
  ]
 }

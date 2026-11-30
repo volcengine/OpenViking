@@ -45,87 +45,104 @@
   {
    "name": "Smooth tuned filter parameters",
    "default": "off",
-   "values": "平滑可调滤波器参数 off (default) | on"
+   "values": "平滑可调滤波器参数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Smoothing factor",
    "default": "0.6",
-   "values": "平滑因子 0.6 (default) | nonnegative scalar less than 1"
+   "values": "平滑因子 0.6 (default) | nonnegative scalar less than 1",
+   "group": ""
   },
   {
    "name": "Specify filter order from input port",
    "default": "off",
-   "values": "用于从输入端口指定滤波器阶数的标志 off (default) | on"
+   "values": "用于从输入端口指定滤波器阶数的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Filter order (must be even)",
    "default": "100",
-   "values": "滤波器阶数 100 (default) | even positive integer"
+   "values": "滤波器阶数 100 (default) | even positive integer",
+   "group": ""
   },
   {
    "name": "Filter maximum order (must be even)",
    "default": "100",
-   "values": "滤波器最大阶数 100 (default) | even positive integer"
+   "values": "滤波器最大阶数 100 (default) | even positive integer",
+   "group": ""
   },
   {
    "name": "Specify center frequency from input port",
    "default": "off",
-   "values": "用于从输入端口指定中心频率的标志 off (default) | on"
+   "values": "用于从输入端口指定中心频率的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Center frequency",
    "default": "0.5",
-   "values": "中心频率 0.5 (default) | positive scalar ≤ 1"
+   "values": "中心频率 0.5 (default) | positive scalar ≤ 1",
+   "group": ""
   },
   {
    "name": "Specify bandwidth from input port",
    "default": "off",
-   "values": "用于从输入端口指定带宽的标志 off (default) | on"
+   "values": "用于从输入端口指定带宽的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Bandwidth",
    "default": "0.1",
-   "values": "滤波器带宽 0.1 (default) | positive scalar ≤ 1"
+   "values": "滤波器带宽 0.1 (default) | positive scalar ≤ 1",
+   "group": ""
   },
   {
    "name": "Window function",
    "default": "Hann",
-   "values": "窗函数 Hann (default) | Hamming | Blackman | Blackman-Harris | Chebyshev | Kaiser"
+   "values": "窗函数 Hann (default) | Hamming | Blackman | Blackman-Harris | Chebyshev | Kaiser",
+   "group": ""
   },
   {
    "name": "Specify sidelobe attenuation from input port",
    "default": "off",
-   "values": "用于从输入端口指定旁瓣衰减的标志 off (default) | on"
+   "values": "用于从输入端口指定旁瓣衰减的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sidelobe attenuation (dB)",
    "default": "60",
-   "values": "旁瓣衰减（dB） 60 (default) | positive scalar"
+   "values": "旁瓣衰减（dB） 60 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Specify kaiser window parameter from input port",
    "default": "off",
-   "values": "用于从输入端口指定 Kaiser 窗参数的标志 off (default) | on"
+   "values": "用于从输入端口指定 Kaiser 窗参数的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Kaiser window parameter",
    "default": "0.5",
-   "values": "Kaiser 窗参数 0.5 (default) | nonnegative scalar"
+   "values": "Kaiser 窗参数 0.5 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Sample time (−1 for inherited)",
    "default": "-1",
-   "values": "采样时间，单位为秒 -1 (default) | positive scalar | Inf"
+   "values": "采样时间，单位为秒 -1 (default) | positive scalar | Inf",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "滤波器系数的数据类型 double (default) | single"
+   "values": "滤波器系数的数据类型 double (default) | single",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

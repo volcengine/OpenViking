@@ -34,37 +34,44 @@
   {
    "name": "Format",
    "default": "RGB",
-   "values": "Input video stream signal format RGB (default) | Grayscale | Grayscale (16-bit)"
+   "values": "Input video stream signal format RGB (default) | Grayscale | Grayscale (16-bit)",
+   "group": ""
   },
   {
    "name": "Image signal",
    "default": "signal",
-   "values": "Nature of the RGB image input signal One multidimensional signal (default) | Separate color signals"
+   "values": "Nature of the RGB image input signal One multidimensional signal (default) | Separate color signals",
+   "group": ""
   },
   {
    "name": "Compression",
    "default": "JPEG",
-   "values": "Compression format for the video stream JPEG (default) | VP8 | VP9"
+   "values": "Compression format for the video stream JPEG (default) | VP8 | VP9",
+   "group": ""
   },
   {
    "name": "Quality",
    "default": "85",
-   "values": "Quality of the video stream 85 (default) | 0 - 100"
+   "values": "Quality of the video stream 85 (default) | 0 - 100",
+   "group": ""
   },
   {
    "name": "Max frame time (ms)",
    "default": "30",
-   "values": "Maximum time per frame 30 (default) | non-negative integer"
+   "values": "Maximum time per frame 30 (default) | non-negative integer",
+   "group": ""
   },
   {
    "name": "Remote address",
    "default": "127.0.0.1",
-   "values": "Remote IP address 127.0.0.1 (default) | character vector"
+   "values": "Remote IP address 127.0.0.1 (default) | character vector",
+   "group": ""
   },
   {
    "name": "Remote port",
    "default": "5004",
-   "values": "Remote IP port 5004 (default) | 0-65535"
+   "values": "Remote IP port 5004 (default) | 0-65535",
+   "group": ""
   }
  ]
 }

@@ -24,12 +24,14 @@
   {
    "name": "Sample rate offset",
    "default": "10",
-   "values": "Sample rate offset 10 (default) | scalar"
+   "values": "Sample rate offset 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

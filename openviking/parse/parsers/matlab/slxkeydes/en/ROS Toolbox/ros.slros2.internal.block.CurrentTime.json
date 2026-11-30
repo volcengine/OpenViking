@@ -19,12 +19,14 @@
   {
    "name": "Output format",
    "default": "bus",
-   "values": "Format of ROS 2 time bus (default) | double"
+   "values": "Format of ROS 2 time bus (default) | double",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Interval between outputs -1 (default) | numeric scalar"
+   "values": "Interval between outputs -1 (default) | numeric scalar",
+   "group": ""
   }
  ]
 }

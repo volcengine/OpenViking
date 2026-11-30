@@ -29,52 +29,62 @@
   {
    "name": "Output size",
    "default": "image",
-   "values": "旋转后图像的大小 Expanded to fit rotated input image (default) | Same as input image"
+   "values": "旋转后图像的大小 Expanded to fit rotated input image (default) | Same as input image",
+   "group": "Main"
   },
   {
    "name": "Rotation angle source",
    "default": "dialog",
-   "values": "旋转角度来源 Specify via dialog (default) | Input port"
+   "values": "旋转角度来源 Specify via dialog (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Angle (radians)",
    "default": "pi/6",
-   "values": "旋转角度 pi/6 (default) | numeric scalar"
+   "values": "旋转角度 pi/6 (default) | numeric scalar",
+   "group": "Main"
   },
   {
    "name": "Maximum angle (enter pi radians to accommodate all positive and negative angles)",
    "default": "pi",
-   "values": "最大旋转角度 pi (default) | nonnegative scalar less than or equal to pi"
+   "values": "最大旋转角度 pi (default) | nonnegative scalar less than or equal to pi",
+   "group": "Main"
   },
   {
    "name": "Display rotated image in",
    "default": "corner",
-   "values": "输出图像的位置 Top-left corner (default) | Center"
+   "values": "输出图像的位置 Top-left corner (default) | Center",
+   "group": "Main"
   },
   {
    "name": "Sine value computation method",
    "default": "lookup",
-   "values": "正弦值计算方法 Table lookup (default) | Trigonometric function"
+   "values": "正弦值计算方法 Table lookup (default) | Trigonometric function",
+   "group": "Main"
   },
   {
    "name": "Background fill value",
    "default": "",
-   "values": "背景填充值 numeric scalar | three-element numeric vector"
+   "values": "背景填充值 numeric scalar | three-element numeric vector",
+   "group": "Main"
   },
   {
    "name": "Interpolation method",
    "default": "Bilinear",
-   "values": "插值方法 Bilinear (default) | Nearest neighbor | Bicubic"
+   "values": "插值方法 Bilinear (default) | Nearest neighbor | Bicubic",
+   "group": "Main"
   },
   {
    "name": "Angle values",
    "default": "input",
-   "values": "角度值的定点参数 Same word length as input (default) | Specify word length | Binary point scaling"
+   "values": "角度值的定点参数 Same word length as input (default) | Specify word length | Binary point scaling",
+   "group": "Data Types"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types"
   }
  ]
 }

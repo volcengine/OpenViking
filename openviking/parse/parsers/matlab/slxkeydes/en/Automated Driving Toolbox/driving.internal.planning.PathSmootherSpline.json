@@ -44,27 +44,32 @@
   {
    "name": "Number of output poses",
    "default": "100",
-   "values": "Number of smooth poses to return 100 (default) | positive integer"
+   "values": "Number of smooth poses to return 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Minimum separation of input poses",
    "default": "1e-3",
-   "values": "Minimum separation between poses 1e-3 (default) | positive real scalar"
+   "values": "Minimum separation between poses 1e-3 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | positive real scalar"
+   "values": "Sample time -1 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Show CumLengths and Curvatures output ports",
    "default": "off",
-   "values": "Output cumulative path lengths and curvatures off (default) | on"
+   "values": "Output cumulative path lengths and curvatures off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Generation",
-   "values": "Type of simulation to run Code Generation (default) | Interpreted Execution"
+   "values": "Type of simulation to run Code Generation (default) | Interpreted Execution",
+   "group": ""
   }
  ]
 }

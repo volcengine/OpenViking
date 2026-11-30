@@ -24,62 +24,74 @@
   {
    "name": "Norm",
    "default": "2-norm",
-   "values": "归一化类型 Squared 2-norm (default) | 2-norm"
+   "values": "归一化类型 Squared 2-norm (default) | 2-norm",
+   "group": "Main Tab"
   },
   {
    "name": "Normalization bias",
    "default": "1e-10",
-   "values": "归一化偏置 1e-10 (default) | nonnegative scalar"
+   "values": "归一化偏置 1e-10 (default) | nonnegative scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Normalize over",
    "default": "column",
-   "values": "要进行归一化的维度 Each column (default) | Each row | Specified dimension"
+   "values": "要进行归一化的维度 Each column (default) | Each row | Specified dimension",
+   "group": "Main Tab"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "指定维度 1 (default) | positive integer"
+   "values": "指定维度 1 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on"
+   "values": "对整数溢出进行饱和 off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "input",
-   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)"
+   "values": "乘积输出数据类型 Inherit: Same as input (default) | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "output",
-   "values": "累加器数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)"
+   "values": "累加器数据类型 Inherit: Same as product output (default) | Inherit: Same as input | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "output",
-   "values": "输出数据类型 Inherit: Same as product output (default) | Inherit: Same as input | Inherit: Same as accumulator | fixdt([],16,0)"
+   "values": "输出数据类型 Inherit: Same as product output (default) | Inherit: Same as input | Inherit: Same as accumulator | fixdt([],16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "输出最小值 [] (default) | scalar"
+   "values": "输出最小值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "输出最大值 [] (default) | scalar"
+   "values": "输出最大值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

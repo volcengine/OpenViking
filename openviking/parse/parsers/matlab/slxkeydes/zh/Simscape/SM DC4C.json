@@ -64,172 +64,206 @@
   {
    "name": "Initial field voltage, Efd0 (pu)",
    "default": "1",
-   "values": "初始输出电压 1 (default) | real number"
+   "values": "初始输出电压 1 (default) | real number",
+   "group": "General"
   },
   {
    "name": "Initial terminal voltage, Vt0 (pu)",
    "default": "1",
-   "values": "初始机端电压 1 (default) | real number"
+   "values": "初始机端电压 1 (default) | real number",
+   "group": "General"
   },
   {
    "name": "Initial terminal current, It0 (pu)",
    "default": "1",
-   "values": "初始机端电流 1 (default) | real number"
+   "values": "初始机端电流 1 (default) | real number",
+   "group": "General"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": "General"
   },
   {
    "name": "Resistive component of load compensation, R_C (pu)",
    "default": "0",
-   "values": "补偿电阻 0 (default) | positive number"
+   "values": "补偿电阻 0 (default) | positive number",
+   "group": "Pre-Control"
   },
   {
    "name": "Reactance component of load compensation, X_C (pu)",
    "default": "0",
-   "values": "补偿电抗 0 (default) | positive number"
+   "values": "补偿电抗 0 (default) | positive number",
+   "group": "Pre-Control"
   },
   {
    "name": "Regulator input filter time constant, T_R (s)",
    "default": "0",
-   "values": "调节器时间常数 0 (default) | positive number"
+   "values": "调节器时间常数 0 (default) | positive number",
+   "group": "Pre-Control"
   },
   {
    "name": "Regulator proportional gain, K_PR (pu)",
    "default": "80",
-   "values": "调节器的比例增益 80 (default) | scalar"
+   "values": "调节器的比例增益 80 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Regulator integral gain, K_IR (pu/s)",
    "default": "20",
-   "values": "调节器的积分增益 20 (default) | scalar"
+   "values": "调节器的积分增益 20 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Regulator derivative gain, K_DR (pu.s)",
    "default": "20",
-   "values": "调节器的微分增益 20 (default) | scalar"
+   "values": "调节器的微分增益 20 (default) | scalar",
+   "group": "Control"
   },
   {
    "name": "Regulator derivative filter time constant, T_DR (s)",
    "default": "0.01",
-   "values": "PID 微分通道的滤波时间常数 0.01 (default) | positive number"
+   "values": "PID 微分通道的滤波时间常数 0.01 (default) | positive number",
+   "group": "Control"
   },
   {
    "name": "Regulator output gain, K_A (pu)",
    "default": "1",
-   "values": "调节器增益 1 (default) | positive number"
+   "values": "调节器增益 1 (default) | positive number",
+   "group": "Control"
   },
   {
    "name": "Regulator time constant, T_A (s)",
    "default": "0.02",
-   "values": "调节器时间常数 0.02 (default) | positive number"
+   "values": "调节器时间常数 0.02 (default) | positive number",
+   "group": "Control"
   },
   {
    "name": "Rate feedback gain, K_F (pu)",
    "default": "0",
-   "values": "速率反馈增益 0 (default) | positive number"
+   "values": "速率反馈增益 0 (default) | positive number",
+   "group": "Control"
   },
   {
    "name": "Rate feedback time constant, T_F (s)",
    "default": "1",
-   "values": "速率反馈时间常数 1 (default) | positive number"
+   "values": "速率反馈时间常数 1 (default) | positive number",
+   "group": "Control"
   },
   {
    "name": "Maximum controller output, V_Rmax (pu)",
    "default": "2.7",
-   "values": "控制器输出上限 2.7 (default) | real number"
+   "values": "控制器输出上限 2.7 (default) | real number",
+   "group": "Control"
   },
   {
    "name": "Minimum controller output, V_Rmin (pu)",
    "default": "-2.7",
-   "values": "控制器输出下限 -2.7 (default) | real number"
+   "values": "控制器输出下限 -2.7 (default) | real number",
+   "group": "Control"
   },
   {
    "name": "Alternate OEL input locations (V_OEL)",
    "default": "Unused",
-   "values": "过励限制器输入位置 Unused (default) | Summation point | Take-over"
+   "values": "过励限制器输入位置 Unused (default) | Summation point | Take-over",
+   "group": "Control"
   },
   {
    "name": "Alternate UEL input locations (V_UEL)",
    "default": "Unused",
-   "values": "欠励限制器输入位置 Unused (default) | Summation point | Take-over"
+   "values": "欠励限制器输入位置 Unused (default) | Summation point | Take-over",
+   "group": "Control"
   },
   {
    "name": "Alternate SCL input locations (V_SCL)",
    "default": "Unused",
-   "values": "定子电流限制器输入位置 Unused (default) | Summation point | Take-over"
+   "values": "定子电流限制器输入位置 Unused (default) | Summation point | Take-over",
+   "group": "Control"
   },
   {
    "name": "Exciter field proportional constant, K_E (pu)",
    "default": "1",
-   "values": "励磁机磁场增益 1 (default) | positive number"
+   "values": "励磁机磁场增益 1 (default) | positive number",
+   "group": "Exciter"
   },
   {
    "name": "Exciter field time constant, T_E (s)",
    "default": "0.8",
-   "values": "励磁机磁场时间常数 0.8 (default) | positive number"
+   "values": "励磁机磁场时间常数 0.8 (default) | positive number",
+   "group": "Exciter"
   },
   {
    "name": "Lower limit, E_FDmin (pu)",
    "default": "-99",
-   "values": "励磁电压下限 -99 (default) | positive number"
+   "values": "励磁电压下限 -99 (default) | positive number",
+   "group": "Exciter"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_1), E_1 (pu)",
    "default": "4.8",
-   "values": "第一饱和输出电压 4.8 (default) | positive number"
+   "values": "第一饱和输出电压 4.8 (default) | positive number",
+   "group": "Exciter"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_1, S_E(E_1) (1)",
    "default": "1.54",
-   "values": "第一饱和查表电压 1.54 (default) | positive number"
+   "values": "第一饱和查表电压 1.54 (default) | positive number",
+   "group": "Exciter"
   },
   {
    "name": "Exciter output voltage for saturation factor S_E(E_2), E_2 (pu)",
    "default": "3.6",
-   "values": "第二饱和输出电压 3.6 (default) | positive number"
+   "values": "第二饱和输出电压 3.6 (default) | positive number",
+   "group": "Exciter"
   },
   {
    "name": "Exciter saturation factor at exciter output voltage E_2, S_E(E_2) (1)",
    "default": "1.26",
-   "values": "第二饱和查表电压 1.26 (default) | positive number"
+   "values": "第二饱和查表电压 1.26 (default) | positive number",
+   "group": "Exciter"
   },
   {
    "name": "Potential circuit gain coefficient, K_P (pu)",
    "default": "1",
-   "values": "电势电路增益系数 1 (default) | real number"
+   "values": "电势电路增益系数 1 (default) | real number",
+   "group": "Exciter"
   },
   {
    "name": "Potential circuit phase angle (degrees)",
    "default": "0",
-   "values": "电势电路相位角 0 (default) | real number"
+   "values": "电势电路相位角 0 (default) | real number",
+   "group": "Exciter"
   },
   {
    "name": "Potential circuit (current) gain coefficient, K_I (pu)",
    "default": "0",
-   "values": "电势电路电流增益系数 0 (default) | real number"
+   "values": "电势电路电流增益系数 0 (default) | real number",
+   "group": "Exciter"
   },
   {
    "name": "Reactance associated with potential source, X_L (pu)",
    "default": "0",
-   "values": "与电势源相关的电抗 0 (default) | real number"
+   "values": "与电势源相关的电抗 0 (default) | real number",
+   "group": "Exciter"
   },
   {
    "name": "Rectifier loading factor proportional to commutating reactance, K_C1 (pu)",
    "default": "0",
-   "values": "与换相电抗成正比的整流器负载系数 0 (default) | real number"
+   "values": "与换相电抗成正比的整流器负载系数 0 (default) | real number",
+   "group": "Exciter"
   },
   {
    "name": "Logical switch 1",
    "default": "voltage",
-   "values": "逻辑开关位置 Position A: power source derived from terminal voltage (default) | Position B: power source independent of the terminal conditions"
+   "values": "逻辑开关位置 Position A: power source derived from terminal voltage (default) | Position B: power source independent of the terminal conditions",
+   "group": "Exciter"
   },
   {
    "name": "Maximum available exciter field voltage, V_Bmax (pu)",
    "default": "1.5",
-   "values": "最大可用励磁机磁场电压 1.5 (default) | real number"
+   "values": "最大可用励磁机磁场电压 1.5 (default) | real number",
+   "group": "Exciter"
   }
  ]
 }

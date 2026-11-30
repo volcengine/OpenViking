@@ -34,27 +34,32 @@
   {
    "name": "Pressure and temperature source",
    "default": "input",
-   "values": "Select source External input (default) | Constant"
+   "values": "Select source External input (default) | Constant",
+   "group": ""
   },
   {
    "name": "Image type",
    "default": "Cold",
-   "values": "Icon color Cold (default) | Hot"
+   "values": "Icon color Cold (default) | Hot",
+   "group": ""
   },
   {
    "name": "Pressure, Pcnst",
    "default": "101325",
-   "values": "Constant 101325 (default) | scalar"
+   "values": "Constant 101325 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Temperature, Tcnst",
    "default": "298.15",
-   "values": "Constant 298.15 (default) | scalar"
+   "values": "Constant 298.15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Specific heat at constant pressure, cp",
    "default": "1005",
-   "values": "Constant 1005 (default) | scalar"
+   "values": "Constant 1005 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -59,122 +59,146 @@
   {
    "name": "Control mode",
    "default": "controller",
-   "values": "外部或内部 Ideal integrated controller (default) | External control"
+   "values": "外部或内部 Ideal integrated controller (default) | External control",
+   "group": ""
   },
   {
    "name": "Maximum variator primary pulley radius, rp_max",
    "default": ".08",
-   "values": "半径 .08 (default) | scalar"
+   "values": "半径 .08 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum variator secondary pulley radius, rs_max",
    "default": ".07",
-   "values": "半径 .07 (default) | scalar"
+   "values": "半径 .07 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum variator primary pulley radius, rp_min",
    "default": ".03",
-   "values": "半径 .03 (default) | scalar"
+   "values": "半径 .03 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum variator secondary pulley radius, rs_min",
    "default": ".03",
-   "values": "半径 .03 (default) | scalar"
+   "values": "半径 .03 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Gap distance between variator pulleys, rgap",
    "default": ".025",
-   "values": "指定冠状齿轮连接 .025 (default) | scalar"
+   "values": "指定冠状齿轮连接 .025 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Variator wedge angle, thetawedge",
    "default": "11",
-   "values": "指定冠状齿轮连接 11 (default) | scalar"
+   "values": "指定冠状齿轮连接 11 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Primary pulley inertia, J_pri",
    "default": "0.1",
-   "values": "惯性 0.1 (default) | scalar"
+   "values": "惯性 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Secondary pulley inertia, J_sec",
    "default": "0.1",
-   "values": "惯性 0.1 (default) | scalar"
+   "values": "惯性 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Primary pulley damping coefficient, b_pri",
    "default": "0.001",
-   "values": "阻尼 0.001 (default) | scalar"
+   "values": "阻尼 0.001 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Secondary pulley damping coefficient, b_sec",
    "default": "0.001",
-   "values": "阻尼 0.001 (default) | scalar"
+   "values": "阻尼 0.001 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Belt damping coefficient, b_b",
    "default": "0.0025",
-   "values": "阻尼 0.0025 (default) | scalar"
+   "values": "阻尼 0.0025 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Static friction coefficient, mu_static",
    "default": "0.3",
-   "values": "摩擦 0.3 (default) | scalar"
+   "values": "摩擦 0.3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Kinetic friction coefficient, mu_kin",
    "default": "0.2",
-   "values": "摩擦 0.2 (default) | scalar"
+   "values": "摩擦 0.2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Belt mass, m_b",
    "default": "3",
-   "values": "质量 3 (default) | scalar"
+   "values": "质量 3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pulley clamp force, F_ax",
    "default": "5000",
-   "values": "带轮夹紧力 5000 (default) | scalar"
+   "values": "带轮夹紧力 5000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Forward inertia, J_fwd",
    "default": "0.1",
-   "values": "惯性 0.1 (default) | scalar"
+   "values": "惯性 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Reverse inertia, J_rev",
    "default": "0.1",
-   "values": "惯性 0.1 (default) | scalar"
+   "values": "惯性 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Forward efficiency, eta_fwd",
    "default": "0.95",
-   "values": "效率 0.95 (default) | scalar"
+   "values": "效率 0.95 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Reverse efficiency, eta_rev",
    "default": "0.95",
-   "values": "效率 0.95 (default) | scalar"
+   "values": "效率 0.95 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Reverse gear ratio, N_rev",
    "default": "2",
-   "values": "比值 2 (default) | scalar"
+   "values": "比值 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Shift time constant, tau_s",
    "default": ".01",
-   "values": "常量 .01 (default) | scalar"
+   "values": "常量 .01 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output gear ratio, N_o",
    "default": "2",
-   "values": "比值 2 (default) | scalar"
+   "values": "比值 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output gear efficiency, eta_o",
    "default": "0.98",
-   "values": "效率 0.98 (default) | scalar"
+   "values": "效率 0.98 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -29,97 +29,116 @@
   {
    "name": "Input polarity",
    "default": "Unipolar",
-   "values": "Define DAC input data polarity Unipolar (default) | Bipolar"
+   "values": "Define DAC input data polarity Unipolar (default) | Bipolar",
+   "group": ""
   },
   {
    "name": "Use external start clock",
    "default": "on",
-   "values": "Connect to external start conversion clock on (default) | off"
+   "values": "Connect to external start conversion clock on (default) | off",
+   "group": ""
   },
   {
    "name": "Conversion start frequency (Hz)",
    "default": "1e6",
-   "values": "Frequency of internal start conversion clock 1e6 (default) | real scalar"
+   "values": "Frequency of internal start conversion clock 1e6 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Reference (V)",
    "default": "0.5",
-   "values": "DAC output reference magnitude 0.5 (default) | real scalar"
+   "values": "DAC output reference magnitude 0.5 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Bias (V)",
    "default": "0",
-   "values": "Difference between analog output for code zero and analog zero 0 (default) | real scalar"
+   "values": "Difference between analog output for code zero and analog zero 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Settling time (s)",
    "default": "2e-7",
-   "values": "Time required for output to settle 2e-7 (default) | nonnegative real scalar"
+   "values": "Time required for output to settle 2e-7 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Settling time tolerance (LSB)",
    "default": "0.5",
-   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar"
+   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Bit width",
    "default": "",
-   "values": "Number of physical input bits for DAC segment integer scalar greater than or equal to 2"
+   "values": "Number of physical input bits for DAC segment integer scalar greater than or equal to 2",
+   "group": ""
   },
   {
    "name": "Bits",
    "default": "",
-   "values": "Bit ranges of each segment vector"
+   "values": "Bit ranges of each segment vector",
+   "group": ""
   },
   {
    "name": "Topology",
    "default": "Weighted",
-   "values": "Topology of base DAC segment Binary Weighted (default)"
+   "values": "Topology of base DAC segment Binary Weighted (default)",
+   "group": ""
   },
   {
    "name": "Offset error",
    "default": "0",
-   "values": "Shift quantization steps 0 (default) | real scalar"
+   "values": "Shift quantization steps 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Offset error unit",
    "default": "LSB",
-   "values": "Unit of offset error LSB (default) | FS | %FS"
+   "values": "Unit of offset error LSB (default) | FS | %FS",
+   "group": ""
   },
   {
    "name": "Gain error",
    "default": "0",
-   "values": "Error in slope of DAC transfer curve 0 (default) | real scalar"
+   "values": "Error in slope of DAC transfer curve 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Gain error unit",
    "default": "LSB",
-   "values": "Unit of gain error LSB (default) | FS | %FS"
+   "values": "Unit of gain error LSB (default) | FS | %FS",
+   "group": ""
   },
   {
    "name": "Move selected segment up",
    "default": "",
-   "values": "Move selected segment up one row button"
+   "values": "Move selected segment up one row button",
+   "group": ""
   },
   {
    "name": "Move selected segment down",
    "default": "",
-   "values": "Move selected segment down one row button"
+   "values": "Move selected segment down one row button",
+   "group": ""
   },
   {
    "name": "New Segment",
    "default": "",
-   "values": "Add new DAC segment button"
+   "values": "Add new DAC segment button",
+   "group": ""
   },
   {
    "name": "Duplicate Selected",
    "default": "",
-   "values": "Duplicate selected segment button"
+   "values": "Duplicate selected segment button",
+   "group": ""
   },
   {
    "name": "Delete Selected",
    "default": "",
-   "values": "Delete selected segment button"
+   "values": "Delete selected segment button",
+   "group": ""
   }
  ]
 }

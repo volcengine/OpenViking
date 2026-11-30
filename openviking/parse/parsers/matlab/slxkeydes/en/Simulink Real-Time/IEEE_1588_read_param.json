@@ -19,12 +19,14 @@
   {
    "name": "Parameter to read",
    "default": "(nanosecond)",
-   "values": "Parameter to display at output System time (nanosecond) (default) | Calendar time (time_t) | Offset from Client | Client to Server Delay | One Way Delay"
+   "values": "Parameter to display at output System time (nanosecond) (default) | Calendar time (time_t) | Offset from Client | Client to Server Delay | One Way Delay",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   }
  ]
 }

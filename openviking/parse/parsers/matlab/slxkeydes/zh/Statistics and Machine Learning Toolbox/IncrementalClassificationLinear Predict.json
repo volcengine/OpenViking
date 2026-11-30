@@ -39,87 +39,104 @@
   {
    "name": "Select initial machine learning model",
    "default": "linearMdl",
-   "values": "初始增量线性分类模型 linearMdl (default) | incrementalClassificationLinear model object"
+   "values": "初始增量线性分类模型 linearMdl (default) | incrementalClassificationLinear model object",
+   "group": "Main"
   },
   {
    "name": "Add output port for predicted class scores",
    "default": "off",
-   "values": "为预测类得分添加第二个输出端口 off (default) | on"
+   "values": "为预测类得分添加第二个输出端口 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Add output port for status of trained machine learning model",
    "default": "off",
-   "values": "添加用于模型状态的第二个输出端口 off (default) | on"
+   "values": "添加用于模型状态的第二个输出端口 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Predictor data observation dimension",
    "default": "rows",
-   "values": "预测变量数据的观测维度 rows (default) | columns"
+   "values": "预测变量数据的观测维度 rows (default) | columns",
+   "group": "Main"
   },
   {
    "name": "Sample time (–1 for inherited)",
    "default": "–1",
-   "values": "用于指定采样时间的选项 –1 (default) | scalar"
+   "values": "用于指定采样时间的选项 –1 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "溢出操作的方法 off (default) | on"
+   "values": "溢出操作的方法 off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Label data type",
    "default": "",
-   "values": "label 输出的数据类型 Inherit: Inherit via back propagation | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |"
+   "values": "label 输出的数据类型 Inherit: Inherit via back propagation | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
+   "group": "Data Types"
   },
   {
    "name": "Label data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的标签输出最小值 [] (default) | scalar"
+   "values": "用于范围检查的标签输出最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Label data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的标签输出最大值 [] (default) | scalar"
+   "values": "用于范围检查的标签输出最大值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Score data type",
    "default": "auto",
-   "values": "分数输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "分数输出的数据类型 Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Score data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的分数输出最小值 [] (default) | scalar"
+   "values": "用于范围检查的分数输出最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Score data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的分数输出最大值 [] (default) | scalar"
+   "values": "用于范围检查的分数输出最大值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Inner product data type",
    "default": "rule",
-   "values": "内积数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "内积数据类型 Inherit: Inherit via internal rule (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Inner product data type Minimum",
    "default": "[]",
-   "values": "用于范围检查的内积项最小值 [] (default) | scalar"
+   "values": "用于范围检查的内积项最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Inner product data type Maximum",
    "default": "[]",
-   "values": "用于范围检查的内积项最大值 [] (default) | scalar"
+   "values": "用于范围检查的内积项最大值 [] (default) | scalar",
+   "group": "Data Types"
   }
  ]
 }

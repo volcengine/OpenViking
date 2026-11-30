@@ -24,22 +24,26 @@
   {
    "name": "Use host-target connection",
    "default": "’off’",
-   "values": "Use Ethernet connection between the development computer and target computers ’off’ (default) | ’on’"
+   "values": "Use Ethernet connection between the development computer and target computers ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Server IP address",
    "default": "",
-   "values": "IP address of the server device that is being configured x.x.x.x"
+   "values": "IP address of the server device that is being configured x.x.x.x",
+   "group": ""
   },
   {
    "name": "Server port",
    "default": "",
-   "values": "IP port of the server device that is being configured 1–65535"
+   "values": "IP port of the server device that is being configured 1–65535",
+   "group": ""
   },
   {
    "name": "Use Nagle’s algorithm",
    "default": "on",
-   "values": "Enable Nagle’s algorithm to combine packets on (default) | off"
+   "values": "Enable Nagle’s algorithm to combine packets on (default) | off",
+   "group": ""
   }
  ]
 }

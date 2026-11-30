@@ -32,27 +32,32 @@
   {
    "name": "Neighborhood size",
    "default": "3]",
-   "values": "Neighborhood window size [3 3] (default) | positive integer | two-element vector of positive integers"
+   "values": "Neighborhood window size [3 3] (default) | positive integer | two-element vector of positive integers",
+   "group": ""
   },
   {
    "name": "Output size",
    "default": "I",
-   "values": "Output sizing method Same as input port I (default) | Valid"
+   "values": "Output sizing method Same as input port I (default) | Valid",
+   "group": ""
   },
   {
    "name": "Padding options",
    "default": "Symmetric",
-   "values": "Padding method Symmetric (default) | Constant | Replicate | Circular"
+   "values": "Padding method Symmetric (default) | Constant | Replicate | Circular",
+   "group": ""
   },
   {
    "name": "Pad value source",
    "default": "dialog",
-   "values": "Source of constant padding value Specify via dialog (default) | Input port"
+   "values": "Source of constant padding value Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Pad value",
    "default": "0",
-   "values": "Pad value 0 (default) | scalar"
+   "values": "Pad value 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

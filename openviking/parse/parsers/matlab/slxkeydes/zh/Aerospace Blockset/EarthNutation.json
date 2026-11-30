@@ -39,22 +39,26 @@
   {
    "name": "Epoch",
    "default": "date",
-   "values": "历元 Julian date (default) | T0 and elapsed Julian time"
+   "values": "历元 Julian date (default) | T0 and elapsed Julian time",
+   "group": ""
   },
   {
    "name": "Ephemeris model",
    "default": "DE405",
-   "values": "星历模型 DE405 (default) | DE421 | DE423 | DE430"
+   "values": "星历模型 DE405 (default) | DE421 | DE423 | DE430",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "超出范围时的模块行为 None (default) | Warning | Error"
+   "values": "超出范围时的模块行为 None (default) | Warning | Error",
+   "group": ""
   },
   {
    "name": "Calculate rates",
    "default": "on",
-   "values": "计算地球章动速率 on (default) | off"
+   "values": "计算地球章动速率 on (default) | off",
+   "group": ""
   }
  ]
 }

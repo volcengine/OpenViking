@@ -48,147 +48,176 @@
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "Accumulation method Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal"
+   "values": "Accumulation method Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal",
+   "group": "Main"
   },
   {
    "name": "Gain value",
    "default": "1.0",
-   "values": "Value to multiply with integrator input 1.0 (default) | scalar | vector"
+   "values": "Value to multiply with integrator input 1.0 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "External reset",
    "default": "none",
-   "values": "Select when to reset states to initial conditions none (default) | rising | falling | either | level | sampled level"
+   "values": "Select when to reset states to initial conditions none (default) | rising | falling | either | level | sampled level",
+   "group": "Main"
   },
   {
    "name": "Initial condition source",
    "default": "internal",
-   "values": "Option to set initial condition using external signal internal (default) | external"
+   "values": "Option to set initial condition using external signal internal (default) | external",
+   "group": "Main"
   },
   {
    "name": "Initial condition",
    "default": "0",
-   "values": "Initial condition of states 0 (default) | scalar | vector | matrix"
+   "values": "Initial condition of states 0 (default) | scalar | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "Initial condition setting",
    "default": "Auto",
-   "values": "Select where to apply the initial condition Auto (default) | Output | Compatibility"
+   "values": "Select where to apply the initial condition Auto (default) | Output | Compatibility",
+   "group": "Main"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Limit output",
    "default": "off",
-   "values": "Limit block output values to specified range off (default) | on"
+   "values": "Limit block output values to specified range off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Upper saturation limit",
    "default": "inf",
-   "values": "Upper limit for the integral inf (default) | scalar | vector | matrix"
+   "values": "Upper limit for the integral inf (default) | scalar | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "Lower saturation limit",
    "default": "-inf",
-   "values": "Lower limit for the integral -inf (default) | scalar | vector | matrix"
+   "values": "Lower limit for the integral -inf (default) | scalar | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "Show saturation port",
    "default": "off",
-   "values": "Enable saturation output port off (default) | on"
+   "values": "Enable saturation output port off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Show state port",
    "default": "off",
-   "values": "Enable state output port off (default) | on"
+   "values": "Enable state output port off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Ignore limit and reset when linearizing",
    "default": "off",
-   "values": "Treat block as not resettable off (default) | on"
+   "values": "Treat block as not resettable off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Output minimum",
    "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar"
+   "values": "Minimum output value for range checking [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output maximum",
    "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar"
+   "values": "Maximum output value for range checking [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type",
    "default": "rule",
-   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "Output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Signal Attributes"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on"
+   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Signal Attributes"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "Select data type mode Inherit (default) | Built in | Fixed Point"
+   "values": "Select data type mode Inherit (default) | Built in | Fixed Point",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type override",
    "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off"
+   "values": "Specify data type override mode for this signal Inherit | Off",
+   "group": "Signal Attributes"
   },
   {
    "name": "Signedness",
    "default": "Signed",
-   "values": "Signedness of fixed-point data Signed (default) | Unsigned"
+   "values": "Signedness of fixed-point data Signed (default) | Unsigned",
+   "group": "Signal Attributes"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
+   "group": "Signal Attributes"
   },
   {
    "name": "Scaling",
    "default": "precision",
-   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias"
+   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias",
+   "group": "Signal Attributes"
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer"
+   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer",
+   "group": "Signal Attributes"
   },
   {
    "name": "Slope",
    "default": "2^0",
-   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar"
+   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Bias",
    "default": "0",
-   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar"
+   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "State name",
    "default": "’’",
-   "values": "Unique name for block state ’’ (default) | alphanumeric string"
+   "values": "Unique name for block state ’’ (default) | alphanumeric string",
+   "group": "State Attributes"
   },
   {
    "name": "State name must resolve to Simulink signal object",
    "default": "off",
-   "values": "Option to require that state names resolve to signal object off (default) | on"
+   "values": "Option to require that state names resolve to signal object off (default) | on",
+   "group": "State Attributes"
   }
  ]
 }

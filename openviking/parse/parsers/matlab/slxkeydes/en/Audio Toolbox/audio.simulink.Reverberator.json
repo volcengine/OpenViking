@@ -54,47 +54,56 @@
   {
    "name": "Pre-delay (s)",
    "default": "0",
-   "values": "Pre-delay for reverberation 0 (default) | scalar in the range [0, 1]"
+   "values": "Pre-delay for reverberation 0 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Highcut frequency (Hz)",
    "default": "20000",
-   "values": "Lowpass filter cutoff 20000 (default) | scalar in the range [0, (Sample Rate)/2]"
+   "values": "Lowpass filter cutoff 20000 (default) | scalar in the range [0, (Sample Rate)/2]",
+   "group": ""
   },
   {
    "name": "Diffusion",
    "default": "0.50",
-   "values": "Density of reverb tail 0.50 (default) | scalar in the range [0, 1]"
+   "values": "Density of reverb tail 0.50 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Decay factor",
    "default": "0.50",
-   "values": "Decay factor of reverb tail 0.50 (default) | scalar in the range [0, 1]"
+   "values": "Decay factor of reverb tail 0.50 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "High frequency damping",
    "default": "0.0005",
-   "values": "High-frequency damping 0.0005 (default) | scalar in the range [0, 1]"
+   "values": "High-frequency damping 0.0005 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Wet/dry mix",
    "default": "0.3",
-   "values": "Ratio of wet (reverberated) signal to dry (original) signal 0.3 (default) | scalar in the range [0, 1]"
+   "values": "Ratio of wet (reverberated) signal to dry (original) signal 0.3 (default) | scalar in the range [0, 1]",
+   "group": ""
   },
   {
    "name": "Inherit sample rate from input",
    "default": "on",
-   "values": "Specify source of input sample rate on (default) | off"
+   "values": "Specify source of input sample rate on (default) | off",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of input 44100 (default) | positive scalar"
+   "values": "Sample rate of input 44100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

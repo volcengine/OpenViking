@@ -34,12 +34,14 @@
   {
    "name": "Symmetric",
    "default": "on",
-   "values": "Symmetric Toeplitz matrix output on (default) | off"
+   "values": "Symmetric Toeplitz matrix output on (default) | off",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "on",
-   "values": "Saturate on integer overflow on (default) | off"
+   "values": "Saturate on integer overflow on (default) | off",
+   "group": ""
   }
  ]
 }

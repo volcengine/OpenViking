@@ -24,17 +24,20 @@
   {
    "name": "Rigid body tree",
    "default": "twoJointRigidBodyTree",
-   "values": "Robot model twoJointRigidBodyTree (default) | RigidBodyTree object"
+   "values": "Robot model twoJointRigidBodyTree (default) | RigidBodyTree object",
+   "group": ""
   },
   {
    "name": "End effector",
    "default": "",
-   "values": "End effector for Jacobian body name"
+   "values": "End effector for Jacobian body name",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

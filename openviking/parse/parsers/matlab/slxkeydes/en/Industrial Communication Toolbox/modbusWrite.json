@@ -19,22 +19,26 @@
   {
    "name": "Client",
    "default": "",
-   "values": "Select Modbus client drop-down list"
+   "values": "Select Modbus client drop-down list",
+   "group": ""
   },
   {
    "name": "Server ID",
    "default": "1",
-   "values": "Address of the server 1 (default) | nonnegative integer in the range [0, 255]"
+   "values": "Address of the server 1 (default) | nonnegative integer in the range [0, 255]",
+   "group": ""
   },
   {
    "name": "Registers",
    "default": "",
-   "values": "List of Modbus registers table"
+   "values": "List of Modbus registers table",
+   "group": ""
   },
   {
    "name": "Block sample time",
    "default": "-1",
-   "values": "Sample time for write operation -1 (default) | nonnegative scalar"
+   "values": "Sample time for write operation -1 (default) | nonnegative scalar",
+   "group": ""
   }
  ]
 }

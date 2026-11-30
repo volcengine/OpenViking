@@ -25,92 +25,110 @@
   {
    "name": "最小",
    "default": "[]",
-   "values": "范围检查的最小值 [] (默认) | 标量"
+   "values": "范围检查的最小值 [] (默认) | 标量",
+   "group": ""
   },
   {
    "name": "最大",
    "default": "[]",
-   "values": "范围检查的最大值 [] (默认) | 标量"
+   "values": "范围检查的最大值 [] (默认) | 标量",
+   "group": ""
   },
   {
    "name": "数据类型",
    "default": "auto",
-   "values": "输出数据类型 Inherit: auto (默认) | double | single | half | int8 | uint8 | int16 | uint16 |..."
+   "values": "输出数据类型 Inherit: auto (默认) | double | single | half | int8 | uint8 | int16 | uint16 |...",
+   "group": ""
   },
   {
    "name": "锁定输出数据类型设置以防止被定点工具更改",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型的选项 off (默认) | on"
+   "values": "防止定点工具覆盖数据类型的选项 off (默认) | on",
+   "group": ""
   },
   {
    "name": "需要非虚拟总线",
    "default": "off",
-   "values": "仅接受非虚拟总线信号 off (默认) | on"
+   "values": "仅接受非虚拟总线信号 off (默认) | on",
+   "group": ""
   },
   {
    "name": "单位(例如，m、m/s^2、N*m)",
    "default": "inherit",
-   "values": "模块的输入信号的物理单位 inherit (默认) | <Enter unit>"
+   "values": "模块的输入信号的物理单位 inherit (默认) | <Enter unit>",
+   "group": ""
   },
   {
    "name": "维度(-1 表示继承)",
    "default": "-1",
-   "values": "输入和输出信号的维度 -1 (默认) | n | [m n]"
+   "values": "输入和输出信号的维度 -1 (默认) | n | [m n]",
+   "group": ""
   },
   {
    "name": "可变大小信号",
    "default": "继承",
-   "values": "允许信号为可变大小、固定大小或两者皆可 继承 (默认) | 否 | 是"
+   "values": "允许信号为可变大小、固定大小或两者皆可 继承 (默认) | 否 | 是",
+   "group": ""
   },
   {
    "name": "采样时间(-1 表示继承)",
    "default": "-1",
-   "values": "采样时间间隔 -1 (默认) | 标量 | 向量"
+   "values": "采样时间间隔 -1 (默认) | 标量 | 向量",
+   "group": ""
   },
   {
    "name": "信号类型",
    "default": "自动",
-   "values": "信号的复/实性 自动 (默认) | 实数 | 复"
+   "values": "信号的复/实性 自动 (默认) | 实数 | 复",
+   "group": ""
   },
   {
    "name": "模式",
    "default": "继承",
-   "values": "数据类型模式 继承 (默认) | 内置 | 定点 | 枚举 | 总线对象 | 值类型 | 表达式"
+   "values": "数据类型模式 继承 (默认) | 内置 | 定点 | 枚举 | 总线对象 | 值类型 | 表达式",
+   "group": ""
   },
   {
    "name": "符号性",
    "default": "",
-   "values": "有符号或无符号 有符号"
+   "values": "有符号或无符号 有符号",
+   "group": ""
   },
   {
    "name": "数据类型覆盖",
    "default": "",
-   "values": "为此信号指定数据类型覆盖模式 Inherit | Off"
+   "values": "为此信号指定数据类型覆盖模式 Inherit | Off",
+   "group": ""
   },
   {
    "name": "字长",
    "default": "16",
-   "values": "存储量化整数的字的位大小 16 (默认) | 从 0 到 32 的整数"
+   "values": "存储量化整数的字的位大小 16 (默认) | 从 0 到 32 的整数",
+   "group": ""
   },
   {
    "name": "定标",
    "default": "最佳精度",
-   "values": "定标定点数据的方法 最佳精度 (默认) | 二进制小数点 | 斜率和偏置"
+   "values": "定标定点数据的方法 最佳精度 (默认) | 二进制小数点 | 斜率和偏置",
+   "group": ""
   },
   {
    "name": "小数长度",
    "default": "0",
-   "values": "指定定点数据类型的小数长度 0 (默认) | 整数标量"
+   "values": "指定定点数据类型的小数长度 0 (默认) | 整数标量",
+   "group": ""
   },
   {
    "name": "斜率",
    "default": "2^0",
-   "values": "指定定点数据类型的斜率。 2^0 (默认) | 正实数值标量"
+   "values": "指定定点数据类型的斜率。 2^0 (默认) | 正实数值标量",
+   "group": ""
   },
   {
    "name": "偏置",
    "default": "0",
-   "values": "指定定点数据类型的偏置。 0 (默认) | 实数值标量"
+   "values": "指定定点数据类型的偏置。 0 (默认) | 实数值标量",
+   "group": ""
   }
  ]
 }

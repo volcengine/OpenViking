@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "lbm",
-   "values": "输入单位 lbm (default) | kg | slug"
+   "values": "输入单位 lbm (default) | kg | slug",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "kg",
-   "values": "输出单位 kg (default) | lbm | slug"
+   "values": "输出单位 kg (default) | lbm | slug",
+   "group": ""
   }
  ]
 }

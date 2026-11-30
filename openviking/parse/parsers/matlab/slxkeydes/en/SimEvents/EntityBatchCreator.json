@@ -44,47 +44,56 @@
   {
    "name": "Number of entities in batch",
    "default": "4",
-   "values": "Number of entities in one batch 4 (default) | scalar"
+   "values": "Number of entities in one batch 4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Entity type name",
    "default": "Batch",
-   "values": "Name of the batched entity that is created after combining incoming entities Batch (default) | character vector"
+   "values": "Name of the batched entity that is created after combining incoming entities Batch (default) | character vector",
+   "group": ""
   },
   {
    "name": "Bus object",
    "default": "off",
-   "values": "Specify whether to output the batched entity as a bus object off (default) | on"
+   "values": "Specify whether to output the batched entity as a bus object off (default) | on",
+   "group": ""
   },
   {
    "name": "Input entity name",
    "default": "batch",
-   "values": "Specify names to be attached to the input entities batch (default) | character vector"
+   "values": "Specify names to be attached to the input entities batch (default) | character vector",
+   "group": ""
   },
   {
    "name": "Event actions",
    "default": "Entry",
-   "values": "Specify the event action Entry (default) | Batch generate | Exit | Blocked"
+   "values": "Specify the event action Entry (default) | Batch generate | Exit | Blocked",
+   "group": ""
   },
   {
    "name": "Number of entities arrived, a",
    "default": "off",
-   "values": "Outputs the number of entities that have arrived at the block off (default) | on"
+   "values": "Outputs the number of entities that have arrived at the block off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of entities departed, d",
    "default": "off",
-   "values": "Outputs the number of entities departed the block off (default) | on"
+   "values": "Outputs the number of entities departed the block off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of entities remaining for next batch, rem",
    "default": "off",
-   "values": "Outputs the number of entities remaining for the next batch off (default) | on"
+   "values": "Outputs the number of entities remaining for the next batch off (default) | on",
+   "group": ""
   },
   {
    "name": "Pending entity in block, pe",
    "default": "off",
-   "values": "Pending entities off (default) | on"
+   "values": "Pending entities off (default) | on",
+   "group": ""
   }
  ]
 }

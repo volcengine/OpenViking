@@ -34,57 +34,68 @@
   {
    "name": "Gain (dB)",
    "default": "20",
-   "values": "Gain of receiver 20 (default)"
+   "values": "Gain of receiver 20 (default)",
+   "group": ""
   },
   {
    "name": "Loss factor (dB)",
    "default": "0",
-   "values": "Loss factor of receiver 0 (default)"
+   "values": "Loss factor of receiver 0 (default)",
+   "group": ""
   },
   {
    "name": "Noise specification method",
    "default": "temperature",
-   "values": "Noise specification method Noise temperature (default) | Noise power"
+   "values": "Noise specification method Noise temperature (default) | Noise power",
+   "group": ""
   },
   {
    "name": "Noise power (W)",
    "default": "0",
-   "values": "Noise power 0 (default)"
+   "values": "Noise power 0 (default)",
+   "group": ""
   },
   {
    "name": "Noise figure (dB)",
    "default": "0",
-   "values": "Noise figure of receiver 0 (default)"
+   "values": "Noise figure of receiver 0 (default)",
+   "group": ""
   },
   {
    "name": "Reference temperature (K)",
    "default": "290",
-   "values": "Reference temperature of receiver 290 (default)"
+   "values": "Reference temperature of receiver 290 (default)",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "Inherit sample rate on (default) | off"
+   "values": "Inherit sample rate on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar"
+   "values": "Sampling rate of signal 1e6 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Enable enabling signal input",
    "default": "off",
-   "values": "Add input to specify enabling signal off (default) | on"
+   "values": "Add input to specify enabling signal off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable phase noise input",
    "default": "off",
-   "values": "Add input to specify phase noise off (default) | on"
+   "values": "Add input to specify phase noise off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

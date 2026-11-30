@@ -24,117 +24,140 @@
   {
    "name": "Sample time",
    "default": "1e-5",
-   "values": "模块采样时间 1e-5 (default) | 0 | positive scalar"
+   "values": "模块采样时间 1e-5 (default) | 0 | positive scalar",
+   "group": ""
   },
   {
    "name": "Variation configuration",
    "default": "Constant",
-   "values": "幅值变化类型 Constant (default) | Ramp | Step | Modulation | Table"
+   "values": "幅值变化类型 Constant (default) | Ramp | Step | Modulation | Table",
+   "group": "Magnitude"
   },
   {
    "name": "Magnitude (value)",
    "default": "100",
-   "values": "所生成三相正弦波的幅值 100 (default) | scalar"
+   "values": "所生成三相正弦波的幅值 100 (default) | scalar",
+   "group": "Magnitude"
   },
   {
    "name": "Rate of change (value/s)",
    "default": "100",
-   "values": "幅值变化率 100 (default) | scalar"
+   "values": "幅值变化率 100 (default) | scalar",
+   "group": "Magnitude"
   },
   {
    "name": "Step value (value)",
    "default": "100",
-   "values": "幅值阶跃值 100 (default) | scalar"
+   "values": "幅值阶跃值 100 (default) | scalar",
+   "group": "Magnitude"
   },
   {
    "name": "Modulation magnitude",
    "default": "50",
-   "values": "调制幅值 50 (default) | scalar"
+   "values": "调制幅值 50 (default) | scalar",
+   "group": "Magnitude"
   },
   {
    "name": "Modulation frequency",
    "default": "10",
-   "values": "调制频率 10 (default) | scalar"
+   "values": "调制频率 10 (default) | scalar",
+   "group": "Magnitude"
   },
   {
    "name": "Start time",
    "default": "0.1",
-   "values": "幅值变化开始时间 0.1 (default) | scalar"
+   "values": "幅值变化开始时间 0.1 (default) | scalar",
+   "group": "Magnitude"
   },
   {
    "name": "Stop time",
    "default": "0.6",
-   "values": "幅值变化停止时间 0.6 (default) | scalar"
+   "values": "幅值变化停止时间 0.6 (default) | scalar",
+   "group": "Magnitude"
   },
   {
    "name": "Table data",
    "default": "90]",
-   "values": "幅值表值 [0 30 60 90] (default) | vector"
+   "values": "幅值表值 [0 30 60 90] (default) | vector",
+   "group": "Magnitude"
   },
   {
    "name": "Time values",
    "default": "0.9]",
-   "values": "幅值时间值 [0 0.3 0.6 0.9] (default) | vector"
+   "values": "幅值时间值 [0 0.3 0.6 0.9] (default) | vector",
+   "group": "Magnitude"
   },
   {
    "name": "Frequency (Hz)",
    "default": "100",
-   "values": "所生成三相正弦波的频率 100 (default) | scalar"
+   "values": "所生成三相正弦波的频率 100 (default) | scalar",
+   "group": "Frequency"
   },
   {
    "name": "Rate of change (Hz/s)",
    "default": "100",
-   "values": "频率变化率 100 (default) | scalar"
+   "values": "频率变化率 100 (default) | scalar",
+   "group": "Frequency"
   },
   {
    "name": "Step value (Hz)",
    "default": "100",
-   "values": "频率阶跃值 100 (default) | scalar"
+   "values": "频率阶跃值 100 (default) | scalar",
+   "group": "Frequency"
   },
   {
    "name": "Phase shift (deg)",
    "default": "100",
-   "values": "所生成三相正弦波的相移 100 (default) | scalar"
+   "values": "所生成三相正弦波的相移 100 (default) | scalar",
+   "group": "Phase"
   },
   {
    "name": "Rate of change (deg/s)",
    "default": "100",
-   "values": "相位变化率 100 (default) | scalar"
+   "values": "相位变化率 100 (default) | scalar",
+   "group": "Phase"
   },
   {
    "name": "Step value (deg)",
    "default": "100",
-   "values": "相位阶跃值 100 (default) | scalar"
+   "values": "相位阶跃值 100 (default) | scalar",
+   "group": "Phase"
   },
   {
    "name": "Enable harmonic A",
    "default": "off",
-   "values": "谐波 A 重叠 off (default) | on"
+   "values": "谐波 A 重叠 off (default) | on",
+   "group": "Harmonics"
   },
   {
    "name": "Harmonic sequence",
    "default": "Sequence",
-   "values": "谐波 A 序列类型 Zero Sequence (default) | Positive Sequence | Negative Sequence"
+   "values": "谐波 A 序列类型 Zero Sequence (default) | Positive Sequence | Negative Sequence",
+   "group": "Harmonics"
   },
   {
    "name": "Harmonic order",
    "default": "3",
-   "values": "谐波 A 阶次 3 (default) | scalar"
+   "values": "谐波 A 阶次 3 (default) | scalar",
+   "group": "Harmonics"
   },
   {
    "name": "Harmonic magnitude",
    "default": "50",
-   "values": "谐波 A 幅值 50 (default) | scalar"
+   "values": "谐波 A 幅值 50 (default) | scalar",
+   "group": "Harmonics"
   },
   {
    "name": "Harmonic phase shift",
    "default": "180",
-   "values": "谐波 A 相移 180 (default) | scalar"
+   "values": "谐波 A 相移 180 (default) | scalar",
+   "group": "Harmonics"
   },
   {
    "name": "Enable harmonic B",
    "default": "off",
-   "values": "谐波 B 重叠 off (default) | on"
+   "values": "谐波 B 重叠 off (default) | on",
+   "group": "Harmonics"
   }
  ]
 }

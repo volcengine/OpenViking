@@ -54,37 +54,44 @@
   {
    "name": "Match metric",
    "default": "differences",
-   "values": "Match metric Sum of absolute differences (default) | Sum of squared differences | Maximum absolute difference"
+   "values": "Match metric Sum of absolute differences (default) | Sum of squared differences | Maximum absolute difference",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "metric",
-   "values": "Match metric Match metric (default) | Best match location"
+   "values": "Match metric Match metric (default) | Best match location",
+   "group": ""
   },
   {
    "name": "Search method",
    "default": "Exhaustive",
-   "values": "Search method Exhaustive (default) | Three-step"
+   "values": "Search method Exhaustive (default) | Three-step",
+   "group": ""
   },
   {
    "name": "Output NxN matrix of metric values around best match",
    "default": "on",
-   "values": "Output N -by- N matrix on (default) | off"
+   "values": "Output N -by- N matrix on (default) | off",
+   "group": ""
   },
   {
    "name": "N",
    "default": "3",
-   "values": "Size of output matrix 3 (default) | integer"
+   "values": "Size of output matrix 3 (default) | integer",
+   "group": ""
   },
   {
    "name": "Enable ROI processing",
    "default": "on",
-   "values": "Enable ROI processing on (default) | off"
+   "values": "Enable ROI processing on (default) | off",
+   "group": ""
   },
   {
    "name": "Output flag indicating if ROI is valid",
    "default": "off",
-   "values": "Valid ROI off (default) | on"
+   "values": "Valid ROI off (default) | on",
+   "group": ""
   }
  ]
 }

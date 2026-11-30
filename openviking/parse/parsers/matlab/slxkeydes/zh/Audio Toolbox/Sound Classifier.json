@@ -34,22 +34,26 @@
   {
    "name": "Sample rate of input signal (Hz)",
    "default": "16e3",
-   "values": "输入信号的采样率（Hz） 16e3 (default) | positive scalar"
+   "values": "输入信号的采样率（Hz） 16e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Overlap percentage (%)",
    "default": "50",
-   "values": "连续 mel 频谱图之间的重叠百分比 50 (default) | [0 100)"
+   "values": "连续 mel 频谱图之间的重叠百分比 50 (default) | [0 100)",
+   "group": ""
   },
   {
    "name": "Classification",
    "default": "on",
-   "values": "选择以输出声音分类 on (default) | off"
+   "values": "选择以输出声音分类 on (default) | off",
+   "group": ""
   },
   {
    "name": "Predictions",
    "default": "off",
-   "values": "输出所有分数及关联标签 off (default) | on"
+   "values": "输出所有分数及关联标签 off (default) | on",
+   "group": ""
   }
  ]
 }

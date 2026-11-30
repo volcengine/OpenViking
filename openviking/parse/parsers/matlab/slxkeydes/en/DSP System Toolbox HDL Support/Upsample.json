@@ -30,37 +30,44 @@
   {
    "name": "Upsample factor source",
    "default": "parameter",
-   "values": "Mode of specifying upsample factor Dialog parameter (default) | Input port"
+   "values": "Mode of specifying upsample factor Dialog parameter (default) | Input port",
+   "group": ""
   },
   {
    "name": "Upsample factor, L",
    "default": "3",
-   "values": "Upsample factor 3 (default) | positive integer"
+   "values": "Upsample factor 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sample offset (0 to L−1)",
    "default": "0",
-   "values": "Sample offset 0 (default) | integer in the range [0, L −1]"
+   "values": "Sample offset 0 (default) | integer in the range [0, L −1]",
+   "group": ""
   },
   {
    "name": "Maximum upsample factor, Lmax",
    "default": "16",
-   "values": "Maximum upsample factor 16 (default) | positive integer ≥ 1"
+   "values": "Maximum upsample factor 16 (default) | positive integer ≥ 1",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Method to upsample input Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Method to upsample input Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "Initial conditions 0 (default) | scalar | vector | matrix"
+   "values": "Initial conditions 0 (default) | scalar | vector | matrix",
+   "group": ""
   }
  ]
 }

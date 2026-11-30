@@ -24,12 +24,14 @@
   {
    "name": "Event action",
    "default": "",
-   "values": "Specify the behavior of the entity in certain events Entry"
+   "values": "Specify the behavior of the entity in certain events Entry",
+   "group": ""
   },
   {
    "name": "Number of entities arrived, a",
    "default": "off",
-   "values": "Outputs the number of entities that have arrived at the block off (default) | on"
+   "values": "Outputs the number of entities that have arrived at the block off (default) | on",
+   "group": ""
   }
  ]
 }

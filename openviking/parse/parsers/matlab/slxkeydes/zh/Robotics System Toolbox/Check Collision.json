@@ -39,7 +39,8 @@
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

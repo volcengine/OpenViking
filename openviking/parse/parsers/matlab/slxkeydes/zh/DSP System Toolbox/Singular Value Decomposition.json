@@ -39,17 +39,20 @@
   {
    "name": "Show ports with U and V matrices",
    "default": "on",
-   "values": "显示带有 U 和 V 矩阵的端口 on (default) | off"
+   "values": "显示带有 U 和 V 矩阵的端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "Show error status port (E)",
    "default": "off",
-   "values": "显示错误状态端口 off (default) | on"
+   "values": "显示错误状态端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

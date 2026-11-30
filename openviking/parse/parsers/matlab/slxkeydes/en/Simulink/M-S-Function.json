@@ -24,12 +24,14 @@
   {
    "name": "S-Function Name",
    "default": "matlabfile",
-   "values": "Specify S-Function name matlabfile (default) | S-Function name"
+   "values": "Specify S-Function name matlabfile (default) | S-Function name",
+   "group": ""
   },
   {
    "name": "Parameters",
    "default": "default",
-   "values": "Specify values of parameters for this block no default (default)"
+   "values": "Specify values of parameters for this block no default (default)",
+   "group": ""
   }
  ]
 }

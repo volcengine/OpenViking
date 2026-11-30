@@ -13,17 +13,20 @@
   {
    "name": "Radar targets",
    "default": "[]",
-   "values": "对应于雷达目标的标识符 [] (default) | positive integer | L -length vector of unique positive integers"
+   "values": "对应于雷达目标的标识符 [] (default) | positive integer | L -length vector of unique positive integers",
+   "group": ""
   },
   {
    "name": "Radar cross sections (dBsm)",
    "default": "{}",
-   "values": "雷达截面积 {} (default) | real-valued Q -by- P matrix | L -length cell array of real-valued Q 1 -by- P 1, …, Q L -by- P L matrices"
+   "values": "雷达截面积 {} (default) | real-valued Q -by- P matrix | L -length cell array of real-valued Q 1 -by- P 1, …, Q L -by- P L matrices",
+   "group": ""
   },
   {
    "name": "Default radar cross section (dBsm)",
    "default": "-20",
-   "values": "默认雷达截面积 -20 (default) | real scalar"
+   "values": "默认雷达截面积 -20 (default) | real scalar",
+   "group": ""
   }
  ]
 }

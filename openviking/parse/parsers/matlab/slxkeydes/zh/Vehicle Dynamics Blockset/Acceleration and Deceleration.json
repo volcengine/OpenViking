@@ -39,82 +39,98 @@
   {
    "name": "Maneuver start time, tStart [s]",
    "default": "2",
-   "values": "开始时间 2 (default) | positive scalar"
+   "values": "开始时间 2 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal acceleration at tStart, ax [g]",
    "default": "0.5",
-   "values": "仿真开始时的纵向加速度 0.5 (default) | positive scalar"
+   "values": "仿真开始时的纵向加速度 0.5 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
    "default": "50",
-   "values": "目标速度 50 (default) | positive scalar"
+   "values": "目标速度 50 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
    "default": "mph",
-   "values": "单位 mph (default)"
+   "values": "单位 mph (default)",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Brake pedal actuation",
    "default": "Time",
-   "values": "制动踏板触发方式 Time (default) | Longitudinal displacement"
+   "values": "制动踏板触发方式 Time (default) | Longitudinal displacement",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Brake actuation time, tBrake [s]",
    "default": "15",
-   "values": "制动触发时间 15 (default) | positive scalar"
+   "values": "制动触发时间 15 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal displacement of vehicle CG, xBrake [m]",
    "default": "200",
-   "values": "标称横向偏移 200 (default) | positive scalar"
+   "values": "标称横向偏移 200 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Longitudinal deceleration at tBrake, axDecel [g]",
    "default": "1",
-   "values": "减速度 1 (default) | positive scalar"
+   "values": "减速度 1 (default) | positive scalar",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Set handwheel angle to 0 deg after braking",
    "default": "on",
-   "values": "用于在制动后将方向盘转角设置为 0 度的选项 on (default) | off"
+   "values": "用于在制动后将方向盘转角设置为 0 度的选项 on (default) | off",
+   "group": "Maneuver Parameters"
   },
   {
    "name": "Enable fault tracking before braking",
    "default": "off",
-   "values": "用于启用制动前故障跟踪的选项 off (default) | on"
+   "values": "用于启用制动前故障跟踪的选项 off (default) | on",
+   "group": "Tracking Parameters"
   },
   {
    "name": "Transport delay buffer size, bufferSize []",
    "default": "4096",
-   "values": "传输延迟缓冲区大小 4096 (default) | positive scalar"
+   "values": "传输延迟缓冲区大小 4096 (default) | positive scalar",
+   "group": "Tracking Parameters"
   },
   {
    "name": "Longitudinal velocity and mean longitudinal velocity, velMaxDiff",
    "default": "1",
-   "values": "速度差 1 (default) | positive scalar"
+   "values": "速度差 1 (default) | positive scalar",
+   "group": "Tracking Parameters"
   },
   {
    "name": "Mean longitudinal velocity and longitudinal velocity reference, velMeanDiff",
    "default": "2",
-   "values": "速度容差 2 (default) | positive scalar"
+   "values": "速度容差 2 (default) | positive scalar",
+   "group": "Tracking Parameters"
   },
   {
    "name": "Yaw velocity and mean yaw velocity, rMaxDiff [deg/s]",
    "default": "1",
-   "values": "速度容差 1 (default) | positive scalar"
+   "values": "速度容差 1 (default) | positive scalar",
+   "group": "Tracking Parameters"
   },
   {
    "name": "Handwheel angle and mean handwheel angle, steerMaxDiff [deg]",
    "default": "3",
-   "values": "方向盘转角容差 3 (default) | positive scalar"
+   "values": "方向盘转角容差 3 (default) | positive scalar",
+   "group": "Tracking Parameters"
   },
   {
    "name": "Stop Simulation when fault occurs",
    "default": "off",
-   "values": "用于在发生故障时停止仿真的选项 off (default) | on"
+   "values": "用于在发生故障时停止仿真的选项 off (default) | on",
+   "group": "Tracking Parameters"
   }
  ]
 }

@@ -19,22 +19,26 @@
   {
    "name": "Device",
    "default": "",
-   "values": "要通过其输出数据的设备 select available device"
+   "values": "要通过其输出数据的设备 select available device",
+   "group": ""
   },
   {
    "name": "Channels",
    "default": "",
-   "values": "设备通道选择和配置 options depend on device"
+   "values": "设备通道选择和配置 options depend on device",
+   "group": ""
   },
   {
    "name": "Number of ports",
    "default": "",
-   "values": "输入数据端口数 1 for all channels | 1 per channel"
+   "values": "输入数据端口数 1 for all channels | 1 per channel",
+   "group": ""
   },
   {
    "name": "Output sample rate",
    "default": "",
-   "values": "设备采样率 numeric value"
+   "values": "设备采样率 numeric value",
+   "group": ""
   }
  ]
 }

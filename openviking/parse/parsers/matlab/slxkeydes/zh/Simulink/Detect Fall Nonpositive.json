@@ -25,17 +25,20 @@
   {
    "name": "Initial condition",
    "default": "0",
-   "values": "布尔表达式 U/z <= 0 的初始条件 0 (default) | scalar | vector | matrix"
+   "values": "布尔表达式 U/z <= 0 的初始条件 0 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "指定基于样本的处理还是基于帧的处理 Elements as channels (sample based) (default) | Columns as channels (frame based)"
+   "values": "指定基于样本的处理还是基于帧的处理 Elements as channels (sample based) (default) | Columns as channels (frame based)",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "boolean",
-   "values": "输出数据类型 boolean (default) | uint8"
+   "values": "输出数据类型 boolean (default) | uint8",
+   "group": ""
   }
  ]
 }

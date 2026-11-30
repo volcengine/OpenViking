@@ -19,7 +19,8 @@
   {
    "name": "State owner block",
    "default": "none",
-   "values": "状态所有者模块的名称 none (default)"
+   "values": "状态所有者模块的名称 none (default)",
+   "group": ""
   }
  ]
 }

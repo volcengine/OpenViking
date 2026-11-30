@@ -44,47 +44,56 @@
   {
    "name": "Bandwidth time product",
    "default": "0.3",
-   "values": "高斯脉冲形状的带宽与符号时间的乘积 0.3 (default) | positive scalar value"
+   "values": "高斯脉冲形状的带宽与符号时间的乘积 0.3 (default) | positive scalar value",
+   "group": "Main"
   },
   {
    "name": "Pulse length",
    "default": "8",
-   "values": "脉冲长度 8 (default) | positive integer in the range from 1 to 16"
+   "values": "脉冲长度 8 (default) | positive integer in the range from 1 to 16",
+   "group": "Main"
   },
   {
    "name": "Symbol prehistory",
    "default": "1",
-   "values": "符号前史 1 (default) | -1 | vector of –1s or 1s with length equal to L – 1"
+   "values": "符号前史 1 (default) | -1 | vector of –1s or 1s with length equal to L – 1",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "0",
-   "values": "调制波形的相位偏移 0 (default) | numeric scalar in the range from -2*π to 2*π."
+   "values": "调制波形的相位偏移 0 (default) | numeric scalar in the range from -2*π to 2*π.",
+   "group": "Main"
   },
   {
    "name": "Number of samples per symbol",
    "default": "4",
-   "values": "每个符号的采样数 4 (default) | in the range 1 to 64"
+   "values": "每个符号的采样数 4 (default) | in the range 1 to 64",
+   "group": "Main"
   },
   {
    "name": "Number of data points",
    "default": "1024",
-   "values": "数据点数 1024 (default) | positive integer within the range 65,536 and a power of 2"
+   "values": "数据点数 1024 (default) | positive integer within the range 65,536 and a power of 2",
+   "group": "Main"
   },
   {
    "name": "Output type",
    "default": "Vector",
-   "values": "输出类型 Vector (default) | Scalar"
+   "values": "输出类型 Vector (default) | Scalar",
+   "group": "Main"
   },
   {
    "name": "Output word length",
    "default": "16",
-   "values": "输出字长 16 (default) | positive scalar value with word length less than 16"
+   "values": "输出字长 16 (default) | positive scalar value with word length less than 16",
+   "group": "Data Type"
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "重置信号 off (default) | on"
+   "values": "重置信号 off (default) | on",
+   "group": "Control Port"
   }
  ]
 }

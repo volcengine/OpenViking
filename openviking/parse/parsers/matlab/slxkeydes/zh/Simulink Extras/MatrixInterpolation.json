@@ -39,27 +39,32 @@
   {
    "name": "Interpolation method",
    "default": "Linear",
-   "values": "插值方法 Linear (default) | Nearest | Flat"
+   "values": "插值方法 Linear (default) | Nearest | Flat",
+   "group": ""
   },
   {
    "name": "Extrapolation method",
    "default": "Clip",
-   "values": "外插方法 Clip (default) | Linear"
+   "values": "外插方法 Clip (default) | Linear",
+   "group": ""
   },
   {
    "name": "Interpolate Dimension",
    "default": "1",
-   "values": "查找表维度数 1 (default) | 2 | 3"
+   "values": "查找表维度数 1 (default) | 2 | 3",
+   "group": ""
   },
   {
    "name": "Table data",
    "default": "1:1:10",
-   "values": "输出值表 1:1:10 (default) | vector | matrix | N-D array"
+   "values": "输出值表 1:1:10 (default) | vector | matrix | N-D array",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "",
-   "values": "仿真模式 Code generation | Interpreted execution"
+   "values": "仿真模式 Code generation | Interpreted execution",
+   "group": ""
   }
  ]
 }

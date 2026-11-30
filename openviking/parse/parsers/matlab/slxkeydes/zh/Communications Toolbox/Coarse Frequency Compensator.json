@@ -30,37 +30,44 @@
   {
    "name": "Modulation type of input signal",
    "default": "QAM",
-   "values": "调制类型 QAM (default) | 8PSK | BPSK | OQPSK | PAM | QPSK"
+   "values": "调制类型 QAM (default) | 8PSK | BPSK | OQPSK | PAM | QPSK",
+   "group": ""
   },
   {
    "name": "Estimation algorithm",
    "default": "FFT-based",
-   "values": "用于估计频率偏移的算法 FFT-based (default) | Correlation-based"
+   "values": "用于估计频率偏移的算法 FFT-based (default) | Correlation-based",
+   "group": ""
   },
   {
    "name": "Frequency resolution (Hz)",
    "default": "100",
-   "values": "频率分辨率 100 (default) | positive scalar"
+   "values": "频率分辨率 100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Samples per symbol",
    "default": "4",
-   "values": "每个符号的采样数 4 (default) | even integer greater than or equal to 4"
+   "values": "每个符号的采样数 4 (default) | even integer greater than or equal to 4",
+   "group": ""
   },
   {
    "name": "Maximum frequency offset (Hz)",
    "default": "5e3",
-   "values": "最大可测频率偏移 5e3 (default) | positive scalar"
+   "values": "最大可测频率偏移 5e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Estimated frequency offset output port",
    "default": "on",
-   "values": "添加估计频率偏移输出端口的选项 on (default) | off"
+   "values": "添加估计频率偏移输出端口的选项 on (default) | off",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

@@ -34,42 +34,50 @@
   {
    "name": "Deadband compensation (s)",
    "default": "30e-12",
-   "values": "在零相位偏移附近为有效输出添加的延迟 30e-12 (default) | positive real scalar"
+   "values": "在零相位偏移附近为有效输出添加的延迟 30e-12 (default) | positive real scalar",
+   "group": "Configuration"
   },
   {
    "name": "Enable increased buffer size",
    "default": "off",
-   "values": "启用增加的缓冲区大小 off (default) | on"
+   "values": "启用增加的缓冲区大小 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Buffer size",
    "default": "10",
-   "values": "仿真期间可用的输入缓冲样本数 10 (default) | positive integer scalar"
+   "values": "仿真期间可用的输入缓冲样本数 10 (default) | positive integer scalar",
+   "group": "Configuration"
   },
   {
    "name": "Enable impairments",
    "default": "on",
-   "values": "向仿真添加电路损伤 on (default) | off"
+   "values": "向仿真添加电路损伤 on (default) | off",
+   "group": "Impairments"
   },
   {
    "name": "Output step size calculation",
    "default": "Default",
-   "values": "确定如何计算输出步长 Default (default) | Advanced"
+   "values": "确定如何计算输出步长 Default (default) | Advanced",
+   "group": "Impairments"
   },
   {
    "name": "Maximum frequency of interest (Hz)",
    "default": "10e9",
-   "values": "输出端感兴趣的最大频率 10e9 (default) | positive real scalar"
+   "values": "输出端感兴趣的最大频率 10e9 (default) | positive real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Rise/fall time (s)",
    "default": "3e-11",
-   "values": "PFD 的 up 输出端口的 20% – 80% 上升/下降时间 3e-11 (default) | positive real scalar"
+   "values": "PFD 的 up 输出端口的 20% – 80% 上升/下降时间 3e-11 (default) | positive real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Propagation Delay (s)",
    "default": "50e-12",
-   "values": "PFD 从输入端口到输出端口的延迟 50e-12 (default) | positive real scalar"
+   "values": "PFD 从输入端口到输出端口的延迟 50e-12 (default) | positive real scalar",
+   "group": "Impairments"
   }
  ]
 }

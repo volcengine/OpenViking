@@ -34,17 +34,20 @@
   {
    "name": "Inherit maximum length from input",
    "default": "on",
-   "values": "Use same maximum length as input string on (default) | off"
+   "values": "Use same maximum length as input string on (default) | off",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "string",
-   "values": "Output data type string (default) |"
+   "values": "Output data type string (default) |",
+   "group": ""
   },
   {
    "name": "Output string from ’idx’ to end",
    "default": "off",
-   "values": "Extract string from idx to end off (default) | on"
+   "values": "Extract string from idx to end off (default) | on",
+   "group": ""
   }
  ]
 }

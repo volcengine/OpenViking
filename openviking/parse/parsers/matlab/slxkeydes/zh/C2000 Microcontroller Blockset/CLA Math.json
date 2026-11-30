@@ -34,7 +34,8 @@
   {
    "name": "函数",
    "default": "CLAsin",
-   "values": "选择 CLA 数学函数 CLAsin (默认) | CLAcos | CLAasin | CLAacos | CLAatan | CLAatan2 | CLAsinPU | CLAcosPU | CLAatan2PU | CLAexp | CLAexp2 | CLAexp10 | CLAexpN | CLALn | CLALog10 | CLALogN | CLAdiv | CLAsqrt | CLAisqrt"
+   "values": "选择 CLA 数学函数 CLAsin (默认) | CLAcos | CLAasin | CLAacos | CLAatan | CLAatan2 | CLAsinPU | CLAcosPU | CLAatan2PU | CLAexp | CLAexp2 | CLAexp10 | CLAexpN | CLALn | CLALog10 | CLALogN | CLAdiv | CLAsqrt | CLAisqrt",
+   "group": ""
   }
  ]
 }

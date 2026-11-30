@@ -21,52 +21,62 @@
   {
    "name": "Sensor identifier",
    "default": "0",
-   "values": "Number to identify unique sensor 0 (default) | positive integer"
+   "values": "Number to identify unique sensor 0 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Parent name",
    "default": "Origin",
-   "values": "Name of parent Scene Origin (default) | character vector"
+   "values": "Name of parent Scene Origin (default) | character vector",
+   "group": ""
   },
   {
    "name": "Mounting location",
    "default": "Origin",
-   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center"
+   "values": "Sensor mounting location Origin (default) | Front bumper | Rear bumper | Right mirror | Left mirror | Rearview mirror | Hood center | Roof center",
+   "group": ""
   },
   {
    "name": "Specify offset",
    "default": "off",
-   "values": "Specify offset from mounting location off (default) | on"
+   "values": "Specify offset from mounting location off (default) | on",
+   "group": ""
   },
   {
    "name": "Relative translation [X, Y, Z]",
    "default": "[0,0,0]",
-   "values": "Translation offset from mounting location [0,0,0] (default) | real-valued 1-by-3 vector"
+   "values": "Translation offset from mounting location [0,0,0] (default) | real-valued 1-by-3 vector",
+   "group": ""
   },
   {
    "name": "Relative rotation [Roll, Pitch, Yaw]",
    "default": "[0,0,0]",
-   "values": "Rotational offset from mounting location [0,0,0] (default) | real-valued 1-by-3 vector"
+   "values": "Rotational offset from mounting location [0,0,0] (default) | real-valued 1-by-3 vector",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar"
+   "values": "Sample time -1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Horizontal resolution",
    "default": "uint32(1280)",
-   "values": "Pixels uint32(1280) (default) | scalar"
+   "values": "Pixels uint32(1280) (default) | scalar",
+   "group": ""
   },
   {
    "name": "Vertical resolution",
    "default": "uint32(720)",
-   "values": "Pixels uint32(720) (default) | scalar"
+   "values": "Pixels uint32(720) (default) | scalar",
+   "group": ""
   },
   {
    "name": "Horizontal field of view",
    "default": "single(60)",
-   "values": "Field of view single(60) (default) | scalar"
+   "values": "Field of view single(60) (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -19,37 +19,44 @@
   {
    "name": "Remote address",
    "default": "",
-   "values": "Remote host name or address remote host name or IP address"
+   "values": "Remote host name or address remote host name or IP address",
+   "group": ""
   },
   {
    "name": "Port",
    "default": "80",
-   "values": "Remote host port 80 (default) | remote host port"
+   "values": "Remote host port 80 (default) | remote host port",
+   "group": ""
   },
   {
    "name": "Verify address and port connectivity",
    "default": "",
-   "values": "Remote machine connection verification button"
+   "values": "Remote machine connection verification button",
+   "group": ""
   },
   {
    "name": "Byte order",
    "default": "big-endian",
-   "values": "Sequential order of bytes big-endian (default) | little-endian"
+   "values": "Sequential order of bytes big-endian (default) | little-endian",
+   "group": ""
   },
   {
    "name": "Enable blocking mode",
    "default": "on",
-   "values": "Simulation waits while sending data on (default) | off"
+   "values": "Simulation waits while sending data on (default) | off",
+   "group": ""
   },
   {
    "name": "Timeout",
    "default": "10",
-   "values": "Allowed time to complete operations 10 (default) | positive scalar"
+   "values": "Allowed time to complete operations 10 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Transfer Delay",
    "default": "on",
-   "values": "Enables delayed acknowledgment on (default) | off"
+   "values": "Enables delayed acknowledgment on (default) | off",
+   "group": ""
   }
  ]
 }

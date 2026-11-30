@@ -76,57 +76,68 @@
   {
    "name": "Output rotation from current to updated attitude",
    "default": "on",
-   "values": "Output rotation on (default) | off"
+   "values": "Output rotation on (default) | off",
+   "group": ""
   },
   {
    "name": "Output attitude",
    "default": "off",
-   "values": "Output updated attitude off (default) | on"
+   "values": "Output updated attitude off (default) | on",
+   "group": ""
   },
   {
    "name": "Port coordinate frame",
    "default": "ICRF",
-   "values": "Coordinate frame for position, velocity, and attitude ports ICRF (default) | Fixed-frame"
+   "values": "Coordinate frame for position, velocity, and attitude ports ICRF (default) | Fixed-frame",
+   "group": ""
   },
   {
    "name": "Pointing mode",
    "default": "nadir",
-   "values": "Primary vector alignment pointing mode Point at nadir (default) | Point at celestial body | Point at LatLonAlt | Custom"
+   "values": "Primary vector alignment pointing mode Point at nadir (default) | Point at celestial body | Point at LatLonAlt | Custom",
+   "group": ""
   },
   {
    "name": "Allow pointing mode change during run",
    "default": "off",
-   "values": "Allow pointing mode change during run off (default) | on"
+   "values": "Allow pointing mode change during run off (default) | on",
+   "group": ""
   },
   {
    "name": "Celestial target",
    "default": "Sun",
-   "values": "Celestial body Sun (default) | Mercury | Venus | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter"
+   "values": "Celestial body Sun (default) | Mercury | Venus | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter",
+   "group": ""
   },
   {
    "name": "Primary alignment (body-frame)",
    "default": "Dialog",
-   "values": "Primary alignment vector Dialog (default) | Port"
+   "values": "Primary alignment vector Dialog (default) | Port",
+   "group": ""
   },
   {
    "name": "Secondary alignment (body-frame)",
    "default": "Dialog",
-   "values": "Secondary alignment vector Dialog (default) | Port"
+   "values": "Secondary alignment vector Dialog (default) | Port",
+   "group": ""
   },
   {
    "name": "Constraint coordinate frame, CCF",
    "default": "ICRF",
-   "values": "Constraint coordinate frame ICRF (default) | Fixed-frame | LVLH | NED | Body-fixed"
+   "values": "Constraint coordinate frame ICRF (default) | Fixed-frame | LVLH | NED | Body-fixed",
+   "group": ""
   },
   {
    "name": "Primary constraint (CCF)",
    "default": "Dialog",
-   "values": "Primary constraint Dialog (default) | Port"
+   "values": "Primary constraint Dialog (default) | Port",
+   "group": ""
   },
   {
    "name": "Secondary constraint (CCF)",
    "default": "Dialog",
-   "values": "Secondary constraint Dialog (default) | Port"
+   "values": "Secondary constraint Dialog (default) | Port",
+   "group": ""
   }
  ]
 }

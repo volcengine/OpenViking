@@ -84,57 +84,68 @@
   {
    "name": "Propeller rotation",
    "default": "off",
-   "values": "Option to enable Propeller_R input port off (default) | on"
+   "values": "Option to enable Propeller_R input port off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Rudder rotation",
    "default": "off",
-   "values": "Option to enable Rudder_R input port off (default) | on"
+   "values": "Option to enable Rudder_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Elevator rotation",
    "default": "off",
-   "values": "Option to enable Elevator_R input port off (default) | on"
+   "values": "Option to enable Elevator_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Left aileron rotation",
    "default": "off",
-   "values": "Option to enable Left_Aileron_R input port off (default) | on"
+   "values": "Option to enable Left_Aileron_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Right aileron rotation",
    "default": "off",
-   "values": "Option to enable Right_Aileron_R input port off (default) | on"
+   "values": "Option to enable Right_Aileron_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Flaps rotation",
    "default": "off",
-   "values": "Option to enable Flaps_R input port off (default) | on"
+   "values": "Option to enable Flaps_R input port off (default) | on",
+   "group": "Controls"
   },
   {
    "name": "Nose wheel strut rotation",
    "default": "off",
-   "values": "Option to enable Nose_Wheel_Strut_R input port off (default) | on"
+   "values": "Option to enable Nose_Wheel_Strut_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose wheel rotation",
    "default": "off",
-   "values": "Option to enable Nose_Wheel_R input port off (default) | on"
+   "values": "Option to enable Nose_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left wheel rotation",
    "default": "off",
-   "values": "Option to enable Left_Wheel_R input port off (default) | on"
+   "values": "Option to enable Left_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right wheel rotation",
    "default": "off",
-   "values": "Option to enable Right_Wheel_R input port off (default) | on"
+   "values": "Option to enable Right_Wheel_R input port off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Select input coordinate frame",
    "default": "NED",
-   "values": "Input coordinate frame NED (default) | Fixed-frame | ICRF"
+   "values": "Input coordinate frame NED (default) | Fixed-frame | ICRF",
+   "group": "Input"
   }
  ]
 }

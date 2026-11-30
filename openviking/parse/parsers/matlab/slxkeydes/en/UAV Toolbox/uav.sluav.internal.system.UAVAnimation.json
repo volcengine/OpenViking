@@ -39,52 +39,62 @@
   {
    "name": "Number of UAVs",
    "default": "1",
-   "values": "Number of UAV to display 1 (default) | positive integer"
+   "values": "Number of UAV to display 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable dynamic UAV mesh configuration",
    "default": "off",
-   "values": "Dynamic UAV mesh configuration off (default) | on"
+   "values": "Dynamic UAV mesh configuration off (default) | on",
+   "group": ""
   },
   {
    "name": "UAV Type",
    "default": "Multirotor",
-   "values": "Type of UAV mesh to display Multirotor (default) | FixedWing"
+   "values": "Type of UAV mesh to display Multirotor (default) | FixedWing",
+   "group": ""
   },
   {
    "name": "UAV size",
    "default": "1",
-   "values": "Size of frames and attached meshes 1 (default) | positive numeric scalar"
+   "values": "Size of frames and attached meshes 1 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "UAV mesh color",
    "default": "0]",
-   "values": "Color of UAV meshes [1 0 0] (default) | RGB triplet"
+   "values": "Color of UAV meshes [1 0 0] (default) | RGB triplet",
+   "group": ""
   },
   {
    "name": "UAV mesh and trajectory alpha",
    "default": "1",
-   "values": "Transparency of UAV mesh and trajectory 1 (default) | positive numeric scalar"
+   "values": "Transparency of UAV mesh and trajectory 1 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Inertial frame z-axis direction",
    "default": "Down",
-   "values": "Direction of positive z -axis of inertial frame Down (default) | Up"
+   "values": "Direction of positive z -axis of inertial frame Down (default) | Up",
+   "group": ""
   },
   {
    "name": "Rotation format",
    "default": "Quaternion",
-   "values": "Format of rotation input Quaternion (default) | Euler ZYX"
+   "values": "Format of rotation input Quaternion (default) | Euler ZYX",
+   "group": ""
   },
   {
    "name": "Draw marker",
    "default": "off",
-   "values": "Enable markers off (default) | on"
+   "values": "Enable markers off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "–1",
-   "values": "Interval between outputs –1 (default) | scalar"
+   "values": "Interval between outputs –1 (default) | scalar",
+   "group": ""
   }
  ]
 }

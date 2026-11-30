@@ -34,7 +34,8 @@
   {
    "name": "Show ErrorCode output port",
    "default": "off",
-   "values": "Enable error code output port off (default) | on"
+   "values": "Enable error code output port off (default) | on",
+   "group": ""
   }
  ]
 }

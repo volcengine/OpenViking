@@ -29,62 +29,74 @@
   {
    "name": "Running variance",
    "default": "off",
-   "values": "用于选择运行方差的选项 off (default) | on"
+   "values": "用于选择运行方差的选项 off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Find the variance value over",
    "default": "column",
-   "values": "计算方差所沿的维度 Each column (default) | Entire input | Each row | Specified dimension"
+   "values": "计算方差所沿的维度 Each column (default) | Entire input | Each row | Specified dimension",
+   "group": "Main Tab"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "自定义维度 1 (default) | scalar"
+   "values": "自定义维度 1 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "在运行模式下处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "在运行模式下处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": "Main Tab"
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "溢出操作的方法 off (default) | on"
+   "values": "溢出操作的方法 off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Input-squared product output",
    "default": "input",
-   "values": "输入平方项的数据类型 Same as input (default) | Binary point scaling"
+   "values": "输入平方项的数据类型 Same as input (default) | Binary point scaling",
+   "group": "Data Types Tab"
   },
   {
    "name": "Input-sum-squared product",
    "default": "product",
-   "values": "输入和平方项的数据类型 Same as input-squared product (default) | Binary point scaling"
+   "values": "输入和平方项的数据类型 Same as input-squared product (default) | Binary point scaling",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "product",
-   "values": "累加器数据类型 Same as input-squared product (default) | Same as input | Binary point scaling"
+   "values": "累加器数据类型 Same as input-squared product (default) | Same as input | Binary point scaling",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "product",
-   "values": "输出数据类型 Same as input-squared product (default) | Same as accumulator | Same as input | Binary point scaling"
+   "values": "输出数据类型 Same as input-squared product (default) | Same as accumulator | Same as input | Binary point scaling",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

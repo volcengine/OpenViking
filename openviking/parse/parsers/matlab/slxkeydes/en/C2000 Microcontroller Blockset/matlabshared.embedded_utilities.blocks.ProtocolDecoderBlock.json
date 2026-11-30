@@ -51,67 +51,80 @@
   {
    "name": "Parse comma separated variables",
    "default": "",
-   "values": "Parse input data that contains comma separated variables array"
+   "values": "Parse input data that contains comma separated variables array",
+   "group": ""
   },
   {
    "name": "Header",
    "default": "",
-   "values": "Header of the packet character array | array of numeric values less than 255"
+   "values": "Header of the packet character array | array of numeric values less than 255",
+   "group": ""
   },
   {
    "name": "Field name",
    "default": "Field1",
-   "values": "Name of the field in the packet structure Field1 (default) | string"
+   "values": "Name of the field in the packet structure Field1 (default) | string",
+   "group": ""
   },
   {
    "name": "Output field length",
    "default": "1",
-   "values": "Length of the field in the packet structure as per the data type 1 (default) | numeric scalar"
+   "values": "Length of the field in the packet structure as per the data type 1 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Output field data type",
    "default": "uint8",
-   "values": "Data type of the field uint8 (default) | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | single | double"
+   "values": "Data type of the field uint8 (default) | int8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | single | double",
+   "group": ""
   },
   {
    "name": "Byte order",
    "default": "endian",
-   "values": "Endianess of the field in the packet Little endian (default) | Big endian"
+   "values": "Endianess of the field in the packet Little endian (default) | Big endian",
+   "group": ""
   },
   {
    "name": "Specify maximum length if last field has variable size",
    "default": "",
-   "values": "Enable last field to output variable-size data and specify maximum length of the field numeric scalar"
+   "values": "Enable last field to output variable-size data and specify maximum length of the field numeric scalar",
+   "group": ""
   },
   {
    "name": "Specify logic for checksum validation",
    "default": "",
-   "values": "Enable the logic for checksum validation and select the logic XOR of bytes | 2’s complement of sum of bytes | Custom algorithm"
+   "values": "Enable the logic for checksum validation and select the logic XOR of bytes | 2’s complement of sum of bytes | Custom algorithm",
+   "group": ""
   },
   {
    "name": "Checksum size",
    "default": "",
-   "values": "Number of bytes of checksum data numeric scalar"
+   "values": "Number of bytes of checksum data numeric scalar",
+   "group": ""
   },
   {
    "name": "File path",
    "default": "",
-   "values": "Path of the function (.m) used for custom checksum logic MATLAB ® path"
+   "values": "Path of the function (.m) used for custom checksum logic MATLAB ® path",
+   "group": ""
   },
   {
    "name": "Terminator",
    "default": "packet",
-   "values": "Terminator of the packet (default) | CR (’\\r’) | LF (’\\n’) | CR/LF (’\\r\\n’) | NULL (’\\0’) | Custom Terminator"
+   "values": "Terminator of the packet (default) | CR (’\\r’) | LF (’\\n’) | CR/LF (’\\r\\n’) | NULL (’\\0’) | Custom Terminator",
+   "group": ""
   },
   {
    "name": "Custom terminator",
    "default": "",
-   "values": "Custom terminator of the packet character array"
+   "values": "Custom terminator of the packet character array",
+   "group": ""
   },
   {
    "name": "Is input data stream length available",
    "default": "off",
-   "values": "Enable additional input for data stream length off (default) | on"
+   "values": "Enable additional input for data stream length off (default) | on",
+   "group": ""
   }
  ]
 }

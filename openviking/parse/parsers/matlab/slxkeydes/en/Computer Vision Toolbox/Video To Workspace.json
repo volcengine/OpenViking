@@ -34,32 +34,38 @@
   {
    "name": "Variable name",
    "default": "vout",
-   "values": "MATLAB workspace variable name vout (default) | valid MATLAB variable name"
+   "values": "MATLAB workspace variable name vout (default) | valid MATLAB variable name",
+   "group": ""
   },
   {
    "name": "Number of inputs",
    "default": "1",
-   "values": "Number of inputs ports 1 (default) | positive integer"
+   "values": "Number of inputs ports 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Limit data points to last",
    "default": "10",
-   "values": "Maximum number of frames to export 10 (default) | positive integer"
+   "values": "Maximum number of frames to export 10 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Decimation",
    "default": "1",
-   "values": "Downsample video signal 1 (default) | positive integer"
+   "values": "Downsample video signal 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Log fixed-point data as a fi object",
    "default": "off",
-   "values": "Create fixed-point numeric object off (default) | on"
+   "values": "Create fixed-point numeric object off (default) | on",
+   "group": ""
   },
   {
    "name": "Input port labels",
    "default": "R|G|B",
-   "values": "Input port names R|G|B (default)"
+   "values": "Input port names R|G|B (default)",
+   "group": ""
   }
  ]
 }

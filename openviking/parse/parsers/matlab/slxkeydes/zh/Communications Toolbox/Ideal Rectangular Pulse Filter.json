@@ -24,72 +24,86 @@
   {
    "name": "Pulse length (number of samples)",
    "default": "8",
-   "values": "脉冲长度 8 (default) | positive integer"
+   "values": "脉冲长度 8 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Pulse delay (number of samples)",
    "default": "0",
-   "values": "脉冲延迟 0 (default) | nonnegative integer"
+   "values": "脉冲延迟 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "输入处理控制 Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "输入处理控制 Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "模块处理速率 Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "模块处理速率 Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Normalize output signal",
    "default": "off",
-   "values": "归一化输出信号的选项 off (default) | on"
+   "values": "归一化输出信号的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Normalization method",
    "default": "samples",
-   "values": "归一化方法 Sum of samples (default) | Energy per pulse"
+   "values": "归一化方法 Sum of samples (default) | Energy per pulse",
+   "group": ""
   },
   {
    "name": "Linear amplitude gain",
    "default": "1",
-   "values": "线性增益 1 (default) | positive scalar"
+   "values": "线性增益 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "定点运算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "定点运算的溢出模式 off (default) | on"
+   "values": "定点运算的溢出模式 off (default) | on",
+   "group": ""
   },
   {
    "name": "Coefficients",
    "default": "input",
-   "values": "系数数据类型 Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "系数数据类型 Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "累加器数据类型 Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "累加器数据类型 Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": ""
   }
  ]
 }

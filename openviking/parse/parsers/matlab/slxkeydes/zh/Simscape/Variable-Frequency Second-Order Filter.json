@@ -29,42 +29,50 @@
   {
    "name": "Filter type",
    "default": "Low-pass",
-   "values": "滤波器类型 Low-pass (default) | High-pass | Band-pass | Band-stop"
+   "values": "滤波器类型 Low-pass (default) | High-pass | Band-pass | Band-stop",
+   "group": "Main"
   },
   {
    "name": "Initial natural frequency (Hz)",
    "default": "60",
-   "values": "初始自然频率 60 (default) | positive scalar"
+   "values": "初始自然频率 60 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Damping factor",
    "default": "0.707",
-   "values": "阻尼因子 0.707 (default) | nonnegative scalar"
+   "values": "阻尼因子 0.707 (default) | nonnegative scalar",
+   "group": "Initial Conditions"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": "Initial Conditions"
   },
   {
    "name": "Initial amplitude",
    "default": "0",
-   "values": "初始幅值 0 (default) | nonnegative scalar"
+   "values": "初始幅值 0 (default) | nonnegative scalar",
+   "group": "Initial Conditions"
   },
   {
    "name": "Initial phase (rad)",
    "default": "0",
-   "values": "初始相位 0 (default) | nonnegative scalar"
+   "values": "初始相位 0 (default) | nonnegative scalar",
+   "group": "Initial Conditions"
   },
   {
    "name": "Initial frequency (Hz)",
    "default": "0",
-   "values": "Initial frequency 0 (default) | scalar"
+   "values": "Initial frequency 0 (default) | scalar",
+   "group": "Initial Conditions"
   },
   {
    "name": "Initial bias",
    "default": "0",
-   "values": "初始偏置 0 (default) | nonnegative scalar"
+   "values": "初始偏置 0 (default) | nonnegative scalar",
+   "group": "Initial Conditions"
   }
  ]
 }

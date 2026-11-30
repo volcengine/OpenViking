@@ -24,12 +24,14 @@
   {
    "name": "a",
    "default": "1",
-   "values": "Transition area shape parameter 1 (default) | scalar"
+   "values": "Transition area shape parameter 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "c",
    "default": "0",
-   "values": "Transition area center 0 (default) | scalar"
+   "values": "Transition area center 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

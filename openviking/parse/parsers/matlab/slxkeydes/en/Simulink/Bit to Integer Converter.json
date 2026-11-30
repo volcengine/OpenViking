@@ -26,22 +26,26 @@
   {
    "name": "Number of bits per integer(M)",
    "default": "3",
-   "values": "Number of bits per integer 3 (default) | integer in the range [1, 32]"
+   "values": "Number of bits per integer 3 (default) | integer in the range [1, 32]",
+   "group": ""
   },
   {
    "name": "Input bit order",
    "default": "first",
-   "values": "Input bit order MSB first (default) | LSB first"
+   "values": "Input bit order MSB first (default) | LSB first",
+   "group": ""
   },
   {
    "name": "After bit packing, treat resulting integer values as",
    "default": "Unsigned",
-   "values": "Flag for signed integer values after bit packing Unsigned (default) | Signed"
+   "values": "Flag for signed integer values after bit packing Unsigned (default) | Signed",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Output data type Inherit via internal rule (default) | Smallest integer | Same as input | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
+   "values": "Output data type Inherit via internal rule (default) | Smallest integer | Same as input | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
+   "group": ""
   }
  ]
 }

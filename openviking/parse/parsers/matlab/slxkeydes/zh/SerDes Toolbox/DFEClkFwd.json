@@ -24,62 +24,74 @@
   {
    "name": "Mode",
    "default": "Fixed",
-   "values": "DFE 工作模式 Fixed (default) | Off | Adapt"
+   "values": "DFE 工作模式 Fixed (default) | Off | Adapt",
+   "group": "DFE"
   },
   {
    "name": "Initial tap weights (V)",
    "default": "0]",
-   "values": "初始 DFE 抽头权重 [0 0 0 0] (default) | row vector"
+   "values": "初始 DFE 抽头权重 [0 0 0 0] (default) | row vector",
+   "group": "DFE"
   },
   {
    "name": "Adaptive gain",
    "default": "9.6e-5",
-   "values": "控制 DFE 抽头权重更新速率 9.6e-5 (default) | positive real scalar"
+   "values": "控制 DFE 抽头权重更新速率 9.6e-5 (default) | positive real scalar",
+   "group": "DFE"
   },
   {
    "name": "Adaptive step size (V)",
    "default": "1e-06",
-   "values": "DFE 自适应步进分辨率 1e-06 (default) | nonnegative real scalar | nonnegative real-valued row vector"
+   "values": "DFE 自适应步进分辨率 1e-06 (default) | nonnegative real scalar | nonnegative real-valued row vector",
+   "group": "DFE"
   },
   {
    "name": "Minimum DFE tap value (V)",
    "default": "-1",
-   "values": "自适应抽头的最小值 -1 (default) | real scalar | real-valued row vector"
+   "values": "自适应抽头的最小值 -1 (default) | real scalar | real-valued row vector",
+   "group": "DFE"
   },
   {
    "name": "Maximum DFE tap value (V)",
    "default": "1",
-   "values": "自适应抽头的最大值 1 (default) | nonnegative real scalar | nonnegative real-valued row vector"
+   "values": "自适应抽头的最大值 1 (default) | nonnegative real scalar | nonnegative real-valued row vector",
+   "group": "DFE"
   },
   {
    "name": "2x tap weights",
    "default": "on",
-   "values": "将 DFE 抽头权重乘以二 on (default) | off"
+   "values": "将 DFE 抽头权重乘以二 on (default) | off",
+   "group": "DFE"
   },
   {
    "name": "Phase offset (symbol time)",
    "default": "0",
-   "values": "手动时钟相位偏移 0 (default) | real scalar in the range [−0.5, 0.5]"
+   "values": "手动时钟相位偏移 0 (default) | real scalar in the range [−0.5, 0.5]",
+   "group": "CDR"
   },
   {
    "name": "Reference offset (ppm)",
    "default": "0",
-   "values": "参考时钟偏移损伤 0 (default) | real scalar in the range [−300, 300]"
+   "values": "参考时钟偏移损伤 0 (default) | real scalar in the range [−300, 300]",
+   "group": "CDR"
   },
   {
    "name": "Early/late count threshold",
    "default": "5",
-   "values": "触发相位更新的早/晚 CDR 计数阈值 5 (default) | positive real integer ≥5"
+   "values": "触发相位更新的早/晚 CDR 计数阈值 5 (default) | positive real integer ≥5",
+   "group": "CDR"
   },
   {
    "name": "Step (symbol time)",
    "default": "0.005",
-   "values": "时钟相位分辨率 0.005 (default) | real scalar"
+   "values": "时钟相位分辨率 0.005 (default) | real scalar",
+   "group": "CDR"
   },
   {
    "name": "Sensitivity (V)",
    "default": "0",
-   "values": "采样锁存器亚稳态电压 0 (default) | real scalar"
+   "values": "采样锁存器亚稳态电压 0 (default) | real scalar",
+   "group": "CDR"
   }
  ]
 }

@@ -24,12 +24,14 @@
   {
    "name": "Denominator",
    "default": "10",
-   "values": "Divisor 10 (default) | scalar"
+   "values": "Divisor 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rounding Method",
    "default": "Floor",
-   "values": "Rounding method to use Floor (default) | Ceiling | Nearest | Zero | Convergent"
+   "values": "Rounding method to use Floor (default) | Ceiling | Nearest | Zero | Convergent",
+   "group": ""
   }
  ]
 }

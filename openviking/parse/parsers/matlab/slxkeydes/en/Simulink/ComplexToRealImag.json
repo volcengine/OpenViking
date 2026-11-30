@@ -25,12 +25,14 @@
   {
    "name": "Output",
    "default": "imag",
-   "values": "Real and/or imaginary output specification Real and imag (default) | Real | Imag"
+   "values": "Real and/or imaginary output specification Real and imag (default) | Real | Imag",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

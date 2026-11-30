@@ -49,52 +49,62 @@
   {
    "name": "Running standard deviation",
    "default": "off",
-   "values": "跟踪运行标准差 off (default) | on"
+   "values": "跟踪运行标准差 off (default) | on",
+   "group": ""
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "重置事件 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": ""
   },
   {
    "name": "Find the standard deviation value over",
    "default": "input",
-   "values": "沿其计算标准差的维度 Entire input (default) | Each row | Each column | Specified dimension"
+   "values": "沿其计算标准差的维度 Entire input (default) | Each row | Each column | Specified dimension",
+   "group": ""
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "自定义维度 1 (default)"
+   "values": "自定义维度 1 (default)",
+   "group": ""
   },
   {
    "name": "Enable ROI processing",
    "default": "off",
-   "values": "计算特定区域内的标准差 off (default) | on"
+   "values": "计算特定区域内的标准差 off (default) | on",
+   "group": ""
   },
   {
    "name": "ROI type",
    "default": "Rectangles",
-   "values": "ROI 类型 Rectangles (default) | Lines | Label matrix | Binary mask"
+   "values": "ROI 类型 Rectangles (default) | Lines | Label matrix | Binary mask",
+   "group": ""
   },
   {
    "name": "ROI portion to process",
    "default": "ROI",
-   "values": "计算标准差的 ROI 部分 Entire ROI (default) | ROI perimeter"
+   "values": "计算标准差的 ROI 部分 Entire ROI (default) | ROI perimeter",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "ROI",
-   "values": "计算单个 ROI 或整个 ROI 的标准差 Individual statistics for each ROI (default) | Single statistic for all ROIs"
+   "values": "计算单个 ROI 或整个 ROI 的标准差 Individual statistics for each ROI (default) | Single statistic for all ROIs",
+   "group": ""
   },
   {
    "name": "Output flag indicating if ROI is within image bounds",
    "default": "off",
-   "values": "启用 Flag 端口 off (default) | on"
+   "values": "启用 Flag 端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": ""
   }
  ]
 }

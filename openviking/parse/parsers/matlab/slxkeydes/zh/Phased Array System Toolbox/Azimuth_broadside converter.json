@@ -39,7 +39,8 @@
   {
    "name": "Conversion mode",
    "default": "azimuth",
-   "values": "角度转换类型 broadside -> azimuth (default) | azimuth -> broadside"
+   "values": "角度转换类型 broadside -> azimuth (default) | azimuth -> broadside",
+   "group": ""
   }
  ]
 }

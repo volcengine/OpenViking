@@ -49,27 +49,32 @@
   {
    "name": "Model",
    "default": "idNeuralStateSpace(1,’NumInputs’,1,’NumOutputs’,2)",
-   "values": "神经状态空间对象 idNeuralStateSpace(1,’NumInputs’,1,’NumOutputs’,2) (default) | idNeuralStateSpace object"
+   "values": "神经状态空间对象 idNeuralStateSpace(1,’NumInputs’,1,’NumOutputs’,2) (default) | idNeuralStateSpace object",
+   "group": ""
   },
   {
    "name": "Initial state source",
    "default": "internal",
-   "values": "初始状态源 internal (default) | external"
+   "values": "初始状态源 internal (default) | external",
+   "group": ""
   },
   {
    "name": "Initial state",
    "default": "0",
-   "values": "初始状态 0 (default) | scalar | vector"
+   "values": "初始状态 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Output state",
    "default": "off",
-   "values": "添加外部输出状态端口 off (default) | on"
+   "values": "添加外部输出状态端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output state derivative/difference",
    "default": "off",
-   "values": "添加外部输出状态导数端口 off (default) | on"
+   "values": "添加外部输出状态导数端口 off (default) | on",
+   "group": ""
   }
  ]
 }

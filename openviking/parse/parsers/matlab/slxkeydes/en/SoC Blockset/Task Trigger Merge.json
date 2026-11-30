@@ -24,7 +24,8 @@
   {
    "name": "Number of input task triggers",
    "default": "2",
-   "values": "Number of triggers to merge 2 (default) | positive integer"
+   "values": "Number of triggers to merge 2 (default) | positive integer",
+   "group": ""
   }
  ]
 }

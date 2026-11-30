@@ -24,162 +24,194 @@
   {
    "name": "Mixer type",
    "default": "mod",
-   "values": "混频器类型 mod (default) | demod | iqmod | iqdemod"
+   "values": "混频器类型 mod (default) | demod | iqmod | iqdemod",
+   "group": "Main Tab"
   },
   {
    "name": "Sideband",
    "default": "upper",
-   "values": "混频器的边带 upper (default) | lower"
+   "values": "混频器的边带 upper (default) | lower",
+   "group": "Main Tab"
   },
   {
    "name": "RF (Hz)",
    "default": "1e9",
-   "values": "RF 载波频率 1e9 (default) | real number"
+   "values": "RF 载波频率 1e9 (default) | real number",
+   "group": "Main Tab"
   },
   {
    "name": "LO (Hz)",
    "default": "1e8",
-   "values": "本振频率 1e8 (default) | real number"
+   "values": "本振频率 1e8 (default) | real number",
+   "group": "Main Tab"
   },
   {
    "name": "Gain (dB)",
    "default": "0",
-   "values": "混频器的转换增益 0 (default) | real number"
+   "values": "混频器的转换增益 0 (default) | real number",
+   "group": "Main Tab"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": "Main Tab"
   },
   {
    "name": "LO phase offset (deg)",
    "default": "0",
-   "values": "LO 相位偏移 0 (default) | real number"
+   "values": "LO 相位偏移 0 (default) | real number",
+   "group": "Impairments Tab"
   },
   {
    "name": "I/Q gain imbalance (dB)",
    "default": "0",
-   "values": "IQ 增益不平衡 0 (default) | nonnegative real numbers"
+   "values": "IQ 增益不平衡 0 (default) | nonnegative real numbers",
+   "group": "Impairments Tab"
   },
   {
    "name": "I/Q phase imbalance (deg)",
    "default": "0",
-   "values": "IQ 相位不平衡 0 (default) | real numbers"
+   "values": "IQ 相位不平衡 0 (default) | real numbers",
+   "group": "Impairments Tab"
   },
   {
    "name": "Non-Linearity",
    "default": "OIP3",
-   "values": "三阶非线性类型 OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat"
+   "values": "三阶非线性类型 OIP3 (default) | IIP3 | IP1dB | OP1dB | IPsat | OPsat",
+   "group": "Impairments Tab"
   },
   {
    "name": "IIP3 (dBm)",
    "default": "Inf",
-   "values": "输入三阶截点 Inf (default) | real positive number"
+   "values": "输入三阶截点 Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "OIP3 (dBm)",
    "default": "Inf",
-   "values": "输出三阶截点 Inf (default) | real positive number"
+   "values": "输出三阶截点 Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "IP1dB (dBm)",
    "default": "Inf",
-   "values": "输入 1 dB 压缩点 Inf (default) | real positive number"
+   "values": "输入 1 dB 压缩点 Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "OP1dB (dBm)",
    "default": "Inf",
-   "values": "输出 1 dB 压缩点 Inf (default) | real positive number"
+   "values": "输出 1 dB 压缩点 Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "IPsat (dBm)",
    "default": "Inf",
-   "values": "输入饱和点 Inf (default) | real positive number"
+   "values": "输入饱和点 Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "OPsat (dBm)",
    "default": "Inf",
-   "values": "输出饱和点 Inf (default) | real positive number"
+   "values": "输出饱和点 Inf (default) | real positive number",
+   "group": "Impairments Tab"
   },
   {
    "name": "Plot power characteristics",
    "default": "",
-   "values": "绘制功率特性 button"
+   "values": "绘制功率特性 button",
+   "group": "Impairments Tab"
   },
   {
    "name": "Include mixer noise",
    "default": "off",
-   "values": "向系统添加混频器噪声 off (default) | on"
+   "values": "向系统添加混频器噪声 off (default) | on",
+   "group": "Noise Tab"
   },
   {
    "name": "Mixer noise type",
    "default": "NF",
-   "values": "噪声表示 NF (default) | noise-temperature | noise-factor"
+   "values": "噪声表示 NF (default) | noise-temperature | noise-factor",
+   "group": "Noise Tab"
   },
   {
    "name": "Noise temperature (K)",
    "default": "290",
-   "values": "用于对混频器噪声建模的噪声温度 290 (default) | nonnegative real number"
+   "values": "用于对混频器噪声建模的噪声温度 290 (default) | nonnegative real number",
+   "group": "Noise Tab"
   },
   {
    "name": "Noise figure (dB)",
    "default": ")",
-   "values": "用于对混频器噪声建模的噪声系数 10 * log10( 2 ) (default) | nonnegative real number"
+   "values": "用于对混频器噪声建模的噪声系数 10 * log10( 2 ) (default) | nonnegative real number",
+   "group": "Noise Tab"
   },
   {
    "name": "Noise factor",
    "default": "2",
-   "values": "用于对混频器噪声建模的噪声因子 2 (default) | positive integer scalar greater than or equal to 1"
+   "values": "用于对混频器噪声建模的噪声因子 2 (default) | positive integer scalar greater than or equal to 1",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed source, mixer noise",
    "default": "auto",
-   "values": "初始种子的来源 auto (default) | user"
+   "values": "初始种子的来源 auto (default) | user",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed for mixer noise",
    "default": "67987",
-   "values": "随机数生成器的种子 67987 (default) | nonnegative integer less than 2 32"
+   "values": "随机数生成器的种子 67987 (default) | nonnegative integer less than 2 32",
+   "group": "Noise Tab"
   },
   {
    "name": "Include phase noise",
    "default": "off",
-   "values": "向 LO 信号添加 LO 相位噪声 off (default) | on"
+   "values": "向 LO 信号添加 LO 相位噪声 off (default) | on",
+   "group": "Noise Tab"
   },
   {
    "name": "Phase noise level (dBc/Hz)",
    "default": "-150]",
-   "values": "相对于载波的相位噪声电平 [-145 -150] (default) | negative real scalar | negative real vector"
+   "values": "相对于载波的相位噪声电平 [-145 -150] (default) | negative real scalar | negative real vector",
+   "group": "Noise Tab"
   },
   {
    "name": "Frequency offset (Hz)",
    "default": "20000]",
-   "values": "相位频率偏移 [2000 20000] (default) | positive real scalar | vector of positive increasing real values"
+   "values": "相位频率偏移 [2000 20000] (default) | positive real scalar | vector of positive increasing real values",
+   "group": "Noise Tab"
   },
   {
    "name": "Automatic frequency resolution",
    "default": "on",
-   "values": "自动确定频率 bin 数 on (default) | off"
+   "values": "自动确定频率 bin 数 on (default) | off",
+   "group": "Noise Tab"
   },
   {
    "name": "Number of signal samples",
    "default": "0",
-   "values": "时域信号中的样本数 0 (default) | real nonnegative integer less than or equaled to 65536"
+   "values": "时域信号中的样本数 0 (default) | real nonnegative integer less than or equaled to 65536",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed source, phase noise",
    "default": "auto",
-   "values": "初始种子的来源 auto (default) | user"
+   "values": "初始种子的来源 auto (default) | user",
+   "group": "Noise Tab"
   },
   {
    "name": "Seed for phase noise",
    "default": "67987",
-   "values": "随机数生成器的种子 67987 (default) | nonnegative integer less than 2 32"
+   "values": "随机数生成器的种子 67987 (default) | nonnegative integer less than 2 32",
+   "group": "Noise Tab"
   },
   {
    "name": "Plot phase characteristics",
    "default": "",
-   "values": "绘制相位特性 button"
+   "values": "绘制相位特性 button",
+   "group": "Noise Tab"
   }
  ]
 }

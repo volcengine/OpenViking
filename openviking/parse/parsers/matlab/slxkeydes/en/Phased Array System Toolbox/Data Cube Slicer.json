@@ -29,7 +29,8 @@
   {
    "name": "Output Slice",
    "default": "Angle-Doppler",
-   "values": "Output slice Angle-Doppler (default) | Range-Doppler | Range-angle"
+   "values": "Output slice Angle-Doppler (default) | Range-Doppler | Range-angle",
+   "group": ""
   }
  ]
 }

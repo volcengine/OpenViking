@@ -57,102 +57,122 @@
   {
    "name": "Brake type",
    "default": "",
-   "values": "Brake type Disc | Drum | Mapped | External torque"
+   "values": "Brake type Disc | Drum | Mapped | External torque",
+   "group": "Tire Options"
   },
   {
    "name": "Rotation type",
    "default": "inertia",
-   "values": "Rotation type Rotational inertia (default) | No inertia"
+   "values": "Rotation type Rotational inertia (default) | No inertia",
+   "group": "Tire Options"
   },
   {
    "name": "Output Info bus",
    "default": "off",
-   "values": "Option to output Info bus off (default) | on"
+   "values": "Option to output Info bus off (default) | on",
+   "group": "Tire Options"
   },
   {
    "name": "Wheel inertia, Iyy",
    "default": "",
-   "values": "Wheel inertia scalar | N -by- 1 vector"
+   "values": "Wheel inertia scalar | N -by- 1 vector",
+   "group": "Wheel and Tire Parameters"
   },
   {
    "name": "Axle viscous damping coefficient, br",
    "default": "",
-   "values": "Axle viscous damping coefficient scalar | N -by- 1 vector"
+   "values": "Axle viscous damping coefficient scalar | N -by- 1 vector",
+   "group": "Wheel and Tire Parameters"
   },
   {
    "name": "Wheel initial angular velocity, omegao",
    "default": "",
-   "values": "Wheel initial angular velocity scalar | N -by- 1 vector"
+   "values": "Wheel initial angular velocity scalar | N -by- 1 vector",
+   "group": "Wheel and Tire Parameters"
   },
   {
    "name": "Static friction coefficient, mu_static",
    "default": "0.3",
-   "values": "Static friction coefficient 0.3 (default) | scalar | N -by- 1 vector"
+   "values": "Static friction coefficient 0.3 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Kinetic friction coefficient, mu_kinetic",
    "default": "0.2",
-   "values": "Kinetic friction 0.2 (default) | scalar | N -by- 1 vector"
+   "values": "Kinetic friction 0.2 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Disc brake actuator bore, disc_abore",
    "default": "0.05",
-   "values": "Bore distance 0.05 (default) | scalar | N -by- 1 vector"
+   "values": "Bore distance 0.05 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Brake pad mean radius, Rm",
    "default": "0.177",
-   "values": "Radius 0.177 (default) | scalar | N -by- 1 vector"
+   "values": "Radius 0.177 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Number of brake pads, num_pads",
    "default": "2",
-   "values": "Number of brake pads 2 (default) | scalar | N -by- 1 vector"
+   "values": "Number of brake pads 2 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Drum brake actuator bore, drum_abore",
    "default": "0.0508",
-   "values": "Bore distance 0.0508 (default) | scalar | N -by- 1 vector"
+   "values": "Bore distance 0.0508 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to drum center distance, drum_a",
    "default": "0.123",
-   "values": "Shoe pin to drum center distance 0.123 (default) | scalar"
+   "values": "Shoe pin to drum center distance 0.123 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin center to force application point distance, drum_c",
    "default": "0.212",
-   "values": "Shoe pin center to force application point distance 0.212 (default) | scalar"
+   "values": "Shoe pin center to force application point distance 0.212 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Drum internal radius, drum_r",
    "default": "0.15",
-   "values": "Drum internal radius 0.15 (default) | scalar"
+   "values": "Drum internal radius 0.15 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to pad start angle, drum_theta1",
    "default": "0",
-   "values": "Shoe pin to pad start angle 0 (default) | scalar"
+   "values": "Shoe pin to pad start angle 0 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to pad end angle, drum_theta2",
    "default": "126",
-   "values": "Shoe pin to pad end angle 126 (default) | scalar"
+   "values": "Shoe pin to pad end angle 126 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Brake actuator pressure breakpoints, brake_p_bpt",
    "default": "",
-   "values": "Brake actuator pressure breakpoints vector"
+   "values": "Brake actuator pressure breakpoints vector",
+   "group": "Brake"
   },
   {
    "name": "Wheel speed breakpoints, brake_n_bpt",
    "default": "",
-   "values": "Wheel speed breakpoints vector"
+   "values": "Wheel speed breakpoints vector",
+   "group": "Brake"
   },
   {
    "name": "Brake torque map, f_brake_t",
    "default": "",
-   "values": "Lookup table for brake torque array"
+   "values": "Lookup table for brake torque array",
+   "group": "Brake"
   }
  ]
 }

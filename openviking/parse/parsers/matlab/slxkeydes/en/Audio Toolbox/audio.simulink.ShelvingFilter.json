@@ -39,72 +39,86 @@
   {
    "name": "Specify gain from input port",
    "default": "off",
-   "values": "Use additional input port to specify gain off (default) | on"
+   "values": "Use additional input port to specify gain off (default) | on",
+   "group": ""
   },
   {
    "name": "Gain (dB)",
    "default": "0",
-   "values": "Peak gain (dB) 0 (default) | real scalar"
+   "values": "Peak gain (dB) 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Specify slope from input port",
    "default": "off",
-   "values": "Use additional input port to specify slope off (default) | on"
+   "values": "Use additional input port to specify slope off (default) | on",
+   "group": ""
   },
   {
    "name": "Slope",
    "default": "1.5",
-   "values": "Filter slope 1.5 (default) | positive scalar"
+   "values": "Filter slope 1.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Specify cutoff frequency from input port",
    "default": "off",
-   "values": "Use additional input port to specify cutoff frequency off (default) | on"
+   "values": "Use additional input port to specify cutoff frequency off (default) | on",
+   "group": ""
   },
   {
    "name": "Cutoff frequency (Hz)",
    "default": "200",
-   "values": "Filter cutoff frequency 200 (default) | nonnegative scalar"
+   "values": "Filter cutoff frequency 200 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Type",
    "default": "lowpass",
-   "values": "Type of filter lowpass (default) | highpass"
+   "values": "Type of filter lowpass (default) | highpass",
+   "group": ""
   },
   {
    "name": "Inherit sample rate from input",
    "default": "off",
-   "values": "Specify source of input sample rate off (default) | on"
+   "values": "Specify source of input sample rate off (default) | on",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of input 44100 (default) | positive scalar"
+   "values": "Sample rate of input 44100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Visualize filter response",
    "default": "",
-   "values": "Open plot to visualize filter response button"
+   "values": "Open plot to visualize filter response button",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "myFilt",
-   "values": "Variable name of exported filter myFilt (default) | valid variable name"
+   "values": "Variable name of exported filter myFilt (default) | valid variable name",
+   "group": ""
   },
   {
    "name": "Overwrite variable if it already exists",
    "default": "on",
-   "values": "Overwrite variable if it already exists on (default) | off"
+   "values": "Overwrite variable if it already exists on (default) | off",
+   "group": ""
   },
   {
    "name": "Export filter to workspace",
    "default": "",
-   "values": "Export filter to workspace button"
+   "values": "Export filter to workspace button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Specify type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

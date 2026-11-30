@@ -34,7 +34,8 @@
   {
    "name": "Phase-a axis alignment",
    "default": "Q-axis",
-   "values": "dqz 1 z 2 o 1 o 2 reference frame alignment Q-axis (default) | D-axis"
+   "values": "dqz 1 z 2 o 1 o 2 reference frame alignment Q-axis (default) | D-axis",
+   "group": ""
   }
  ]
 }

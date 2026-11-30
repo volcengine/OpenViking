@@ -29,32 +29,38 @@
   {
    "name": "Nominal delay (number of samples)",
    "default": "1",
-   "values": "Nominal value of delay 1 (default) | nonnegative integer | vector of nonnegative integer values"
+   "values": "Nominal value of delay 1 (default) | nonnegative integer | vector of nonnegative integer values",
+   "group": ""
   },
   {
    "name": "Maximum delay",
    "default": "10",
-   "values": "Maximum value of delay length input 10 (default) | nonnegative integer | vector of nonnegative integer values"
+   "values": "Maximum value of delay length input 10 (default) | nonnegative integer | vector of nonnegative integer values",
+   "group": ""
   },
   {
    "name": "Fixed delays (indices)",
    "default": "[]",
-   "values": "Signal indices with fixed delays [] (default) | positive scalar | vector of positive values"
+   "values": "Signal indices with fixed delays [] (default) | positive scalar | vector of positive values",
+   "group": ""
   },
   {
    "name": "Initial output",
    "default": "0",
-   "values": "Initial output 0 (default) | scalar | vector"
+   "values": "Initial output 0 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar"
+   "values": "Sample time -1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Prevent direct feedthrough with minimum delay of 1",
    "default": "off",
-   "values": "Prevent direct feedthrough off (default) | on"
+   "values": "Prevent direct feedthrough off (default) | on",
+   "group": ""
   }
  ]
 }

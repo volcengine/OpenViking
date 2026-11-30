@@ -19,37 +19,44 @@
   {
    "name": "Set size",
    "default": "8",
-   "values": "Set size 8 (default) | positive integer | row vector of positive integers"
+   "values": "Set size 8 (default) | positive integer | row vector of positive integers",
+   "group": ""
   },
   {
    "name": "Source of initial seed",
    "default": "Auto",
-   "values": "初始种子的来源 Auto (default) | Parameter"
+   "values": "初始种子的来源 Auto (default) | Parameter",
+   "group": ""
   },
   {
    "name": "Initial seed",
    "default": "0",
-   "values": "初始种子值 0 (default) | nonnegative integer"
+   "values": "初始种子值 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "采样时间 1 (default) | -1 | positive scalar"
+   "values": "采样时间 1 (default) | -1 | positive scalar",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer"
+   "values": "Samples per frame 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | single | uint8 | uint16 | uint32 | boolean"
+   "values": "输出数据类型 double (default) | single | uint8 | uint16 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

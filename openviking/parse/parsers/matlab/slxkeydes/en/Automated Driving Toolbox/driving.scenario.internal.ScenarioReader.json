@@ -39,137 +39,164 @@
   {
    "name": "Source of driving scenario",
    "default": "file",
-   "values": "Source of driving scenario From file (default) | From workspace"
+   "values": "Source of driving scenario From file (default) | From workspace",
+   "group": ""
   },
   {
    "name": "Driving Scenario Designer file name",
    "default": "EgoVehicleGoesStraight.mat",
-   "values": "Scenario file name EgoVehicleGoesStraight.mat (default) | scenario file on MATLAB search path | path to scenario file"
+   "values": "Scenario file name EgoVehicleGoesStraight.mat (default) | scenario file on MATLAB search path | path to scenario file",
+   "group": ""
   },
   {
    "name": "MATLAB or model workspace variable name",
    "default": "scenario",
-   "values": "Scenario variable name scenario (default) | drivingScenario object variable name"
+   "values": "Scenario variable name scenario (default) | drivingScenario object variable name",
+   "group": ""
   },
   {
    "name": "Coordinate system of actors output",
    "default": "coordinates",
-   "values": "Coordinate system of actors output Vehicle coordinates (default) | World coordinates"
+   "values": "Coordinate system of actors output Vehicle coordinates (default) | World coordinates",
+   "group": ""
   },
   {
    "name": "Source of ego vehicle",
    "default": "Scenario",
-   "values": "Source of ego vehicle Scenario (default) | Input port"
+   "values": "Source of ego vehicle Scenario (default) | Input port",
+   "group": ""
   },
   {
    "name": "Ego vehicle ActorID",
    "default": "1",
-   "values": "Actor ID of ego vehicle 1 (default) | positive integer"
+   "values": "Actor ID of ego vehicle 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output ego vehicle pose",
    "default": "off",
-   "values": "Output pose of ego vehicle off (default) | on"
+   "values": "Output pose of ego vehicle off (default) | on",
+   "group": ""
   },
   {
    "name": "Output ego vehicle state",
    "default": "off",
-   "values": "Output state of ego vehicle off (default) | on"
+   "values": "Output state of ego vehicle off (default) | on",
+   "group": ""
   },
   {
    "name": "Ego vehicle follows ground",
    "default": "off",
-   "values": "Orient ego vehicle to follow road surface off (default) | on"
+   "values": "Orient ego vehicle to follow road surface off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time (s)",
    "default": "0.1",
-   "values": "Sample time of simulation 0.1 (default) | positive real scalar"
+   "values": "Sample time of simulation 0.1 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Lane boundaries to output",
    "default": "None",
-   "values": "Lane boundaries to output None (default) | Ego vehicle lane boundaries | All lane boundaries"
+   "values": "Lane boundaries to output None (default) | Ego vehicle lane boundaries | All lane boundaries",
+   "group": ""
   },
   {
    "name": "Distances from ego vehicle for computing boundaries (m)",
    "default": "linspace(-150,150,101)",
-   "values": "Distances from ego vehicle at which to compute lane boundaries linspace(-150,150,101) (default) | N -element real-valued vector"
+   "values": "Distances from ego vehicle at which to compute lane boundaries linspace(-150,150,101) (default) | N -element real-valued vector",
+   "group": ""
   },
   {
    "name": "Location of boundaries on lane markings",
    "default": "markings",
-   "values": "Lane boundary location Center of lane markings (default) | Inner edge of lane markings"
+   "values": "Lane boundary location Center of lane markings (default) | Inner edge of lane markings",
+   "group": ""
   },
   {
    "name": "Source of actors bus name",
    "default": "Auto",
-   "values": "Source of name for actor poses bus Auto (default) | Property"
+   "values": "Source of name for actor poses bus Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Actors bus name",
    "default": "",
-   "values": "Name of actor poses bus valid bus name"
+   "values": "Name of actor poses bus valid bus name",
+   "group": ""
   },
   {
    "name": "Source of maximum number of actors",
    "default": "Scenario",
-   "values": "Source of maximum number of actors Scenario (default) | Property"
+   "values": "Source of maximum number of actors Scenario (default) | Property",
+   "group": ""
   },
   {
    "name": "Maximum number of actors",
    "default": "100",
-   "values": "Maximum number of actors 100 (default) | positive integer"
+   "values": "Maximum number of actors 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of lane boundaries bus name",
    "default": "Auto",
-   "values": "Source of name for lane boundaries bus Auto (default) | Property"
+   "values": "Source of name for lane boundaries bus Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Lane boundaries bus name",
    "default": "",
-   "values": "Name of lane boundaries bus valid bus name"
+   "values": "Name of lane boundaries bus valid bus name",
+   "group": ""
   },
   {
    "name": "Source of maximum number of lane boundaries",
    "default": "Scenario",
-   "values": "Source of maximum number of lane boundaries Scenario (default) | Property"
+   "values": "Source of maximum number of lane boundaries Scenario (default) | Property",
+   "group": ""
   },
   {
    "name": "Maximum number of lane boundaries",
    "default": "10",
-   "values": "Maximum number of lane boundaries 10 (default) | positive integer"
+   "values": "Maximum number of lane boundaries 10 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of ego vehicle pose bus name",
    "default": "Auto",
-   "values": "Source of name for ego vehicle pose bus Auto (default) | Property"
+   "values": "Source of name for ego vehicle pose bus Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Ego vehicle pose bus name",
    "default": "",
-   "values": "Name of ego vehicle pose bus valid bus name"
+   "values": "Name of ego vehicle pose bus valid bus name",
+   "group": ""
   },
   {
    "name": "Source of ego vehicle state bus name",
    "default": "Auto",
-   "values": "Source of name for ego vehicle state bus Auto (default) | Property"
+   "values": "Source of name for ego vehicle state bus Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Ego vehicle state bus name",
    "default": "",
-   "values": "Name of ego vehicle state bus valid bus name"
+   "values": "Name of ego vehicle state bus valid bus name",
+   "group": ""
   },
   {
    "name": "Show coordinate labels",
    "default": "on",
-   "values": "Display coordinate system of inputs and outputs on (default) | off"
+   "values": "Display coordinate system of inputs and outputs on (default) | off",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

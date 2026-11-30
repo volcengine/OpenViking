@@ -29,17 +29,20 @@
   {
    "name": "Output type",
    "default": "Signal",
-   "values": "Type of block output Signal (default) | Function Call"
+   "values": "Type of block output Signal (default) | Function Call",
+   "group": ""
   },
   {
    "name": "Initial buffer size",
    "default": "256",
-   "values": "Initial size of buffer for scheduled time steps 256 (default) | integer"
+   "values": "Initial size of buffer for scheduled time steps 256 (default) | integer",
+   "group": ""
   },
   {
    "name": "Use fixed buffer size",
    "default": "off",
-   "values": "Option to use fixed-size buffer off (default) | on"
+   "values": "Option to use fixed-size buffer off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -39,32 +39,38 @@
   {
    "name": "Number of iterations source",
    "default": "Auto",
-   "values": "Source of number of iterations Auto (default) | Property"
+   "values": "Source of number of iterations Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Number of iterations",
    "default": "",
-   "values": "Number of CORDIC iterations positive integer"
+   "values": "Number of CORDIC iterations positive integer",
+   "group": ""
   },
   {
    "name": "Output format",
    "default": "Angle",
-   "values": "Output signal format Magnitude and Angle (default) | Magnitude | Angle"
+   "values": "Output signal format Magnitude and Angle (default) | Magnitude | Angle",
+   "group": ""
   },
   {
    "name": "Angle format",
    "default": "Normalized",
-   "values": "Output angle format Normalized (default) | Radians"
+   "values": "Output angle format Normalized (default) | Radians",
+   "group": ""
   },
   {
    "name": "Scale output",
    "default": "on",
-   "values": "Scales output on (default) | off"
+   "values": "Scales output on (default) | off",
+   "group": ""
   },
   {
    "name": "Scaling method",
    "default": "Shift-Add",
-   "values": "Implementation of CORDIC gain scaling Shift-Add (default) | Multipliers"
+   "values": "Implementation of CORDIC gain scaling Shift-Add (default) | Multipliers",
+   "group": ""
   }
  ]
 }

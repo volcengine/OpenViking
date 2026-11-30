@@ -79,142 +79,170 @@
   {
    "name": "Engine Type",
    "default": "(CI)",
-   "values": "Type of engine image Compression-ignition (CI) (default) | Spark-ignition (SI)"
+   "values": "Type of engine image Compression-ignition (CI) (default) | Spark-ignition (SI)",
+   "group": ""
   },
   {
    "name": "Load input port name",
    "default": "TrqCmd",
-   "values": "Name TrqCmd (default)"
+   "values": "Name TrqCmd (default)",
+   "group": ""
   },
   {
    "name": "Breakpoints for load input",
    "default": "",
-   "values": "Breakpoints vector"
+   "values": "Breakpoints vector",
+   "group": ""
   },
   {
    "name": "Speed input port name",
    "default": "EngSpd",
-   "values": "Name EngSpd (default)"
+   "values": "Name EngSpd (default)",
+   "group": ""
   },
   {
    "name": "Breakpoints for speed input",
    "default": "",
-   "values": "Breakpoints vector"
+   "values": "Breakpoints vector",
+   "group": ""
   },
   {
    "name": "Temperature input port name",
    "default": "EngTemp",
-   "values": "Name EngTemp (default)"
+   "values": "Name EngTemp (default)",
+   "group": ""
   },
   {
    "name": "Breakpoints for temperature input",
    "default": "373.15]",
-   "values": "Breakpoints [233.15 273.15 373.15] (default) | vector"
+   "values": "Breakpoints [233.15 273.15 373.15] (default) | vector",
+   "group": ""
   },
   {
    "name": "Output Configuration",
    "default": "on",
-   "values": "Create output ports on (default) | off"
+   "values": "Create output ports on (default) | off",
+   "group": ""
   },
   {
    "name": "Power output port name",
    "default": "EngTrq",
-   "values": "Power EngTrq (default)"
+   "values": "Power EngTrq (default)",
+   "group": ""
   },
   {
    "name": "Power table",
    "default": "",
-   "values": "Power array"
+   "values": "Power array",
+   "group": ""
   },
   {
    "name": "Air output port name",
    "default": "IntkAirMassFlw",
-   "values": "Air IntkAirMassFlw (default)"
+   "values": "Air IntkAirMassFlw (default)",
+   "group": ""
   },
   {
    "name": "Air table",
    "default": "",
-   "values": "Air array"
+   "values": "Air array",
+   "group": ""
   },
   {
    "name": "Fuel output port name",
    "default": "FuelMassFlw",
-   "values": "Fuel FuelMassFlw (default)"
+   "values": "Fuel FuelMassFlw (default)",
+   "group": ""
   },
   {
    "name": "Fuel table",
    "default": "",
-   "values": "Fuel array"
+   "values": "Fuel array",
+   "group": ""
   },
   {
    "name": "Temperature output port name",
    "default": "ExhManGasTemp",
-   "values": "Temperature ExhManGasTemp (default)"
+   "values": "Temperature ExhManGasTemp (default)",
+   "group": ""
   },
   {
    "name": "Temperature table",
    "default": "",
-   "values": "Temperature array"
+   "values": "Temperature array",
+   "group": ""
   },
   {
    "name": "Efficiency output port name",
    "default": "Bsfc",
-   "values": "Efficiency Bsfc (default)"
+   "values": "Efficiency Bsfc (default)",
+   "group": ""
   },
   {
    "name": "Efficiency table",
    "default": "",
-   "values": "Efficiency array"
+   "values": "Efficiency array",
+   "group": ""
   },
   {
    "name": "HC output port name",
    "default": "EoHC",
-   "values": "Hydrocarbon EoHC (default)"
+   "values": "Hydrocarbon EoHC (default)",
+   "group": ""
   },
   {
    "name": "HC table",
    "default": "",
-   "values": "Hydrocarbon array"
+   "values": "Hydrocarbon array",
+   "group": ""
   },
   {
    "name": "CO output port name",
    "default": "EoCO",
-   "values": "Carbon dioxide EoCO (default)"
+   "values": "Carbon dioxide EoCO (default)",
+   "group": ""
   },
   {
    "name": "CO table",
    "default": "",
-   "values": "Carbon dioxide array"
+   "values": "Carbon dioxide array",
+   "group": ""
   },
   {
    "name": "NOx output port name",
    "default": "EoNOx",
-   "values": "Nitric oxide NO and nitrogen dioxide NO 2 EoNOx (default)"
+   "values": "Nitric oxide NO and nitrogen dioxide NO 2 EoNOx (default)",
+   "group": ""
   },
   {
    "name": "NOx table",
    "default": "",
-   "values": "Nitric oxide NO and nitrogen dioxide NO 2 array"
+   "values": "Nitric oxide NO and nitrogen dioxide NO 2 array",
+   "group": ""
   },
   {
    "name": "CO2 output port name",
    "default": "EoCO2",
-   "values": "Carbon dioxide EoCO2 (default)"
+   "values": "Carbon dioxide EoCO2 (default)",
+   "group": ""
   },
   {
    "name": "CO2 table",
    "default": "",
-   "values": "Carbon dioxide array"
+   "values": "Carbon dioxide array",
+   "group": ""
   },
   {
    "name": "PM output port name",
    "default": "EoPm",
-   "values": "Particulate matter EoPm (default)"
+   "values": "Particulate matter EoPm (default)",
+   "group": ""
   },
   {
    "name": "PM table",
    "default": "",
-   "values": "Particulate matter array"
+   "values": "Particulate matter array",
+   "group": ""
   }
  ]
 }

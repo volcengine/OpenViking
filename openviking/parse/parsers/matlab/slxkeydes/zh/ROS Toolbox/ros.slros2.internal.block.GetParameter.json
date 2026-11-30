@@ -24,27 +24,32 @@
   {
    "name": "Name",
    "default": "mynamespace.param",
-   "values": "参数名称 mynamespace.param (default) | string"
+   "values": "参数名称 mynamespace.param (default) | string",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "参数的数据类型 double (default) | int64 | boolean | uint8[] | double[] | int64[] | boolean[]"
+   "values": "参数的数据类型 double (default) | int64 | boolean | uint8[] | double[] | int64[] | boolean[]",
+   "group": ""
   },
   {
    "name": "Maximum length",
    "default": "16",
-   "values": "数组的最大长度 16 (default) | numeric scalar"
+   "values": "数组的最大长度 16 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Initial value",
    "default": "0.0",
-   "values": "默认参数值输出 0.0 (default) | numeric scalar | vector"
+   "values": "默认参数值输出 0.0 (default) | numeric scalar | vector",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "输出之间的间隔 -1 (default) | numeric scalar"
+   "values": "输出之间的间隔 -1 (default) | numeric scalar",
+   "group": ""
   }
  ]
 }

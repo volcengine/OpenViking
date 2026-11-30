@@ -24,22 +24,26 @@
   {
    "name": "Carrier frequency (Hz)",
    "default": "300",
-   "values": "Carrier frequency in Hz 300 (default) | positive scalar"
+   "values": "Carrier frequency in Hz 300 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial phase (rad)",
    "default": "0",
-   "values": "Initial phase offset in radians 0 (default) | scalar"
+   "values": "Initial phase offset in radians 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sideband to modulate",
    "default": "Upper",
-   "values": "Sideband to modulate Upper (default) | Lower"
+   "values": "Sideband to modulate Upper (default) | Lower",
+   "group": ""
   },
   {
    "name": "Hilbert Transform filter order (must be even)",
    "default": "100",
-   "values": "Hilbert transform filter order 100 (default) | positive scalar"
+   "values": "Hilbert transform filter order 100 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

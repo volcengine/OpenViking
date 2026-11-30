@@ -47,112 +47,134 @@
   {
    "name": "Data port order",
    "default": "",
-   "values": "Type of ordering for data input ports One-based contiguous | Zero-based contiguous | Specify indices"
+   "values": "Type of ordering for data input ports One-based contiguous | Zero-based contiguous | Specify indices",
+   "group": "Main"
   },
   {
    "name": "Number of data ports",
    "default": "",
-   "values": "Number of data input ports 1 | 3 | integer between 1 and 65535"
+   "values": "Number of data input ports 1 | 3 | integer between 1 and 65535",
+   "group": "Main"
   },
   {
    "name": "Data port indices",
    "default": "{1,2,3}",
-   "values": "Array of indices for data ports {1,2,3} (default) | array of indices"
+   "values": "Array of indices for data ports {1,2,3} (default) | array of indices",
+   "group": "Main"
   },
   {
    "name": "Data port for default case",
    "default": "port",
-   "values": "Port to use for out-of-range inputs Last data port (default) | Additional data port"
+   "values": "Port to use for out-of-range inputs Last data port (default) | Additional data port",
+   "group": "Main"
   },
   {
    "name": "Diagnostic for default case",
    "default": "Error",
-   "values": "Diagnostic action when control port value does not match data port indices Error (default) | Warning | None"
+   "values": "Diagnostic action when control port value does not match data port indices Error (default) | Warning | None",
+   "group": "Main"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Require all data port inputs to have the same data type",
    "default": "off",
-   "values": "Require all inputs to have the same data type off (default) | on"
+   "values": "Require all inputs to have the same data type off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output minimum",
    "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar"
+   "values": "Minimum output value for range checking [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output maximum",
    "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar"
+   "values": "Maximum output value for range checking [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Specify the output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first data input | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) | string | Simulink.ImageType(480,640,3) |"
+   "values": "Specify the output data type Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | Inherit: Same as first data input | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0) | fixdt(1,16,2^0,0) | string | Simulink.ImageType(480,640,3) |",
+   "group": "Signal Attributes"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Specify the rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Signal Attributes"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Allow different data input sizes (Results in variable-size output signal)",
    "default": "off",
-   "values": "Allow input signals with different sizes off (default) | on"
+   "values": "Allow input signals with different sizes off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "Select data type mode Inherit (default) | Built in | Fixed Point"
+   "values": "Select data type mode Inherit (default) | Built in | Fixed Point",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type override",
    "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off"
+   "values": "Specify data type override mode for this signal Inherit | Off",
+   "group": "Signal Attributes"
   },
   {
    "name": "Signedness",
    "default": "Signed",
-   "values": "Specify signed or unsigned Signed (default) | Unsigned"
+   "values": "Specify signed or unsigned Signed (default) | Unsigned",
+   "group": "Signal Attributes"
   },
   {
    "name": "Scaling",
    "default": "precision",
-   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias"
+   "values": "Method for scaling fixed-point data Best precision (default) | Binary point | Slope and bias",
+   "group": "Signal Attributes"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
+   "group": "Signal Attributes"
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer"
+   "values": "Specify fraction length for fixed-point data type 0 (default) | scalar integer",
+   "group": "Signal Attributes"
   },
   {
    "name": "Slope",
    "default": "2^0",
-   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar"
+   "values": "Specify slope for the fixed-point data type 2^0 (default) | positive, real-valued scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Bias",
    "default": "0",
-   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar"
+   "values": "Specify bias for the fixed-point data type 0 (default) | real-valued scalar",
+   "group": "Signal Attributes"
   }
  ]
 }

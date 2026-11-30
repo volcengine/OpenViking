@@ -34,92 +34,110 @@
   {
    "name": "Port number",
    "default": "1",
-   "values": "Position of port on parent block 1 (default) | real integer"
+   "values": "Position of port on parent block 1 (default) | real integer",
+   "group": "Main"
   },
   {
    "name": "Icon display",
    "default": "number",
-   "values": "Icon display Port number (default) | Signal name | Port number and signal name"
+   "values": "Icon display Port number (default) | Signal name | Port number and signal name",
+   "group": "Main"
   },
   {
    "name": "Latch input by delaying outside signal",
    "default": "off",
-   "values": "Option to latch signal by delay off (default) | on"
+   "values": "Option to latch signal by delay off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Latch input for feedback signals of function-call subsystem outputs",
    "default": "off",
-   "values": "Latch signal from changing off (default) | on"
+   "values": "Latch signal from changing off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Connect Inputs",
    "default": "",
-   "values": "Option to open Root Inport Mapper tool button"
+   "values": "Option to open Root Inport Mapper tool button",
+   "group": "Main"
   },
   {
    "name": "Output function call",
    "default": "off",
-   "values": "Option to produce function-call event off (default) | on"
+   "values": "Option to produce function-call event off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Minimum",
    "default": "[]",
-   "values": "Minimum output value [] (default) | scalar"
+   "values": "Minimum output value [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Maximum",
    "default": "[]",
-   "values": "Maximum output value [] (default) | scalar"
+   "values": "Maximum output value [] (default) | scalar",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type",
    "default": "auto",
-   "values": "Output data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 |..."
+   "values": "Output data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 |...",
+   "group": "Signal Attributes"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Option to prevent fixed-point tools from overriding data types off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output as nonvirtual bus",
    "default": "off",
-   "values": "Option to specify virtuality of bus output off (default) | on"
+   "values": "Option to specify virtuality of bus output off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Unit (e.g., m, m/s^2, N*m)",
    "default": "inherit",
-   "values": "Physical unit of the input signal to the block inherit (default) | <Enter unit>"
+   "values": "Physical unit of the input signal to the block inherit (default) | <Enter unit>",
+   "group": "Signal Attributes"
   },
   {
    "name": "Port dimensions (-1 for inherited)",
    "default": "-1",
-   "values": "Port dimensions -1 (default) | integer | [integer integer]"
+   "values": "Port dimensions -1 (default) | integer | [integer integer]",
+   "group": "Signal Attributes"
   },
   {
    "name": "Variable-size signal",
    "default": "Inherit",
-   "values": "Option to allow or disallow variable-size signals Inherit (default) | No | Yes"
+   "values": "Option to allow or disallow variable-size signals Inherit (default) | No | Yes",
+   "group": "Signal Attributes"
   },
   {
    "name": "Signal type",
    "default": "auto",
-   "values": "Output signal type auto (default) | real | complex"
+   "values": "Output signal type auto (default) | real | complex",
+   "group": "Signal Attributes"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   },
   {
    "name": "Interpolate data",
    "default": "on",
-   "values": "Option to linearly interpolate output data on (default) | off"
+   "values": "Option to linearly interpolate output data on (default) | off",
+   "group": "Execution"
   },
   {
    "name": "Events",
    "default": "",
-   "values": "Option to trigger model partition based on flow of data into port cell array of event trigger objects"
+   "values": "Option to trigger model partition based on flow of data into port cell array of event trigger objects",
+   "group": "Execution"
   }
  ]
 }

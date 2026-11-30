@@ -24,67 +24,80 @@
   {
    "name": "Filter type",
    "default": "FIR",
-   "values": "FIR or IIR filter FIR (default) | IIR"
+   "values": "FIR or IIR filter FIR (default) | IIR",
+   "group": "Main"
   },
   {
    "name": "Design minimum order filter",
    "default": "on",
-   "values": "Design filter with minimum order on (default) | off"
+   "values": "Design filter with minimum order on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Filter order",
    "default": "50",
-   "values": "Order of highpass filter 50 (default) | positive integer"
+   "values": "Order of highpass filter 50 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Stopband edge frequency (Hz)",
    "default": "8e3",
-   "values": "Stopband edge frequency 8e3 (default) | real positive scalar"
+   "values": "Stopband edge frequency 8e3 (default) | real positive scalar",
+   "group": "Main"
   },
   {
    "name": "Passband edge frequency (Hz)",
    "default": "12e3",
-   "values": "Passband edge frequency 12e3 (default) | real positive scalar"
+   "values": "Passband edge frequency 12e3 (default) | real positive scalar",
+   "group": "Main"
   },
   {
    "name": "Minimum stopband attenuation (dB)",
    "default": "80",
-   "values": "Minimum stopband attenuation 80 (default) | real positive scalar"
+   "values": "Minimum stopband attenuation 80 (default) | real positive scalar",
+   "group": "Main"
   },
   {
    "name": "Maximum passband ripple (dB)",
    "default": "0.1",
-   "values": "Maximum passband ripple 0.1 (default) | real positive scalar"
+   "values": "Maximum passband ripple 0.1 (default) | real positive scalar",
+   "group": "Main"
   },
   {
    "name": "Sample rate mode",
    "default": "1)",
-   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
+   "values": "Mode to specify the input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
+   "group": "Main"
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Input sample rate 44100 (default) | scalar"
+   "values": "Input sample rate 44100 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": "Main"
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "Open Filter Visualization Tool button"
+   "values": "Open Filter Visualization Tool button",
+   "group": "Main"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding method Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding method Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Coefficients",
    "default": "fixdt(1,16)",
-   "values": "Coefficient data type fixdt(1,16) (default) | fixdt(1,16,0) |"
+   "values": "Coefficient data type fixdt(1,16) (default) | fixdt(1,16,0) |",
+   "group": "Data Types"
   }
  ]
 }

@@ -77,27 +77,32 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Signal to connect and display signal connection options"
+   "values": "Signal to connect and display signal connection options",
+   "group": ""
   },
   {
    "name": "States",
    "default": "",
-   "values": "Signal value and color pairs scalar and RGB vector"
+   "values": "Signal value and color pairs scalar and RGB vector",
+   "group": ""
   },
   {
    "name": "Icon",
    "default": "",
-   "values": "Lamp block appearance SVG image"
+   "values": "Lamp block appearance SVG image",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide"
+   "values": "Block label position Top (default) | Bottom | Hide",
+   "group": ""
   },
   {
    "name": "Opacity",
    "default": "1",
-   "values": "Block opacity 1 (default) | scalar"
+   "values": "Block opacity 1 (default) | scalar",
+   "group": ""
   }
  ]
 }

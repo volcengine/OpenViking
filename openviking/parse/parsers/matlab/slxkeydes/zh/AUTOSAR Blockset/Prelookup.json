@@ -24,42 +24,50 @@
   {
    "name": "Targeted Routine Library",
    "default": "",
-   "values": "指示用于模块代码替换的 AUTOSAR 例程库 IFX (fixed-point) | IFL (floating-point)"
+   "values": "指示用于模块代码替换的 AUTOSAR 例程库 IFX (fixed-point) | IFL (floating-point)",
+   "group": ""
   },
   {
    "name": "Targeted Routine",
    "default": "",
-   "values": "用于代码替换的 AUTOSAR 库例程 Ifx_DPSearch | Ifl_DPSearch"
+   "values": "用于代码替换的 AUTOSAR 库例程 Ifx_DPSearch | Ifl_DPSearch",
+   "group": ""
   },
   {
    "name": "Breakpoints Specification",
    "default": "values",
-   "values": "选择如何输入断点数据 Explicit values (default) | Breakpoint object"
+   "values": "选择如何输入断点数据 Explicit values (default) | Breakpoint object",
+   "group": "Table Specification"
   },
   {
    "name": "Breakpoints",
    "default": "3]",
-   "values": "断点数据值 [1 2 3] (default)"
+   "values": "断点数据值 [1 2 3] (default)",
+   "group": "Table Specification"
   },
   {
    "name": "Name",
    "default": "",
-   "values": "Simulink.Breakpoint 对象的名称 Simulink.Breakpoint object"
+   "values": "Simulink.Breakpoint 对象的名称 Simulink.Breakpoint object",
+   "group": "Table Specification"
   },
   {
    "name": "Index search method",
    "default": "search",
-   "values": "搜索断点数据的方法 Linear search (default) | Binary search"
+   "values": "搜索断点数据的方法 Linear search (default) | Binary search",
+   "group": "Algorithms"
   },
   {
    "name": "Begin index search using previous index result",
    "default": "off",
-   "values": "使用在上一个时间步找到的索引开始搜索 off (default) | on"
+   "values": "使用在上一个时间步找到的索引开始搜索 off (default) | on",
+   "group": "Algorithms"
   },
   {
    "name": "Integer rounding mode",
    "default": "Zero",
-   "values": "定点或浮点运算的舍入模式 Zero (default) | Round"
+   "values": "定点或浮点运算的舍入模式 Zero (default) | Round",
+   "group": "Algorithms"
   }
  ]
 }

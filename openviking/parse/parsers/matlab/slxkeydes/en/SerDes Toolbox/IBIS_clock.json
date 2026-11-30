@@ -24,7 +24,8 @@
   {
    "name": "Enable IBIS-AMI Offset",
    "default": "on",
-   "values": "Offset clock time values by half UI on (default) | off"
+   "values": "Offset clock time values by half UI on (default) | off",
+   "group": ""
   }
  ]
 }

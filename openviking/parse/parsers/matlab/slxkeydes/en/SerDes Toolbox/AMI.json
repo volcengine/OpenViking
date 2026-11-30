@@ -24,22 +24,26 @@
   {
    "name": "DLL File",
    "default": "",
-   "values": "Executable file DLL file | SO file"
+   "values": "Executable file DLL file | SO file",
+   "group": ""
   },
   {
    "name": "AMI File",
    "default": "",
-   "values": "AMI settings file text file"
+   "values": "AMI settings file text file",
+   "group": ""
   },
   {
    "name": "Operation",
    "default": "Tx",
-   "values": "Define whether block is used as transmitter or receiver Tx (default) | Rx"
+   "values": "Define whether block is used as transmitter or receiver Tx (default) | Rx",
+   "group": ""
   },
   {
    "name": "Correlation Flow",
    "default": "off",
-   "values": "Define whether block runs in parallel with another transmitter or receiver off (default) | on"
+   "values": "Define whether block runs in parallel with another transmitter or receiver off (default) | on",
+   "group": ""
   }
  ]
 }

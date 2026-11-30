@@ -14,17 +14,20 @@
   {
    "name": "设备",
    "default": "",
-   "values": "CAN 设备 设备列表选项"
+   "values": "CAN 设备 设备列表选项",
+   "group": ""
   },
   {
    "name": "总线速度",
    "default": "",
-   "values": "CAN 总线的速度 数值"
+   "values": "CAN 总线的速度 数值",
+   "group": ""
   },
   {
    "name": "采样时间",
    "default": "0.01",
-   "values": "仿真刷新率 0.01 (默认) | 数值"
+   "values": "仿真刷新率 0.01 (默认) | 数值",
+   "group": ""
   }
  ]
 }

@@ -24,7 +24,8 @@
   {
    "name": "Mini-batch size",
    "default": "128",
-   "values": "Size of mini-batches 128 (default) | positive integer"
+   "values": "Size of mini-batches 128 (default) | positive integer",
+   "group": ""
   }
  ]
 }

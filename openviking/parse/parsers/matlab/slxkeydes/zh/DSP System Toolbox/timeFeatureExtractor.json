@@ -24,82 +24,98 @@
   {
    "name": "Window length",
    "default": "64",
-   "values": "每帧样本数 64 (default) | positive integer"
+   "values": "每帧样本数 64 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Specify",
    "default": "length",
-   "values": "缓冲方法 Overlap length (default) | Hop size"
+   "values": "缓冲方法 Overlap length (default) | Hop size",
+   "group": ""
   },
   {
    "name": "Overlap length",
    "default": "0",
-   "values": "连续帧之间的重叠样本数 0 (default) | positive integer"
+   "values": "连续帧之间的重叠样本数 0 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Hop size",
    "default": "64",
-   "values": "帧起始之间的样本数 64 (default) | positive integer"
+   "values": "帧起始之间的样本数 64 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Mean",
    "default": "on",
-   "values": "提取均值的选项 on (default) | off"
+   "values": "提取均值的选项 on (default) | off",
+   "group": ""
   },
   {
    "name": "RMS",
    "default": "off",
-   "values": "提取均方根的选项 off (default) | on"
+   "values": "提取均方根的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Standard deviation",
    "default": "off",
-   "values": "提取标准差的选项 off (default) | on"
+   "values": "提取标准差的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Shape factor",
    "default": "off",
-   "values": "提取波形因子的选项 off (default) | on"
+   "values": "提取波形因子的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "SNR",
    "default": "off",
-   "values": "提取信噪比的选项 off (default) | on"
+   "values": "提取信噪比的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "THD",
    "default": "off",
-   "values": "提取总谐波失真的选项 off (default) | on"
+   "values": "提取总谐波失真的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "SINAD",
    "default": "off",
-   "values": "提取信噪失真比的选项 off (default) | on"
+   "values": "提取信噪失真比的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Peak value",
    "default": "off",
-   "values": "提取峰值的选项 off (default) | on"
+   "values": "提取峰值的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Crest factor",
    "default": "off",
-   "values": "提取峰值因子的选项 off (default) | on"
+   "values": "提取峰值因子的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Clearance factor",
    "default": "off",
-   "values": "提取裕度因子的选项 off (default) | on"
+   "values": "提取裕度因子的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Impulse factor",
    "default": "off",
-   "values": "用于提取脉冲因子的选项 off (default) | on"
+   "values": "用于提取脉冲因子的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Feature to output mapping",
    "default": "",
-   "values": "显示输出中各特征的列索引 section"
+   "values": "显示输出中各特征的列索引 section",
+   "group": ""
   }
  ]
 }

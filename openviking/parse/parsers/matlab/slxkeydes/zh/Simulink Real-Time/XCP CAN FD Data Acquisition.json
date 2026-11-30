@@ -20,42 +20,50 @@
   {
    "name": "Config name",
    "default": "",
-   "values": "指定 XCP CAN FD 会话名称 select from list"
+   "values": "指定 XCP CAN FD 会话名称 select from list",
+   "group": ""
   },
   {
    "name": "Event name",
    "default": "",
-   "values": "选择事件 select from list"
+   "values": "选择事件 select from list",
+   "group": ""
   },
   {
    "name": "All Measurements",
    "default": "",
-   "values": "列出事件可用的所有测量值 measurements list"
+   "values": "列出事件可用的所有测量值 measurements list",
+   "group": ""
   },
   {
    "name": "Selected Measurements",
    "default": "",
-   "values": "列出选定的测量值 measurement names"
+   "values": "列出选定的测量值 measurement names",
+   "group": ""
   },
   {
    "name": "Block Output Settings",
    "default": "conversion)",
-   "values": "将端口输出设置为 Compu 方法转换值或原始值 Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)"
+   "values": "将端口输出设置为 Compu 方法转换值或原始值 Raw values as double (no Compu method conversion) (default) | Raw values (no Compu method conversion) | Physical values (apply Compu method conversion)",
+   "group": ""
   },
   {
    "name": "DAQ List Priority",
    "default": "",
-   "values": "为服务器设备驱动程序指定优先级值 priority value"
+   "values": "为服务器设备驱动程序指定优先级值 priority value",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "指定模块的采样时间 -1 (default)"
+   "values": "指定模块的采样时间 -1 (default)",
+   "group": ""
   },
   {
    "name": "Enable Timestamp",
    "default": "off",
-   "values": "启用从传入 DTO 数据包读取时间戳 off (default) | on"
+   "values": "启用从传入 DTO 数据包读取时间戳 off (default) | on",
+   "group": ""
   }
  ]
 }

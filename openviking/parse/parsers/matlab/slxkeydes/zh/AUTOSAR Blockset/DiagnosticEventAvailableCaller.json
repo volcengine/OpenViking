@@ -13,17 +13,20 @@
   {
    "name": "Client port name",
    "default": "EventAvailable",
-   "values": "AUTOSAR 组件用于调用 Dem 服务接口 EventAvailable 的客户端端口名称 EventAvailable (default) | character vector"
+   "values": "AUTOSAR 组件用于调用 Dem 服务接口 EventAvailable 的客户端端口名称 EventAvailable (default) | character vector",
+   "group": ""
   },
   {
    "name": "Operation",
    "default": "SetEventAvailable",
-   "values": "指定 Dem 服务接口 EventAvailable 中定义的操作 SetEventAvailable (default)"
+   "values": "指定 Dem 服务接口 EventAvailable 中定义的操作 SetEventAvailable (default)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | scalar"
+   "values": "模块采样时间 -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -29,47 +29,56 @@
   {
    "name": "Decimation factor",
    "default": "2",
-   "values": "Decimation factor 2 (default) | positive integer"
+   "values": "Decimation factor 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Specify center frequency from input port",
    "default": "’off’",
-   "values": "Flag to specify center frequency from input port ’off’ (default) | ’on’"
+   "values": "Flag to specify center frequency from input port ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Center frequency",
    "default": "0",
-   "values": "Center frequency 0 (default) | real scalar"
+   "values": "Center frequency 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Inherit FFT Length from input dimensions",
    "default": "’on’",
-   "values": "Flag to inherit FFT length from input dimensions ’on’ (default) | ’off’"
+   "values": "Flag to inherit FFT length from input dimensions ’on’ (default) | ’off’",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "64",
-   "values": "FFT length 64 (default) | positive scalar"
+   "values": "FFT length 64 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sample rate mode",
    "default": "1)",
-   "values": "Mode to specify input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
+   "values": "Mode to specify input sample rate Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "Input sample rate 44100 (default) | positive real scalar"
+   "values": "Input sample rate 44100 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

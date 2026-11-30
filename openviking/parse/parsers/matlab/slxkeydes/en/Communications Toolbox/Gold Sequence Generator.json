@@ -34,67 +34,80 @@
   {
    "name": "Preferred polynomial (1)",
    "default": "1’",
-   "values": "First sequence polynomial ’z^6 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
+   "values": "First sequence polynomial ’z^6 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector",
+   "group": ""
   },
   {
    "name": "Initial states (1)",
    "default": "1]",
-   "values": "Initial states for first sequence polynomial [0 0 0 0 0 1] (default) | binary vector"
+   "values": "Initial states for first sequence polynomial [0 0 0 0 0 1] (default) | binary vector",
+   "group": ""
   },
   {
    "name": "Preferred polynomial (2)",
    "default": "1’",
-   "values": "Second sequence polynomial ’z^6 + z^5 + z^2 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
+   "values": "Second sequence polynomial ’z^6 + z^5 + z^2 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector",
+   "group": ""
   },
   {
    "name": "Initial states (2)",
    "default": "1]",
-   "values": "Initial states for second sequence polynomial [0 0 0 0 0 1] (default) | binary vector"
+   "values": "Initial states for second sequence polynomial [0 0 0 0 0 1] (default) | binary vector",
+   "group": ""
   },
   {
    "name": "Sequence index",
    "default": "0",
-   "values": "Sequence index 0 (default) | integer scalar in the range [–2, 2 n –2]"
+   "values": "Sequence index 0 (default) | integer scalar in the range [–2, 2 n –2]",
+   "group": ""
   },
   {
    "name": "Shift",
    "default": "0",
-   "values": "Offset of Gold sequence 0 (default) | integer scalar"
+   "values": "Offset of Gold sequence 0 (default) | integer scalar",
+   "group": ""
   },
   {
    "name": "Output variable-size signals",
    "default": "off",
-   "values": "Option to output variable-length signals off (default) | on"
+   "values": "Option to output variable-length signals off (default) | on",
+   "group": ""
   },
   {
    "name": "Maximum output size source",
    "default": "parameter",
-   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port"
+   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port",
+   "group": ""
   },
   {
    "name": "Maximum output size",
    "default": "1]",
-   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]"
+   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Output sample time 1 (default)"
+   "values": "Output sample time 1 (default)",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer"
+   "values": "Samples per frame 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Reset on nonzero input",
    "default": "off",
-   "values": "Reset output signal off (default) | on"
+   "values": "Reset output signal off (default) | on",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | boolean | Smallest unsigned integer"
+   "values": "Output data type double (default) | boolean | Smallest unsigned integer",
+   "group": ""
   }
  ]
 }

@@ -37,27 +37,32 @@
   {
    "name": "Representation",
    "default": "",
-   "values": "Input representation Axis-Angle | Euler Angles | Homogeneous Transformation | Quaternion | Rotation Matrix | Translation Vector"
+   "values": "Input representation Axis-Angle | Euler Angles | Homogeneous Transformation | Quaternion | Rotation Matrix | Translation Vector",
+   "group": ""
   },
   {
    "name": "Axis rotation sequence",
    "default": "ZYX",
-   "values": "Order of Euler angle axis rotations ZYX (default) | ZYZ | XYZ"
+   "values": "Order of Euler angle axis rotations ZYX (default) | ZYZ | XYZ",
+   "group": ""
   },
   {
    "name": "Show TrVec input port",
    "default": "off",
-   "values": "Toggle TrVec port off (default) | on"
+   "values": "Toggle TrVec port off (default) | on",
+   "group": ""
   },
   {
    "name": "Show TrVec output port",
    "default": "off",
-   "values": "Toggle TrVec port off (default) | on"
+   "values": "Toggle TrVec port off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

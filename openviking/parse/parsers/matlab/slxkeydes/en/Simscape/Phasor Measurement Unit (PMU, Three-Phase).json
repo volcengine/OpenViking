@@ -34,17 +34,20 @@
   {
    "name": "Rated frequency (Hz)",
    "default": "60",
-   "values": "Rated frequency 60 (default) | 50"
+   "values": "Rated frequency 60 (default) | 50",
+   "group": ""
   },
   {
    "name": "Sampling points per cycle",
    "default": "64",
-   "values": "Sampling points per cycle 64 (default) | 24 | 48"
+   "values": "Sampling points per cycle 64 (default) | 24 | 48",
+   "group": ""
   },
   {
    "name": "Reporting rate factor",
    "default": "1",
-   "values": "Reporting rate factor 1 (default) | scalar"
+   "values": "Reporting rate factor 1 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -84,117 +84,140 @@
   {
    "name": "Hardware board",
    "default": "",
-   "values": "View or modify current hardware settings Read-only: name of selected hardware board"
+   "values": "View or modify current hardware settings Read-only: name of selected hardware board",
+   "group": ""
   },
   {
    "name": "Show implementation info",
    "default": "",
-   "values": "View channel information Read-only: text window"
+   "values": "View channel information Read-only: text window",
+   "group": ""
   },
   {
    "name": "Enable memory simulation",
    "default": "on",
-   "values": "Control memory simulation accuracy on (default) | off"
+   "values": "Control memory simulation accuracy on (default) | off",
+   "group": ""
   },
   {
    "name": "Channel type",
    "default": "FIFO",
-   "values": "Choose channel protocol AXI4-Stream FIFO (default) | AXI4-Stream to Software via DMA | Software to AXI4-Stream via DMA | AXI4-Stream Video FIFO | AXI4-Stream Video Frame Buffer | AXI4 Random Access"
+   "values": "Choose channel protocol AXI4-Stream FIFO (default) | AXI4-Stream to Software via DMA | Software to AXI4-Stream via DMA | AXI4-Stream Video FIFO | AXI4-Stream Video Frame Buffer | AXI4 Random Access",
+   "group": "Main"
   },
   {
    "name": "Region size (bytes)",
    "default": "",
-   "values": "Size of memory allocated for region, in bytes Read-only: calculated"
+   "values": "Size of memory allocated for region, in bytes Read-only: calculated",
+   "group": "Main"
   },
   {
    "name": "Buffer size (bytes)",
    "default": "1024",
-   "values": "Size of buffer, in bytes 1024 (default) | scalar"
+   "values": "Size of buffer, in bytes 1024 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Number of buffers",
    "default": "8",
-   "values": "Number of buffers in region 8 (default) | integer"
+   "values": "Number of buffers in region 8 (default) | integer",
+   "group": "Main"
   },
   {
    "name": "Burst length",
    "default": "1",
-   "values": "Burst length for memory transactions 1 (default) | scalar"
+   "values": "Burst length for memory transactions 1 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Use hardware board settings",
    "default": "on",
-   "values": "Use the Hardware Implementation settings from the configuration parameters on (default) | off"
+   "values": "Use the Hardware Implementation settings from the configuration parameters on (default) | off",
+   "group": "Main"
   },
   {
    "name": "Reader/Writer use same values",
    "default": "on",
-   "values": "Reader and writer use the same values on (default) | off"
+   "values": "Reader and writer use the same values on (default) | off",
+   "group": "Main"
   },
   {
    "name": "FIFO depth (number of bursts)",
    "default": "12",
-   "values": "Depth of FIFO for data 12 (default) | scalar"
+   "values": "Depth of FIFO for data 12 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Almost full depth",
    "default": "8",
-   "values": "Depth of FIFO when backpressure is asserted 8 (default) | scalar"
+   "values": "Depth of FIFO when backpressure is asserted 8 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Clock frequency (MHz)",
    "default": "100",
-   "values": "Interconnect frequency of master datapath 100 (default)"
+   "values": "Interconnect frequency of master datapath 100 (default)",
+   "group": "Main"
   },
   {
    "name": "Data width (bits)",
    "default": "64",
-   "values": "Data width of master datapath 64 (default) | scalar"
+   "values": "Data width of master datapath 64 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Dimensions",
    "default": "",
-   "values": "Dimensions of input data signal scalar | array"
+   "values": "Dimensions of input data signal scalar | array",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type",
    "default": "",
-   "values": "Data type of writer data double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64 | boolean | fixed point"
+   "values": "Data type of writer data double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64 | boolean | fixed point",
+   "group": "Signal Attributes"
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Time interval of sampling 1 (default) | positive scalar | vector"
+   "values": "Time interval of sampling 1 (default) | positive scalar | vector",
+   "group": "Signal Attributes"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
    "default": "off",
-   "values": "Pack data on the last dimension of the signal off (default) | on"
+   "values": "Pack data on the last dimension of the signal off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "Output data signal matches input",
    "default": "on",
-   "values": "Reader and writer use the same values on (default) | off"
+   "values": "Reader and writer use the same values on (default) | off",
+   "group": "Signal Attributes"
   },
   {
    "name": "Inherit sample time offset",
    "default": "on",
-   "values": "Make reader inherit sample time from writer on (default) | off"
+   "values": "Make reader inherit sample time from writer on (default) | off",
+   "group": "Signal Attributes"
   },
   {
    "name": "Use pixel clock sample times",
    "default": "on",
-   "values": "Use the pixel clock sample time on (default) | off"
+   "values": "Use the pixel clock sample time on (default) | off",
+   "group": "Signal Attributes"
   },
   {
    "name": "Frame size",
    "default": "(720x480p)",
-   "values": "Frame dimensions 480p SDTV (720x480p) (default) |..."
+   "values": "Frame dimensions 480p SDTV (720x480p) (default) |...",
+   "group": "Signal Attributes"
   },
   {
    "name": "Launch performance plots",
    "default": "",
-   "values": "Display performance metrics button"
+   "values": "Display performance metrics button",
+   "group": "Performance"
   }
  ]
 }

@@ -51,17 +51,20 @@
   {
    "name": "Power Invariant",
    "default": "off",
-   "values": "Enable power invariance off (default) | on"
+   "values": "Enable power invariance off (default) | on",
+   "group": ""
   },
   {
    "name": "Use block for embedded implementation (requires Motor Control Blockset™)",
    "default": "off",
-   "values": "Option to use block for embedded implementation off (default) | on"
+   "values": "Option to use block for embedded implementation off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of inputs",
    "default": "inputs",
-   "values": "Number of block inputs Two inputs (default) | Three inputs"
+   "values": "Number of block inputs Two inputs (default) | Three inputs",
+   "group": ""
   }
  ]
 }

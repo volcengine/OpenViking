@@ -24,37 +24,44 @@
   {
    "name": "Natural frequency",
    "default": "1",
-   "values": "Natural frequency 1 (default) | scalar"
+   "values": "Natural frequency 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Damping ratio",
    "default": "0.3",
-   "values": "Damping ratio 0.3 (default) | scalar"
+   "values": "Damping ratio 0.3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum deflection",
    "default": "20*pi/180",
-   "values": "Largest actuator position allowable 20*pi/180 (default) | scalar"
+   "values": "Largest actuator position allowable 20*pi/180 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum deflection",
    "default": "-20*pi/180",
-   "values": "Smallest actuator position allowable -20*pi/180 (default) | scalar"
+   "values": "Smallest actuator position allowable -20*pi/180 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Rate limit",
    "default": "500*pi/180",
-   "values": "Fastest speed allowable 500*pi/180 (default) | scalar"
+   "values": "Fastest speed allowable 500*pi/180 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial position",
    "default": "0",
-   "values": "Initial position 0 (default) | scalar"
+   "values": "Initial position 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial velocity",
    "default": "0",
-   "values": "Initial velocity 0 (default) | scalar"
+   "values": "Initial velocity 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

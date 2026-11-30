@@ -55,167 +55,200 @@
   {
    "name": "Operating mode",
    "default": "eCAP",
-   "values": "选择 eCAP 或 APWM 模式 eCAP (default) | APWM"
+   "values": "选择 eCAP 或 APWM 模式 eCAP (default) | APWM",
+   "group": "General"
   },
   {
    "name": "eCAPx pin",
    "default": "eCAP1",
-   "values": "选择捕获单元引脚 eCAP1 (default) | eCAP2 | eCAP3 | eCAP4 | eCAP5 | eCAP6 | eCAP7"
+   "values": "选择捕获单元引脚 eCAP1 (default) | eCAP2 | eCAP3 | eCAP4 | eCAP5 | eCAP6 | eCAP7",
+   "group": "General"
   },
   {
    "name": "Counter phase offset value (0 ~ 4294967295)",
    "default": "0",
-   "values": "事件捕获的时基 0 (default) | integer in [0 4294967295]"
+   "values": "事件捕获的时基 0 (default) | integer in [0 4294967295]",
+   "group": "General"
   },
   {
    "name": "Enable counter Sync-In mode",
    "default": "off",
-   "values": "启用 TSCTR 计数器从 CTRPHS 寄存器加载 off (default) | on"
+   "values": "启用 TSCTR 计数器从 CTRPHS 寄存器加载 off (default) | on",
+   "group": "General"
   },
   {
    "name": "Enable software-forced counter synchronizing input",
    "default": "off",
-   "values": "同步一个或多个 eCAP 时基 off (default) | on"
+   "values": "同步一个或多个 eCAP 时基 off (default) | on",
+   "group": "General"
   },
   {
    "name": "Sync output selection",
    "default": "Disabled",
-   "values": "将 eCAP 计数器与其他 eCAP 计数器同步 Disabled (default) | Pass through | CTR=PRD"
+   "values": "将 eCAP 计数器与其他 eCAP 计数器同步 Disabled (default) | Pass through | CTR=PRD",
+   "group": "General"
   },
   {
    "name": "Sample time",
    "default": "0.001",
-   "values": "模块读取输入引脚值的频率 0.001 (default)"
+   "values": "模块读取输入引脚值的频率 0.001 (default)",
+   "group": "General"
   },
   {
    "name": "Event prescaler (integer from 0 to 31)",
    "default": "0",
-   "values": "以 2 的倍数对输入信号进行预分频 0 (default) | scalar integer in [0 31]"
+   "values": "以 2 的倍数对输入信号进行预分频 0 (default) | scalar integer in [0 31]",
+   "group": "eCAP"
   },
   {
    "name": "Enable high resolution capture",
    "default": "off",
-   "values": "选择此项可启用高分辨率捕获或 HRCAP 模式 off (default) | on"
+   "values": "选择此项可启用高分辨率捕获或 HRCAP 模式 off (default) | on",
+   "group": "eCAP"
   },
   {
    "name": "Enable continuous calibration mode",
    "default": "off",
-   "values": "选择此项可启用连续校准模式 off (default) | on"
+   "values": "选择此项可启用连续校准模式 off (default) | on",
+   "group": "eCAP"
   },
   {
    "name": "Calibration period in seconds",
    "default": "0.0016",
-   "values": "指定校准周期 0.0016 (default) | on"
+   "values": "指定校准周期 0.0016 (default) | on",
+   "group": "eCAP"
   },
   {
    "name": "Select mode control",
    "default": "Continuous",
-   "values": "捕获模式 Continuous (default) | One-Shot"
+   "values": "捕获模式 Continuous (default) | One-Shot",
+   "group": "eCAP"
   },
   {
    "name": "Enable One-Shot rearming control via input port",
    "default": "off",
-   "values": "重新触发单次捕获序列 off (default) | on"
+   "values": "重新触发单次捕获序列 off (default) | on",
+   "group": "eCAP"
   },
   {
    "name": "Stop value after",
    "default": "1",
-   "values": "捕获停止前发生的捕获事件数 Capture Event 1 (default) | Capture Event 2 | Capture Event 3 | Capture Event 4"
+   "values": "捕获停止前发生的捕获事件数 Capture Event 1 (default) | Capture Event 2 | Capture Event 3 | Capture Event 4",
+   "group": "eCAP"
   },
   {
    "name": "Enable reset counter after capture event # time-stamp",
    "default": "off",
-   "values": "捕获事件后复位计数器 off (default) | on"
+   "values": "捕获事件后复位计数器 off (default) | on",
+   "group": "eCAP"
   },
   {
    "name": "Select capture event # polarity",
    "default": "Edge",
-   "values": "在上升沿或下降沿启动捕获事件 Rising Edge (default) | Falling Edge"
+   "values": "在上升沿或下降沿启动捕获事件 Rising Edge (default) | Falling Edge",
+   "group": "eCAP"
   },
   {
    "name": "Output type",
    "default": "cycles",
-   "values": "选择 eCAP 的输出类型 HRCLK/SYSCLK cycles (default) | Microseconds"
+   "values": "选择 eCAP 的输出类型 HRCLK/SYSCLK cycles (default) | Microseconds",
+   "group": "eCAP"
   },
   {
    "name": "Time-Stamp counter data type",
    "default": "uint32",
-   "values": "计数器的数据类型 uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean"
+   "values": "计数器的数据类型 uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean",
+   "group": "eCAP"
   },
   {
    "name": "Enable capture event status flag output",
    "default": "off",
-   "values": "输出捕获事件状态 off (default) | on"
+   "values": "输出捕获事件状态 off (default) | on",
+   "group": "eCAP"
   },
   {
    "name": "Capture flag data type",
    "default": "uint32",
-   "values": "输出端口 CF 的数据类型 uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean"
+   "values": "输出端口 CF 的数据类型 uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean",
+   "group": "eCAP"
   },
   {
    "name": "Enable overflow status flag output",
    "default": "off",
-   "values": "输出 FIFO 缓冲区各元素的状态 off (default) | on"
+   "values": "输出 FIFO 缓冲区各元素的状态 off (default) | on",
+   "group": "eCAP"
   },
   {
    "name": "Overflow flag data type",
    "default": "uint32",
-   "values": "输出端口 OF 的数据类型 uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean"
+   "values": "输出端口 OF 的数据类型 uint32 (default) | double | single | int8 | uint8 | int16 | uint16 | int32 | boolean",
+   "group": "eCAP"
   },
   {
    "name": "Waveform period units",
    "default": "Seconds",
-   "values": "测量波形周期的单位 Seconds (default) | Clock cycles"
+   "values": "测量波形周期的单位 Seconds (default) | Clock cycles",
+   "group": "APWM"
   },
   {
    "name": "Waveform period source",
    "default": "dialog",
-   "values": "获取波形周期值的来源 Specify via dialog (default) | Input port"
+   "values": "获取波形周期值的来源 Specify via dialog (default) | Input port",
+   "group": "APWM"
   },
   {
    "name": "Waveform period",
    "default": "0.001",
-   "values": "PWM 波形的周期 0.001 (default)"
+   "values": "PWM 波形的周期 0.001 (default)",
+   "group": "APWM"
   },
   {
    "name": "Duty cycle units",
    "default": "Percentages",
-   "values": "测量占空比的单位 Percentages (default) | Clock cycles"
+   "values": "测量占空比的单位 Percentages (default) | Clock cycles",
+   "group": "APWM"
   },
   {
    "name": "Duty cycle source",
    "default": "dialog",
-   "values": "获取 PWM 波形占空比的来源 Specify via dialog (default) | Input port"
+   "values": "获取 PWM 波形占空比的来源 Specify via dialog (default) | Input port",
+   "group": "APWM"
   },
   {
    "name": "Duty cycle",
    "default": "50",
-   "values": "PWM 波形脉冲持续时间与 PWM 波形周期之比 50 (default)"
+   "values": "PWM 波形脉冲持续时间与 PWM 波形周期之比 50 (default)",
+   "group": "APWM"
   },
   {
    "name": "Output polarity select",
    "default": "High",
-   "values": "设置输出的有效电平 Active High (default) | Active Low"
+   "values": "设置输出的有效电平 Active High (default) | Active Low",
+   "group": "APWM"
   },
   {
    "name": "Post interrupt on capture event #",
    "default": "off",
-   "values": "将中断源设置为捕获事件 off (default) | on"
+   "values": "将中断源设置为捕获事件 off (default) | on",
+   "group": "Interrupt"
   },
   {
    "name": "Post interrupt on counter overflow",
    "default": "off",
-   "values": "在计数器溢出时触发中断 off (default) | on"
+   "values": "在计数器溢出时触发中断 off (default) | on",
+   "group": "Interrupt"
   },
   {
    "name": "Post interrupt on counter equal period match",
    "default": "off",
-   "values": "当计数器等于周期寄存器时发送中断 off (default) | on"
+   "values": "当计数器等于周期寄存器时发送中断 off (default) | on",
+   "group": "Interrupt"
   },
   {
    "name": "Post interrupt on counter equal compare match",
    "default": "off",
-   "values": "当计数器等于比较寄存器时发送中断 off (default) | on"
+   "values": "当计数器等于比较寄存器时发送中断 off (default) | on",
+   "group": "Interrupt"
   }
  ]
 }

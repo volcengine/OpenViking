@@ -34,92 +34,110 @@
   {
    "name": "Inherit sample rate from input",
    "default": "on",
-   "values": "Option to inherit the sample rate from input on (default) | off"
+   "values": "Option to inherit the sample rate from input on (default) | off",
+   "group": "Main Tab"
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1",
-   "values": "Input signal sample rate 1 (default) | positive scalar"
+   "values": "Input signal sample rate 1 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Discrete path delays (s)",
    "default": "0",
-   "values": "Delays for each discrete path 0 (default) | nonnegative scalar | row vector"
+   "values": "Delays for each discrete path 0 (default) | nonnegative scalar | row vector",
+   "group": "Main Tab"
   },
   {
    "name": "Average path gains (dB)",
    "default": "0",
-   "values": "Average gain for each discrete path 0 (default) | scalar | row vector"
+   "values": "Average gain for each discrete path 0 (default) | scalar | row vector",
+   "group": "Main Tab"
   },
   {
    "name": "Normalize average path gains to 0 dB",
    "default": "on",
-   "values": "Option to normalize average path gains to 0 dB on (default) | off"
+   "values": "Option to normalize average path gains to 0 dB on (default) | off",
+   "group": "Main Tab"
   },
   {
    "name": "Fading distribution",
    "default": "Rayleigh",
-   "values": "Fading distribution of channel Rayleigh (default) | Rician"
+   "values": "Fading distribution of channel Rayleigh (default) | Rician",
+   "group": "Main Tab"
   },
   {
    "name": "K-factors",
    "default": "3",
-   "values": "K-factor of Rician fading channel 3 (default) | positive scalar | row vector of nonnegative values"
+   "values": "K-factor of Rician fading channel 3 (default) | positive scalar | row vector of nonnegative values",
+   "group": "Main Tab"
   },
   {
    "name": "LOS path Doppler shifts (Hz)",
    "default": "0",
-   "values": "Doppler shifts for line-of-sight components 0 (default) | scalar | row vector"
+   "values": "Doppler shifts for line-of-sight components 0 (default) | scalar | row vector",
+   "group": "Main Tab"
   },
   {
    "name": "LOS path initial phases (rad)",
    "default": "0",
-   "values": "Initial phases for line-of-sight components 0 (default) | scalar | row vector"
+   "values": "Initial phases for line-of-sight components 0 (default) | scalar | row vector",
+   "group": "Main Tab"
   },
   {
    "name": "Maximum Doppler shift (Hz)",
    "default": "0.001",
-   "values": "Maximum Doppler shift for all channel paths 0.001 (default) | nonnegative scalar"
+   "values": "Maximum Doppler shift for all channel paths 0.001 (default) | nonnegative scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Doppler spectrum",
    "default": "doppler(’Jakes’)",
-   "values": "Doppler spectrum shape for all channel paths doppler(’Jakes’) (default) | doppler(’Flat’) | doppler(’Rounded’,...) | doppler(’Bell’,...) | doppler(’Asymmetric Jakes’,...) | doppler(’Restricted Jakes’,...) | doppler(’Gaussian’,...) | doppler(’BiGaussian’,...)"
+   "values": "Doppler spectrum shape for all channel paths doppler(’Jakes’) (default) | doppler(’Flat’) | doppler(’Rounded’,...) | doppler(’Bell’,...) | doppler(’Asymmetric Jakes’,...) | doppler(’Restricted Jakes’,...) | doppler(’Gaussian’,...) | doppler(’BiGaussian’,...)",
+   "group": "Main Tab"
   },
   {
    "name": "Initial seed",
    "default": "73",
-   "values": "Random number generator initial seed 73 (default) | nonnegative integer"
+   "values": "Random number generator initial seed 73 (default) | nonnegative integer",
+   "group": "Main Tab"
   },
   {
    "name": "Output channel path gains",
    "default": "off",
-   "values": "Option to output channel path gains off (default) | on"
+   "values": "Option to output channel path gains off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Output channel filter delay",
    "default": "off",
-   "values": "Option to output channel filter delay off (default) | on"
+   "values": "Option to output channel filter delay off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Compilation type Interpreted execution (default) | Code generation"
+   "values": "Compilation type Interpreted execution (default) | Code generation",
+   "group": "Main Tab"
   },
   {
    "name": "Channel visualization",
    "default": "Off",
-   "values": "Select the channel visualization Off (default) | Impulse response | Frequency response | Doppler spectrum | Impulse and frequency responses"
+   "values": "Select the channel visualization Off (default) | Impulse response | Frequency response | Doppler spectrum | Impulse and frequency responses",
+   "group": "Visualization Tab"
   },
   {
    "name": "Percentage of samples to display",
    "default": "25%",
-   "values": "Percentage of samples to display 25% (default) | 10% | 50% | 100%"
+   "values": "Percentage of samples to display 25% (default) | 10% | 50% | 100%",
+   "group": "Visualization Tab"
   },
   {
    "name": "Path for Doppler spectrum display",
    "default": "1",
-   "values": "Path for which Doppler spectrum is displayed 1 (default) | positive integer"
+   "values": "Path for which Doppler spectrum is displayed 1 (default) | positive integer",
+   "group": "Visualization Tab"
   }
  ]
 }

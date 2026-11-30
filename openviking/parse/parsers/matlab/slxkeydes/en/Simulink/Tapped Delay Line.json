@@ -25,27 +25,32 @@
   {
    "name": "Initial condition",
    "default": "0.0",
-   "values": "Initial output 0.0 (default) | scalar"
+   "values": "Initial output 0.0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Time between samples -1 (default) | scalar | vector"
+   "values": "Time between samples -1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Number of delays",
    "default": "4",
-   "values": "Number of discrete-time operators 4 (default) | positive scalar | -1 (for inherited)"
+   "values": "Number of discrete-time operators 4 (default) | positive scalar | -1 (for inherited)",
+   "group": ""
   },
   {
    "name": "Order output vector starting with",
    "default": "Oldest",
-   "values": "Order of output Oldest (default) | Newest"
+   "values": "Order of output Oldest (default) | Newest",
+   "group": ""
   },
   {
    "name": "Include current input in output vector",
    "default": "off",
-   "values": "Include current input in output vector off (default) | on"
+   "values": "Include current input in output vector off (default) | on",
+   "group": ""
   }
  ]
 }

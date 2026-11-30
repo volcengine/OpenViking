@@ -29,12 +29,14 @@
   {
    "name": "Output size",
    "default": "",
-   "values": "输出大小 matrix"
+   "values": "输出大小 matrix",
+   "group": ""
   },
   {
    "name": "Normalized output",
    "default": "",
-   "values": "归一化输出 matrix"
+   "values": "归一化输出 matrix",
+   "group": ""
   }
  ]
 }

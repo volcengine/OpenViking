@@ -16,12 +16,14 @@
   {
    "name": "Time Precision for Variable Step",
    "default": "3",
-   "values": "Digits for time increment precision 3 (default) | scalar"
+   "values": "Digits for time increment precision 3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "History",
    "default": "5000",
-   "values": "Maximum number of previous events to display 5000 (default) | scalar"
+   "values": "Maximum number of previous events to display 5000 (default) | scalar",
+   "group": ""
   }
  ]
 }

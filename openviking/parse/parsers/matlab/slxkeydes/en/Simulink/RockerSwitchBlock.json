@@ -13,17 +13,20 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Block parameter value to connect parameter value connection options"
+   "values": "Block parameter value to connect parameter value connection options",
+   "group": ""
   },
   {
    "name": "States",
    "default": "",
-   "values": "Pair values and labels scalar and character vector"
+   "values": "Pair values and labels scalar and character vector",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide"
+   "values": "Block label position Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

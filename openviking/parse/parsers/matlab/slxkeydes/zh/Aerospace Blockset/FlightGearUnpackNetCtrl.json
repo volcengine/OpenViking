@@ -279,32 +279,38 @@
   {
    "name": "Show control surface position outputs",
    "default": "off",
-   "values": "操纵面位置输出 off (default) | on"
+   "values": "操纵面位置输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show engine/fuel outputs",
    "default": "off",
-   "values": "发动机/燃油输出 off (default) | on"
+   "values": "发动机/燃油输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show landing gear outputs",
    "default": "off",
-   "values": "起落架输出 off (default) | on"
+   "values": "起落架输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show avionic outputs",
    "default": "off",
-   "values": "航空电子设备输出 off (default) | on"
+   "values": "航空电子设备输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show environment outputs",
    "default": "on",
-   "values": "环境输出 on (default) | off"
+   "values": "环境输出 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1/30",
-   "values": "采样时间 1/30 (default) | scalar"
+   "values": "采样时间 1/30 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -25,17 +25,20 @@
   {
    "name": "Input",
    "default": "dialog",
-   "values": "输入数据的来源 From dialog (default) | From input port | From timeseries object"
+   "values": "输入数据的来源 From dialog (default) | From input port | From timeseries object",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间间隔 -1 (default) | nonnegative scalar"
+   "values": "采样时间间隔 -1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Object name",
    "default": "[]",
-   "values": "timeseries 对象的名称 [] (default) | timeseries object"
+   "values": "timeseries 对象的名称 [] (default) | timeseries object",
+   "group": ""
   }
  ]
 }

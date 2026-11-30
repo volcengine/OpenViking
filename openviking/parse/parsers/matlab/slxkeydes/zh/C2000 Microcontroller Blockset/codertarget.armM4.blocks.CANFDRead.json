@@ -64,32 +64,38 @@
   {
    "name": "MCAN module",
    "default": "A",
-   "values": "CAN 模块 A (default) | B"
+   "values": "CAN 模块 A (default) | B",
+   "group": ""
   },
   {
    "name": "Read source",
    "default": "Buffers",
-   "values": "CAN 接收消息源 Buffers (default) | FIFO 0 | FIFO 1"
+   "values": "CAN 接收消息源 Buffers (default) | FIFO 0 | FIFO 1",
+   "group": ""
   },
   {
    "name": "Buffer number (0-63)",
    "default": "0",
-   "values": "缓冲区编号 0 (default) | 1 | 2..."
+   "values": "缓冲区编号 0 (default) | 1 | 2...",
+   "group": ""
   },
   {
    "name": "Output Type",
    "default": "Packed",
-   "values": "消息输出类型 Packed (default) | Unpacked"
+   "values": "消息输出类型 Packed (default) | Unpacked",
+   "group": ""
   },
   {
    "name": "Output Status",
    "default": "off",
-   "values": "启用输出状态 off (default) | on"
+   "values": "启用输出状态 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample Time",
    "default": "0.1",
-   "values": "读取消息的时间间隔 0.1 (default) | -1 | nonnegative real value"
+   "values": "读取消息的时间间隔 0.1 (default) | -1 | nonnegative real value",
+   "group": ""
   }
  ]
 }

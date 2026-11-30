@@ -34,12 +34,14 @@
   {
    "name": "CRC Type",
    "default": "CRC16",
-   "values": "编码多项式 CRC16 (default) | CRC8 | CRC24A | CRC24B"
+   "values": "编码多项式 CRC16 (default) | CRC8 | CRC24A | CRC24B",
+   "group": ""
   },
   {
    "name": "CRC Mask",
    "default": "0",
-   "values": "应用于校验和的掩码 0 (default) | integer from 0 to 2 CRCLength – 1"
+   "values": "应用于校验和的掩码 0 (default) | integer from 0 to 2 CRCLength – 1",
+   "group": ""
   }
  ]
 }

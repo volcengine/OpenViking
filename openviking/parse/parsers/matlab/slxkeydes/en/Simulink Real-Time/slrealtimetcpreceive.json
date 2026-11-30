@@ -29,17 +29,20 @@
   {
    "name": "Receive using",
    "default": "",
-   "values": "List of IP address and port pairs Read-only: x.x.x.x:y"
+   "values": "List of IP address and port pairs Read-only: x.x.x.x:y",
+   "group": ""
   },
   {
    "name": "Receive width",
    "default": "",
-   "values": "Maximum expected length of data vector 1–65504"
+   "values": "Maximum expected length of data vector 1–65504",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   }
  ]
 }

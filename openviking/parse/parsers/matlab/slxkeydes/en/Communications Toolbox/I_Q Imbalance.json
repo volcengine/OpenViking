@@ -24,22 +24,26 @@
   {
    "name": "I/Q amplitude imbalance (dB)",
    "default": "0",
-   "values": "I/Q amplitude imbalance 0 (default) | scalar"
+   "values": "I/Q amplitude imbalance 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "I/Q phase imbalance (deg)",
    "default": "0",
-   "values": "I/Q phase imbalance 0 (default) | scalar"
+   "values": "I/Q phase imbalance 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "I dc offset",
    "default": "0",
-   "values": "In-phase component DC offset 0 (default) | scalar"
+   "values": "In-phase component DC offset 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Q dc offset",
    "default": "0",
-   "values": "Quadrature component DC offset 0 (default) | scalar"
+   "values": "Quadrature component DC offset 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

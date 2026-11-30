@@ -24,12 +24,14 @@
   {
    "name": "Approximation method",
    "default": "None",
-   "values": "Approximation method for computing layer output None (default) | CORDIC | Lookup"
+   "values": "Approximation method for computing layer output None (default) | CORDIC | Lookup",
+   "group": "Data Types"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   }
  ]
 }

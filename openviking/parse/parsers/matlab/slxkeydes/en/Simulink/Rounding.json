@@ -32,12 +32,14 @@
   {
    "name": "Function",
    "default": "floor",
-   "values": "Rounding function floor (default) | ceil | round | fix"
+   "values": "Rounding function floor (default) | ceil | round | fix",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

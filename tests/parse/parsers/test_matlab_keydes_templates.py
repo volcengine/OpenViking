@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 """The shipped block-description templates.
 
-``params[].group`` is a documentation grouping label the renderer never reads, so
-the dictionary ships without it; ``params[].values`` stays. These tests pin that
-schema and the description that comes out of it.
+Each parameter carries the name, the default, the documented values and the
+grouping label the dictionary was built with; rendering reads the name and the
+default. These tests pin that schema and the description that comes out of it.
 """
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ from openviking.parse.parsers.matlab.keydes import KeydesLibrary
 from openviking.parse.parsers.matlab.slx import Block
 
 
-def test_keydes_params_carry_name_default_and_values():
-    """``params[].group`` is gone; ``values`` and the documented default stay.
+def test_keydes_params_carry_the_documented_fields():
+    """``name``, ``default``, ``values`` and ``group`` are the documented fields.
 
-    Rendering reads the name and the default only, so a template stays renderable
-    without the grouping label.
+    Rendering reads the name and the default; the other two describe the parameter
+    and stay with the template as the dictionary was built.
     """
     library = KeydesLibrary()
     seen = 0
@@ -29,11 +29,12 @@ def test_keydes_params_carry_name_default_and_values():
             document = json.loads((library.root / tree / entry["file"]).read_text(encoding="utf-8"))
             seen += 1
             for parameter in document["params"]:
-                assert set(parameter) == {"name", "default", "values"}
+                assert set(parameter) == {"name", "default", "values", "group"}
+                assert parameter["name"] and parameter["default"] is not None
     assert seen == 2 * len(index)
 
 
-def test_gain_description_is_the_same_without_the_dropped_fields():
+def test_gain_description_renders_from_the_template():
     library = KeydesLibrary()
     chinese = library.describe(
         Block(sid="1", name="Gain", block_type="Gain", parameters={"Gain": "3.5"}), "zh"

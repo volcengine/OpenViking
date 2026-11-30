@@ -24,22 +24,26 @@
   {
    "name": "Model",
    "default": "polynomial",
-   "values": "Model to design amplifier Memory polynomial (default) | Cross-term memory"
+   "values": "Model to design amplifier Memory polynomial (default) | Cross-term memory",
+   "group": ""
   },
   {
    "name": "Coefficient matrix",
    "default": "1+0i",
-   "values": "Coefficient matrix 1+0i (default) | 2-D complex matrix"
+   "values": "Coefficient matrix 1+0i (default) | 2-D complex matrix",
+   "group": ""
   },
   {
    "name": "Measured interval of PA data (s)",
    "default": "1e-6",
-   "values": "Sample time of measured input-output data 1e-6 (default) | positive scalar"
+   "values": "Sample time of measured input-output data 1e-6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

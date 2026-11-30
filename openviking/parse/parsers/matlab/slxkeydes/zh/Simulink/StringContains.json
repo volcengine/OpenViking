@@ -31,12 +31,14 @@
   {
    "name": "Case sensitive",
    "default": "on",
-   "values": "区分大小写 on (default) | off"
+   "values": "区分大小写 on (default) | off",
+   "group": ""
   },
   {
    "name": "Function",
    "default": "",
-   "values": "模式搜索函数 Contains | Starts with | Ends with"
+   "values": "模式搜索函数 Contains | Starts with | Ends with",
+   "group": ""
   }
  ]
 }

@@ -44,32 +44,38 @@
   {
    "name": "Rated electrical frequency (Hz)",
    "default": "60",
-   "values": "频率 60 (default) | positive"
+   "values": "频率 60 (default) | positive",
+   "group": ""
   },
   {
    "name": "Rotor resistance, referred to the stator side (pu)",
    "default": "0.01",
-   "values": "电阻 0.01 (default) | positive"
+   "values": "电阻 0.01 (default) | positive",
+   "group": ""
   },
   {
    "name": "Rotor leakage inductance, referred to the stator side (pu)",
    "default": "0.06",
-   "values": "电感 0.06 (default) | positive"
+   "values": "电感 0.06 (default) | positive",
+   "group": ""
   },
   {
    "name": "Magnetizing inductance (pu)",
    "default": "2.7",
-   "values": "电感 2.7 (default) | positive"
+   "values": "电感 2.7 (default) | positive",
+   "group": ""
   },
   {
    "name": "Time constant for dq currents filters (s)",
    "default": "1e-4",
-   "values": "时间常数 1e-4 (default) | 0 or positive"
+   "values": "时间常数 1e-4 (default) | 0 or positive",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | positive scalar"
+   "values": "模块采样时间 -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

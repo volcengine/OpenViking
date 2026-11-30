@@ -13,17 +13,20 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "连接到信号 signal name"
+   "values": "连接到信号 signal name",
+   "group": ""
   },
   {
    "name": "Maximum",
    "default": "4000",
-   "values": "最大刻度标记值 4000 (default) | finite | double | scalar"
+   "values": "最大刻度标记值 4000 (default) | finite | double | scalar",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "模块标签位置 Top (default) | Bottom | Hide"
+   "values": "模块标签位置 Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

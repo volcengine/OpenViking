@@ -109,52 +109,62 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English (velocity in ft/s) | English (velocity in kts)"
+   "values": "Units Metric (MKS) (default) | English (velocity in ft/s) | English (velocity in kts)",
+   "group": ""
   },
   {
    "name": "Reference frame orientation",
    "default": "Down]",
-   "values": "Reference frames [North East Down] (default) | [East North Up]"
+   "values": "Reference frames [North East Down] (default) | [East North Up]",
+   "group": ""
   },
   {
    "name": "Degrees of freedom",
    "default": "Flight)",
-   "values": "Degrees of freedom 6th Order (Coordinated Flight) (default) | 4th Order (Longitudinal)"
+   "values": "Degrees of freedom 6th Order (Coordinated Flight) (default) | 4th Order (Longitudinal)",
+   "group": ""
   },
   {
    "name": "Initial crossrange",
    "default": "0",
-   "values": "Initial East (Earth) crossrange location 0 (default) | scalar"
+   "values": "Initial East (Earth) crossrange location 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial downrange",
    "default": "0",
-   "values": "Initial North (Earth) downrange 0 (default) | scalar"
+   "values": "Initial North (Earth) downrange 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial altitude",
    "default": "0",
-   "values": "Initial altitude 0 (default) | scalar"
+   "values": "Initial altitude 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial airspeed",
    "default": "50",
-   "values": "Initial airspeed 50 (default) | scalar"
+   "values": "Initial airspeed 50 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial flight path angle",
    "default": "0",
-   "values": "Initial flight path angle 0 (default) | scalar"
+   "values": "Initial flight path angle 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial heading angle",
    "default": "0",
-   "values": "Initial heading angle 0 (default) | scalar"
+   "values": "Initial heading angle 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mass",
    "default": "10",
-   "values": "Point mass 10 (default) | scalar"
+   "values": "Point mass 10 (default) | scalar",
+   "group": ""
   }
  ]
 }

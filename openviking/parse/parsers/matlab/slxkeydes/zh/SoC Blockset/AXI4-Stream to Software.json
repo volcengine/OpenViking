@@ -44,72 +44,86 @@
   {
    "name": "Memory simulation",
    "default": "accurate",
-   "values": "设置仿真时序精度 Burst accurate (default) | Protocol accurate | Behavioral"
+   "values": "设置仿真时序精度 Burst accurate (default) | Protocol accurate | Behavioral",
+   "group": ""
   },
   {
    "name": "Memory selection",
    "default": "memory",
-   "values": "在内存区域之间选择 PS memory (default) | PL memory"
+   "values": "在内存区域之间选择 PS memory (default) | PL memory",
+   "group": "Main"
   },
   {
    "name": "Region size (bytes)",
    "default": "",
-   "values": "所分配存储器区域的大小，以字节为单位 Read-only: calculated"
+   "values": "所分配存储器区域的大小，以字节为单位 Read-only: calculated",
+   "group": "Main"
   },
   {
    "name": "Number of buffers",
    "default": "8",
-   "values": "区域中的缓冲区数量 8 (default) | integer"
+   "values": "区域中的缓冲区数量 8 (default) | integer",
+   "group": "Main"
   },
   {
    "name": "Burst length",
    "default": "256",
-   "values": "存储器事务的突发长度 256 (default) | scalar"
+   "values": "存储器事务的突发长度 256 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "FIFO depth (number of bursts)",
    "default": "8",
-   "values": "数据 FIFO 的深度 8 (default) | scalar"
+   "values": "数据 FIFO 的深度 8 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "FIFO almost-full depth (number of bursts)",
    "default": "6",
-   "values": "断言背压时的 FIFO 深度 6 (default) | scalar"
+   "values": "断言背压时的 FIFO 深度 6 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Clock frequency (MHz)",
    "default": "100",
-   "values": "管理器数据通路的互连频率 100 (default)"
+   "values": "管理器数据通路的互连频率 100 (default)",
+   "group": "Main"
   },
   {
    "name": "Data width (bits)",
    "default": "64",
-   "values": "管理器数据通路的数据宽度 64 (default) | scalar"
+   "values": "管理器数据通路的数据宽度 64 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Dimensions",
    "default": "1",
-   "values": "输入数据信号的维度 1 (default) | scalar | array"
+   "values": "输入数据信号的维度 1 (default) | scalar | array",
+   "group": "Signal Attributes"
   },
   {
    "name": "Data type",
    "default": "uint32",
-   "values": "写入器数据的数据类型 uint32 (default) | double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint64 | Boolean | fixed point"
+   "values": "写入器数据的数据类型 uint32 (default) | double | single | int8 | int16 | int32 | int64 | uint8 | uint16 | uint64 | Boolean | fixed point",
+   "group": "Signal Attributes"
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "采样时间间隔 1 (default) | positive scalar | vector"
+   "values": "采样时间间隔 1 (default) | positive scalar | vector",
+   "group": "Signal Attributes"
   },
   {
    "name": "Enable sample packing (last signal dimension as channel)",
    "default": "off",
-   "values": "在信号的最后一维打包数据 off (default) | on"
+   "values": "在信号的最后一维打包数据 off (default) | on",
+   "group": "Signal Attributes"
   },
   {
    "name": "View performance plots",
    "default": "",
-   "values": "显示性能指标 button"
+   "values": "显示性能指标 button",
+   "group": "Performance"
   }
  ]
 }

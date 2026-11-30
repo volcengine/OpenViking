@@ -34,57 +34,68 @@
   {
    "name": "Number of series RC pairs",
    "default": "1",
-   "values": "RC 对 1 (default) | 2 | 3 | 4 | 5"
+   "values": "RC 对 1 (default) | 2 | 3 | 4 | 5",
+   "group": ""
   },
   {
    "name": "Open circuit voltage Em table data, Em",
    "default": "3.8]",
-   "values": "电压表 [3.8 3.8 3.8 3.8 3.8 3.8] (default) | array"
+   "values": "电压表 [3.8 3.8 3.8 3.8 3.8 3.8] (default) | array",
+   "group": ""
   },
   {
    "name": "Series resistance table data, R0",
    "default": "0.01]",
-   "values": "电阻 [0.01 0.01 0.01 0.01 0.01 0.01] (default) | array"
+   "values": "电阻 [0.01 0.01 0.01 0.01 0.01 0.01] (default) | array",
+   "group": ""
   },
   {
    "name": "State of charge breakpoints, SOC_BP",
    "default": "1]",
-   "values": "SOC 断点 [0.2.4.6.8 1] (default) | vector"
+   "values": "SOC 断点 [0.2.4.6.8 1] (default) | vector",
+   "group": ""
   },
   {
    "name": "Battery capacity, BattCap",
    "default": "27.6250",
-   "values": "容量 27.6250 (default) | scalar"
+   "values": "容量 27.6250 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial battery capacity, BattCapInit",
    "default": "27.6250",
-   "values": "容量 27.6250 (default) | scalar"
+   "values": "容量 27.6250 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial capacitor voltage, InitialCapVoltage",
    "default": "0",
-   "values": "电压 0 (default) | vector"
+   "values": "电压 0 (default) | vector",
+   "group": ""
   },
   {
    "name": "Network resistance table data, R n",
    "default": "0.005]",
-   "values": "查找表 [0.005 0.005 0.005 0.005 0.005 0.005] (default) | array"
+   "values": "查找表 [0.005 0.005 0.005 0.005 0.005 0.005] (default) | array",
+   "group": ""
   },
   {
    "name": "Network capacitance table data, C n",
    "default": "10000]",
-   "values": "查找表 [10000 10000 10000 10000 10000 10000] (default) | array"
+   "values": "查找表 [10000 10000 10000 10000 10000 10000] (default) | array",
+   "group": ""
   },
   {
    "name": "Upper Integrator Voltage Limit, Vu",
    "default": "Inf",
-   "values": "Maximum Inf (default) | scalar"
+   "values": "Maximum Inf (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lower Integrator Voltage Limit, Vl",
    "default": "Inf",
-   "values": "Minimum Inf (default) | scalar"
+   "values": "Minimum Inf (default) | scalar",
+   "group": ""
   }
  ]
 }

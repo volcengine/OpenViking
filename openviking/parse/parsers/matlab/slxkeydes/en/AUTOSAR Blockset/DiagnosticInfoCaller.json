@@ -13,22 +13,26 @@
   {
    "name": "Client port name",
    "default": "DiagnosticInfo",
-   "values": "Name of client port AUTOSAR component uses to call Dem service interface DiagnosticInfo DiagnosticInfo (default) | character vector"
+   "values": "Name of client port AUTOSAR component uses to call Dem service interface DiagnosticInfo DiagnosticInfo (default) | character vector",
+   "group": ""
   },
   {
    "name": "Operation",
    "default": "GetEventStatus",
-   "values": "Specify operation defined in Dem service interface DiagnosticInfo GetEventStatus (default) | GetMonitorStatus | GetEventFailed | GetEventTested | GetDTCOfEvent | GetFaultDetectionCounter | GetEventExtendedDataRecord | GetEventFreezeFrameData"
+   "values": "Specify operation defined in Dem service interface DiagnosticInfo GetEventStatus (default) | GetMonitorStatus | GetEventFailed | GetEventTested | GetDTCOfEvent | GetFaultDetectionCounter | GetEventExtendedDataRecord | GetEventFreezeFrameData",
+   "group": ""
   },
   {
    "name": "Data type for DTCFormat",
    "default": "Enum:Dem_DTCFormatType",
-   "values": "Specify data type to represent a Dem format type Enum:Dem_DTCFormatType (default)"
+   "values": "Specify data type to represent a Dem format type Enum:Dem_DTCFormatType (default)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "’-1’",
-   "values": "Block sample time ’-1’ (default) | scalar"
+   "values": "Block sample time ’-1’ (default) | scalar",
+   "group": ""
   }
  ]
 }

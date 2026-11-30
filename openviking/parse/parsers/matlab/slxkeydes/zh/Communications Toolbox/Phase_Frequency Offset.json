@@ -30,17 +30,20 @@
   {
    "name": "Phase offset (deg)",
    "default": "0",
-   "values": "相位偏移 0 (default) | scalar | vector | matrix"
+   "values": "相位偏移 0 (default) | scalar | vector | matrix",
+   "group": ""
   },
   {
    "name": "Frequency offset from port",
    "default": "off",
-   "values": "用于添加端口的选项，以设置频率偏移 off (default) | on"
+   "values": "用于添加端口的选项，以设置频率偏移 off (default) | on",
+   "group": ""
   },
   {
    "name": "Frequency offset (Hz)",
    "default": "0",
-   "values": "频率偏移 0 (default) | scalar | vector | matrix"
+   "values": "频率偏移 0 (default) | scalar | vector | matrix",
+   "group": ""
   }
  ]
 }

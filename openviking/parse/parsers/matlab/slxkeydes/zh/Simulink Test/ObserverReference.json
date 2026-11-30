@@ -13,7 +13,8 @@
   {
    "name": "Observer 模型名称",
    "default": "’’",
-   "values": "Observer 模型的文件名 ’’ (默认) | 字符向量"
+   "values": "Observer 模型的文件名 ’’ (默认) | 字符向量",
+   "group": ""
   }
  ]
 }

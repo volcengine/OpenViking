@@ -24,12 +24,14 @@
   {
    "name": "Model Name",
    "default": "’model1/joint1’",
-   "values": "选择模型名称 ’model1/joint1’ (default) | string scalar"
+   "values": "选择模型名称 ’model1/joint1’ (default) | string scalar",
+   "group": ""
   },
   {
    "name": "Output vector size upper bound",
    "default": "128",
-   "values": "输出数组的上限 128 (default)"
+   "values": "输出数组的上限 128 (default)",
+   "group": ""
   }
  ]
 }

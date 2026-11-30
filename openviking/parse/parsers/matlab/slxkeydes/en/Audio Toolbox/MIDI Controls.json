@@ -19,37 +19,44 @@
   {
    "name": "MIDI device",
    "default": "Default",
-   "values": "MIDI control surface your block listens to Default (default) | Specify other"
+   "values": "MIDI control surface your block listens to Default (default) | Specify other",
+   "group": ""
   },
   {
    "name": "MIDI device name",
    "default": "",
-   "values": "Device name of MIDI control surface your block listens to character vector"
+   "values": "Device name of MIDI control surface your block listens to character vector",
+   "group": ""
   },
   {
    "name": "MIDI controls",
    "default": "control",
-   "values": "Specify if block responds to all controllers or specific controllers on MIDI surface Respond to any control (default) | Respond to specified controls"
+   "values": "Specify if block responds to all controllers or specific controllers on MIDI surface Respond to any control (default) | Respond to specified controls",
+   "group": ""
   },
   {
    "name": "MIDI control numbers",
    "default": "0",
-   "values": "Control numbers associated with MIDI surface controllers that your block responds to 0 (default) | integer | array of integers"
+   "values": "Control numbers associated with MIDI surface controllers that your block responds to 0 (default) | integer | array of integers",
+   "group": ""
   },
   {
    "name": "Initial values",
    "default": "0",
-   "values": "Control numbers associated with MIDI surface controllers that your block responds to 0 (default) | scalar | array"
+   "values": "Control numbers associated with MIDI surface controllers that your block responds to 0 (default) | scalar | array",
+   "group": ""
   },
   {
    "name": "Send initial values to device at start",
    "default": "off",
-   "values": "Synchronize MIDI surface with values specified initial values off (default) | on"
+   "values": "Synchronize MIDI surface with values specified initial values off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Mode",
    "default": "(0-1)",
-   "values": "Output mode for MIDI control value Normalized (0-1) (default) | RAW MIDI (0-127)"
+   "values": "Output mode for MIDI control value Normalized (0-1) (default) | RAW MIDI (0-127)",
+   "group": ""
   }
  ]
 }

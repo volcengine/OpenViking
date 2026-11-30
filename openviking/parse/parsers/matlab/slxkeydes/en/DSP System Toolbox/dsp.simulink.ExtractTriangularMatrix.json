@@ -24,12 +24,14 @@
   {
    "name": "Extract",
    "default": "Upper",
-   "values": "Component of matrix to extract Upper (default) | Lower"
+   "values": "Component of matrix to extract Upper (default) | Lower",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

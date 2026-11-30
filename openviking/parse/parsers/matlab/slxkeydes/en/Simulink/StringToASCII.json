@@ -24,7 +24,8 @@
   {
    "name": "Output vector size",
    "default": "31",
-   "values": "Size of output vector 31 (default) | scalar"
+   "values": "Size of output vector 31 (default) | scalar",
+   "group": ""
   }
  ]
 }

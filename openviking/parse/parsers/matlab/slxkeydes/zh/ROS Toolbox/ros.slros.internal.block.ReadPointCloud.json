@@ -39,32 +39,38 @@
   {
    "name": "Maximum point cloud size",
    "default": "640]",
-   "values": "点云图像的最大大小 [480 640] (default) | two-element vector"
+   "values": "点云图像的最大大小 [480 640] (default) | two-element vector",
+   "group": ""
   },
   {
    "name": "Preserve point cloud structure",
    "default": "off",
-   "values": "点云数据输出形状保留 off (default) | on"
+   "values": "点云数据输出形状保留 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show RGB output port",
    "default": "off",
-   "values": "RGB 端口切换 off (default) | on"
+   "values": "RGB 端口切换 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show Intensity output port",
    "default": "off",
-   "values": "Intensity 端口切换 off (default) | on"
+   "values": "Intensity 端口切换 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show ErrorCode output port",
    "default": "on",
-   "values": "ErrorCode 端口切换 on (default) | off"
+   "values": "ErrorCode 端口切换 on (default) | off",
+   "group": ""
   },
   {
    "name": "Output variable-size signals",
    "default": "off",
-   "values": "可变大小信号输出切换 off (default) | on"
+   "values": "可变大小信号输出切换 off (default) | on",
+   "group": ""
   }
  ]
 }

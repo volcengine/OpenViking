@@ -34,37 +34,44 @@
   {
    "name": "Azimuth angles (deg)",
    "default": "[-180:180]",
-   "values": "Azimuth angles [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector"
+   "values": "Azimuth angles [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "Elevation angles (deg)",
    "default": "[-90:90]",
-   "values": "Elevation angles [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector"
+   "values": "Elevation angles [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "RCS pattern (m^2)",
    "default": "ones(181,361)",
-   "values": "Radar cross-section pattern ones(181,361) (default) | Q -by- P real-valued matrix | Q -by- P -by- M real-valued array | 1-by- P real-valued vector | M -by- P real-valued matrix"
+   "values": "Radar cross-section pattern ones(181,361) (default) | Q -by- P real-valued matrix | Q -by- P -by- M real-valued array | 1-by- P real-valued vector | M -by- P real-valued matrix",
+   "group": ""
   },
   {
    "name": "Fluctuation model",
    "default": "Nonfluctuating",
-   "values": "Target fluctuation model Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4"
+   "values": "Target fluctuation model Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4",
+   "group": ""
   },
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar"
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | real-valued positive scalar",
+   "group": ""
   },
   {
    "name": "Operating frequency (Hz)",
    "default": "3e8",
-   "values": "Operating frequency 3e8 (default) | positive scalar"
+   "values": "Operating frequency 3e8 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

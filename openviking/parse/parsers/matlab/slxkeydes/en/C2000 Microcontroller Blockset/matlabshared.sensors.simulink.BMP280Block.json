@@ -29,52 +29,62 @@
   {
    "name": "I2C Module",
    "default": "I2C_A",
-   "values": "Specific module used for I2C communication I2C_A (default)"
+   "values": "Specific module used for I2C communication I2C_A (default)",
+   "group": ""
   },
   {
    "name": "I2C address",
    "default": "0x76",
-   "values": "I2C address to communicate with the BMP280 sensor 0x76 (default) | 0x77"
+   "values": "I2C address to communicate with the BMP280 sensor 0x76 (default) | 0x77",
+   "group": ""
   },
   {
    "name": "Pressure (Pa)",
    "default": "on",
-   "values": "Set output port for reading pressure on (default) | off"
+   "values": "Set output port for reading pressure on (default) | off",
+   "group": ""
   },
   {
    "name": "Temperature (℃)",
    "default": "on",
-   "values": "Set output port for reading temperature on (default) | off"
+   "values": "Set output port for reading temperature on (default) | off",
+   "group": ""
   },
   {
    "name": "Status",
    "default": "on",
-   "values": "Set output port for obtaining status of selected outputs on (default) | off"
+   "values": "Set output port for obtaining status of selected outputs on (default) | off",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "single",
-   "values": "Output data type for values from BMP280 sensor single (default) | double | uint32"
+   "values": "Output data type for values from BMP280 sensor single (default) | double | uint32",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Time interval to read data -1 (default) | positive integer"
+   "values": "Time interval to read data -1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Filter coeffiecient",
    "default": "0",
-   "values": "Filter coefficient value 0 (default) | 2 | 4 | 8 | 16"
+   "values": "Filter coefficient value 0 (default) | 2 | 4 | 8 | 16",
+   "group": "IIR filter settings"
   },
   {
    "name": "Pressure sensitivity factor (Pa)",
    "default": "2.62",
-   "values": "Pressure sensitivity factor 2.62 (default) | 1.31 | 0.66 | 0.33 | 0.16"
+   "values": "Pressure sensitivity factor 2.62 (default) | 1.31 | 0.66 | 0.33 | 0.16",
+   "group": "Sensitivity"
   },
   {
    "name": "Temperature sensitivity factor (℃)",
    "default": "0.005",
-   "values": "Temperature sensitivity factor 0.005 (default) | 0.0025"
+   "values": "Temperature sensitivity factor 0.005 (default) | 0.0025",
+   "group": "Sensitivity"
   }
  ]
 }

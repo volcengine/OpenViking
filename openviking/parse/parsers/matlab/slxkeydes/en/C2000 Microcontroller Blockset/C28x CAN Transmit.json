@@ -40,42 +40,50 @@
   {
    "name": "Data format",
    "default": "data",
-   "values": "Data output type Raw data (default) | CAN Msg"
+   "values": "Data output type Raw data (default) | CAN Msg",
+   "group": ""
   },
   {
    "name": "Frame format",
    "default": "CAN-FD",
-   "values": "Frame format type CAN-FD (default) | Classic CAN"
+   "values": "Frame format type CAN-FD (default) | Classic CAN",
+   "group": ""
   },
   {
    "name": "Identifier Type",
    "default": "identifier)",
-   "values": "Message identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
+   "values": "Message identifier type Standard (11-bit identifier) (default) | Extended (29-bit identifier)",
+   "group": ""
   },
   {
    "name": "Identifier",
    "default": "100",
-   "values": "Message identifier 100 (default) | numeric identifier of length 11 or 29 bits"
+   "values": "Message identifier 100 (default) | numeric identifier of length 11 or 29 bits",
+   "group": ""
   },
   {
    "name": "Length (bytes)",
    "default": "64",
-   "values": "Length of message 64 (default) | positive integer less than or equal to 64(CAN-FD) | positive integer less than or equal to 8(Classic CAN)"
+   "values": "Length of message 64 (default) | positive integer less than or equal to 64(CAN-FD) | positive integer less than or equal to 8(Classic CAN)",
+   "group": ""
   },
   {
    "name": "Remote Frame",
    "default": "off",
-   "values": "Enable remote message off (default) | on"
+   "values": "Enable remote message off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable bit rate switching",
    "default": "off",
-   "values": "Enable bit rate switch message off (default) | on"
+   "values": "Enable bit rate switch message off (default) | on",
+   "group": ""
   },
   {
    "name": "Output Status",
    "default": "off",
-   "values": "Enable output status off (default) | on"
+   "values": "Enable output status off (default) | on",
+   "group": ""
   }
  ]
 }

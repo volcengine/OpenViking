@@ -49,22 +49,26 @@
   {
    "name": "Number of components",
    "default": "1",
-   "values": "用于表示每个像素的值的数量 1 (default) | 3 | 4"
+   "values": "用于表示每个像素的值的数量 1 (default) | 3 | 4",
+   "group": ""
   },
   {
    "name": "Number of pixels",
    "default": "1",
-   "values": "输出矩阵每列中的像素数 1 (default) | 2 | 4 | 8"
+   "values": "输出矩阵每列中的像素数 1 (default) | 2 | 4 | 8",
+   "group": ""
   },
   {
    "name": "Output vector format",
    "default": "Frame",
-   "values": "用于与 FPGA 子系统通信的向量大小 Frame (default) | Line | Pixel"
+   "values": "用于与 FPGA 子系统通信的向量大小 Frame (default) | Line | Pixel",
+   "group": ""
   },
   {
    "name": "Video format",
    "default": "1080p",
-   "values": "视频帧中有效区域和非有效区域的尺寸 1080p (default) | 240p | 480p | 480pH | 576p | 720p | 768p | 1024p | 1200p | 2KCinema | 4KUHDTV | 8KUHDTV | Custom"
+   "values": "视频帧中有效区域和非有效区域的尺寸 1080p (default) | 240p | 480p | 480pH | 576p | 720p | 768p | 1024p | 1200p | 2KCinema | 4KUHDTV | 8KUHDTV | Custom",
+   "group": ""
   }
  ]
 }

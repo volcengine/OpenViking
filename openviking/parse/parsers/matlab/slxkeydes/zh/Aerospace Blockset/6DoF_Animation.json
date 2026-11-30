@@ -24,42 +24,50 @@
   {
    "name": "Axes limits [xmin xmax ymin ymax zmin zmax]",
    "default": "-3000]",
-   "values": "坐标轴范围 [0 4000 -2000 2000 -5000 -3000] (default) | six-element vector"
+   "values": "坐标轴范围 [0 4000 -2000 2000 -5000 -3000] (default) | six-element vector",
+   "group": ""
   },
   {
    "name": "Time interval between updates",
    "default": "0.1",
-   "values": "时间间隔 0.1 (default) | scalar"
+   "values": "时间间隔 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Size of craft displayed",
    "default": "1.0",
-   "values": "比例因子 1.0 (default) | scalar"
+   "values": "比例因子 1.0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Static object position [xp yp zp]",
    "default": "-5000]",
-   "values": "静态对象位置 [4000 0 -5000] (default) | three-element vector"
+   "values": "静态对象位置 [4000 0 -5000] (default) | three-element vector",
+   "group": ""
   },
   {
    "name": "Enter view",
    "default": "position",
-   "values": "入场视图 Fixed position (default) | Cockpit | Fly alongside"
+   "values": "入场视图 Fixed position (default) | Cockpit | Fly alongside",
+   "group": ""
   },
   {
    "name": "Position of camera [xc yc zc]",
    "default": "-3150]",
-   "values": "相机位置 [2000 500 -3150] (default) | three-element vector"
+   "values": "相机位置 [2000 500 -3150] (default) | three-element vector",
+   "group": ""
   },
   {
    "name": "View angle",
    "default": "10",
-   "values": "视角 10 (default) | scalar"
+   "values": "视角 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Enable animation",
    "default": "on",
-   "values": "显示动画 on (default) | off"
+   "values": "显示动画 on (default) | off",
+   "group": ""
   }
  ]
 }

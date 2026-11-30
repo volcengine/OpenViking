@@ -24,12 +24,14 @@
   {
    "name": "Output data type",
    "default": "SlDemoSign",
-   "values": "Output data type SlDemoSign (default) |"
+   "values": "Output data type SlDemoSign (default) |",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "Enumerated",
-   "values": "Category of data Enumerated (default) |"
+   "values": "Category of data Enumerated (default) |",
+   "group": ""
   }
  ]
 }

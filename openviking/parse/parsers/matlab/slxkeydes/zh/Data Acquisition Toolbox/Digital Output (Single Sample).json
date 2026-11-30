@@ -19,22 +19,26 @@
   {
    "name": "Device",
    "default": "",
-   "values": "要用于生成数据的设备"
+   "values": "要用于生成数据的设备",
+   "group": ""
   },
   {
    "name": "Lines",
    "default": "",
-   "values": "设备线路选择和配置 options depend on device"
+   "values": "设备线路选择和配置 options depend on device",
+   "group": ""
   },
   {
    "name": "Number of ports",
    "default": "",
-   "values": "输入数据端口数 1 for all lines | 1 per line"
+   "values": "输入数据端口数 1 for all lines | 1 per line",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "模块执行速率 1 (default)"
+   "values": "模块执行速率 1 (default)",
+   "group": ""
   }
  ]
 }

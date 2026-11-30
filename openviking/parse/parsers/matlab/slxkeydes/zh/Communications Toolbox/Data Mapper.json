@@ -24,17 +24,20 @@
   {
    "name": "Mapping mode",
    "default": "Gray",
-   "values": "映射模式 Binary to Gray (default) | Gray to Binary | User Defined | Straight through"
+   "values": "映射模式 Binary to Gray (default) | Gray to Binary | User Defined | Straight through",
+   "group": ""
   },
   {
    "name": "Symbol set size (M)",
    "default": "8",
-   "values": "符号集大小 8 (default) | positive integer"
+   "values": "符号集大小 8 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Mapping vector",
    "default": "5]",
-   "values": "将输入元素映射到输出元素 [0 1 3 2 7 6 4 5] (default) | vector"
+   "values": "将输入元素映射到输出元素 [0 1 3 2 7 6 4 5] (default) | vector",
+   "group": ""
   }
  ]
 }

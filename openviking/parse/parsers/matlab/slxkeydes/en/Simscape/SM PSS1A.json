@@ -24,62 +24,74 @@
   {
    "name": "Power system stabilizer (PSS) gain, K_S (pu)",
    "default": "3.15",
-   "values": "Power system stabilizer gain 3.15 (default) | scalar"
+   "values": "Power system stabilizer gain 3.15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator constant for second-order block, A_1",
    "default": "0",
-   "values": "Filter constant 1 0 (default) | scalar"
+   "values": "Filter constant 1 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator constant for second-order block, A_2",
    "default": "0",
-   "values": "Filter constant 2 0 (default) | scalar"
+   "values": "Filter constant 2 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS numerator (lead) compensating time constant, T_1 (s)",
    "default": "0.76",
-   "values": "Lead time constant 1 0.76 (default) | scalar"
+   "values": "Lead time constant 1 0.76 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator (lag) compensating time constant, T_2 (s)",
    "default": "0.01",
-   "values": "Lag time constant 2 0.01 (default) | scalar"
+   "values": "Lag time constant 2 0.01 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS numerator (lead) compensating time constant, T_3 (s)",
    "default": "0.76",
-   "values": "Lead time constant 3 0.76 (default) | scalar"
+   "values": "Lead time constant 3 0.76 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator (lag) compensating time constant, T_4 (s)",
    "default": "0.01",
-   "values": "Lag time constant 4 0.01 (default) | scalar"
+   "values": "Lag time constant 4 0.01 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS washout time constant, T_5 (s)",
    "default": "10",
-   "values": "Washout time constant 10 (default) | scalar"
+   "values": "Washout time constant 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS transducer time constant, T_6 (s)",
    "default": "0",
-   "values": "Transducer time constant 0 (default) | scalar"
+   "values": "Transducer time constant 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum PSS output, V_STmax (pu)",
    "default": "0.09",
-   "values": "Maximum stabilization 0.09 (default) | scalar"
+   "values": "Maximum stabilization 0.09 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum PSS output, V_STmin (pu)",
    "default": "-0.09",
-   "values": "Minimum stabilization -0.09 (default) | scalar"
+   "values": "Minimum stabilization -0.09 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

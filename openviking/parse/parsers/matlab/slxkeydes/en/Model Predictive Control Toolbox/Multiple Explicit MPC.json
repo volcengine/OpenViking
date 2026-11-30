@@ -64,52 +64,62 @@
   {
    "name": "Cell Array of Explicit MPC Controllers",
    "default": "",
-   "values": "Candidate controllers cell array of explicitMPC objects | cell array of strings | cell array of character vectors"
+   "values": "Candidate controllers cell array of explicitMPC objects | cell array of strings | cell array of character vectors",
+   "group": ""
   },
   {
    "name": "Cell Array of Initial Controller States",
    "default": "",
-   "values": "Initial state cell array of mpcstate objects | cell array of strings | cell array of character vectors"
+   "values": "Initial state cell array of mpcstate objects | cell array of strings | cell array of character vectors",
+   "group": ""
   },
   {
    "name": "Measured disturbances",
    "default": "on",
-   "values": "Add measured disturbance input port on (default) | off"
+   "values": "Add measured disturbance input port on (default) | off",
+   "group": ""
   },
   {
    "name": "External manipulated variable",
    "default": "off",
-   "values": "Add external manipulated variable input port off (default) | on"
+   "values": "Add external manipulated variable input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Status of piecewise affine function evaluation",
    "default": "off",
-   "values": "Add evaluation status output port off (default) | on"
+   "values": "Add evaluation status output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Region number of evaluated piecewise affine function",
    "default": "off",
-   "values": "Add region number output port off (default) | on"
+   "values": "Add region number output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Estimated controller states",
    "default": "off",
-   "values": "Add estimated states output port off (default) | on"
+   "values": "Add estimated states output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Use custom state estimation instead of using the built-in Kalman filter",
    "default": "off",
-   "values": "Use custom state estimate input port off (default) | on"
+   "values": "Use custom state estimate input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Block data type",
    "default": "double",
-   "values": "Specify data type of manipulated variables double (default) | single | data type expression"
+   "values": "Specify data type of manipulated variables double (default) | single | data type expression",
+   "group": ""
   },
   {
    "name": "Inherit sample time",
    "default": "off",
-   "values": "Inherit block sample time from parent subsystem off (default) | on"
+   "values": "Inherit block sample time from parent subsystem off (default) | on",
+   "group": ""
   }
  ]
 }

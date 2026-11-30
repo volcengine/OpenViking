@@ -24,32 +24,38 @@
   {
    "name": "I2C module",
    "default": "I2C_A",
-   "values": "用于通信的模块 I2C_A (default)"
+   "values": "用于通信的模块 I2C_A (default)",
+   "group": ""
   },
   {
    "name": "I2C address",
    "default": "0x13",
-   "values": "BMM150 传感器的 I2C 地址 0x13 (default) | 0x10 | 0x11 | 0x12"
+   "values": "BMM150 传感器的 I2C 地址 0x13 (default) | 0x10 | 0x11 | 0x12",
+   "group": ""
   },
   {
    "name": "Status",
    "default": "on",
-   "values": "设置用于获取磁场状态的输出端口 on (default) | off"
+   "values": "设置用于获取磁场状态的输出端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "Preset value",
    "default": "power",
-   "values": "BMM150 传感器工作条件的预设值 Low power (default) | Regular | Enhanced | High accuracy"
+   "values": "BMM150 传感器工作条件的预设值 Low power (default) | Regular | Enhanced | High accuracy",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "single",
-   "values": "BMM150 传感器值的输出数据类型 single (default) | double"
+   "values": "BMM150 传感器值的输出数据类型 single (default) | double",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "读取数据的时间间隔 -1 (default) | positive integer"
+   "values": "读取数据的时间间隔 -1 (default) | positive integer",
+   "group": ""
   }
  ]
 }

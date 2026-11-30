@@ -24,27 +24,32 @@
   {
    "name": "Device",
    "default": "",
-   "values": "Device from which you want to acquire data"
+   "values": "Device from which you want to acquire data",
+   "group": ""
   },
   {
    "name": "Channels",
    "default": "",
-   "values": "Device channel selection and configuration options depend on device"
+   "values": "Device channel selection and configuration options depend on device",
+   "group": ""
   },
   {
    "name": "Number of ports",
    "default": "",
-   "values": "Number of output data ports 1 for all channels | 1 per channel"
+   "values": "Number of output data ports 1 for all channels | 1 per channel",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Block execution rate 1 (default)"
+   "values": "Block execution rate 1 (default)",
+   "group": ""
   },
   {
    "name": "Output timestamp",
    "default": "",
-   "values": "Add timestamp output port"
+   "values": "Add timestamp output port",
+   "group": ""
   }
  ]
 }

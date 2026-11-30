@@ -34,27 +34,32 @@
   {
    "name": "Signal",
    "default": "rand(32,32,3,5)",
-   "values": "Video to read rand(32,32,3,5) (default) | M -by- N -by- T array | M -by- N -by- C -by- T array | MATLAB workspace variable"
+   "values": "Video to read rand(32,32,3,5) (default) | M -by- N -by- T array | M -by- N -by- C -by- T array | MATLAB workspace variable",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Sample period of the output video 1 (default) | -1 | positive scalar"
+   "values": "Sample period of the output video 1 (default) | -1 | positive scalar",
+   "group": ""
   },
   {
    "name": "Form output after final value by",
    "default": "zero",
-   "values": "Form of block output after final video frame Setting to zero (default) | Holding final value | Cyclic repetition"
+   "values": "Form of block output after final video frame Setting to zero (default) | Holding final value | Cyclic repetition",
+   "group": ""
   },
   {
    "name": "Image signal",
    "default": "signal",
-   "values": "Output mode of video signal One multidimensional signal (default) | Separate color signals"
+   "values": "Output mode of video signal One multidimensional signal (default) | Separate color signals",
+   "group": ""
   },
   {
    "name": "Output port labels",
    "default": "R|G|B",
-   "values": "Output port names R|G|B (default) | text labels separated by vertical bars"
+   "values": "Output port names R|G|B (default) | text labels separated by vertical bars",
+   "group": ""
   }
  ]
 }

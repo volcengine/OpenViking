@@ -64,42 +64,50 @@
   {
    "name": "Standard",
    "default": "n/ac/ax",
-   "values": "标准类型 IEEE 802.11 n/ac/ax (default) | IEEE 802.11 ad"
+   "values": "标准类型 IEEE 802.11 n/ac/ax (default) | IEEE 802.11 ad",
+   "group": ""
   },
   {
    "name": "Algorithm",
    "default": "Min-sum",
-   "values": "LDPC 解码算法 Min-sum (default) | Normalized min-sum"
+   "values": "LDPC 解码算法 Min-sum (default) | Normalized min-sum",
+   "group": ""
   },
   {
    "name": "Scaling factor",
    "default": "0.75",
-   "values": "归一化最小和解码的缩放因子 0.75 (default) | scalar in the range from 0.5 to 1, incremented by 0.0625"
+   "values": "归一化最小和解码的缩放因子 0.75 (default) | scalar in the range from 0.5 to 1, incremented by 0.0625",
+   "group": ""
   },
   {
    "name": "Decoding termination criteria",
    "default": "Max",
-   "values": "终止条件 Max (default) | Early"
+   "values": "终止条件 Max (default) | Early",
+   "group": ""
   },
   {
    "name": "Source for number of iterations",
    "default": "Property",
-   "values": "迭代次数的来源选择 Property (default) | Input port"
+   "values": "迭代次数的来源选择 Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Number of iterations",
    "default": "8",
-   "values": "解码迭代次数 8 (default) | integer in the range from 1 to 63"
+   "values": "解码迭代次数 8 (default) | integer in the range from 1 to 63",
+   "group": ""
   },
   {
    "name": "Maximum number of iterations",
    "default": "8",
-   "values": "最大解码迭代次数 8 (default) | integer in the range from 1 to 63"
+   "values": "最大解码迭代次数 8 (default) | integer in the range from 1 to 63",
+   "group": ""
   },
   {
    "name": "Enable parity check output port",
    "default": "off",
-   "values": "奇偶校验状态 off (default) | on"
+   "values": "奇偶校验状态 off (default) | on",
+   "group": ""
   }
  ]
 }

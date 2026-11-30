@@ -24,27 +24,32 @@
   {
    "name": "External reset",
    "default": "off",
-   "values": "whether the block can be reset off (default) | on"
+   "values": "whether the block can be reset off (default) | on",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "duration",
-   "values": "specify a fixed true duration length for the output Delayed fixed duration (default) | Synchronized"
+   "values": "specify a fixed true duration length for the output Delayed fixed duration (default) | Synchronized",
+   "group": ""
   },
   {
    "name": "Time steps for input detection",
    "default": "2",
-   "values": "Length of the true duration for input detection 2 (default) | boolean"
+   "values": "Length of the true duration for input detection 2 (default) | boolean",
+   "group": ""
   },
   {
    "name": "Time steps for delay",
    "default": "1",
-   "values": "specify the length of the delay duration 1 (default) | boolean"
+   "values": "specify the length of the delay duration 1 (default) | boolean",
+   "group": ""
   },
   {
    "name": "Time steps for output durations",
    "default": "3",
-   "values": "specify the length of the output true duration 3 (default) | boolean"
+   "values": "specify the length of the output true duration 3 (default) | boolean",
+   "group": ""
   }
  ]
 }

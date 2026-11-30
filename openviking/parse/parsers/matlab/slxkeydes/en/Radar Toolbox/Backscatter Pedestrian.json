@@ -49,37 +49,44 @@
   {
    "name": "Height (m)",
    "default": "1.65",
-   "values": "Height of pedestrian 1.65 (default) | positive scalar"
+   "values": "Height of pedestrian 1.65 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Walking Speed (m/s)",
    "default": "height",
-   "values": "Walking speed of pedestrian 1.4 times pedestrian height (default) | nonnegative scalar"
+   "values": "Walking speed of pedestrian 1.4 times pedestrian height (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Operating Frequency (Hz)",
    "default": "300e6",
-   "values": "Carrier frequency 300e6 (default) | positive scalar"
+   "values": "Carrier frequency 300e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial Position (m)",
    "default": "[0;0;0]",
-   "values": "Initial position of pedestrian [0;0;0] (default) | 3-by-1 real-valued vector"
+   "values": "Initial position of pedestrian [0;0;0] (default) | 3-by-1 real-valued vector",
+   "group": ""
   },
   {
    "name": "Initial Heading (deg)",
    "default": "0",
-   "values": "Initial heading of pedestrian 0 (default) | scalar"
+   "values": "Initial heading of pedestrian 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

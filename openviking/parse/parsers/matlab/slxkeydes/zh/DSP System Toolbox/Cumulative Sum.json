@@ -29,52 +29,62 @@
   {
    "name": "Sum input along",
    "default": "sum)",
-   "values": "沿其求和的维度 Channels (running sum) (default) | Columns | Rows"
+   "values": "沿其求和的维度 Channels (running sum) (default) | Columns | Rows",
+   "group": "Main"
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "处理输入的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": "Main"
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "Reset type None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "Reset type None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": "Main"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "定点运算时饱和 off (default) | on"
+   "values": "定点运算时饱和 off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Accumulator",
    "default": "input",
-   "values": "累加器的数据类型 Inherit: Same as first input (default) | fixdt([],16,0)"
+   "values": "累加器的数据类型 Inherit: Same as first input (default) | fixdt([],16,0)",
+   "group": "Data Types"
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt([],16,0)"
+   "values": "输出数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | fixdt([],16,0)",
+   "group": "Data Types"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "模块可以输出的最小值 [] (default) | scalar"
+   "values": "模块可以输出的最小值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "模块可以输出的最大值 [] (default) | scalar"
+   "values": "模块可以输出的最大值 [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types"
   }
  ]
 }

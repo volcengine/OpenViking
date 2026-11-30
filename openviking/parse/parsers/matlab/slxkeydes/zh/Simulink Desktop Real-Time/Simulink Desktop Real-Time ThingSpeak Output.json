@@ -19,72 +19,86 @@
   {
    "name": "Channel number",
    "default": "0",
-   "values": "正在访问的 ThingSpeak 通道 Read-only: 0 (default) | numeric"
+   "values": "正在访问的 ThingSpeak 通道 Read-only: 0 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Configure channel parameters",
    "default": "",
-   "values": "选择并配置要访问的通道 (button)"
+   "values": "选择并配置要访问的通道 (button)",
+   "group": ""
   },
   {
    "name": "ThingSpeak server",
    "default": "api.thingspeak.com",
-   "values": "用于数据传输的服务器 api.thingspeak.com (default) | character vector"
+   "values": "用于数据传输的服务器 api.thingspeak.com (default) | character vector",
+   "group": ""
   },
   {
    "name": "Channel ID",
    "default": "0",
-   "values": "唯一通道 0 (default) | numeric"
+   "values": "唯一通道 0 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Write API key",
    "default": "",
-   "values": "用于写入通道的访问密钥 character vector"
+   "values": "用于写入通道的访问密钥 character vector",
+   "group": ""
   },
   {
    "name": "Update period (secs)",
    "default": "20",
-   "values": "写入更新周期，以秒为单位 20 (default) | numeric"
+   "values": "写入更新周期，以秒为单位 20 (default) | numeric",
+   "group": ""
   },
   {
    "name": "View channel web page",
    "default": "",
-   "values": "访问通道网页 (button)"
+   "values": "访问通道网页 (button)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "模块的采样时间 0.1 (default) | double"
+   "values": "模块的采样时间 0.1 (default) | double",
+   "group": ""
   },
   {
    "name": "Maximum missed ticks",
    "default": "10",
-   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer"
+   "values": "模型可以落后内核的定时器节拍数 10 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show “Missed Ticks” port",
    "default": "’off’",
-   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’"
+   "values": "将错过的节拍数发送到 Missed Ticks 端口 ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Yield CPU when waiting",
    "default": "’off’",
-   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’"
+   "values": "内核等待硬件时让出 CPU ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Output fields",
    "default": "1",
-   "values": "定义要写入数据的哪些部分 1 (default) | [1–8]"
+   "values": "定义要写入数据的哪些部分 1 (default) | [1–8]",
+   "group": ""
   },
   {
    "name": "Initial value",
    "default": "[]",
-   "values": "传输的第一个值 [] (default) | [integer]"
+   "values": "传输的第一个值 [] (default) | [integer]",
+   "group": ""
   },
   {
    "name": "Final value",
    "default": "[]",
-   "values": "传输的最后一个值 [] (default) | [integer]"
+   "values": "传输的最后一个值 [] (default) | [integer]",
+   "group": ""
   }
  ]
 }

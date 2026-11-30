@@ -14,32 +14,38 @@
   {
    "name": "Config name",
    "default": "’CAN_Config1’",
-   "values": "Specify XCP CAN session name ’CAN_Config1’ (default)"
+   "values": "Specify XCP CAN session name ’CAN_Config1’ (default)",
+   "group": ""
   },
   {
    "name": "A2L File",
    "default": "",
-   "values": "Select an A2L file file name"
+   "values": "Select an A2L file file name",
+   "group": ""
   },
   {
    "name": "Enable seed/key security",
    "default": "off",
-   "values": "Select that key required to establish connection off (default) | on"
+   "values": "Select that key required to establish connection off (default) | on",
+   "group": ""
   },
   {
    "name": "File (*.DLL)",
    "default": "",
-   "values": "Select file for seed and key security file name"
+   "values": "Select file for seed and key security file name",
+   "group": ""
   },
   {
    "name": "User-defined connect mode",
    "default": "off",
-   "values": "Allow special connect mode off (default) | on"
+   "values": "Allow special connect mode off (default) | on",
+   "group": ""
   },
   {
    "name": "Output connection status",
    "default": "off",
-   "values": "Display connection status off (default) | on"
+   "values": "Display connection status off (default) | on",
+   "group": ""
   }
  ]
 }

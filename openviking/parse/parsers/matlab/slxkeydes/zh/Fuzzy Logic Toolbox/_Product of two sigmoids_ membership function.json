@@ -24,22 +24,26 @@
   {
    "name": "Left curve a1",
    "default": "2",
-   "values": "左曲线过渡区域形状参数 2 (default) | scalar"
+   "values": "左曲线过渡区域形状参数 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Left curve c1",
    "default": "-5",
-   "values": "左侧曲线的过渡区域中心 -5 (default) | scalar"
+   "values": "左侧曲线的过渡区域中心 -5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right curve a2",
    "default": "-5",
-   "values": "右侧曲线的过渡区域形状参数 -5 (default) | scalar"
+   "values": "右侧曲线的过渡区域形状参数 -5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right curve c2",
    "default": "5",
-   "values": "右侧曲线的过渡区域中心 5 (default) | scalar"
+   "values": "右侧曲线的过渡区域中心 5 (default) | scalar",
+   "group": ""
   }
  ]
 }

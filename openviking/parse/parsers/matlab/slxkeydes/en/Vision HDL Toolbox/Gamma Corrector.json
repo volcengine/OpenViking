@@ -34,22 +34,26 @@
   {
    "name": "Operation",
    "default": "Gamma",
-   "values": "Direction of pixel value adjustment Gamma (default) | De-gamma"
+   "values": "Direction of pixel value adjustment Gamma (default) | De-gamma",
+   "group": ""
   },
   {
    "name": "Gamma",
    "default": "2.2",
-   "values": "Target gamma value 2.2 (default) | scalar greater than or equal to 1"
+   "values": "Target gamma value 2.2 (default) | scalar greater than or equal to 1",
+   "group": ""
   },
   {
    "name": "Linear segment",
    "default": "on",
-   "values": "Include a linear segment in the gamma curve on (default) | off"
+   "values": "Include a linear segment in the gamma curve on (default) | off",
+   "group": ""
   },
   {
    "name": "Break point",
    "default": "0.018",
-   "values": "Point where gamma curve and linear segment meet 0.018 (default) | scalar between 0 and 1"
+   "values": "Point where gamma curve and linear segment meet 0.018 (default) | scalar between 0 and 1",
+   "group": ""
   }
  ]
 }

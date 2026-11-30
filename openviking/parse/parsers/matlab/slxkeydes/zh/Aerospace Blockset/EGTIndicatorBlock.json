@@ -13,27 +13,32 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "连接到信号 signal name"
+   "values": "连接到信号 signal name",
+   "group": ""
   },
   {
    "name": "Minimum",
    "default": "0",
-   "values": "最小刻度线值 0 (default) | finite | double | scalar"
+   "values": "最小刻度线值 0 (default) | finite | double | scalar",
+   "group": ""
   },
   {
    "name": "Maximum",
    "default": "1000",
-   "values": "最大刻度标记值 1000 (default) | finite | double | scalar"
+   "values": "最大刻度标记值 1000 (default) | finite | double | scalar",
+   "group": ""
   },
   {
    "name": "Scale Colors",
    "default": "0",
-   "values": "色带范围 0 (default) | double | scalar"
+   "values": "色带范围 0 (default) | double | scalar",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "模块标签位置 Top (default) | Bottom | Hide"
+   "values": "模块标签位置 Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

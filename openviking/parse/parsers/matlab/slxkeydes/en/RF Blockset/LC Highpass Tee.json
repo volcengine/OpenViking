@@ -13,77 +13,92 @@
   {
    "name": "Inductance (H)",
    "default": "5.5907e-6",
-   "values": "Inductance of the LC Highpass Tee 5.5907e-6 (default) | vector"
+   "values": "Inductance of the LC Highpass Tee 5.5907e-6 (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Capacitance (F)",
    "default": "4.7524e-10]",
-   "values": "Capacitance of the LC Highpass Tee [4.7524e-10 4.7524e-10] (default) | vector"
+   "values": "Capacitance of the LC Highpass Tee [4.7524e-10 4.7524e-10] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Source of frequency data",
    "default": "User-specified",
-   "values": "Frequency data source User-specified (default)"
+   "values": "Frequency data source User-specified (default)",
+   "group": "Visualization"
   },
   {
    "name": "Frequency data (Hz)",
    "default": "[1:1e5:4e6]",
-   "values": "Frequency data range [1:1e5:4e6] (default) | vector"
+   "values": "Frequency data range [1:1e5:4e6] (default) | vector",
+   "group": "Visualization"
   },
   {
    "name": "Reference impedance (ohms)",
    "default": "50",
-   "values": "Reference impedance 50 (default) | nonnegative scalar"
+   "values": "Reference impedance 50 (default) | nonnegative scalar",
+   "group": "Visualization"
   },
   {
    "name": "Plot type",
    "default": "plane",
-   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
+   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
+   "group": "Visualization"
   },
   {
    "name": "Y parameter1",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |...",
+   "group": "Visualization"
   },
   {
    "name": "Y parameter2",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |...",
+   "group": "Visualization"
   },
   {
    "name": "Y format1",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization"
   },
   {
    "name": "Y format2",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization"
   },
   {
    "name": "X parameter",
    "default": "Freq",
-   "values": "Frequency plot Freq (default)"
+   "values": "Frequency plot Freq (default)",
+   "group": "Visualization"
   },
   {
    "name": "X format",
    "default": "Hz",
-   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz"
+   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz",
+   "group": "Visualization"
   },
   {
    "name": "Y scale",
    "default": "Linear",
-   "values": "Y-axis scale Linear (default) | Log"
+   "values": "Y-axis scale Linear (default) | Log",
+   "group": "Visualization"
   },
   {
    "name": "X scale",
    "default": "Linear",
-   "values": "X-axis scale Linear (default) | Log"
+   "values": "X-axis scale Linear (default) | Log",
+   "group": "Visualization"
   },
   {
    "name": "Plot",
    "default": "",
-   "values": "Plot specified data button"
+   "values": "Plot specified data button",
+   "group": "Visualization"
   }
  ]
 }

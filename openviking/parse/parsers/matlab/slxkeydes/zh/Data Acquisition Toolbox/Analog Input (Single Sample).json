@@ -24,27 +24,32 @@
   {
    "name": "Device",
    "default": "",
-   "values": "要从中采集数据的设备"
+   "values": "要从中采集数据的设备",
+   "group": ""
   },
   {
    "name": "Channels",
    "default": "",
-   "values": "设备通道选择和配置 options depend on device"
+   "values": "设备通道选择和配置 options depend on device",
+   "group": ""
   },
   {
    "name": "Number of ports",
    "default": "",
-   "values": "输出数据端口数 1 for all channels | 1 per channel"
+   "values": "输出数据端口数 1 for all channels | 1 per channel",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "模块执行速率 1 (default)"
+   "values": "模块执行速率 1 (default)",
+   "group": ""
   },
   {
    "name": "Output timestamp",
    "default": "",
-   "values": "添加时间戳输出端口"
+   "values": "添加时间戳输出端口",
+   "group": ""
   }
  ]
 }

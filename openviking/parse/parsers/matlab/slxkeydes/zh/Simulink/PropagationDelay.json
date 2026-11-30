@@ -29,17 +29,20 @@
   {
    "name": "Initial output",
    "default": "0",
-   "values": "输出信号的初始值 0 (default) | scalar"
+   "values": "输出信号的初始值 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Run at fixed time intervals",
    "default": "off",
-   "values": "用于以固定速率执行模块的选项 off (default) | on"
+   "values": "用于以固定速率执行模块的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "输出采样时间 0.1 (default) | scalar"
+   "values": "输出采样时间 0.1 (default) | scalar",
+   "group": ""
   }
  ]
 }

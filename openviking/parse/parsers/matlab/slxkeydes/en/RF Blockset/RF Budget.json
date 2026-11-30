@@ -24,37 +24,44 @@
   {
    "name": "RF budget source",
    "default": "object",
-   "values": "RF budget source rfbudget object (default) | RF Budget Analyzer App"
+   "values": "RF budget source rfbudget object (default) | RF Budget Analyzer App",
+   "group": "Main"
   },
   {
    "name": "rfbudget object",
    "default": "rfbudget([],2.1e9,-30,100e6)",
-   "values": "rfbudget object as source rfbudget([],2.1e9,-30,100e6) (default) | rfbudget object"
+   "values": "rfbudget object as source rfbudget([],2.1e9,-30,100e6) (default) | rfbudget object",
+   "group": "Main"
   },
   {
    "name": "Open RF Budget Analyzer App",
    "default": "",
-   "values": "RF Budget Analyzer app as source button"
+   "values": "RF Budget Analyzer app as source button",
+   "group": "Main"
   },
   {
    "name": "Simulate supported blocks using code generation",
    "default": "off",
-   "values": "Simulate model using generated C code off (default) | on"
+   "values": "Simulate model using generated C code off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Edit System",
    "default": "",
-   "values": "Edit or expand RF Budget block button"
+   "values": "Edit or expand RF Budget block button",
+   "group": "Main"
   },
   {
    "name": "Frequency resolution",
    "default": "51",
-   "values": "Frequency resolution for calculating mismatch loss 51 (default) | positive scalar"
+   "values": "Frequency resolution for calculating mismatch loss 51 (default) | positive scalar",
+   "group": "Advanced"
   },
   {
    "name": "Modeling bandwidth (Hz)",
    "default": "100e6",
-   "values": "Modeling bandwidth for calculating mismatch loss 100e6 (default) | positive scalar"
+   "values": "Modeling bandwidth for calculating mismatch loss 100e6 (default) | positive scalar",
+   "group": "Advanced"
   }
  ]
 }

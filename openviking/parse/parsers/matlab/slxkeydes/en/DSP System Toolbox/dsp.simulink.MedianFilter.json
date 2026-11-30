@@ -25,12 +25,14 @@
   {
    "name": "Window length",
    "default": "5",
-   "values": "Length of the sliding window 5 (default) | positive scalar integer"
+   "values": "Length of the sliding window 5 (default) | positive scalar integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

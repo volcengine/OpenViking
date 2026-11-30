@@ -13,12 +13,14 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "连接到信号 signal name"
+   "values": "连接到信号 signal name",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "模块标签位置 Top (default) | Bottom | Hide"
+   "values": "模块标签位置 Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

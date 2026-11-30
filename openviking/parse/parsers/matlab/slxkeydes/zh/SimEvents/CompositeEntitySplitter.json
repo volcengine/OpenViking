@@ -29,7 +29,8 @@
   {
    "name": "Number of output ports",
    "default": "2",
-   "values": "指定输出端口数 2 (default) | scalar"
+   "values": "指定输出端口数 2 (default) | scalar",
+   "group": ""
   }
  ]
 }

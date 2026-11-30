@@ -34,52 +34,62 @@
   {
    "name": "Thresholding operator",
    "default": ">",
-   "values": "Specify thresholding operator > (default) | <="
+   "values": "Specify thresholding operator > (default) | <=",
+   "group": "Main"
   },
   {
    "name": "Output threshold",
    "default": "off",
-   "values": "Output threshold off (default) | on"
+   "values": "Output threshold off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Output effectiveness metric",
    "default": "off",
-   "values": "Output effectiveness metric off (default) | on"
+   "values": "Output effectiveness metric off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Specify data range",
    "default": "off",
-   "values": "Specify input pixel value range off (default) | on"
+   "values": "Specify input pixel value range off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Minimum value of input",
    "default": "0",
-   "values": "Minimum input pixel value 0 (default) | scalar"
+   "values": "Minimum input pixel value 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Maximum value of input",
    "default": "255",
-   "values": "Maximum input pixel value 255 (default) | scalar"
+   "values": "Maximum input pixel value 255 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "When data range is exceeded",
    "default": "Ignore",
-   "values": "Operation to perform when data range is exceeded Ignore (default) | Saturate | Warn and saturate | Error"
+   "values": "Operation to perform when data range is exceeded Ignore (default) | Saturate | Warn and saturate | Error",
+   "group": "Main"
   },
   {
    "name": "Scale threshold",
    "default": "off",
-   "values": "Specify scale threshold off (default) | on"
+   "values": "Specify scale threshold off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Threshold scaling factor",
    "default": "1",
-   "values": "Scale factor for thresholding 1 (default) | scalar"
+   "values": "Scale factor for thresholding 1 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "Data type override off (default) | on"
+   "values": "Data type override off (default) | on",
+   "group": "Data Types"
   }
  ]
 }

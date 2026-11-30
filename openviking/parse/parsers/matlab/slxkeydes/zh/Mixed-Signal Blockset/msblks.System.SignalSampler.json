@@ -39,52 +39,62 @@
   {
    "name": "Clock edge",
    "default": "Rising",
-   "values": "确定何时对输入信号采样 Rising (default) | Falling"
+   "values": "确定何时对输入信号采样 Rising (default) | Falling",
+   "group": ""
   },
   {
    "name": "Output mode",
    "default": "Continuous",
-   "values": "确定输出采样模式 Continuous (default) | Latched"
+   "values": "确定输出采样模式 Continuous (default) | Latched",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "选择仿真模式 Code generation (default) | Interpreted execution"
+   "values": "选择仿真模式 Code generation (default) | Interpreted execution",
+   "group": ""
   },
   {
    "name": "DecisionThresholdPort",
    "default": "on",
-   "values": "开启判决阈值端口 on (default) | off"
+   "values": "开启判决阈值端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "Latch decision threshold",
    "default": "0",
-   "values": "锁存输出切换极性的电压 0 (default) | scalar"
+   "values": "锁存输出切换极性的电压 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Latch sensitivity",
    "default": "0",
-   "values": "为使锁存输出切换到正确极性所需的高于或低于判决阈值的电压 0 (default) | scalar"
+   "values": "为使锁存输出切换到正确极性所需的高于或低于判决阈值的电压 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Symbol time (s)",
    "default": "100e-12",
-   "values": "单个符号持续时间 100e-12 (default) | real positive scalar"
+   "values": "单个符号持续时间 100e-12 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Sample interval (s)",
    "default": "6.25e-12",
-   "values": "波形的均匀时间步长 6.25e-12 (default) | real positive scalar"
+   "values": "波形的均匀时间步长 6.25e-12 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Modulation (2:NRZ, 3:PAM3, 4:PAM4)",
    "default": "2",
-   "values": "调制方案 2 (default) | 3 | 4"
+   "values": "调制方案 2 (default) | 3 | 4",
+   "group": ""
   },
   {
    "name": "Input waveform type",
    "default": "Sample",
-   "values": "输入波形类型 Sample (default) | Impulse"
+   "values": "输入波形类型 Sample (default) | Impulse",
+   "group": ""
   }
  ]
 }

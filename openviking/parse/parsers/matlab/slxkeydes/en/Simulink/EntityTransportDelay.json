@@ -35,12 +35,14 @@
   {
    "name": "Capacity",
    "default": "inf",
-   "values": "Specify the capacity of the block inf (default) | scalar"
+   "values": "Specify the capacity of the block inf (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output number of entities in block, n",
    "default": "off",
-   "values": "Outputs the number of delayed entities present in the block off (default) | on"
+   "values": "Outputs the number of delayed entities present in the block off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -22,17 +22,20 @@
   {
    "name": "Numeric display format",
    "default": "short",
-   "values": "Format to display numeric input data short (default) | long | short_e | long_e | bank | hex (Stored Integer) | binary (Stored Integer) | decimal (Stored Integer) | octal (Stored Integer)"
+   "values": "Format to display numeric input data short (default) | long | short_e | long_e | bank | hex (Stored Integer) | binary (Stored Integer) | decimal (Stored Integer) | octal (Stored Integer)",
+   "group": ""
   },
   {
    "name": "Decimation",
    "default": "1",
-   "values": "Display rate 1 (default) | integer"
+   "values": "Display rate 1 (default) | integer",
+   "group": ""
   },
   {
    "name": "Floating display",
    "default": "off",
-   "values": "Floating display off (default) | on"
+   "values": "Floating display off (default) | on",
+   "group": ""
   }
  ]
 }

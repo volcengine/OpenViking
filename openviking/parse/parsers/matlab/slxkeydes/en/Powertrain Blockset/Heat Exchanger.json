@@ -49,32 +49,38 @@
   {
    "name": "Effectiveness model",
    "default": "Constant",
-   "values": "Model type for heat effectiveness Constant (default) | External input"
+   "values": "Model type for heat effectiveness Constant (default) | External input",
+   "group": ""
   },
   {
    "name": "Cooling medium temperature input",
    "default": "Constant",
-   "values": "Specify type Constant (default) | External input"
+   "values": "Specify type Constant (default) | External input",
+   "group": ""
   },
   {
    "name": "Image type",
    "default": "Intercooler",
-   "values": "Icon color Intercooler (default) | EGR cooler hot to cold | EGR cooler cold to hot"
+   "values": "Icon color Intercooler (default) | EGR cooler hot to cold | EGR cooler cold to hot",
+   "group": ""
   },
   {
    "name": "Heat exchanger effectiveness, ep_cnst",
    "default": "0.7",
-   "values": "Effectiveness 0.7 (default) | scalar"
+   "values": "Effectiveness 0.7 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Cooling medium temperature, T_cool_cnst",
    "default": "300",
-   "values": "Temperature 300 (default) | scalar"
+   "values": "Temperature 300 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Specific heat at constant pressure, cp",
    "default": "1005",
-   "values": "Specific heat 1005 (default) | scalar"
+   "values": "Specific heat 1005 (default) | scalar",
+   "group": ""
   }
  ]
 }

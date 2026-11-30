@@ -34,17 +34,20 @@
   {
    "name": "Percentage droop, (%)",
    "default": "%",
-   "values": "下垂 5 % (default)"
+   "values": "下垂 5 % (default)",
+   "group": ""
   },
   {
    "name": "Time constant of governor, (s)",
    "default": "0.2",
-   "values": "一阶滞后时间常数 0.2 (default)"
+   "values": "一阶滞后时间常数 0.2 (default)",
+   "group": ""
   },
   {
    "name": "Initial throttle position, (pu)",
    "default": "0.5",
-   "values": "初始油门输出 0.5 (default)"
+   "values": "初始油门输出 0.5 (default)",
+   "group": ""
   }
  ]
 }

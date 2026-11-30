@@ -29,92 +29,110 @@
   {
    "name": "Type",
    "default": "tuk",
-   "values": "车辆类型 Tuk tuk (default)"
+   "values": "车辆类型 Tuk tuk (default)",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Name",
    "default": "SimulinkVehicle1",
-   "values": "车辆名称 SimulinkVehicle1 (default) | character vector"
+   "values": "车辆名称 SimulinkVehicle1 (default) | character vector",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | scalar"
+   "values": "采样时间 -1 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Initial array values to translate vehicle per part, Translation",
    "default": ")",
-   "values": "车辆初始平移 zeros( 5, 3 ) (default) | 5-by-3 array"
+   "values": "车辆初始平移 zeros( 5, 3 ) (default) | 5-by-3 array",
+   "group": "Initial Values"
   },
   {
    "name": "Initial array values to rotate vehicle per part, Rotation",
    "default": ")",
-   "values": "车辆初始旋转 zeros( 5, 3 ) (default) | 5-by-3 array"
+   "values": "车辆初始旋转 zeros( 5, 3 ) (default) | 5-by-3 array",
+   "group": "Initial Values"
   },
   {
    "name": "Enable light controls",
    "default": "off",
-   "values": "控制车辆车灯的选项 off (default) | on"
+   "values": "控制车辆车灯的选项 off (default) | on",
+   "group": "Light Controls"
   },
   {
    "name": "Headlight color [R,G,B], HeadlightColor",
    "default": "[1,1,1]",
-   "values": "前照灯颜色 [1,1,1] (default) | 1-by-3 vector of RGB triplet values"
+   "values": "前照灯颜色 [1,1,1] (default) | 1-by-3 vector of RGB triplet values",
+   "group": "Light Controls"
   },
   {
    "name": "High beam intensity, HighBeamIntensity",
    "default": "100000",
-   "values": "远光强度 100000 (default) | positive scalar"
+   "values": "远光强度 100000 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Low beam intensity, LowBeamIntensity",
    "default": "60000",
-   "values": "近光强度 60000 (default) | positive scalar"
+   "values": "近光强度 60000 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "High beam cone half angle, HighBeamConeAngle",
    "default": "1.22",
-   "values": "远光锥半角 1.22 (default) | positive scalar less than pi/2"
+   "values": "远光锥半角 1.22 (default) | positive scalar less than pi/2",
+   "group": "Light Controls"
   },
   {
    "name": "Low beam cone half angle, LowBeamConeAngle",
    "default": "1.22",
-   "values": "近光锥半角 1.22 (default) | positive scalar less than pi/2"
+   "values": "近光锥半角 1.22 (default) | positive scalar less than pi/2",
+   "group": "Light Controls"
   },
   {
    "name": "Left headlight beam orientation [Pitch, Yaw], LeftHeadlightOrientation",
    "default": "[0,0]",
-   "values": "左前照灯光束方向 [0,0] (default) | 1-by-2 vector with values between -pi and pi"
+   "values": "左前照灯光束方向 [0,0] (default) | 1-by-2 vector with values between -pi and pi",
+   "group": "Light Controls"
   },
   {
    "name": "Right headlight beam orientation [Pitch, Yaw], RightHeadlightOrientation",
    "default": "[0,0]",
-   "values": "右前照灯光束方向 [0,0] (default) | 1-by-2 vector with values between -pi and pi"
+   "values": "右前照灯光束方向 [0,0] (default) | 1-by-2 vector with values between -pi and pi",
+   "group": "Light Controls"
   },
   {
    "name": "Brake light intensity, BrakelightIntensity",
    "default": "500",
-   "values": "制动灯强度 500 (default) | positive scalar"
+   "values": "制动灯强度 500 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Reverse light intensity, ReverselightIntensity",
    "default": "500",
-   "values": "倒车灯强度 500 (default) | positive scalar"
+   "values": "倒车灯强度 500 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Turn signal light intensity, SignallightIntensity",
    "default": "500",
-   "values": "转向信号灯强度 500 (default) | positive scalar"
+   "values": "转向信号灯强度 500 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Period, SignallightPeriod",
    "default": "1",
-   "values": "转向信号灯周期 1 (default) | positive scalar"
+   "values": "转向信号灯周期 1 (default) | positive scalar",
+   "group": "Light Controls"
   },
   {
    "name": "Pulse width, SignalPulseWidth",
    "default": "50",
-   "values": "脉冲宽度 50 (default) | positive scalar less than 100"
+   "values": "脉冲宽度 50 (default) | positive scalar less than 100",
+   "group": "Light Controls"
   }
  ]
 }

@@ -34,17 +34,20 @@
   {
    "name": "Conversion",
    "default": "YCbCr",
-   "values": "颜色空间转换的类型 RGB to YCbCr (default) | YCbCr to RGB | RGB to intensity"
+   "values": "颜色空间转换的类型 RGB to YCbCr (default) | YCbCr to RGB | RGB to intensity",
+   "group": ""
   },
   {
    "name": "Use conversion specified by",
    "default": "(SDTV)",
-   "values": "转换方程 Rec. 601 (SDTV) (default) | Rec. 709 (HDTV)"
+   "values": "转换方程 Rec. 601 (SDTV) (default) | Rec. 709 (HDTV)",
+   "group": ""
   },
   {
    "name": "Scanning standard",
    "default": "1250/50/2:1",
-   "values": "HDTV 扫描标准 1250/50/2:1 (default) | 1125/60/2:1"
+   "values": "HDTV 扫描标准 1250/50/2:1 (default) | 1125/60/2:1",
+   "group": ""
   }
  ]
 }

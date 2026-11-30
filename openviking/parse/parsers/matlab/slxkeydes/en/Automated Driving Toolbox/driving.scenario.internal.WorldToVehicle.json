@@ -29,17 +29,20 @@
   {
    "name": "Source of actors bus name",
    "default": "Auto",
-   "values": "Source of name for actor poses bus Auto (default) | Property"
+   "values": "Source of name for actor poses bus Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Actors bus name",
    "default": "",
-   "values": "Name of actor poses bus valid bus name"
+   "values": "Name of actor poses bus valid bus name",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

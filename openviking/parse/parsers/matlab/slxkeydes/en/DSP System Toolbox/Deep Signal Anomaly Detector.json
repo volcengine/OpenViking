@@ -39,47 +39,56 @@
   {
    "name": "Detector MAT-file path",
    "default": "untitled.mat",
-   "values": "Path to detector MAT-file untitled.mat (default) | MAT-file name"
+   "values": "Path to detector MAT-file untitled.mat (default) | MAT-file name",
+   "group": ""
   },
   {
    "name": "Parameters for post-processing",
    "default": "MAT-file",
-   "values": "Source for post-processing parameters Read from MAT-file (default) | Specify on dialog"
+   "values": "Source for post-processing parameters Read from MAT-file (default) | Specify on dialog",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "1",
-   "values": "Window length 1 (default) | positive integer"
+   "values": "Window length 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Overlap length",
    "default": "0",
-   "values": "Overlap length between adjoining windows 0 (default) | nonnegative integer"
+   "values": "Overlap length between adjoining windows 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Threshold source",
    "default": "Dialog",
-   "values": "Source of detection threshold value Dialog (default) | Input port"
+   "values": "Source of detection threshold value Dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Threshold",
    "default": "0.01",
-   "values": "Detection threshold value 0.01 (default) | nonnegative scalar"
+   "values": "Detection threshold value 0.01 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Window loss aggregation",
    "default": "Mean",
-   "values": "Statistic method to aggregate window loss Mean (default) | Max | Min | Median"
+   "values": "Statistic method to aggregate window loss Mean (default) | Max | Min | Median",
+   "group": ""
   },
   {
    "name": "Parameter values from MAT-file",
    "default": "",
-   "values": "Display post-processing parameter values from MAT-file Read-only: text box"
+   "values": "Display post-processing parameter values from MAT-file Read-only: text box",
+   "group": ""
   },
   {
    "name": "Enable delay port",
    "default": "off",
-   "values": "Output estimated delay off (default) | on"
+   "values": "Output estimated delay off (default) | on",
+   "group": ""
   }
  ]
 }

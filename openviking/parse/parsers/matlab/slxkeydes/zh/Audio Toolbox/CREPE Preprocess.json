@@ -24,17 +24,20 @@
   {
    "name": "Sample rate of input signal (Hz)",
    "default": "16e3",
-   "values": "输入信号的采样率（Hz） 16e3 (default) | positive scalar"
+   "values": "输入信号的采样率（Hz） 16e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Overlap percentage (%)",
    "default": "85",
-   "values": "连续帧之间的重叠百分比 85 (default) | [0, 100)"
+   "values": "连续帧之间的重叠百分比 85 (default) | [0, 100)",
+   "group": ""
   },
   {
    "name": "Number of output frames",
    "default": "1",
-   "values": "生成的帧数 1 (default) | positive integer"
+   "values": "生成的帧数 1 (default) | positive integer",
+   "group": ""
   }
  ]
 }

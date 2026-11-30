@@ -24,42 +24,50 @@
   {
    "name": "Sine and cosine computation",
    "default": "lookup",
-   "values": "Specify how the block computes the sine and cosine terms Table lookup (default) | Trigonometric fcn"
+   "values": "Specify how the block computes the sine and cosine terms Table lookup (default) | Trigonometric fcn",
+   "group": ""
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point representation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point representation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Specify overflow mode off (default) | on"
+   "values": "Specify overflow mode off (default) | on",
+   "group": ""
   },
   {
    "name": "Sine Table",
    "default": "input",
-   "values": "Data type of sine table Inherit: Same word length as input (default) | fixdt(1,16) |"
+   "values": "Data type of sine table Inherit: Same word length as input (default) | fixdt(1,16) |",
+   "group": ""
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "Data type of product output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |"
+   "values": "Data type of product output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |",
+   "group": ""
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0) |"
+   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0) |",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "rule",
-   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |"
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0) |",
+   "group": ""
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "Data type override off (default) | on"
+   "values": "Data type override off (default) | on",
+   "group": ""
   }
  ]
 }

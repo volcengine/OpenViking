@@ -76,57 +76,68 @@
   {
    "name": "Output rotation from current to updated attitude",
    "default": "on",
-   "values": "输出旋转 on (default) | off"
+   "values": "输出旋转 on (default) | off",
+   "group": ""
   },
   {
    "name": "Output attitude",
    "default": "off",
-   "values": "输出更新后的姿态 off (default) | on"
+   "values": "输出更新后的姿态 off (default) | on",
+   "group": ""
   },
   {
    "name": "Port coordinate frame",
    "default": "ICRF",
-   "values": "位置、速度和姿态端口的坐标系 ICRF (default) | Fixed-frame"
+   "values": "位置、速度和姿态端口的坐标系 ICRF (default) | Fixed-frame",
+   "group": ""
   },
   {
    "name": "Pointing mode",
    "default": "nadir",
-   "values": "主矢量对准指向模式 Point at nadir (default) | Point at celestial body | Point at LatLonAlt | Custom"
+   "values": "主矢量对准指向模式 Point at nadir (default) | Point at celestial body | Point at LatLonAlt | Custom",
+   "group": ""
   },
   {
    "name": "Allow pointing mode change during run",
    "default": "off",
-   "values": "允许在运行期间更改指向模式 off (default) | on"
+   "values": "允许在运行期间更改指向模式 off (default) | on",
+   "group": ""
   },
   {
    "name": "Celestial target",
    "default": "Sun",
-   "values": "天体 Sun (default) | Mercury | Venus | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter"
+   "values": "天体 Sun (default) | Mercury | Venus | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Pluto | Solar system barycenter | Earth-Moon barycenter",
+   "group": ""
   },
   {
    "name": "Primary alignment (body-frame)",
    "default": "Dialog",
-   "values": "主对准向量 Dialog (default) | Port"
+   "values": "主对准向量 Dialog (default) | Port",
+   "group": ""
   },
   {
    "name": "Secondary alignment (body-frame)",
    "default": "Dialog",
-   "values": "次对准向量 Dialog (default) | Port"
+   "values": "次对准向量 Dialog (default) | Port",
+   "group": ""
   },
   {
    "name": "Constraint coordinate frame, CCF",
    "default": "ICRF",
-   "values": "约束坐标系 ICRF (default) | Fixed-frame | LVLH | NED | Body-fixed"
+   "values": "约束坐标系 ICRF (default) | Fixed-frame | LVLH | NED | Body-fixed",
+   "group": ""
   },
   {
    "name": "Primary constraint (CCF)",
    "default": "Dialog",
-   "values": "主约束 Dialog (default) | Port"
+   "values": "主约束 Dialog (default) | Port",
+   "group": ""
   },
   {
    "name": "Secondary constraint (CCF)",
    "default": "Dialog",
-   "values": "次约束 Dialog (default) | Port"
+   "values": "次约束 Dialog (default) | Port",
+   "group": ""
   }
  ]
 }

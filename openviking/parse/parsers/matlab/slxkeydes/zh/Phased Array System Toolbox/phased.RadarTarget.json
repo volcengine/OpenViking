@@ -34,32 +34,38 @@
   {
    "name": "Source of mean radar cross section",
    "default": "Property",
-   "values": "Source of mean radar cross section Property (default) | Input port"
+   "values": "Source of mean radar cross section Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Mean radar cross section (m^2)",
    "default": "",
-   "values": "Mean radar cross section 1"
+   "values": "Mean radar cross section 1",
+   "group": ""
   },
   {
    "name": "Fluctuation model",
    "default": "Nonfluctuating",
-   "values": "Fluctuation model Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4"
+   "values": "Fluctuation model Nonfluctuating (default) | Swerling1 | Swerling2 | Swerling3 | Swerling4",
+   "group": ""
   },
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Operating frequency (Hz)",
    "default": "3e8",
-   "values": "工作频率 3e8 (default) | positive real scalar"
+   "values": "工作频率 3e8 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

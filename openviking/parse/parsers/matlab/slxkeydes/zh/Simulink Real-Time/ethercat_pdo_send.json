@@ -19,37 +19,44 @@
   {
    "name": "Network Device Index",
    "default": "0",
-   "values": "EtherCAT 网络标识符 0 (default) | 0-15"
+   "values": "EtherCAT 网络标识符 0 (default) | 0-15",
+   "group": ""
   },
   {
    "name": "Signal name",
    "default": "",
-   "values": "EtherCAT 设备变量名称 character vector"
+   "values": "EtherCAT 设备变量名称 character vector",
+   "group": ""
   },
   {
    "name": "Signal Offset",
    "default": "",
-   "values": "信号数据在过程中的位置 Read-only: integer"
+   "values": "信号数据在过程中的位置 Read-only: integer",
+   "group": ""
   },
   {
    "name": "Signal Type",
    "default": "",
-   "values": "EtherCAT 数据的数据类型 Read-only: character vector"
+   "values": "EtherCAT 数据的数据类型 Read-only: character vector",
+   "group": ""
   },
   {
    "name": "Type Size (bits)",
    "default": "",
-   "values": "EtherCAT 数据类型的大小 Read-only: integer"
+   "values": "EtherCAT 数据类型的大小 Read-only: integer",
+   "group": ""
   },
   {
    "name": "Signal Dimension",
    "default": "",
-   "values": "信号的维度 Read-only: integer"
+   "values": "信号的维度 Read-only: integer",
+   "group": ""
   },
   {
    "name": "Sample Time",
    "default": "",
-   "values": "此模块的执行速率 Read-only: numeric"
+   "values": "此模块的执行速率 Read-only: numeric",
+   "group": ""
   }
  ]
 }

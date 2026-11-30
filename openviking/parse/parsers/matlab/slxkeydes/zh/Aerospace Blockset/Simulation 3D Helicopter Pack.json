@@ -214,187 +214,224 @@
   {
    "name": "Engine 1 translation",
    "default": "off",
-   "values": "用于启用 Engine1_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Engine1_T 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 2 translation",
    "default": "off",
-   "values": "用于启用 Engine2_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Engine2_T 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Rotor 1 translation",
    "default": "off",
-   "values": "用于启用 Rotor1_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Rotor1_T 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Rotor 2 translation",
    "default": "off",
-   "values": "用于启用 Rotor2_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Rotor2_T 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 1 rotation",
    "default": "off",
-   "values": "用于启用 Engine1_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Engine1_R 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Engine 2 rotation",
    "default": "off",
-   "values": "用于启用 Engine2_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Engine2_R 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Rotor 1 rotation",
    "default": "off",
-   "values": "用于启用 Rotor1_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Rotor1_R 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Rotor 2 rotation",
    "default": "off",
-   "values": "用于启用 Rotor2_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Rotor2_R 输入端口的选项 off (default) | on",
+   "group": "Propulsion"
   },
   {
    "name": "Nose gear translation",
    "default": "off",
-   "values": "用于启用 Nose_Gear_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Gear_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose wheel translation",
    "default": "off",
-   "values": "用于启用 Nose_Wheel_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Wheel_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear door 1 translation",
    "default": "off",
-   "values": "用于启用 Nose_Gear_Door1_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Gear_Door1_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear door 2 translation",
    "default": "off",
-   "values": "用于启用 Nose_Gear_Door2_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Gear_Door2_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear translation",
    "default": "off",
-   "values": "用于启用 Left_Gear_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Gear_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left wheel translation",
    "default": "off",
-   "values": "用于启用 Left_Wheel_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Wheel_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear door 1 translation",
    "default": "off",
-   "values": "用于启用 Left_Gear_Door1_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Gear_Door1_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear door 2 translation",
    "default": "off",
-   "values": "用于启用 Left_Gear_Door2_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Gear_Door2_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear translation",
    "default": "off",
-   "values": "用于启用 Right_Gear_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Gear_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right wheel translation",
    "default": "off",
-   "values": "用于启用 Right_Wheel_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Wheel_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear door 1 translation",
    "default": "off",
-   "values": "用于启用 Right_Gear_Door1_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Gear_Door1_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear door 2 translation",
    "default": "off",
-   "values": "用于启用 Right_Gear_Door2_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Gear_Door2_T 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear rotation",
    "default": "off",
-   "values": "用于启用 Nose_Gear_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Gear_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose wheel rotation",
    "default": "off",
-   "values": "用于启用 Nose_Wheel_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Wheel_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear door 1 rotation",
    "default": "off",
-   "values": "用于启用 Nose_Gear_Door1_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Gear_Door1_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Nose gear door 2 rotation",
    "default": "off",
-   "values": "用于启用 Nose_Gear_Door2_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Nose_Gear_Door2_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear rotation",
    "default": "off",
-   "values": "用于启用 Left_Gear_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Gear_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left wheel rotation",
    "default": "off",
-   "values": "用于启用 Left_Wheel_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Wheel_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear door 1 rotation",
    "default": "off",
-   "values": "用于启用 Left_Gear_Door1_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Gear_Door1_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Left gear door 2 rotation",
    "default": "off",
-   "values": "用于启用 Left_Gear_Door2_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Left_Gear_Door2_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear rotation",
    "default": "off",
-   "values": "用于启用 Right_Gear_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Gear_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right wheel rotation",
    "default": "off",
-   "values": "用于启用 Right_Wheel_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Wheel_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear door 1 rotation",
    "default": "off",
-   "values": "用于启用 Right_Gear_Door1_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Gear_Door1_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Right gear door 2 rotation",
    "default": "off",
-   "values": "用于启用 Right_Gear_Door2_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Right_Gear_Door2_R 输入端口的选项 off (default) | on",
+   "group": "Gear"
   },
   {
    "name": "Sensor 1 translation",
    "default": "off",
-   "values": "用于启用 Sensor1_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Sensor1_T 输入端口的选项 off (default) | on",
+   "group": "Sensors"
   },
   {
    "name": "Sensor 2 translation",
    "default": "off",
-   "values": "用于启用 Sensor2_T 输入端口的选项 off (default) | on"
+   "values": "用于启用 Sensor2_T 输入端口的选项 off (default) | on",
+   "group": "Sensors"
   },
   {
    "name": "Sensor 1 rotation",
    "default": "off",
-   "values": "用于启用 Sensor1_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Sensor1_R 输入端口的选项 off (default) | on",
+   "group": "Sensors"
   },
   {
    "name": "Sensor 2 rotation",
    "default": "off",
-   "values": "用于启用 Sensor2_R 输入端口的选项 off (default) | on"
+   "values": "用于启用 Sensor2_R 输入端口的选项 off (default) | on",
+   "group": "Sensors"
   },
   {
    "name": "Select input coordinate frame",
    "default": "NED",
-   "values": "输入坐标系 NED (default) | Fixed-frame | ICRF"
+   "values": "输入坐标系 NED (default) | Fixed-frame | ICRF",
+   "group": "Input"
   }
  ]
 }

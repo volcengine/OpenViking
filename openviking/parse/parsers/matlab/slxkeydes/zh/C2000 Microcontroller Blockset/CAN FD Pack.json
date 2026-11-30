@@ -31,72 +31,86 @@
   {
    "name": "Data input as",
    "default": "data",
-   "values": "选择数据信号 raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals"
+   "values": "选择数据信号 raw data (default) | manually specified signals | CANdb specified signals | ARXML specified signals",
+   "group": ""
   },
   {
    "name": "Database file",
    "default": "",
-   "values": "ARXML 或 CAN 数据库文件 character vector"
+   "values": "ARXML 或 CAN 数据库文件 character vector",
+   "group": ""
   },
   {
    "name": "Message list",
    "default": "",
-   "values": "CAN 消息列表 array of character vectors"
+   "values": "CAN 消息列表 array of character vectors",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "Msg",
-   "values": "CAN FD 消息名称 CAN Msg (default) | character vector"
+   "values": "CAN FD 消息名称 CAN Msg (default) | character vector",
+   "group": ""
   },
   {
    "name": "Protocol mode",
    "default": "FD",
-   "values": "CAN FD 消息协议 CAN FD (default) | CAN"
+   "values": "CAN FD 消息协议 CAN FD (default) | CAN",
+   "group": ""
   },
   {
    "name": "Identifier type",
    "default": "identifier)",
-   "values": "CAN 标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)"
+   "values": "CAN 标识符类型 Standard (11-bit identifier) (default) | Extended (29-bit identifier)",
+   "group": ""
   },
   {
    "name": "Identifier",
    "default": "0",
-   "values": "消息标识符 0 (default) | 0.. 536870911"
+   "values": "消息标识符 0 (default) | 0.. 536870911",
+   "group": ""
   },
   {
    "name": "Specify CAN identifier from input port",
    "default": "off",
-   "values": "CAN 消息 ID 值 off (default) | on"
+   "values": "CAN 消息 ID 值 off (default) | on",
+   "group": ""
   },
   {
    "name": "Length (bytes)",
    "default": "8",
-   "values": "CAN FD 消息长度 8 (default) | 0 to 64"
+   "values": "CAN FD 消息长度 8 (default) | 0 to 64",
+   "group": ""
   },
   {
    "name": "Remote frame",
    "default": "off",
-   "values": "CAN 消息作为远程帧 off (default) | on"
+   "values": "CAN 消息作为远程帧 off (default) | on",
+   "group": ""
   },
   {
    "name": "Bit Rate Switch (BRS)",
    "default": "off",
-   "values": "启用位速率切换 off (default) | on"
+   "values": "启用位速率切换 off (default) | on",
+   "group": ""
   },
   {
    "name": "Add signal",
    "default": "",
-   "values": "添加 CAN FD 信号"
+   "values": "添加 CAN FD 信号",
+   "group": ""
   },
   {
    "name": "Delete signal",
    "default": "",
-   "values": "删除 CAN FD 信号"
+   "values": "删除 CAN FD 信号",
+   "group": ""
   },
   {
    "name": "Signals",
    "default": "",
-   "values": "Signals 表 table"
+   "values": "Signals 表 table",
+   "group": ""
   }
  ]
 }

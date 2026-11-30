@@ -79,142 +79,170 @@
   {
    "name": "Engine Type",
    "default": "(CI)",
-   "values": "发动机图像类型 Compression-ignition (CI) (default) | Spark-ignition (SI)"
+   "values": "发动机图像类型 Compression-ignition (CI) (default) | Spark-ignition (SI)",
+   "group": ""
   },
   {
    "name": "Load input port name",
    "default": "TrqCmd",
-   "values": "名称 TrqCmd (default)"
+   "values": "名称 TrqCmd (default)",
+   "group": ""
   },
   {
    "name": "Breakpoints for load input",
    "default": "",
-   "values": "断点 vector"
+   "values": "断点 vector",
+   "group": ""
   },
   {
    "name": "Speed input port name",
    "default": "EngSpd",
-   "values": "名称 EngSpd (default)"
+   "values": "名称 EngSpd (default)",
+   "group": ""
   },
   {
    "name": "Breakpoints for speed input",
    "default": "",
-   "values": "断点 vector"
+   "values": "断点 vector",
+   "group": ""
   },
   {
    "name": "Temperature input port name",
    "default": "EngTemp",
-   "values": "名称 EngTemp (default)"
+   "values": "名称 EngTemp (default)",
+   "group": ""
   },
   {
    "name": "Breakpoints for temperature input",
    "default": "373.15]",
-   "values": "断点 [233.15 273.15 373.15] (default) | vector"
+   "values": "断点 [233.15 273.15 373.15] (default) | vector",
+   "group": ""
   },
   {
    "name": "Output Configuration",
    "default": "on",
-   "values": "创建输出端口 on (default) | off"
+   "values": "创建输出端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "Power output port name",
    "default": "EngTrq",
-   "values": "功率 EngTrq (default)"
+   "values": "功率 EngTrq (default)",
+   "group": ""
   },
   {
    "name": "Power table",
    "default": "",
-   "values": "功率 array"
+   "values": "功率 array",
+   "group": ""
   },
   {
    "name": "Air output port name",
    "default": "IntkAirMassFlw",
-   "values": "空气 IntkAirMassFlw (default)"
+   "values": "空气 IntkAirMassFlw (default)",
+   "group": ""
   },
   {
    "name": "Air table",
    "default": "",
-   "values": "空气 array"
+   "values": "空气 array",
+   "group": ""
   },
   {
    "name": "Fuel output port name",
    "default": "FuelMassFlw",
-   "values": "燃油 FuelMassFlw (default)"
+   "values": "燃油 FuelMassFlw (default)",
+   "group": ""
   },
   {
    "name": "Fuel table",
    "default": "",
-   "values": "燃油 array"
+   "values": "燃油 array",
+   "group": ""
   },
   {
    "name": "Temperature output port name",
    "default": "ExhManGasTemp",
-   "values": "温度 ExhManGasTemp (default)"
+   "values": "温度 ExhManGasTemp (default)",
+   "group": ""
   },
   {
    "name": "Temperature table",
    "default": "",
-   "values": "温度 array"
+   "values": "温度 array",
+   "group": ""
   },
   {
    "name": "Efficiency output port name",
    "default": "Bsfc",
-   "values": "效率 Bsfc (default)"
+   "values": "效率 Bsfc (default)",
+   "group": ""
   },
   {
    "name": "Efficiency table",
    "default": "",
-   "values": "效率 array"
+   "values": "效率 array",
+   "group": ""
   },
   {
    "name": "HC output port name",
    "default": "EoHC",
-   "values": "碳氢化合物 EoHC (default)"
+   "values": "碳氢化合物 EoHC (default)",
+   "group": ""
   },
   {
    "name": "HC table",
    "default": "",
-   "values": "碳氢化合物 array"
+   "values": "碳氢化合物 array",
+   "group": ""
   },
   {
    "name": "CO output port name",
    "default": "EoCO",
-   "values": "二氧化碳 EoCO (default)"
+   "values": "二氧化碳 EoCO (default)",
+   "group": ""
   },
   {
    "name": "CO table",
    "default": "",
-   "values": "二氧化碳 array"
+   "values": "二氧化碳 array",
+   "group": ""
   },
   {
    "name": "NOx output port name",
    "default": "EoNOx",
-   "values": "一氧化氮 NO 和二氧化氮 NO 2 EoNOx (default)"
+   "values": "一氧化氮 NO 和二氧化氮 NO 2 EoNOx (default)",
+   "group": ""
   },
   {
    "name": "NOx table",
    "default": "",
-   "values": "一氧化氮 NO 和二氧化氮 NO 2 array"
+   "values": "一氧化氮 NO 和二氧化氮 NO 2 array",
+   "group": ""
   },
   {
    "name": "CO2 output port name",
    "default": "EoCO2",
-   "values": "二氧化碳 EoCO2 (default)"
+   "values": "二氧化碳 EoCO2 (default)",
+   "group": ""
   },
   {
    "name": "CO2 table",
    "default": "",
-   "values": "二氧化碳 array"
+   "values": "二氧化碳 array",
+   "group": ""
   },
   {
    "name": "PM output port name",
    "default": "EoPm",
-   "values": "颗粒物 EoPm (default)"
+   "values": "颗粒物 EoPm (default)",
+   "group": ""
   },
   {
    "name": "PM table",
    "default": "",
-   "values": "颗粒物 array"
+   "values": "颗粒物 array",
+   "group": ""
   }
  ]
 }

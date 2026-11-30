@@ -19,22 +19,26 @@
   {
    "name": "Channel",
    "default": "0",
-   "values": "Event channel ID 0 (default) | int"
+   "values": "Event channel ID 0 (default) | int",
+   "group": ""
   },
   {
    "name": "Code",
    "default": "0",
-   "values": "Event code number 0 (default) | uint32"
+   "values": "Event code number 0 (default) | uint32",
+   "group": ""
   },
   {
    "name": "Value",
    "default": "0",
-   "values": "Event value number 0 (default) | uint32"
+   "values": "Event value number 0 (default) | uint32",
+   "group": ""
   },
   {
    "name": "Trigger type",
    "default": "Rising",
-   "values": "Selects trigger signal edge Rising (default) | Falling | Either"
+   "values": "Selects trigger signal edge Rising (default) | Falling | Either",
+   "group": ""
   }
  ]
 }

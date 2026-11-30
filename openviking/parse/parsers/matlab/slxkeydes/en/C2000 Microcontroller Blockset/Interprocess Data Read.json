@@ -30,42 +30,50 @@
   {
    "name": "Enable simulation port",
    "default": "on",
-   "values": "Enable peripheral simulation port to block on (default) | off"
+   "values": "Enable peripheral simulation port to block on (default) | off",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "Data type of interprocess data channel double (default) | single | int8 | int16 | int32 | int64 | int64 | uint8 | uint16 | uint32 | uint64 | uint64 | Boolean | bus"
+   "values": "Data type of interprocess data channel double (default) | single | int8 | int16 | int32 | int64 | int64 | uint8 | uint16 | uint32 | uint64 | uint64 | Boolean | bus",
+   "group": ""
   },
   {
    "name": "Circular FIFO depth",
    "default": "1",
-   "values": "Number of storage buffers 1 (default) | positive integer"
+   "values": "Number of storage buffers 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Circular FIFO element size",
    "default": "1",
-   "values": "Size of data vector read from interprocess data channel 1 (default) | positive integer"
+   "values": "Size of data vector read from interprocess data channel 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Channel number",
    "default": "0",
-   "values": "Select the channel number 0 (default) | 1 | 2 |..."
+   "values": "Select the channel number 0 (default) | 1 | 2 |...",
+   "group": ""
   },
   {
    "name": "Acknowledge interrupts",
    "default": "off",
-   "values": "Select to acknowledge interrupts off (default) | on"
+   "values": "Select to acknowledge interrupts off (default) | on",
+   "group": ""
   },
   {
    "name": "Participating cores",
    "default": "",
-   "values": "Select the participating cores of the processor The options vary based on the hardware board you select"
+   "values": "Select the participating cores of the processor The options vary based on the hardware board you select",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar"
+   "values": "Sample time -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

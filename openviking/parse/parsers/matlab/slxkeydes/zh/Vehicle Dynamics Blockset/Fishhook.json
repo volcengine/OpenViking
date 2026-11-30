@@ -34,57 +34,68 @@
   {
    "name": "Maneuver start time, tStart [s]",
    "default": "2",
-   "values": "开始时间 2 (default) | positive scalar"
+   "values": "开始时间 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
    "default": "30",
-   "values": "目标速度 30 (default) | positive scalar"
+   "values": "目标速度 30 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
    "default": "mph",
-   "values": "单位 mph (default)"
+   "values": "单位 mph (default)",
+   "group": ""
   },
   {
    "name": "Steer and countersteer speed, steerRate [deg/s]",
    "default": "720",
-   "values": "转向和反向转向速率 720 (default) | positive scalar"
+   "values": "转向和反向转向速率 720 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Steer amplitude, steerAmp [deg]",
    "default": "540",
-   "values": "方向盘转向幅度 540 (default) | positive scalar"
+   "values": "方向盘转向幅度 540 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Use roll rate to determine initial steer dwell time",
    "default": "off",
-   "values": "用于使用侧倾角速度确定初始转向停留时间的选项 off (default) | on"
+   "values": "用于使用侧倾角速度确定初始转向停留时间的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Initial dwell time, tDwellSteer [s]",
    "default": "0.5",
-   "values": "初始停留时间 0.5 (default) | positive scalar"
+   "values": "初始停留时间 0.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Countersteer dwell time, tDwellCntrSteer [s]",
    "default": "3",
-   "values": "反向转向停留时间 3 (default) | positive scalar"
+   "values": "反向转向停留时间 3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Return to center time, tZero [s]",
    "default": "2",
-   "values": "将反向转向幅度恢复到零转向所需的时间 2 (default) | positive scalar"
+   "values": "将反向转向幅度恢复到零转向所需的时间 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Roll rate countersteer initiation zero crossing threshold, pZero [deg/s]",
    "default": "1.5",
-   "values": "侧倾角速度容差 1.5 (default) | positive scalar"
+   "values": "侧倾角速度容差 1.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial steer direction",
    "default": "Right",
-   "values": "初始转向方向 Right (default) | Left"
+   "values": "初始转向方向 Right (default) | Left",
+   "group": ""
   }
  ]
 }

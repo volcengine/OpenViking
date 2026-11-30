@@ -34,12 +34,14 @@
   {
    "name": "Methods",
    "default": "SLERP",
-   "values": "Quaternion interpolation method SLERP (default) | LERP | NLERP"
+   "values": "Quaternion interpolation method SLERP (default) | LERP | NLERP",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "Out-of-range block behavior None (default) | Warning | Error"
+   "values": "Out-of-range block behavior None (default) | Warning | Error",
+   "group": ""
   }
  ]
 }

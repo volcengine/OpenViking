@@ -24,17 +24,20 @@
   {
    "name": "Peak",
    "default": "1",
-   "values": "Largest input amplitude to encode 1 (default) | nonnegative scalar"
+   "values": "Largest input amplitude to encode 1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Bits",
    "default": "8",
-   "values": "Number of bits 8 (default) | integer in the range [ 2, 32 ]"
+   "values": "Number of bits 8 (default) | integer in the range [ 2, 32 ]",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "integer",
-   "values": "Data type of block output Unsigned integer (default) | Signed integer"
+   "values": "Data type of block output Unsigned integer (default) | Signed integer",
+   "group": ""
   }
  ]
 }

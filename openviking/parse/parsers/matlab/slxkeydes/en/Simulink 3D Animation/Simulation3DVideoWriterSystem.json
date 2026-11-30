@@ -13,17 +13,20 @@
   {
    "name": "Filename",
    "default": "output.avi",
-   "values": "Name of video file output.avi (default) | character vector | string"
+   "values": "Name of video file output.avi (default) | character vector | string",
+   "group": ""
   },
   {
    "name": "File action",
    "default": "Preserve",
-   "values": "How to manage video file Preserve (default) | Overwrite | character vector | string"
+   "values": "How to manage video file Preserve (default) | Overwrite | character vector | string",
+   "group": ""
   },
   {
    "name": "Recording interval (s)",
    "default": "inf]",
-   "values": "Recording time interval [0 inf] (default) | real positive 1-by-2 vector"
+   "values": "Recording time interval [0 inf] (default) | real positive 1-by-2 vector",
+   "group": ""
   }
  ]
 }

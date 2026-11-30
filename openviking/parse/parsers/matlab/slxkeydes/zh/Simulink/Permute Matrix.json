@@ -29,22 +29,26 @@
   {
    "name": "Permute",
    "default": "Columns",
-   "values": "Permute 方法 Columns (default) | Rows"
+   "values": "Permute 方法 Columns (default) | Rows",
+   "group": ""
   },
   {
    "name": "Index mode",
    "default": "One-based",
-   "values": "索引模式 One-based (default) | Zero-based"
+   "values": "索引模式 One-based (default) | Zero-based",
+   "group": ""
   },
   {
    "name": "Invalid permutation index",
    "default": "index",
-   "values": "对无效索引值的响应 Clip index (default) | Clip and warn | Generate error"
+   "values": "对无效索引值的响应 Clip index (default) | Clip and warn | Generate error",
+   "group": ""
   },
   {
    "name": "Error when length of P is not equal to Permute dimension size",
    "default": "off",
-   "values": "P 长度的错误消息 off (default) | on"
+   "values": "P 长度的错误消息 off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -34,17 +34,20 @@
   {
    "name": "Network Device Index",
    "default": "0",
-   "values": "EtherCAT 网络标识符 0 (default) | 0-11"
+   "values": "EtherCAT 网络标识符 0 (default) | 0-11",
+   "group": ""
   },
   {
    "name": "Log messages to statusmonitor",
    "default": "on",
-   "values": "启用消息记录 on (default) | off"
+   "values": "启用消息记录 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": ".001",
-   "values": "模块的采样时间 .001 (default) | numeric"
+   "values": "模块的采样时间 .001 (default) | numeric",
+   "group": ""
   }
  ]
 }

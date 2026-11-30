@@ -44,62 +44,74 @@
   {
    "name": "Maneuver start time, tStart [s]",
    "default": "2",
-   "values": "Start time 2 (default) | positive scalar"
+   "values": "Start time 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Longitudinal velocity setpoint, velRef",
    "default": "35",
-   "values": "Target velocity 35 (default) | positive scalar"
+   "values": "Target velocity 35 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Longitudinal velocity setpoint units, velRefUnit []",
    "default": "mph",
-   "values": "Units mph (default)"
+   "values": "Units mph (default)",
+   "group": ""
   },
   {
    "name": "R",
    "default": "100",
-   "values": "Radius to be tracked 100 (default) | positive scalar"
+   "values": "Radius to be tracked 100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial longitudinal position, X_o [m]",
    "default": "0",
-   "values": "Initial longitudinal start point 0 (default) | scalar"
+   "values": "Initial longitudinal start point 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial lateral position, Y_o [m]",
    "default": "0",
-   "values": "Initial lateral start point 0 (default) | scalar"
+   "values": "Initial lateral start point 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial yaw angle, psi_o [rad]",
    "default": "0",
-   "values": "Starting heading angle 0 (default) | scalar"
+   "values": "Starting heading angle 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Distance between inside and outside cone boundaries, radialConeDist [m]",
    "default": "6",
-   "values": "Radial distance between cones 6 (default) | positive scalar"
+   "values": "Radial distance between cones 6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Lateral acceleration absolute threshold, ayMax [g]",
    "default": "0.5",
-   "values": "Maximum allowable lateral acceleration before simulation is stopped 0.5 (default) | positive scalar"
+   "values": "Maximum allowable lateral acceleration before simulation is stopped 0.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Maneuver direction, steerDir",
    "default": "Right",
-   "values": "Maneuver direction Right (default) | Left"
+   "values": "Maneuver direction Right (default) | Left",
+   "group": ""
   },
   {
    "name": "Stop simulation at lateral acceleration threshold",
    "default": "off",
-   "values": "Option to stop simulation at lateral acceleration threshold off (default) | on"
+   "values": "Option to stop simulation at lateral acceleration threshold off (default) | on",
+   "group": ""
   },
   {
    "name": "Instantiate 3D cones (Simulation 3D Scene Configuration required)",
    "default": "off",
-   "values": "Option to instantiate 3D cones off (default) | on"
+   "values": "Option to instantiate 3D cones off (default) | on",
+   "group": ""
   }
  ]
 }

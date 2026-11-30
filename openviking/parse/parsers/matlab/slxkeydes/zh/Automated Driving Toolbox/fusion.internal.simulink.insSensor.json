@@ -72,67 +72,80 @@
   {
    "name": "Mounting location (m)",
    "default": "0]",
-   "values": "传感器在平台上的位置 (m) [0 0 0] (default) | three-element real-valued vector of form [ x y z ]"
+   "values": "传感器在平台上的位置 (m) [0 0 0] (default) | three-element real-valued vector of form [ x y z ]",
+   "group": ""
   },
   {
    "name": "Roll (X-axis) accuracy (deg)",
    "default": "0.2",
-   "values": "横滚测量精度 (deg) 0.2 (default) | nonnegative real scalar"
+   "values": "横滚测量精度 (deg) 0.2 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Pitch (Y-axis) accuracy (deg)",
    "default": "0.2",
-   "values": "俯仰测量精度 (deg) 0.2 (default) | nonnegative real scalar"
+   "values": "俯仰测量精度 (deg) 0.2 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Yaw (Z-axis) accuracy (deg)",
    "default": "1",
-   "values": "偏航测量精度 (deg) 1 (default) | nonnegative real scalar"
+   "values": "偏航测量精度 (deg) 1 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Position accuracy (m)",
    "default": "1",
-   "values": "位置测量精度 (m) 1 (default) | nonnegative real scalar | 1-by-3 vector of nonnegative values"
+   "values": "位置测量精度 (m) 1 (default) | nonnegative real scalar | 1-by-3 vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Velocity accuracy (m/s)",
    "default": "0.05",
-   "values": "速度测量精度 (m/s) 0.05 (default) | nonnegative real scalar"
+   "values": "速度测量精度 (m/s) 0.05 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Use acceleration and angular velocity",
    "default": "off",
-   "values": "使用加速度和角速度 off (default) | on"
+   "values": "使用加速度和角速度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Acceleration accuracy (m/s 2 )",
    "default": "0",
-   "values": "加速度测量精度 (m/s²) 0 (default) | nonnegative real scalar"
+   "values": "加速度测量精度 (m/s²) 0 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Angular velocity accuracy (deg/s)",
    "default": "0",
-   "values": "角速度测量精度 (deg/s) 0 (default) | nonnegative real scalar"
+   "values": "角速度测量精度 (deg/s) 0 (default) | nonnegative real scalar",
+   "group": ""
   },
   {
    "name": "Enable HasGNSSFix port",
    "default": "off",
-   "values": "启用 HasGNSSFix 输入端口 off (default) | on"
+   "values": "启用 HasGNSSFix 输入端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Position error factor",
    "default": "0]",
-   "values": "位置误差因子 (m) [0 0 0] (default) | nonnegative scalar | 1-by-3 real-valued vector"
+   "values": "位置误差因子 (m) [0 0 0] (default) | nonnegative scalar | 1-by-3 real-valued vector",
+   "group": ""
   },
   {
    "name": "Seed",
    "default": "67",
-   "values": "用于随机化的初始种子 67 (default) | nonnegative integer"
+   "values": "用于随机化的初始种子 67 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Generation",
-   "values": "要运行的仿真类型 Code Generation (default) | Interpreted Execution"
+   "values": "要运行的仿真类型 Code Generation (default) | Interpreted Execution",
+   "group": ""
   }
  ]
 }

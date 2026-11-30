@@ -39,12 +39,14 @@
   {
    "name": "Enable Runtime Input Dimensions Error",
    "default": "on",
-   "values": "Validation of collision capsule dimensions on (default) | off"
+   "values": "Validation of collision capsule dimensions on (default) | off",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

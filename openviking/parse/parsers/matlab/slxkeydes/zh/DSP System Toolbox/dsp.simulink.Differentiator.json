@@ -24,42 +24,50 @@
   {
    "name": "Design minimum order filter",
    "default": "on",
-   "values": "设计最小阶数滤波器 on (default) | off"
+   "values": "设计最小阶数滤波器 on (default) | off",
+   "group": "Main Tab"
   },
   {
    "name": "Filter order",
    "default": "31",
-   "values": "微分器滤波器的阶数 31 (default) | odd positive integer"
+   "values": "微分器滤波器的阶数 31 (default) | odd positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Maximum passband ripple (dB)",
    "default": "0.1",
-   "values": "最大通带波纹 0.1 (default) | positive scalar"
+   "values": "最大通带波纹 0.1 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Scale filter coefficients",
    "default": "off",
-   "values": "缩放滤波器系数 off (default) | on"
+   "values": "缩放滤波器系数 off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "View Filter Response",
    "default": "button",
-   "values": "查看滤波器响应 button (default)"
+   "values": "查看滤波器响应 button (default)",
+   "group": "Main Tab"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "仿真方式 Interpreted execution (default) | Code generation"
+   "values": "仿真方式 Interpreted execution (default) | Code generation",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients",
    "default": "fixdt(1,16)",
-   "values": "系数 fixdt(1,16) (default) | fixdt(1,16,0) |"
+   "values": "系数 fixdt(1,16) (default) | fixdt(1,16,0) |",
+   "group": "Data Types Tab"
   }
  ]
 }

@@ -29,42 +29,50 @@
   {
    "name": "Sample rate (Hz)",
    "default": "",
-   "values": "输出信号采样率 240e3 | positive scalar"
+   "values": "输出信号采样率 240e3 | positive scalar",
+   "group": ""
   },
   {
    "name": "Frequency deviation (Hz)",
    "default": "",
-   "values": "调制器输出信号频率的峰值偏差 75e3 | positive scalar"
+   "values": "调制器输出信号频率的峰值偏差 75e3 | positive scalar",
+   "group": ""
   },
   {
    "name": "Pre-emphasis filter time constant (s)",
    "default": "7.5e-05",
-   "values": "预加重高通滤波器时间常数 7.5e-05 (default) | positive scalar"
+   "values": "预加重高通滤波器时间常数 7.5e-05 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sample rate of audio input signal (Hz)",
    "default": "48000",
-   "values": "输入音频信号的采样率 48000 (default) | positive scalar"
+   "values": "输入音频信号的采样率 48000 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Stereo audio",
    "default": "off",
-   "values": "启用立体声调制的选项 off (default) | on"
+   "values": "启用立体声调制的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "RDS/RBDS modulation",
    "default": "off",
-   "values": "启用 RDS（或 RBDS）波形调制的选项 off (default) | on"
+   "values": "启用 RDS（或 RBDS）波形调制的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Oversampling factor of RDS/RBDS input",
    "default": "10",
-   "values": "RDS（或 RBDS）输入信号的过采样因子 10 (default) | positive integer"
+   "values": "RDS（或 RBDS）输入信号的过采样因子 10 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

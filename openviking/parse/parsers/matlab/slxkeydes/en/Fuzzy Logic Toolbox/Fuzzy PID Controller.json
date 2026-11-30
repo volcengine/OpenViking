@@ -34,87 +34,104 @@
   {
    "name": "Time Domain",
    "default": "Discrete-time",
-   "values": "Controller time domain Discrete-time (default) | Continuous-time"
+   "values": "Controller time domain Discrete-time (default) | Continuous-time",
+   "group": "Controller Options"
   },
   {
    "name": "Ce",
    "default": "1",
-   "values": "Gain for error 1 (default) | scalar"
+   "values": "Gain for error 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "Cd",
    "default": "1",
-   "values": "Gain for derivative signal 1 (default) | scalar"
+   "values": "Gain for derivative signal 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "C0",
    "default": "1",
-   "values": "Gain for change in FIS output 1 (default) | scalar"
+   "values": "Gain for change in FIS output 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "C1",
    "default": "1",
-   "values": "Gain for FIS output 1 (default) | scalar"
+   "values": "Gain for FIS output 1 (default) | scalar",
+   "group": "Controller Options"
   },
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "Method for computing integral in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "Method for computing integral in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Controller Options"
   },
   {
    "name": "Use accumulator",
    "default": "off",
-   "values": "Accumulate signal in integrator off (default) | on"
+   "values": "Accumulate signal in integrator off (default) | on",
+   "group": "Controller Options"
   },
   {
    "name": "Derivative signal",
    "default": "(e)",
-   "values": "Signal used for computing derivative Error (e) (default) | Process output (y)"
+   "values": "Signal used for computing derivative Error (e) (default) | Process output (y)",
+   "group": "Controller Options"
   },
   {
    "name": "Use filtered derivative",
    "default": "on",
-   "values": "Apply filter to derivative term on (default) | off"
+   "values": "Apply filter to derivative term on (default) | off",
+   "group": "Controller Options"
   },
   {
    "name": "Filter coefficient",
    "default": "100",
-   "values": "Derivative filter coefficient 100 (default) | positive scalar"
+   "values": "Derivative filter coefficient 100 (default) | positive scalar",
+   "group": "Controller Options"
   },
   {
    "name": "Filter method",
    "default": "Euler",
-   "values": "Method for computing derivative in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "Method for computing derivative in discrete-time controller Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Controller Options"
   },
   {
    "name": "Add error (e) output",
    "default": "off",
-   "values": "Enable e output port off (default) | on"
+   "values": "Enable e output port off (default) | on",
+   "group": "Controller Options"
   },
   {
    "name": "Sample time (–1 for inherited)",
    "default": "-1",
-   "values": "Sample time -1 (default) | positive scalar"
+   "values": "Sample time -1 (default) | positive scalar",
+   "group": "Controller Options"
   },
   {
    "name": "FIS name",
    "default": "",
-   "values": "Fuzzy inference system mamfis object | sugfis object | mamfistype2 object | sugfistype2 object | FIS file name in quotes | MAT file name in quotes"
+   "values": "Fuzzy inference system mamfis object | sugfis object | mamfistype2 object | sugfistype2 object | FIS file name in quotes | MAT file name in quotes",
+   "group": "Fuzzy Inference System"
   },
   {
    "name": "Number of samples for output discretization",
    "default": "101",
-   "values": "Number of points in output fuzzy sets 101 (default) | integer greater than 1"
+   "values": "Number of points in output fuzzy sets 101 (default) | integer greater than 1",
+   "group": "Fuzzy Inference System"
   },
   {
    "name": "Implement FIS as lookup table",
    "default": "off",
-   "values": "Convert FIS to lookup table off (default) | on"
+   "values": "Convert FIS to lookup table off (default) | on",
+   "group": "Fuzzy Inference System"
   },
   {
    "name": "Number of input breakpoints (samples)",
    "default": "10",
-   "values": "Number of lookup table breakpoints 10 (default) | positive integer"
+   "values": "Number of lookup table breakpoints 10 (default) | positive integer",
+   "group": "Fuzzy Inference System"
   }
  ]
 }

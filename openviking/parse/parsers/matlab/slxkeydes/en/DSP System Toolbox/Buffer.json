@@ -24,17 +24,20 @@
   {
    "name": "Output buffer size (per channel)",
    "default": "64",
-   "values": "Buffer size 64 (default) | positive integer"
+   "values": "Buffer size 64 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Buffer overlap",
    "default": "0",
-   "values": "Buffer overlap 0 (default) | integer"
+   "values": "Buffer overlap 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "Initial output 0 (default) | scalar | vector | matrix"
+   "values": "Initial output 0 (default) | scalar | vector | matrix",
+   "group": ""
   }
  ]
 }

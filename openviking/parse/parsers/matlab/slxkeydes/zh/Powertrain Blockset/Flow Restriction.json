@@ -49,57 +49,68 @@
   {
    "name": "Orifice area model",
    "default": "Constant",
-   "values": "选择模型 Constant (default) | External input | Throttle body geometry"
+   "values": "选择模型 Constant (default) | External input | Throttle body geometry",
+   "group": ""
   },
   {
    "name": "Image type",
    "default": "Cold",
-   "values": "图标颜色 Cold (default) | Hot"
+   "values": "图标颜色 Cold (default) | Hot",
+   "group": ""
   },
   {
    "name": "Ratio of specific heats, gamma",
    "default": "1.3998",
-   "values": "比值 1.3998 (default) | scalar"
+   "values": "比值 1.3998 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Ideal gas constant, R",
    "default": "287.05",
-   "values": "常量 287.05 (default) | scalar"
+   "values": "常量 287.05 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pressure ratio linearize limit, Plim",
    "default": "0.95",
-   "values": "Limit 0.95 (default) | scalar"
+   "values": "Limit 0.95 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Constant area value, Aorf_cnst",
    "default": ".1",
-   "values": "面积 .1 (default) | scalar"
+   "values": "面积 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Discharge coefficient, Cd_cnst",
    "default": "1",
-   "values": "系数 1 (default) | scalar"
+   "values": "系数 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Discharge coefficient, Cd_ext",
    "default": "1",
-   "values": "系数 1 (default) | scalar"
+   "values": "系数 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Throttle diameter, Dthr",
    "default": "50",
-   "values": "Diameter 50 (default) | scalar"
+   "values": "Diameter 50 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Discharge coefficient table, ThrCd",
    "default": "0.735]",
-   "values": "系数 [0.001; 0.735] (default) | vector"
+   "values": "系数 [0.001; 0.735] (default) | vector",
+   "group": ""
   },
   {
    "name": "Angle breakpoints, ThrAngBpts",
    "default": "90]",
-   "values": "角度 [0; 90] (default) | vector"
+   "values": "角度 [0; 90] (default) | vector",
+   "group": ""
   }
  ]
 }

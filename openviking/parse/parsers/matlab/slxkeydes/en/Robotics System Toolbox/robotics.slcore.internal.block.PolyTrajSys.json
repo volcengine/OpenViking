@@ -54,42 +54,50 @@
   {
    "name": "Waypoint source",
    "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External"
+   "values": "Source for waypoints Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Waypoints",
    "default": "",
-   "values": "Waypoint positions along trajectory n -by- p matrix"
+   "values": "Waypoint positions along trajectory n -by- p matrix",
+   "group": ""
   },
   {
    "name": "Time points",
    "default": "",
-   "values": "Time points for waypoints of trajectory p -element vector"
+   "values": "Time points for waypoints of trajectory p -element vector",
+   "group": ""
   },
   {
    "name": "Method",
    "default": "Polynomial",
-   "values": "Method for trajectory generation Cubic Polynomial (default) | Quintic Polynomial | B-Spline"
+   "values": "Method for trajectory generation Cubic Polynomial (default) | Quintic Polynomial | B-Spline",
+   "group": ""
   },
   {
    "name": "Parameter source",
    "default": "Internal",
-   "values": "Source for waypoints Internal (default) | External"
+   "values": "Source for waypoints Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Velocity boundary conditions",
    "default": "zeroes(2,5)",
-   "values": "Velocity boundary conditions for waypoints zeroes(2,5) (default) | n -by- p matrix"
+   "values": "Velocity boundary conditions for waypoints zeroes(2,5) (default) | n -by- p matrix",
+   "group": ""
   },
   {
    "name": "Acceleration boundary conditions",
    "default": "",
-   "values": "Acceleration boundary conditions for trajectory n -by- p matrix"
+   "values": "Acceleration boundary conditions for trajectory n -by- p matrix",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

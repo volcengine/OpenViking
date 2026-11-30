@@ -49,67 +49,80 @@
   {
    "name": "Rigid body tree",
    "default": "twoJointRigidBodyTree",
-   "values": "Robot model twoJointRigidBodyTree (default) | RigidBodyTree object"
+   "values": "Robot model twoJointRigidBodyTree (default) | RigidBodyTree object",
+   "group": ""
   },
   {
    "name": "Motion Type",
    "default": "Control",
-   "values": "Type of motion computed by motion model Computed Torque Control (default) | Independent Joint Motion | PD Control | Open Loop Dynamics"
+   "values": "Type of motion computed by motion model Computed Torque Control (default) | Independent Joint Motion | PD Control | Open Loop Dynamics",
+   "group": ""
   },
   {
    "name": "Specification format",
    "default": "Frequency",
-   "values": "Inputs to control robot Damping Ratio / Natural Frequency (default) | Step Response"
+   "values": "Inputs to control robot Damping Ratio / Natural Frequency (default) | Step Response",
+   "group": ""
   },
   {
    "name": "Damping ratio",
    "default": "1",
-   "values": "Damping ratio of system 1 (default) | numeric scalar"
+   "values": "Damping ratio of system 1 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Natural frequency",
    "default": "10",
-   "values": "Natural frequency of system 10 (default) | numeric scalar"
+   "values": "Natural frequency of system 10 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Settling time",
    "default": "0.59",
-   "values": "Settling time of system 0.59 (default) | numeric scalar"
+   "values": "Settling time of system 0.59 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Overshoot",
    "default": "0.0",
-   "values": "System overshoot 0.0 (default) | numeric scalar"
+   "values": "System overshoot 0.0 (default) | numeric scalar",
+   "group": ""
   },
   {
    "name": "Proportional gain",
    "default": "100",
-   "values": "Proportional gain for PD Control 100 (default) | n -by- n matrix | scalar"
+   "values": "Proportional gain for PD Control 100 (default) | n -by- n matrix | scalar",
+   "group": ""
   },
   {
    "name": "Derivative gain",
    "default": "10",
-   "values": "Derivative gain for PD control 10 (default) | n -by- n matrix | scalar"
+   "values": "Derivative gain for PD control 10 (default) | n -by- n matrix | scalar",
+   "group": ""
   },
   {
    "name": "Show external force input",
    "default": "off",
-   "values": "Display FExt port off (default) | on"
+   "values": "Display FExt port off (default) | on",
+   "group": ""
   },
   {
    "name": "Initial joint configuration",
    "default": "0",
-   "values": "Initial joint positions 0 (default) | n -element vector | scalar"
+   "values": "Initial joint positions 0 (default) | n -element vector | scalar",
+   "group": ""
   },
   {
    "name": "Initial joint velocities",
    "default": "0",
-   "values": "Initial joint velocities 0 (default) | n -element vector | scalar"
+   "values": "Initial joint velocities 0 (default) | n -element vector | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

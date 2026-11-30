@@ -25,32 +25,38 @@
   {
    "name": "Number of inputs",
    "default": "1",
-   "values": "Specify number of input ports 1 (default) | integer"
+   "values": "Specify number of input ports 1 (default) | integer",
+   "group": ""
   },
   {
    "name": "Show else condition",
    "default": "on",
-   "values": "Control display of else port on (default) | off"
+   "values": "Control display of else port on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Control zero-crossing detection on (default) | off"
+   "values": "Control zero-crossing detection on (default) | off",
+   "group": ""
   },
   {
    "name": "Provide if-else statements in generated code",
    "default": "off",
-   "values": "Option to include only if-else statements in code generated from If block off (default) | on"
+   "values": "Option to include only if-else statements in code generated from If block off (default) | on",
+   "group": ""
   },
   {
    "name": "if",
    "default": "0",
-   "values": "Logical expression u1 > 0 (default) | logical expression"
+   "values": "Logical expression u1 > 0 (default) | logical expression",
+   "group": ""
   },
   {
    "name": "elseif",
    "default": "empty",
-   "values": "Logical expression empty (default) | list of logical expressions"
+   "values": "Logical expression empty (default) | list of logical expressions",
+   "group": ""
   }
  ]
 }

@@ -40,52 +40,62 @@
   {
    "name": "Receive delay",
    "default": "0",
-   "values": "Received signal delay 0 (default) | nonnegative integer"
+   "values": "Received signal delay 0 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Computation delay",
    "default": "0",
-   "values": "Computation delay 0 (default) | nonnegative scalar"
+   "values": "Computation delay 0 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Computation mode",
    "default": "frame",
-   "values": "Samples to consider Entire frame (default) | Select samples from mask | Select samples from port"
+   "values": "Samples to consider Entire frame (default) | Select samples from mask | Select samples from port",
+   "group": ""
   },
   {
    "name": "Selected samples from frame",
    "default": "[]",
-   "values": "Sample indices [] (default) | positive integer | column vector of positive integers"
+   "values": "Sample indices [] (default) | positive integer | column vector of positive integers",
+   "group": ""
   },
   {
    "name": "Output data",
    "default": "Workspace",
-   "values": "Output data location Workspace (default) | Port"
+   "values": "Output data location Workspace (default) | Port",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "ErrorVec",
-   "values": "Output data variable name ErrorVec (default) | character vector | string scalar"
+   "values": "Output data variable name ErrorVec (default) | character vector | string scalar",
+   "group": ""
   },
   {
    "name": "Reset port",
    "default": "off",
-   "values": "Option to add Rst input port off (default) | on"
+   "values": "Option to add Rst input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Stop simulation",
    "default": "off",
-   "values": "Option to stop simulation after specified number of errors or comparisons off (default) | on"
+   "values": "Option to stop simulation after specified number of errors or comparisons off (default) | on",
+   "group": ""
   },
   {
    "name": "Target number of errors",
    "default": "100",
-   "values": "Option to stop simulation after specified number of errors 100 (default) | positive integer"
+   "values": "Option to stop simulation after specified number of errors 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum number of symbols",
    "default": "1e6",
-   "values": "Option to stop simulation after comparing specified number of symbols 1e6 (default) | positive integer"
+   "values": "Option to stop simulation after comparing specified number of symbols 1e6 (default) | positive integer",
+   "group": ""
   }
  ]
 }

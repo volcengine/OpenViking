@@ -24,17 +24,20 @@
   {
    "name": "Sample rate of input signal (Hz)",
    "default": "48e3",
-   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar"
+   "values": "Sample rate of input signal in Hz 48e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Overlap percentage (%)",
    "default": "90",
-   "values": "Overlap percentage between consecutive spectrograms 90 (default) | [0 100)"
+   "values": "Overlap percentage between consecutive spectrograms 90 (default) | [0 100)",
+   "group": ""
   },
   {
    "name": "Spectrum type",
    "default": "bands)",
-   "values": "Type of spectrum Mel (128 bands) (default) | Mel (256 bands) | Linear"
+   "values": "Type of spectrum Mel (128 bands) (default) | Mel (256 bands) | Linear",
+   "group": ""
   }
  ]
 }

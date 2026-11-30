@@ -29,7 +29,8 @@
   {
    "name": "Event threshold",
    "default": "10",
-   "values": "Event threshold 10 (default) | nonnegative integer"
+   "values": "Event threshold 10 (default) | nonnegative integer",
+   "group": ""
   }
  ]
 }

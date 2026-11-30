@@ -19,17 +19,20 @@
   {
    "name": "Class",
    "default": "Message",
-   "values": "Class of ROS 2 message Message (default) | Service Request | Service Response | Action Goal | Action Feedback | Action Result"
+   "values": "Class of ROS 2 message Message (default) | Service Request | Service Response | Action Goal | Action Feedback | Action Result",
+   "group": ""
   },
   {
    "name": "Message type",
    "default": "’geometry_msgs/Point’",
-   "values": "ROS 2 message type ’geometry_msgs/Point’ (default) | character vector | dialog box selection"
+   "values": "ROS 2 message type ’geometry_msgs/Point’ (default) | character vector | dialog box selection",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "Inf",
-   "values": "Interval between outputs Inf (default) | positive numeric scalar"
+   "values": "Interval between outputs Inf (default) | positive numeric scalar",
+   "group": ""
   }
  ]
 }

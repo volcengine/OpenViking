@@ -29,47 +29,56 @@
   {
    "name": "Data type",
    "default": "uint8",
-   "values": "Output data type uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixdt(1,16,0)"
+   "values": "Output data type uint8 (default) | double | single | int8 | int16 | int32 | int64 | uint16 | uint32 | uint64 | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Dimensions",
    "default": "10",
-   "values": "Output data dimensions 10 (default) | positive integer | array"
+   "values": "Output data dimensions 10 (default) | positive integer | array",
+   "group": ""
   },
   {
    "name": "Burst length",
    "default": "20",
-   "values": "Length of single burst 20 (default) | positive integer"
+   "values": "Length of single burst 20 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Total bursts",
    "default": "4",
-   "values": "Total number of bursts 4 (default) | positive integer"
+   "values": "Total number of bursts 4 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Data generation",
    "default": "counter",
-   "values": "Output generation type counter (default) | random | ones | workspace"
+   "values": "Output generation type counter (default) | random | ones | workspace",
+   "group": ""
   },
   {
    "name": "Counter init value",
    "default": "0",
-   "values": "Initial counter value 0 (default) | scalar"
+   "values": "Initial counter value 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Variable name",
    "default": "simOut",
-   "values": "Workspace variable name simOut (default) | any MATLAB supported variable name"
+   "values": "Workspace variable name simOut (default) | any MATLAB supported variable name",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Time interval of sampling 1 (default) | positive scalar | vector"
+   "values": "Time interval of sampling 1 (default) | positive scalar | vector",
+   "group": ""
   },
   {
    "name": "Transfer delay (in samples)",
    "default": "0",
-   "values": "Delay between bursts 0 (default) | nonnegative integer"
+   "values": "Delay between bursts 0 (default) | nonnegative integer",
+   "group": ""
   }
  ]
 }

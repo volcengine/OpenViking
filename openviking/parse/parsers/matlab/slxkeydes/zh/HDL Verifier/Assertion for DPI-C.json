@@ -19,32 +19,38 @@
   {
    "name": "Enable assertion",
    "default": "on",
-   "values": "启用或禁用断言 on (default) | off"
+   "values": "启用或禁用断言 on (default) | off",
+   "group": ""
   },
   {
    "name": "Simulation callback when assertion fails",
    "default": "",
-   "values": "断言失败时要计算的表达式 MATLAB expression"
+   "values": "断言失败时要计算的表达式 MATLAB expression",
+   "group": ""
   },
   {
    "name": "Stop simulation when assertion fails",
    "default": "off",
-   "values": "断言失败时停止 Simulink 仿真 off (default) | on"
+   "values": "断言失败时停止 Simulink 仿真 off (default) | on",
+   "group": ""
   },
   {
    "name": "Severity",
    "default": "error",
-   "values": "断言失败的严重性 error (default) | warning | custom"
+   "values": "断言失败的严重性 error (default) | warning | custom",
+   "group": "DPI-C Assertion Options"
   },
   {
    "name": "Assertion fail message",
    "default": "",
-   "values": "断言失败时的自定义消息 no default"
+   "values": "断言失败时的自定义消息 no default",
+   "group": "DPI-C Assertion Options"
   },
   {
    "name": "Assertion custom command",
    "default": "",
-   "values": "断言失败时要执行的自定义命令 SystemVerilog command"
+   "values": "断言失败时要执行的自定义命令 SystemVerilog command",
+   "group": "DPI-C Assertion Options"
   }
  ]
 }

@@ -39,137 +39,164 @@
   {
    "name": "Source of driving scenario",
    "default": "file",
-   "values": "驾驶场景的来源 From file (default) | From workspace"
+   "values": "驾驶场景的来源 From file (default) | From workspace",
+   "group": ""
   },
   {
    "name": "Driving Scenario Designer file name",
    "default": "EgoVehicleGoesStraight.mat",
-   "values": "场景文件名 EgoVehicleGoesStraight.mat (default) | scenario file on MATLAB search path | path to scenario file"
+   "values": "场景文件名 EgoVehicleGoesStraight.mat (default) | scenario file on MATLAB search path | path to scenario file",
+   "group": ""
   },
   {
    "name": "MATLAB or model workspace variable name",
    "default": "scenario",
-   "values": "场景变量名 scenario (default) | drivingScenario object variable name"
+   "values": "场景变量名 scenario (default) | drivingScenario object variable name",
+   "group": ""
   },
   {
    "name": "Coordinate system of actors output",
    "default": "coordinates",
-   "values": "参与者输出的坐标系 Vehicle coordinates (default) | World coordinates"
+   "values": "参与者输出的坐标系 Vehicle coordinates (default) | World coordinates",
+   "group": ""
   },
   {
    "name": "Source of ego vehicle",
    "default": "Scenario",
-   "values": "自车来源 Scenario (default) | Input port"
+   "values": "自车来源 Scenario (default) | Input port",
+   "group": ""
   },
   {
    "name": "Ego vehicle ActorID",
    "default": "1",
-   "values": "自车的 Actor ID 1 (default) | positive integer"
+   "values": "自车的 Actor ID 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output ego vehicle pose",
    "default": "off",
-   "values": "输出自车位姿 off (default) | on"
+   "values": "输出自车位姿 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output ego vehicle state",
    "default": "off",
-   "values": "输出自车状态 off (default) | on"
+   "values": "输出自车状态 off (default) | on",
+   "group": ""
   },
   {
    "name": "Ego vehicle follows ground",
    "default": "off",
-   "values": "使自车定向以跟随路面 off (default) | on"
+   "values": "使自车定向以跟随路面 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time (s)",
    "default": "0.1",
-   "values": "仿真的采样时间 0.1 (default) | positive real scalar"
+   "values": "仿真的采样时间 0.1 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Lane boundaries to output",
    "default": "None",
-   "values": "要输出的车道边界 None (default) | Ego vehicle lane boundaries | All lane boundaries"
+   "values": "要输出的车道边界 None (default) | Ego vehicle lane boundaries | All lane boundaries",
+   "group": ""
   },
   {
    "name": "Distances from ego vehicle for computing boundaries (m)",
    "default": "linspace(-150,150,101)",
-   "values": "计算车道边界时距自车的距离 linspace(-150,150,101) (default) | N -element real-valued vector"
+   "values": "计算车道边界时距自车的距离 linspace(-150,150,101) (default) | N -element real-valued vector",
+   "group": ""
   },
   {
    "name": "Location of boundaries on lane markings",
    "default": "markings",
-   "values": "车道边界位置 Center of lane markings (default) | Inner edge of lane markings"
+   "values": "车道边界位置 Center of lane markings (default) | Inner edge of lane markings",
+   "group": ""
   },
   {
    "name": "Source of actors bus name",
    "default": "Auto",
-   "values": "目标位姿总线的名称源 Auto (default) | Property"
+   "values": "目标位姿总线的名称源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Actors bus name",
    "default": "",
-   "values": "目标位姿总线名称 valid bus name"
+   "values": "目标位姿总线名称 valid bus name",
+   "group": ""
   },
   {
    "name": "Source of maximum number of actors",
    "default": "Scenario",
-   "values": "最大目标数量的来源 Scenario (default) | Property"
+   "values": "最大目标数量的来源 Scenario (default) | Property",
+   "group": ""
   },
   {
    "name": "Maximum number of actors",
    "default": "100",
-   "values": "最大目标数量 100 (default) | positive integer"
+   "values": "最大目标数量 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of lane boundaries bus name",
    "default": "Auto",
-   "values": "车道边界总线的名称源 Auto (default) | Property"
+   "values": "车道边界总线的名称源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Lane boundaries bus name",
    "default": "",
-   "values": "车道边界总线名称 valid bus name"
+   "values": "车道边界总线名称 valid bus name",
+   "group": ""
   },
   {
    "name": "Source of maximum number of lane boundaries",
    "default": "Scenario",
-   "values": "最大车道边界数量的来源 Scenario (default) | Property"
+   "values": "最大车道边界数量的来源 Scenario (default) | Property",
+   "group": ""
   },
   {
    "name": "Maximum number of lane boundaries",
    "default": "10",
-   "values": "最大车道边界数量 10 (default) | positive integer"
+   "values": "最大车道边界数量 10 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of ego vehicle pose bus name",
    "default": "Auto",
-   "values": "自车位姿总线的名称源 Auto (default) | Property"
+   "values": "自车位姿总线的名称源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Ego vehicle pose bus name",
    "default": "",
-   "values": "自车姿态总线名称 valid bus name"
+   "values": "自车姿态总线名称 valid bus name",
+   "group": ""
   },
   {
    "name": "Source of ego vehicle state bus name",
    "default": "Auto",
-   "values": "自车状态总线名称的来源 Auto (default) | Property"
+   "values": "自车状态总线名称的来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Ego vehicle state bus name",
    "default": "",
-   "values": "自车状态总线名称 valid bus name"
+   "values": "自车状态总线名称 valid bus name",
+   "group": ""
   },
   {
    "name": "Show coordinate labels",
    "default": "on",
-   "values": "显示输入和输出的坐标系 on (default) | off"
+   "values": "显示输入和输出的坐标系 on (default) | off",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

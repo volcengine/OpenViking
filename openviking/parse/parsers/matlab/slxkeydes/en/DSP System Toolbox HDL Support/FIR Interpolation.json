@@ -30,97 +30,116 @@
   {
    "name": "Coefficient source",
    "default": "Auto",
-   "values": "FIR filter coefficient source Auto (default) | Dialog parameters | Input port | Filter object"
+   "values": "FIR filter coefficient source Auto (default) | Dialog parameters | Input port | Filter object",
+   "group": ""
   },
   {
    "name": "FIR filter coefficients",
    "default": "designMultirateFIR(3,1)",
-   "values": "Lowpass FIR filter coefficients designMultirateFIR(3,1) (default) | vector"
+   "values": "Lowpass FIR filter coefficients designMultirateFIR(3,1) (default) | vector",
+   "group": ""
   },
   {
    "name": "Interpolation factor",
    "default": "3",
-   "values": "Interpolation factor 3 (default) | positive scalar"
+   "values": "Interpolation factor 3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Filter object",
    "default": "",
-   "values": "Filter object dsp.FIRInterpolator"
+   "values": "Filter object dsp.FIRInterpolator",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Method to process input signals Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Method by which block interpolates input Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Method by which block interpolates input Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Output buffer initial conditions",
    "default": "0",
-   "values": "Initial conditions 0 (default) | scalar | matrix"
+   "values": "Initial conditions 0 (default) | scalar | matrix",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "View filter response button"
+   "values": "View filter response button",
+   "group": ""
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Saturate on integer overflow off (default) | on"
+   "values": "Saturate on integer overflow off (default) | on",
+   "group": ""
   },
   {
    "name": "Coefficients Data Type",
    "default": "input",
-   "values": "Coefficients data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "Coefficients data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Coefficients Minimum",
    "default": "[]",
-   "values": "Minimum value of filter coefficients [] (default) | scalar"
+   "values": "Minimum value of filter coefficients [] (default) | scalar",
+   "group": ""
   },
   {
    "name": "Coefficients Maximum",
    "default": "[]",
-   "values": "Maximum value of filter coefficients [] (default) | scalar"
+   "values": "Maximum value of filter coefficients [] (default) | scalar",
+   "group": ""
   },
   {
    "name": "Product output Data Type",
    "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Accumulator Data Type",
    "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Output Data Type",
    "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "Minimum value of block output [] (default) | scalar"
+   "values": "Minimum value of block output [] (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "Maximum value of block output [] (default) | scalar"
+   "values": "Maximum value of block output [] (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -39,102 +39,122 @@
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar"
+   "values": "Sample rate of the output waveform 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Method to specify pulse duration",
    "default": "width",
-   "values": "Pulse duration as time or duty cycle Pulse width (default) | Duty cycle"
+   "values": "Pulse duration as time or duty cycle Pulse width (default) | Duty cycle",
+   "group": ""
   },
   {
    "name": "Pulse width (s)",
    "default": "50e-6",
-   "values": "Time duration of pulse 50e-6 (default) | positive scalar"
+   "values": "Time duration of pulse 50e-6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Duty cycle",
    "default": "0.5",
-   "values": "Waveform duty cycle 0.5 (default) | scalar in the range [0,1]"
+   "values": "Waveform duty cycle 0.5 (default) | scalar in the range [0,1]",
+   "group": ""
   },
   {
    "name": "Pulse repetition frequency (Hz)",
    "default": "1e4",
-   "values": "Pulse repetition frequency 1e4 (default) | positive scalar"
+   "values": "Pulse repetition frequency 1e4 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Enable PRF selection input",
    "default": "off",
-   "values": "Select predefined PRF off (default) | on"
+   "values": "Select predefined PRF off (default) | on",
+   "group": ""
   },
   {
    "name": "Frequency modulation",
    "default": "Polynomial",
-   "values": "Frequency modulation Polynomial (default) | Hyperbolic | Hybrid Linear-Tangent | Stepped Price"
+   "values": "Frequency modulation Polynomial (default) | Hyperbolic | Hybrid Linear-Tangent | Stepped Price",
+   "group": ""
   },
   {
    "name": "Coefficients of a polynomial FM",
    "default": "0]",
-   "values": "Coefficients of polynomial frequency function [1 0 0] (default) | ( N +1)-length real-valued vector"
+   "values": "Coefficients of polynomial frequency function [1 0 0] (default) | ( N +1)-length real-valued vector",
+   "group": ""
   },
   {
    "name": "Sweep bandwidth (Hz)",
    "default": "100e3",
-   "values": "Bandwidth of nonlinear FM sweep 100e3 (default) | positive scalar"
+   "values": "Bandwidth of nonlinear FM sweep 100e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sweep direction",
    "default": "Up",
-   "values": "Direction of nonlinear FM sweep Up (default) | Down"
+   "values": "Direction of nonlinear FM sweep Up (default) | Down",
+   "group": ""
   },
   {
    "name": "Sweep interval",
    "default": "Positive",
-   "values": "FM frequency sweep interval Positive (default) | Symmetric"
+   "values": "FM frequency sweep interval Positive (default) | Symmetric",
+   "group": ""
   },
   {
    "name": "Envelope function",
    "default": "Rectangular",
-   "values": "FM signal amplitude envelope Rectangular (default) | Gaussian | Hamming | Chebyshev | Hann | Kaiser | Taylor"
+   "values": "FM signal amplitude envelope Rectangular (default) | Gaussian | Hamming | Chebyshev | Hann | Kaiser | Taylor",
+   "group": ""
   },
   {
    "name": "Source of Frequency Offset",
    "default": "Property",
-   "values": "Source of frequency offset Property (default) | Input port"
+   "values": "Source of frequency offset Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Frequency Offset (Hz)",
    "default": "0",
-   "values": "Frequency offset 0 (default) | scalar"
+   "values": "Frequency offset 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output signal format",
    "default": "Pulses",
-   "values": "Format of the output signal Pulses (default) | Samples"
+   "values": "Format of the output signal Pulses (default) | Samples",
+   "group": ""
   },
   {
    "name": "Number of samples in output",
    "default": "100",
-   "values": "Number of samples in output 100 (default) | positive integer"
+   "values": "Number of samples in output 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Number of pulses in output",
    "default": "1",
-   "values": "Number of pulses in output 1 (default) | positive integer"
+   "values": "Number of pulses in output 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable PRF Output",
    "default": "off",
-   "values": "Enable output of PRF off (default) | on"
+   "values": "Enable output of PRF off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable Matched Filter Coefficients Output",
    "default": "off",
-   "values": "Enable output of matched filter coefficients off (default) | on"
+   "values": "Enable output of matched filter coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

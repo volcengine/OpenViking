@@ -29,7 +29,8 @@
   {
    "name": "Non-positive definite input",
    "default": "Ignore",
-   "values": "Non-positive definite input Ignore (default) | Warning | Error"
+   "values": "Non-positive definite input Ignore (default) | Warning | Error",
+   "group": ""
   }
  ]
 }

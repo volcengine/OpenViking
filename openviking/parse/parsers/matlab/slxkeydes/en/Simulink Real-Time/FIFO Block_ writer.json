@@ -29,27 +29,32 @@
   {
    "name": "Size",
    "default": "1024",
-   "values": "Size of FIFO, in bytes 1024 (default) | integer"
+   "values": "Size of FIFO, in bytes 1024 (default) | integer",
+   "group": ""
   },
   {
    "name": "Input vector type",
    "default": "terminated",
-   "values": "Specify input data type 8 bit uint null terminated (default) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated"
+   "values": "Specify input data type 8 bit uint null terminated (default) | count+32 bit int | count+32 bit uint | count+16 bit int | count+16 bit uint | 8 bit int null terminated",
+   "group": ""
   },
   {
    "name": "Data present output",
    "default": "off",
-   "values": "Enables output DP off (default) | on"
+   "values": "Enables output DP off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   },
   {
    "name": "ID",
    "default": "",
-   "values": "Identifier for overflow messages character vector"
+   "values": "Identifier for overflow messages character vector",
+   "group": ""
   }
  ]
 }

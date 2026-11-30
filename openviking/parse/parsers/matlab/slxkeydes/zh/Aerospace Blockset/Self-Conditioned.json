@@ -29,32 +29,38 @@
   {
    "name": "A-matrix",
    "default": "-3]",
-   "values": "状态空间实现的 A 矩阵 [-1 -0.2;0 -3] (default) | array"
+   "values": "状态空间实现的 A 矩阵 [-1 -0.2;0 -3] (default) | array",
+   "group": ""
   },
   {
    "name": "B-matrix",
    "default": "[1;1]",
-   "values": "状态空间实现的 B 矩阵 [1;1] (default) | array"
+   "values": "状态空间实现的 B 矩阵 [1;1] (default) | array",
+   "group": ""
   },
   {
    "name": "C-matrix",
    "default": "0]",
-   "values": "状态空间实现的 C 矩阵 [1 0] (default) | array"
+   "values": "状态空间实现的 C 矩阵 [1 0] (default) | array",
+   "group": ""
   },
   {
    "name": "D-matrix",
    "default": "0.02",
-   "values": "状态空间实现的 D 矩阵 0.02 (default) | array | scalar"
+   "values": "状态空间实现的 D 矩阵 0.02 (default) | array | scalar",
+   "group": ""
   },
   {
    "name": "Initial state, x_initial",
    "default": "0",
-   "values": "初始状态 0 (default) | vector"
+   "values": "初始状态 0 (default) | vector",
+   "group": ""
   },
   {
    "name": "Poles of A-H*C",
    "default": "-2]",
-   "values": "期望极点 [-5 -2] (default) | vector"
+   "values": "期望极点 [-5 -2] (default) | vector",
+   "group": ""
   }
  ]
 }

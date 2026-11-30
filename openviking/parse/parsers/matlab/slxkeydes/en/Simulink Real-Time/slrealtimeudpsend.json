@@ -24,37 +24,44 @@
   {
    "name": "Use host-target connection",
    "default": "’off’",
-   "values": "Use Ethernet connection between development and target computers ’off’ (default) | ’on’"
+   "values": "Use Ethernet connection between development and target computers ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "To IP address",
    "default": "10.10.10.10",
-   "values": "IP address of target device 10.10.10.10 (default) | x.x.x.x"
+   "values": "IP address of target device 10.10.10.10 (default) | x.x.x.x",
+   "group": ""
   },
   {
    "name": "To port",
    "default": "34",
-   "values": "UDP port of target device 34 (default) | 1–65535"
+   "values": "UDP port of target device 34 (default) | 1–65535",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Sample time of block -1 (default) | numeric"
+   "values": "Sample time of block -1 (default) | numeric",
+   "group": ""
   },
   {
    "name": "Enable Simulink messages",
    "default": "off",
-   "values": "Data as messages off (default) | on"
+   "values": "Data as messages off (default) | on",
+   "group": ""
   },
   {
    "name": "Local IP address",
    "default": "value",
-   "values": "Source IP address for sending data no value (default) | x.x.x.x"
+   "values": "Source IP address for sending data no value (default) | x.x.x.x",
+   "group": "Advanced Parameters"
   },
   {
    "name": "Local port",
    "default": "value",
-   "values": "Source UDP port to transmit data no value (default) | 0–65535 | -1"
+   "values": "Source UDP port to transmit data no value (default) | 0–65535 | -1",
+   "group": "Advanced Parameters"
   }
  ]
 }

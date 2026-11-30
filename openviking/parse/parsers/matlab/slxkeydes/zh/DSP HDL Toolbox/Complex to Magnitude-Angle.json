@@ -39,32 +39,38 @@
   {
    "name": "Number of iterations source",
    "default": "Auto",
-   "values": "迭代次数来源 Auto (default) | Property"
+   "values": "迭代次数来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Number of iterations",
    "default": "",
-   "values": "CORDIC 迭代次数 positive integer"
+   "values": "CORDIC 迭代次数 positive integer",
+   "group": ""
   },
   {
    "name": "Output format",
    "default": "Angle",
-   "values": "输出信号格式 Magnitude and Angle (default) | Magnitude | Angle"
+   "values": "输出信号格式 Magnitude and Angle (default) | Magnitude | Angle",
+   "group": ""
   },
   {
    "name": "Angle format",
    "default": "Normalized",
-   "values": "输出角度格式 Normalized (default) | Radians"
+   "values": "输出角度格式 Normalized (default) | Radians",
+   "group": ""
   },
   {
    "name": "Scale output",
    "default": "on",
-   "values": "缩放输出 on (default) | off"
+   "values": "缩放输出 on (default) | off",
+   "group": ""
   },
   {
    "name": "Scaling method",
    "default": "Shift-Add",
-   "values": "CORDIC 增益缩放的实现 Shift-Add (default) | Multipliers"
+   "values": "CORDIC 增益缩放的实现 Shift-Add (default) | Multipliers",
+   "group": ""
   }
  ]
 }

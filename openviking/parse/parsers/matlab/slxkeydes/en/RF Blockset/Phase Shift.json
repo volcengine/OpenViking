@@ -13,7 +13,8 @@
   {
    "name": "Phase shift",
    "default": "deg",
-   "values": "Phase shift angle 90 deg (default) | non-negative scalar integer"
+   "values": "Phase shift angle 90 deg (default) | non-negative scalar integer",
+   "group": ""
   }
  ]
 }

@@ -39,37 +39,44 @@
   {
    "name": "Specify CellTemperature input as [Min,Max]",
    "default": "off",
-   "values": "用于将 CellTemperature 输入指定为最小值和最大值的选项 off (default) | on"
+   "values": "用于将 CellTemperature 输入指定为最小值和最大值的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Control strategy",
    "default": "control",
-   "values": "控制策略 ON-OFF control (default) | Step control"
+   "values": "控制策略 ON-OFF control (default) | Step control",
+   "group": ""
   },
   {
    "name": "Switch-on temperature",
    "default": "305.15",
-   "values": "冷却液开启温度 305.15 (default) | positive scalar"
+   "values": "冷却液开启温度 305.15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Switch-off temperature",
    "default": "301.15",
-   "values": "冷却液关闭温度 301.15 (default) | positive scalar"
+   "values": "冷却液关闭温度 301.15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Constant used in f(deltaT)=c*deltaT",
    "default": "0.1",
-   "values": "冷却液策略常数 0.1 (default) | positive scalar"
+   "values": "冷却液策略常数 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Flow rate step",
    "default": "0.2",
-   "values": "流量步长 0.2 (default) | positive scalar"
+   "values": "流量步长 0.2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Algorithm data type",
    "default": "auto",
-   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |"
+   "values": "用于选择模块算法数据类型的选项 Inherit: auto (default) | double | single |",
+   "group": ""
   }
  ]
 }

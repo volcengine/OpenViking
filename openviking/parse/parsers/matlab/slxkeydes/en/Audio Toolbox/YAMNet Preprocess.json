@@ -24,12 +24,14 @@
   {
    "name": "Sample rate of input signal (Hz)",
    "default": "16e3",
-   "values": "Sample rate of input signal in Hz 16e3 (default) | positive scalar"
+   "values": "Sample rate of input signal in Hz 16e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Overlap percentage (%)",
    "default": "50",
-   "values": "Overlap percentage between consecutive mel spectrograms 50 (default) | [0 100)"
+   "values": "Overlap percentage between consecutive mel spectrograms 50 (default) | [0 100)",
+   "group": ""
   }
  ]
 }

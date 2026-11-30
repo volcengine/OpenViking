@@ -14,17 +14,20 @@
   {
    "name": "Configuration name",
    "default": "ConfigX",
-   "values": "为此 J1939 网络配置定义名称 ConfigX (default) | character vector"
+   "values": "为此 J1939 网络配置定义名称 ConfigX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Database File",
    "default": "set",
-   "values": "指定相对于当前文件夹的 J1939 数据库文件名 not set (default) | character vector"
+   "values": "指定相对于当前文件夹的 J1939 数据库文件名 not set (default) | character vector",
+   "group": ""
   },
   {
    "name": "Enable address claiming",
    "default": "on",
-   "values": "启用标准地址声明过程 on (default) | off"
+   "values": "启用标准地址声明过程 on (default) | off",
+   "group": ""
   }
  ]
 }

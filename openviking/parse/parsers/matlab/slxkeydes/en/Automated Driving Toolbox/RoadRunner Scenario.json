@@ -13,22 +13,26 @@
   {
    "name": "Action name",
    "default": "",
-   "values": "Name of user-defined action string"
+   "values": "Name of user-defined action string",
+   "group": "Actions"
   },
   {
    "name": "Bus object name",
    "default": "",
-   "values": "Name of bus object string"
+   "values": "Name of bus object string",
+   "group": "Actions"
   },
   {
    "name": "Event name",
    "default": "",
-   "values": "Name of user-defined event string"
+   "values": "Name of user-defined event string",
+   "group": "Events"
   },
   {
    "name": "Maximum Points on Path",
    "default": "500",
-   "values": "Maximum number of points on path 500 (default) | positive scalar"
+   "values": "Maximum number of points on path 500 (default) | positive scalar",
+   "group": "Configuration"
   }
  ]
 }

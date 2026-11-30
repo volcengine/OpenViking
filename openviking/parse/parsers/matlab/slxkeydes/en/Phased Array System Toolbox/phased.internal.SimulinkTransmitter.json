@@ -34,107 +34,128 @@
   {
    "name": "Peak power (W)",
    "default": "5000",
-   "values": "Peak power 5000 (default) | positive scalar"
+   "values": "Peak power 5000 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Gain method",
    "default": "Linear",
-   "values": "Gain method Linear (default) | Cubic polynomial | Lookup table"
+   "values": "Gain method Linear (default) | Cubic polynomial | Lookup table",
+   "group": ""
   },
   {
    "name": "Gain (dB)",
    "default": "20",
-   "values": "Linear transmitter gain 20 (default) | real scalar | length- N vector of real values"
+   "values": "Linear transmitter gain 20 (default) | real scalar | length- N vector of real values",
+   "group": ""
   },
   {
    "name": "Output IP3 (dBm)",
    "default": "Inf",
-   "values": "Output IP3 Inf (default) | scalar | length- N vector of real values"
+   "values": "Output IP3 Inf (default) | scalar | length- N vector of real values",
+   "group": ""
   },
   {
    "name": "Lookup table",
    "default": "12]",
-   "values": "Lookup table [-25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12] (default) | M -by- N real-valued matrix | M -by- N real-valued matrix"
+   "values": "Lookup table [-25, 5, -1; -10, 20, -2; 0, 27, 5; 5, 28, 12] (default) | M -by- N real-valued matrix | M -by- N real-valued matrix",
+   "group": ""
   },
   {
    "name": "Loss factor (dB)",
    "default": "0",
-   "values": "Transmit loss factor 0 (default) | nonnegative scalar | length- N vector of nonnegative values"
+   "values": "Transmit loss factor 0 (default) | nonnegative scalar | length- N vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Enable transmitter status output",
    "default": "off",
-   "values": "Enable transmitter status output off (default) | on"
+   "values": "Enable transmitter status output off (default) | on",
+   "group": ""
   },
   {
    "name": "Preserve coherence among pulses",
    "default": "on",
-   "values": "Preserve coherence among pulses on (default) | off"
+   "values": "Preserve coherence among pulses on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable pulse phase noise output",
    "default": "off",
-   "values": "Enable pulse phase noise output off (default) | on"
+   "values": "Enable pulse phase noise output off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   },
   {
    "name": "Add noise to input signal",
    "default": "off",
-   "values": "Add noise to input signal off (default) | on"
+   "values": "Add noise to input signal off (default) | on",
+   "group": ""
   },
   {
    "name": "Input noise temperature (K)",
    "default": "290",
-   "values": "Input noise temperature 290 (default) | positive scalar | length- N vector of positive values"
+   "values": "Input noise temperature 290 (default) | positive scalar | length- N vector of positive values",
+   "group": ""
   },
   {
    "name": "Noise method",
    "default": "",
-   "values": "Noise method None | Noise figure | Noise factor | Noise temperature"
+   "values": "Noise method None | Noise figure | Noise factor | Noise temperature",
+   "group": ""
   },
   {
    "name": "Noise figure (dB)",
    "default": "3",
-   "values": "Noise figure 3 (default) | real scalar | length- N vector or real values"
+   "values": "Noise figure 3 (default) | real scalar | length- N vector or real values",
+   "group": ""
   },
   {
    "name": "Noise factor",
    "default": "2",
-   "values": "Noise factor 2 (default) | positive scalar | length- N vector of positive values"
+   "values": "Noise factor 2 (default) | positive scalar | length- N vector of positive values",
+   "group": ""
   },
   {
    "name": "Reference temperature (K)",
    "default": "290",
-   "values": "Reference temperature 290 (default) | positive scalar | length- N vector of positive values"
+   "values": "Reference temperature 290 (default) | positive scalar | length- N vector of positive values",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "Sample rate 1e6 (default) | positive scalar"
+   "values": "Sample rate 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "Inherit sample rate from upstream blocks on (default) | off"
+   "values": "Inherit sample rate from upstream blocks on (default) | off",
+   "group": ""
   },
   {
    "name": "Phased offset (degrees)",
    "default": "0",
-   "values": "Phase offset 0 (default) | scalar | length- N vector of real values"
+   "values": "Phase offset 0 (default) | scalar | length- N vector of real values",
+   "group": ""
   },
   {
    "name": "Source of seed for random number generator",
    "default": "Auto",
-   "values": "Source of seed for random number generator Auto (default) | Property"
+   "values": "Source of seed for random number generator Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Seed for random number generator",
    "default": "0",
-   "values": "Seed for random number generator 0 (default) | positive integer"
+   "values": "Seed for random number generator 0 (default) | positive integer",
+   "group": ""
   }
  ]
 }

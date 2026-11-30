@@ -24,22 +24,26 @@
   {
    "name": "ON delay time (s)",
    "default": "0.01",
-   "values": "输入 ON 延迟时间 0.01 (default) | 0 | positive scalar"
+   "values": "输入 ON 延迟时间 0.01 (default) | 0 | positive scalar",
+   "group": ""
   },
   {
    "name": "OFF delay time (s)",
    "default": "0",
-   "values": "输入 OFF 延迟时间 0 (default) | positive scalar"
+   "values": "输入 OFF 延迟时间 0 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial state",
    "default": "0",
-   "values": "信号初始状态 0 (default) | 1"
+   "values": "信号初始状态 0 (default) | 1",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.001",
-   "values": "模块采样时间 0.001 (default) | 0 | positive scalar"
+   "values": "模块采样时间 0.001 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

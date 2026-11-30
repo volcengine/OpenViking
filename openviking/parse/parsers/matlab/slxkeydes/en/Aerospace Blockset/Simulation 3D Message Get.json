@@ -21,22 +21,26 @@
   {
    "name": "Signal name, SigName",
    "default": "mySignal",
-   "values": "Message signal name mySignal (default)"
+   "values": "Message signal name mySignal (default)",
+   "group": ""
   },
   {
    "name": "Data type, DataType",
    "default": "",
-   "values": "Message data type double * | single | int8 * | uint8 * | int16 * | uint16 * | int32 | uint32 * | boolean"
+   "values": "Message data type double * | single | int8 * | uint8 * | int16 * | uint16 * | int32 | uint32 * | boolean",
+   "group": ""
   },
   {
    "name": "Message size, MsgSize",
    "default": "1]",
-   "values": "Message dimension [1 1] (default) | scalar | array"
+   "values": "Message dimension [1 1] (default) | scalar | array",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.02",
-   "values": "Sample time 0.02 (default) | -1 | scalar"
+   "values": "Sample time 0.02 (default) | -1 | scalar",
+   "group": ""
   }
  ]
 }

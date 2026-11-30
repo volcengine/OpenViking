@@ -25,7 +25,8 @@
   {
    "name": "Index of bit",
    "default": "0",
-   "values": "Index of bit 0 (default) | scalar | vector"
+   "values": "Index of bit 0 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

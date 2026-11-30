@@ -39,12 +39,14 @@
   {
    "name": "Select color field",
    "default": "none",
-   "values": "Color field for the point cloud image none (default) | rgb | rgba"
+   "values": "Color field for the point cloud image none (default) | rgb | rgba",
+   "group": ""
   },
   {
    "name": "Write to Intensity field",
    "default": "off",
-   "values": "Write intensity values off (default) | on"
+   "values": "Write intensity values off (default) | on",
+   "group": ""
   }
  ]
 }

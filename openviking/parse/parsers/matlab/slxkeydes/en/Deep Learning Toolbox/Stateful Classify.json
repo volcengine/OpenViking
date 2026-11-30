@@ -34,42 +34,50 @@
   {
    "name": "Network",
    "default": "file",
-   "values": "Source for trained recurrent neural network Network from MAT file (default) | Network from MATLAB function"
+   "values": "Source for trained recurrent neural network Network from MAT file (default) | Network from MATLAB function",
+   "group": ""
   },
   {
    "name": "File path",
    "default": "untitled.mat",
-   "values": "MAT file containing trained recurrent neural network untitled.mat (default) | MAT file name"
+   "values": "MAT file containing trained recurrent neural network untitled.mat (default) | MAT file name",
+   "group": ""
   },
   {
    "name": "MATLAB function",
    "default": "untitled",
-   "values": "MATLAB function name untitled (default) | MATLAB function name"
+   "values": "MATLAB function name untitled (default) | MATLAB function name",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Output sample period and optional time offset -1 (default) | scalar | vector"
+   "values": "Output sample period and optional time offset -1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Classification",
    "default": "on",
-   "values": "Output predicted label with highest score on (default) | off"
+   "values": "Output predicted label with highest score on (default) | off",
+   "group": ""
   },
   {
    "name": "Predictions",
    "default": "off",
-   "values": "Output all scores and associated labels off (default) | on"
+   "values": "Output all scores and associated labels off (default) | on",
+   "group": ""
   },
   {
    "name": "Input data formats",
    "default": "",
-   "values": "Input data format of dlnetwork character vector | string"
+   "values": "Input data format of dlnetwork character vector | string",
+   "group": ""
   },
   {
    "name": "Class names workspace variable",
    "default": "classNames",
-   "values": "Workspace variable containing class names of the network output classNames (default) | categorical vector variable | string array variable | cell array of character vectors variable name"
+   "values": "Workspace variable containing class names of the network output classNames (default) | categorical vector variable | string array variable | cell array of character vectors variable name",
+   "group": ""
   }
  ]
 }

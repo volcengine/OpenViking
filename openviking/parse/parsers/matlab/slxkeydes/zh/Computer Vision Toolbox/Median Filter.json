@@ -32,27 +32,32 @@
   {
    "name": "Neighborhood size",
    "default": "3]",
-   "values": "邻域窗口大小 [3 3] (default) | positive integer | two-element vector of positive integers"
+   "values": "邻域窗口大小 [3 3] (default) | positive integer | two-element vector of positive integers",
+   "group": ""
   },
   {
    "name": "Output size",
    "default": "I",
-   "values": "输出大小确定方法 Same as input port I (default) | Valid"
+   "values": "输出大小确定方法 Same as input port I (default) | Valid",
+   "group": ""
   },
   {
    "name": "Padding options",
    "default": "Symmetric",
-   "values": "填充方法 Symmetric (default) | Constant | Replicate | Circular"
+   "values": "填充方法 Symmetric (default) | Constant | Replicate | Circular",
+   "group": ""
   },
   {
    "name": "Pad value source",
    "default": "dialog",
-   "values": "常量填充值的来源 Specify via dialog (default) | Input port"
+   "values": "常量填充值的来源 Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Pad value",
    "default": "0",
-   "values": "填充值 0 (default) | scalar"
+   "values": "填充值 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

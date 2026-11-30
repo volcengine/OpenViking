@@ -19,27 +19,32 @@
   {
    "name": "Enable",
    "default": "on",
-   "values": "Specify whether the block is enabled on (default) | off"
+   "values": "Specify whether the block is enabled on (default) | off",
+   "group": ""
   },
   {
    "name": "Values",
    "default": "",
-   "values": "Specify the proof objective scalar | cell array"
+   "values": "Specify the proof objective scalar | cell array",
+   "group": ""
   },
   {
    "name": "Diaplay values",
    "default": "on",
-   "values": "Display the contents of values parameter on (default) | off"
+   "values": "Display the contents of values parameter on (default) | off",
+   "group": ""
   },
   {
    "name": "Pass through style",
    "default": "on",
-   "values": "Specify the proof objective on (default) | off"
+   "values": "Specify the proof objective on (default) | off",
+   "group": ""
   },
   {
    "name": "Stop simulation when the property is violated",
    "default": "on",
-   "values": "Specify whether to stop the simulation on (default) | off"
+   "values": "Specify whether to stop the simulation on (default) | off",
+   "group": ""
   }
  ]
 }

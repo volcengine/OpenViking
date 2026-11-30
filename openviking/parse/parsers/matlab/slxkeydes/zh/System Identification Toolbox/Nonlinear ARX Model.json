@@ -24,27 +24,32 @@
   {
    "name": "模型",
    "default": "",
-   "values": "待仿真的非线性 ARX 模型 idnlarx 对象"
+   "values": "待仿真的非线性 ARX 模型 idnlarx 对象",
+   "group": ""
   },
   {
    "name": "初始条件",
    "default": "values",
-   "values": "仿真初始条件设定 Input and output values (默认) | State values"
+   "values": "仿真初始条件设定 Input and output values (默认) | State values",
+   "group": ""
   },
   {
    "name": "Input level",
    "default": "0",
-   "values": "稳态输入信号电平 0 (默认) | 标量"
+   "values": "稳态输入信号电平 0 (默认) | 标量",
+   "group": ""
   },
   {
    "name": "Output level",
    "default": "0",
-   "values": "稳态输出信号电平 0 (默认) | 标量"
+   "values": "稳态输出信号电平 0 (默认) | 标量",
+   "group": ""
   },
   {
    "name": "Specify initial states as a vector",
    "default": "0",
-   "values": "初始状态值 0 (默认) | 向量"
+   "values": "初始状态值 0 (默认) | 向量",
+   "group": ""
   }
  ]
 }

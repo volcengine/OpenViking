@@ -34,12 +34,14 @@
   {
    "name": "Symmetric",
    "default": "on",
-   "values": "对称 Toeplitz 矩阵输出 on (default) | off"
+   "values": "对称 Toeplitz 矩阵输出 on (default) | off",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "on",
-   "values": "对整数溢出进行饱和 on (default) | off"
+   "values": "对整数溢出进行饱和 on (default) | off",
+   "group": ""
   }
  ]
 }

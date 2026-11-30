@@ -13,27 +13,32 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Connect to signal signal name"
+   "values": "Connect to signal signal name",
+   "group": ""
   },
   {
    "name": "Minimum",
    "default": "40",
-   "values": "Minimum tick mark value 40 (default) | finite | double | scalar"
+   "values": "Minimum tick mark value 40 (default) | finite | double | scalar",
+   "group": ""
   },
   {
    "name": "Maximum",
    "default": "400",
-   "values": "Maximum tick mark value 400 (default) | finite | double | scalar"
+   "values": "Maximum tick mark value 400 (default) | finite | double | scalar",
+   "group": ""
   },
   {
    "name": "Scale Colors",
    "default": "0",
-   "values": "Ranges of color bands 0 (default) | double | scalar"
+   "values": "Ranges of color bands 0 (default) | double | scalar",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Name of connected signal Top (default) | Bottom | Hide"
+   "values": "Name of connected signal Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

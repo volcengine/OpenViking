@@ -20,7 +20,8 @@
   {
    "name": "Simulate noise",
    "default": "on",
-   "values": "Simulate thermal noise on (default) | off"
+   "values": "Simulate thermal noise on (default) | off",
+   "group": ""
   }
  ]
 }

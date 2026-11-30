@@ -24,17 +24,20 @@
   {
    "name": "Number of cepstral coefficients",
    "default": "13",
-   "values": "返回的倒谱系数数 13 (default) | positive integer greater than 1"
+   "values": "返回的倒谱系数数 13 (default) | positive integer greater than 1",
+   "group": ""
   },
   {
    "name": "Rectification",
    "default": "Logarithm",
-   "values": "非线性整流类型 Logarithm (default) | Cubic root | None"
+   "values": "非线性整流类型 Logarithm (default) | Cubic root | None",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

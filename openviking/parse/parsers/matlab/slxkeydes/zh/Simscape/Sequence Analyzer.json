@@ -29,22 +29,26 @@
   {
    "name": "Base frequency (Hz)",
    "default": "60",
-   "values": "基频 60 (default)"
+   "values": "基频 60 (default)",
+   "group": ""
   },
   {
    "name": "Harmonic numbers",
    "default": "2]",
-   "values": "谐波次数 [1 2] (default) | scalar or vector"
+   "values": "谐波次数 [1 2] (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Sequence",
    "default": "Positive",
-   "values": "序分量选择 Positive (default) | Negative | Zero"
+   "values": "序分量选择 Positive (default) | Negative | Zero",
+   "group": ""
   },
   {
    "name": "Sample Time (s)",
    "default": "0",
-   "values": "模块采样时间 0 (default)"
+   "values": "模块采样时间 0 (default)",
+   "group": ""
   }
  ]
 }

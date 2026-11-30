@@ -44,47 +44,56 @@
   {
    "name": "Proportional gain",
    "default": "1",
-   "values": "控制器比例增益 K p 1 (default) | positive scalar"
+   "values": "控制器比例增益 K p 1 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Integral gain",
    "default": "5",
-   "values": "积分增益 K i 5 (default) | positive scalar"
+   "values": "积分增益 K i 5 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Anti-windup gain",
    "default": "1",
-   "values": "抗饱和增益 K aw 1 (default) | positive scalar"
+   "values": "抗饱和增益 K aw 1 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | positive scalar"
+   "values": "模块采样时间 -1 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Discretization sample time",
    "default": "0.001",
-   "values": "离散化采样时间 0.001 (default) | positive scalar"
+   "values": "离散化采样时间 0.001 (default) | positive scalar",
+   "group": "Control Parameters"
   },
   {
    "name": "Enable zero cancellation",
    "default": "off",
-   "values": "前馈零消去 off (default) | on"
+   "values": "前馈零消去 off (default) | on",
+   "group": "Control Parameters"
   },
   {
    "name": "Carrier counter",
    "default": "Up",
-   "values": "载波计数器模型 Up (default) | Down | Up-Down"
+   "values": "载波计数器模型 Up (default) | Down | Up-Down",
+   "group": "PWM Generator"
   },
   {
    "name": "Timer period (s)",
    "default": "0.001",
-   "values": "PWM 定时器周期 0.001 (default) | positive scalar"
+   "values": "PWM 定时器周期 0.001 (default) | positive scalar",
+   "group": "PWM Generator"
   },
   {
    "name": "Fundamental sample time (s)",
    "default": "0.0001",
-   "values": "PWM 生成的采样时间 0.0001 (default) | positive scalar"
+   "values": "PWM 生成的采样时间 0.0001 (default) | positive scalar",
+   "group": "PWM Generator"
   }
  ]
 }

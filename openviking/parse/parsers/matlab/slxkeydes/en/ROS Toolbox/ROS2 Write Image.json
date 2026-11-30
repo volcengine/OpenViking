@@ -29,7 +29,8 @@
   {
    "name": "Image Encoding",
    "default": "rgb8",
-   "values": "Image encoding rgb8 (default) | rgba8 |..."
+   "values": "Image encoding rgb8 (default) | rgba8 |...",
+   "group": ""
   }
  ]
 }

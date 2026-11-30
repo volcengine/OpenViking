@@ -26,12 +26,14 @@
   {
    "name": "Output dimensionality",
    "default": "array",
-   "values": "Dimensions of output signal 1-D array (default) | Column vector (2-D) | Row vector (2-D) | Customize | Derive from reference input port"
+   "values": "Dimensions of output signal 1-D array (default) | Column vector (2-D) | Row vector (2-D) | Customize | Derive from reference input port",
+   "group": ""
   },
   {
    "name": "Output dimensions",
    "default": "[1,1]",
-   "values": "Custom dimensions of output signal [1,1] (default) | [integer] | [integer,integer]"
+   "values": "Custom dimensions of output signal [1,1] (default) | [integer] | [integer,integer]",
+   "group": ""
   }
  ]
 }

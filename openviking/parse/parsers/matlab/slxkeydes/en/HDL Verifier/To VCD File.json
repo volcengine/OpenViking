@@ -22,17 +22,20 @@
   {
    "name": "VCD file name",
    "default": "",
-   "values": "Name of generated VCD file string"
+   "values": "Name of generated VCD file string",
+   "group": ""
   },
   {
    "name": "Number of input ports",
    "default": "",
-   "values": "Number of input signals to log integer"
+   "values": "Number of input signals to log integer",
+   "group": ""
   },
   {
    "name": "Timescale",
    "default": "",
-   "values": "Timing relationship between Simulink and the HDL simulator integer and time units"
+   "values": "Timing relationship between Simulink and the HDL simulator integer and time units",
+   "group": ""
   }
  ]
 }

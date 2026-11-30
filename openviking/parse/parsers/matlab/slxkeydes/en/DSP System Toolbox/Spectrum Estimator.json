@@ -44,142 +44,170 @@
   {
    "name": "Method",
    "default": "bank",
-   "values": "Welch or filter bank Filter bank (default) | Welch"
+   "values": "Welch or filter bank Filter bank (default) | Welch",
+   "group": "Main Tab"
   },
   {
    "name": "Number of taps per band",
    "default": "12",
-   "values": "Number of filter taps per frequency band 12 (default) | positive integer"
+   "values": "Number of filter taps per frequency band 12 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Spectrum type",
    "default": "Power",
-   "values": "Type of spectrum Power (default) | Power density"
+   "values": "Type of spectrum Power (default) | Power density",
+   "group": "Main Tab"
   },
   {
    "name": "Frequency resolution method",
    "default": "Auto",
-   "values": "Frequency resolution method Auto (default) | RBW | Number of frequency bands"
+   "values": "Frequency resolution method Auto (default) | RBW | Number of frequency bands",
+   "group": "Main Tab"
   },
   {
    "name": "RBW (Hz)",
    "default": "5",
-   "values": "Resolution bandwidth 5 (default) | positive scalar"
+   "values": "Resolution bandwidth 5 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Window length source",
    "default": "length",
-   "values": "Source of window length Same as input frame length (default) | Specify on dialog"
+   "values": "Source of window length Same as input frame length (default) | Specify on dialog",
+   "group": "Main Tab"
   },
   {
    "name": "Window length",
    "default": "1024",
-   "values": "Window length 1024 (default) | positive integer"
+   "values": "Window length 1024 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Number of bands source",
    "default": "size",
-   "values": "Source of number of frequency bands Same as input frame size (default) | Specify on dialog"
+   "values": "Source of number of frequency bands Same as input frame size (default) | Specify on dialog",
+   "group": "Main Tab"
   },
   {
    "name": "Number of bands",
    "default": "1024",
-   "values": "Number of frequency bands 1024 (default) | positive scalar"
+   "values": "Number of frequency bands 1024 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "FFT length source",
    "default": "Auto",
-   "values": "Source of FFT length value Auto (default) | Property"
+   "values": "Source of FFT length value Auto (default) | Property",
+   "group": "Main Tab"
   },
   {
    "name": "FFT length",
    "default": "1024",
-   "values": "FFT length 1024 (default) | positive integer"
+   "values": "FFT length 1024 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Inherit sample rate from input",
    "default": "on",
-   "values": "Inherit sample rate from input on (default) | off"
+   "values": "Inherit sample rate from input on (default) | off",
+   "group": "Main Tab"
   },
   {
    "name": "Sample rate (Hz)",
    "default": "44100",
-   "values": "Sample rate of input 44100 (default) | scalar"
+   "values": "Sample rate of input 44100 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Window function",
    "default": "Hann",
-   "values": "Window function Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular"
+   "values": "Window function Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular",
+   "group": "Main Tab"
   },
   {
    "name": "Sidelobe attenuation of window (dB)",
    "default": "60",
-   "values": "Sidelobe attenuation of window 60 (default) | positive scalar"
+   "values": "Sidelobe attenuation of window 60 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Averaging method",
    "default": "Exponential",
-   "values": "Averaging method Exponential (default) | Running"
+   "values": "Averaging method Exponential (default) | Running",
+   "group": "Main Tab"
   },
   {
    "name": "Number of spectral averages",
    "default": "1",
-   "values": "Number of spectral averages 1 (default) | positive integer"
+   "values": "Number of spectral averages 1 (default) | positive integer",
+   "group": "Main Tab"
   },
   {
    "name": "Specify forgetting factor from input port",
    "default": "off",
-   "values": "Specify forgetting factor from input port off (default) | on"
+   "values": "Specify forgetting factor from input port off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Forgetting factor",
    "default": "0.9",
-   "values": "Forgetting factor 0.9 (default) | scalar in the range ( 0,1 ]"
+   "values": "Forgetting factor 0.9 (default) | scalar in the range ( 0,1 ]",
+   "group": "Main Tab"
   },
   {
    "name": "Window overlap (%)",
    "default": "0",
-   "values": "Percentage of overlap between windows 0 (default)"
+   "values": "Percentage of overlap between windows 0 (default)",
+   "group": "Advanced Tab"
   },
   {
    "name": "Reference load (ohms)",
    "default": "1",
-   "values": "Reference load 1 (default) | positive scalar"
+   "values": "Reference load 1 (default) | positive scalar",
+   "group": "Advanced Tab"
   },
   {
    "name": "Frequency range",
    "default": "Centered",
-   "values": "Frequency range of spectrum estimator Centered (default) | One-sided | Two-sided"
+   "values": "Frequency range of spectrum estimator Centered (default) | One-sided | Two-sided",
+   "group": "Advanced Tab"
   },
   {
    "name": "Power units",
    "default": "dBm",
-   "values": "Power units dBm (default) | Watts | dBW"
+   "values": "Power units dBm (default) | Watts | dBW",
+   "group": "Advanced Tab"
   },
   {
    "name": "Output max-hold spectrum",
    "default": "off",
-   "values": "Output max-hold spectrum off (default) | on"
+   "values": "Output max-hold spectrum off (default) | on",
+   "group": "Advanced Tab"
   },
   {
    "name": "Output min-hold spectrum",
    "default": "off",
-   "values": "Output min-hold spectrum off (default) | on"
+   "values": "Output min-hold spectrum off (default) | on",
+   "group": "Advanced Tab"
   },
   {
    "name": "Output frequency vector",
    "default": "off",
-   "values": "Output frequency vector off (default) | on"
+   "values": "Output frequency vector off (default) | on",
+   "group": "Advanced Tab"
   },
   {
    "name": "Output effective RBW",
    "default": "off",
-   "values": "Output effective RBW off (default) | on"
+   "values": "Output effective RBW off (default) | on",
+   "group": "Advanced Tab"
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": "Advanced Tab"
   }
  ]
 }

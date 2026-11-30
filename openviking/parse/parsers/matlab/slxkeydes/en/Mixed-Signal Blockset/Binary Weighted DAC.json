@@ -34,82 +34,98 @@
   {
    "name": "Number of bits",
    "default": "5",
-   "values": "Number of bits in input word 5 (default) | positive real integer"
+   "values": "Number of bits in input word 5 (default) | positive real integer",
+   "group": "General"
   },
   {
    "name": "Input polarity",
    "default": "Bipolar",
-   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar"
+   "values": "Polarity of input signal to DAC Bipolar (default) | Unipolar",
+   "group": "General"
   },
   {
    "name": "Use external start clock",
    "default": "on",
-   "values": "Connect to external start conversion clock on (default) | off"
+   "values": "Connect to external start conversion clock on (default) | off",
+   "group": "General"
   },
   {
    "name": "Conversion start frequency (Hz)",
    "default": "1e6",
-   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar"
+   "values": "Frequency of internal start conversion clock 1e6 (default) | positive real scalar",
+   "group": "General"
   },
   {
    "name": "Reference (V)",
    "default": "2",
-   "values": "Reference voltage 2 (default) | real scalar"
+   "values": "Reference voltage 2 (default) | real scalar",
+   "group": "General"
   },
   {
    "name": "Bias (V)",
    "default": "0",
-   "values": "Bias voltage added to output 0 (default) | real scalar"
+   "values": "Bias voltage added to output 0 (default) | real scalar",
+   "group": "General"
   },
   {
    "name": "Show ready port",
    "default": "off",
-   "values": "Enable ready port on block off (default) | on"
+   "values": "Enable ready port on block off (default) | on",
+   "group": "General"
   },
   {
    "name": "Enable linearity impairments",
    "default": "on",
-   "values": "Enable offset and gain errors in DAC simulation on (default) | off"
+   "values": "Enable offset and gain errors in DAC simulation on (default) | off",
+   "group": "Impairments"
   },
   {
    "name": "Offset error",
    "default": "LSB",
-   "values": "Shifts quantization steps by specific value 0 LSB (default) | real scalar"
+   "values": "Shifts quantization steps by specific value 0 LSB (default) | real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Gain error",
    "default": "LSB",
-   "values": "Error in slope of DAC transfer curve 0 LSB (default) | real scalar"
+   "values": "Error in slope of DAC transfer curve 0 LSB (default) | real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Enable timing impairments",
    "default": "on",
-   "values": "Enable timing impairments in DAC simulation on (default) | off"
+   "values": "Enable timing impairments in DAC simulation on (default) | off",
+   "group": "Impairments"
   },
   {
    "name": "Specify switch timing using",
    "default": "time",
-   "values": "Specify how DAC calculates switch timing Settling time (default) | Slew rate"
+   "values": "Specify how DAC calculates switch timing Settling time (default) | Slew rate",
+   "group": "Impairments"
   },
   {
    "name": "Settling time (s)",
    "default": "2e-7",
-   "values": "Time required for output to settle 2e-7 (default) | nonnegative real scalar"
+   "values": "Time required for output to settle 2e-7 (default) | nonnegative real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Settling time tolerance (LSB)",
    "default": "0.5",
-   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar"
+   "values": "Tolerance for calculating settling time 0.5 (default) | positive real scalar",
+   "group": "Impairments"
   },
   {
    "name": "Rising slew rate",
    "default": "5015625",
-   "values": "Switch rising slew rate for DAC 5015625 (default) | positive real scalar | positive real vector"
+   "values": "Switch rising slew rate for DAC 5015625 (default) | positive real scalar | positive real vector",
+   "group": "Impairments"
   },
   {
    "name": "Falling slew rate",
    "default": "-5015625",
-   "values": "Switch falling slew rate for DAC -5015625 (default) | negative real scalar | negative real vector"
+   "values": "Switch falling slew rate for DAC -5015625 (default) | negative real scalar | negative real vector",
+   "group": "Impairments"
   }
  ]
 }

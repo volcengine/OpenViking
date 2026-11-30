@@ -47,27 +47,32 @@
   {
    "name": "Hit crossing offset",
    "default": "0",
-   "values": "Hit crossing value for detection 0 (default) | real values"
+   "values": "Hit crossing value for detection 0 (default) | real values",
+   "group": ""
   },
   {
    "name": "Hit crossing direction",
    "default": "either",
-   "values": "Input signal direction to hit crossing either (default) | falling | rising"
+   "values": "Input signal direction to hit crossing either (default) | falling | rising",
+   "group": ""
   },
   {
    "name": "Show output port",
    "default": "off",
-   "values": "Display an output port off (default) | on"
+   "values": "Display an output port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "",
-   "values": "Choose signal, message, or function-call output Signal (default for Simulink ® ) | Message (default for SimEvents) | Function-Call"
+   "values": "Choose signal, message, or function-call output Signal (default for Simulink ® ) | Message (default for SimEvents) | Function-Call",
+   "group": ""
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off"
+   "values": "Enable zero-crossing detection on (default) | off",
+   "group": ""
   }
  ]
 }

@@ -24,17 +24,20 @@
   {
    "name": "Source",
    "default": "",
-   "values": "用于指定参数名称的来源 Select from ROS network | Specify your own"
+   "values": "用于指定参数名称的来源 Select from ROS network | Specify your own",
+   "group": ""
   },
   {
    "name": "Name",
    "default": "",
-   "values": "参数名称 string"
+   "values": "参数名称 string",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "",
-   "values": "参数的数据类型 double | int32 | boolean | uint8[] (string)"
+   "values": "参数的数据类型 double | int32 | boolean | uint8[] (string)",
+   "group": ""
   }
  ]
 }

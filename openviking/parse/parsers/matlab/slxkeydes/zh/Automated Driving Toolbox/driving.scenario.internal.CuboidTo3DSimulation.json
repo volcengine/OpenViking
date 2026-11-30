@@ -34,17 +34,20 @@
   {
    "name": "Specify Actor ID",
    "default": "off",
-   "values": "启用长方体参与者的 ID 指定 off (default) | on"
+   "values": "启用长方体参与者的 ID 指定 off (default) | on",
+   "group": ""
   },
   {
    "name": "ActorID used for conversion",
    "default": "1",
-   "values": "长方体参与者的 ActorID 值 1 (default) | positive integer"
+   "values": "长方体参与者的 ActorID 值 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

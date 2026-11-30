@@ -25,12 +25,14 @@
   {
    "name": "Window length",
    "default": "5",
-   "values": "滑动窗口长度 5 (default) | positive scalar integer"
+   "values": "滑动窗口长度 5 (default) | positive scalar integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

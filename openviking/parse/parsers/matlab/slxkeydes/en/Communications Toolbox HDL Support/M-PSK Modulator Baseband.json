@@ -25,37 +25,44 @@
   {
    "name": "M-ary number",
    "default": "8",
-   "values": "Modulation order of the PSK constellation 8 (default) | scalar"
+   "values": "Modulation order of the PSK constellation 8 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Input type",
    "default": "Integer",
-   "values": "Type of input signal Integer (default) | Bit"
+   "values": "Type of input signal Integer (default) | Bit",
+   "group": "Main"
   },
   {
    "name": "Constellation ordering",
    "default": "Gray",
-   "values": "Symbol mapping Gray (default) | Binary | User-defined"
+   "values": "Symbol mapping Gray (default) | Binary | User-defined",
+   "group": "Main"
   },
   {
    "name": "Constellation mapping",
    "default": "[0:7]",
-   "values": "User-defined symbol mapping [0:7] (default) | vector"
+   "values": "User-defined symbol mapping [0:7] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "pi/8",
-   "values": "Phase offset in radians pi/8 (default) | scalar"
+   "values": "Phase offset in radians pi/8 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "View constellation",
    "default": "",
-   "values": "Option to plot reference constellation button"
+   "values": "Option to plot reference constellation button",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | single | Inherit via back propagation | fixdt(1,16) | fixdt(1,16,0) |"
+   "values": "Output data type double (default) | single | Inherit via back propagation | fixdt(1,16) | fixdt(1,16,0) |",
+   "group": "Data Types"
   }
  ]
 }

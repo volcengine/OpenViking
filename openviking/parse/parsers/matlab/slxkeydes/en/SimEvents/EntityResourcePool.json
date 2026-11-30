@@ -34,52 +34,62 @@
   {
    "name": "Resource name",
    "default": "Resource1",
-   "values": "Name for the resources in the pool Resource1 (default) | character vector"
+   "values": "Name for the resources in the pool Resource1 (default) | character vector",
+   "group": ""
   },
   {
    "name": "Resource granularity",
    "default": "unit",
-   "values": "Select granularity of resource use Discrete unit (default) | Fractional amount"
+   "values": "Select granularity of resource use Discrete unit (default) | Fractional amount",
+   "group": ""
   },
   {
    "name": "Reusable upon release",
    "default": "off",
-   "values": "Specify if the resource is reusable upon release off (default) | on"
+   "values": "Specify if the resource is reusable upon release off (default) | on",
+   "group": ""
   },
   {
    "name": "Resource amount source",
    "default": "Dialog",
-   "values": "Select resource amount source Dialog (default) | Change amount through control port"
+   "values": "Select resource amount source Dialog (default) | Change amount through control port",
+   "group": ""
   },
   {
    "name": "Resource amount",
    "default": "10",
-   "values": "Set the amount of resource 10 (default) | scalar"
+   "values": "Set the amount of resource 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial resource amount",
    "default": "10",
-   "values": "Enter initial amount of resource 10 (default) | scalar"
+   "values": "Enter initial amount of resource 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Resource visibility",
    "default": "Global",
-   "values": "Select the availability of the resources Global (default) | Scoped"
+   "values": "Select the availability of the resources Global (default) | Scoped",
+   "group": ""
   },
   {
    "name": "Amount in use, u",
    "default": "off",
-   "values": "Number of resources that are in use off (default) | on"
+   "values": "Number of resources that are in use off (default) | on",
+   "group": ""
   },
   {
    "name": "Average utilization, util",
    "default": "off",
-   "values": "Outputs the average resource utilization off (default) | on"
+   "values": "Outputs the average resource utilization off (default) | on",
+   "group": ""
   },
   {
    "name": "Amount available, avail",
    "default": "off",
-   "values": "Outputs the amount of resources available off (default) | on"
+   "values": "Outputs the amount of resources available off (default) | on",
+   "group": ""
   }
  ]
 }

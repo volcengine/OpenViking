@@ -13,22 +13,26 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Signal to connect and display signal connection options"
+   "values": "Signal to connect and display signal connection options",
+   "group": ""
   },
   {
    "name": "Scale Mode",
    "default": "ratio",
-   "values": "Specify how to scale image Fill with fixed aspect ratio (default) | Fixed | Fill"
+   "values": "Specify how to scale image Fill with fixed aspect ratio (default) | Fixed | Fill",
+   "group": ""
   },
   {
    "name": "States",
    "default": "",
-   "values": "Match values with images to display scalar and image"
+   "values": "Match values with images to display scalar and image",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide"
+   "values": "Block label position Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

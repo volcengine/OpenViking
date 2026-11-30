@@ -13,22 +13,26 @@
   {
    "name": "Ladder topology",
    "default": "Tee",
-   "values": "Type of ladder topology LC Lowpass Tee (default)"
+   "values": "Type of ladder topology LC Lowpass Tee (default)",
+   "group": ""
   },
   {
    "name": "Inductance",
    "default": "H",
-   "values": "inductance values [1.3324e-5 1.3324e-5] H (default) | real number"
+   "values": "inductance values [1.3324e-5 1.3324e-5] H (default) | real number",
+   "group": ""
   },
   {
    "name": "Capacitance",
    "default": "F",
-   "values": "Capacitance value 1.1327e-9 F (default) | real number"
+   "values": "Capacitance value 1.1327e-9 F (default) | real number",
+   "group": ""
   },
   {
    "name": "Ground and hide negative terminals",
    "default": "on",
-   "values": "Internally ground and hide the negative terminals on (default) | off"
+   "values": "Internally ground and hide the negative terminals on (default) | off",
+   "group": ""
   }
  ]
 }

@@ -39,77 +39,92 @@
   {
    "name": "Motor Type",
    "default": "Motor",
-   "values": "选择电机类型 Separately Excited DC Motor (default) | Permanent Magnet Excited DC Motor | Series Connection DC Motor"
+   "values": "选择电机类型 Separately Excited DC Motor (default) | Permanent Magnet Excited DC Motor | Series Connection DC Motor",
+   "group": ""
   },
   {
    "name": "Armature winding resistance, Ra",
    "default": "1",
-   "values": "电阻 1 (default) | scalar"
+   "values": "电阻 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Armature winding inductance, La",
    "default": ".1",
-   "values": "电感 .1 (default) | scalar"
+   "values": "电感 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Field winding resistance, Rf",
    "default": ".3",
-   "values": "电阻 .3 (default) | scalar"
+   "values": "电阻 .3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Field winding inductance, Lf",
    "default": ".2",
-   "values": "电感 .2 (default) | scalar"
+   "values": "电感 .2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mutual inductance, Laf",
    "default": ".3",
-   "values": "电感 .3 (default) | scalar"
+   "values": "电感 .3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial armature current and field current, Iaf",
    "default": "0]",
-   "values": "电流 [0 0] (default) | vector"
+   "values": "电流 [0 0] (default) | vector",
+   "group": ""
   },
   {
    "name": "Armature winding resistance, Rapm",
    "default": ".5",
-   "values": "电阻 .5 (default) | scalar"
+   "values": "电阻 .5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Armature winding inductance, Lapm",
    "default": ".1",
-   "values": "电感 .1 (default) | scalar"
+   "values": "电感 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Torque constant, Kt",
    "default": ".1",
-   "values": "电机转矩常数 .1 (default) | scalar"
+   "values": "电机转矩常数 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial armature current, Ia",
    "default": ".1",
-   "values": "电流 .1 (default) | scalar"
+   "values": "电流 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Total resistance, Rser",
    "default": ".1",
-   "values": "电阻 .1 (default) | scalar"
+   "values": "电阻 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Total inductance, Lser",
    "default": ".1",
-   "values": "电感 .1 (default) | scalar"
+   "values": "电感 .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial current, Iafser",
    "default": "0",
-   "values": "电流 0 (default) | scalar"
+   "values": "电流 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mutual inductance, Lafser",
    "default": ".3",
-   "values": "电感 .3 (default) | scalar"
+   "values": "电感 .3 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -34,17 +34,20 @@
   {
    "name": "Percentage droop, (%)",
    "default": "%",
-   "values": "Droop 5 % (default)"
+   "values": "Droop 5 % (default)",
+   "group": ""
   },
   {
    "name": "Time constant of governor, (s)",
    "default": "0.2",
-   "values": "First-order lag time constant 0.2 (default)"
+   "values": "First-order lag time constant 0.2 (default)",
+   "group": ""
   },
   {
    "name": "Initial throttle position, (pu)",
    "default": "0.5",
-   "values": "Initial throttle output 0.5 (default)"
+   "values": "Initial throttle output 0.5 (default)",
+   "group": ""
   }
  ]
 }

@@ -44,12 +44,14 @@
   {
    "name": "Depth of FIFO",
    "default": "16",
-   "values": "FIFO depth 16 (default) | positive integer"
+   "values": "FIFO depth 16 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Almost full threshold",
    "default": "8",
-   "values": "Almost full threshold value 8 (default) | positive integer"
+   "values": "Almost full threshold value 8 (default) | positive integer",
+   "group": ""
   }
  ]
 }

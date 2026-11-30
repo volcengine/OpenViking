@@ -29,17 +29,20 @@
   {
    "name": "Analysis window length",
    "default": "512",
-   "values": "Length of analysis window 512 (default) | positive integer greater than 1"
+   "values": "Length of analysis window 512 (default) | positive integer greater than 1",
+   "group": ""
   },
   {
    "name": "Overlap between consecutive windows (in samples)",
    "default": "384",
-   "values": "Overlap length 384 (default) | nonnegative integer"
+   "values": "Overlap length 384 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "1024",
-   "values": "FFT length 1024 (default) | positive integer greater than or equal to 2"
+   "values": "FFT length 1024 (default) | positive integer greater than or equal to 2",
+   "group": ""
   }
  ]
 }

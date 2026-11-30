@@ -24,37 +24,44 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Input units Metric (MKS) (default) | English"
+   "values": "Input units Metric (MKS) (default) | English",
+   "group": ""
   },
   {
    "name": "Degree",
    "default": "4",
-   "values": "Degree of harmonic model 4 (default) | 2 | 3"
+   "values": "Degree of harmonic model 4 (default) | 2 | 3",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "Warning",
-   "values": "Out-of-range input behavior Warning (default) | Error None"
+   "values": "Out-of-range input behavior Warning (default) | Error None",
+   "group": ""
   },
   {
    "name": "Planet model",
    "default": "Mercury",
-   "values": "Planetary model Mercury (default) | Venus | Earth | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Custom"
+   "values": "Planetary model Mercury (default) | Venus | Earth | Moon | Mars | Jupiter | Saturn | Uranus | Neptune | Custom",
+   "group": ""
   },
   {
    "name": "Equatorial radius",
    "default": "6378136.3",
-   "values": "Planetary equatorial radius 6378136.3 (default) | scalar"
+   "values": "Planetary equatorial radius 6378136.3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Gravitational parameter",
    "default": "398600441500000",
-   "values": "Planetary gravitational parameter 398600441500000 (default) | scalar"
+   "values": "Planetary gravitational parameter 398600441500000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "J values",
    "default": "-1.6204000e-06]",
-   "values": "Zonal harmonic coefficients [1.0826269e-03 -2.5323000e-06 -1.6204000e-06] (default) | 3-element array"
+   "values": "Zonal harmonic coefficients [1.0826269e-03 -2.5323000e-06 -1.6204000e-06] (default) | 3-element array",
+   "group": ""
   }
  ]
 }

@@ -54,57 +54,68 @@
   {
    "name": "Period",
    "default": "on",
-   "values": "Measure period of input signal on (default) | off"
+   "values": "Measure period of input signal on (default) | off",
+   "group": "Selection"
   },
   {
    "name": "Frequency",
    "default": "off",
-   "values": "Measure frequency of input signal off (default) | on"
+   "values": "Measure frequency of input signal off (default) | on",
+   "group": "Selection"
   },
   {
    "name": "Rise Time",
    "default": "off",
-   "values": "Measure rise time of input signal off (default) | on"
+   "values": "Measure rise time of input signal off (default) | on",
+   "group": "Selection"
   },
   {
    "name": "Fall Time",
    "default": "off",
-   "values": "Measure fall time of input signal off (default) | on"
+   "values": "Measure fall time of input signal off (default) | on",
+   "group": "Selection"
   },
   {
    "name": "Duty Cycle",
    "default": "off",
-   "values": "Measure duty cycle of input signal off (default) | on"
+   "values": "Measure duty cycle of input signal off (default) | on",
+   "group": "Selection"
   },
   {
    "name": "Delay",
    "default": "off",
-   "values": "Measure delay of input signal off (default) | on"
+   "values": "Measure delay of input signal off (default) | on",
+   "group": "Selection"
   },
   {
    "name": "Use same reference threshold for all measurements",
    "default": "on",
-   "values": "Use the same reference threshold for measuring all timing metrics on (default) | off"
+   "values": "Use the same reference threshold for measuring all timing metrics on (default) | off",
+   "group": "Configuration"
   },
   {
    "name": "Reference threshold (V)",
    "default": "0",
-   "values": "Reference threshold used for measuring timing metrics 0 (default) | scalar"
+   "values": "Reference threshold used for measuring timing metrics 0 (default) | scalar",
+   "group": "Configuration"
   },
   {
    "name": "Input range (V)",
    "default": "1]",
-   "values": "Peak-to-peak value of input signal [-1 1] (default) | 2-element row vector"
+   "values": "Peak-to-peak value of input signal [-1 1] (default) | 2-element row vector",
+   "group": "Configuration"
   },
   {
    "name": "Type",
    "default": "80%/20%",
-   "values": "Input threshold levels to measure rise/fall times 80%/20% (default) | 90%/10%"
+   "values": "Input threshold levels to measure rise/fall times 80%/20% (default) | 90%/10%",
+   "group": "Configuration"
   },
   {
    "name": "Test threshold (V)",
    "default": "0",
-   "values": "Threshold voltage level in test signal used to measure delay 0 (default) | scalar"
+   "values": "Threshold voltage level in test signal used to measure delay 0 (default) | scalar",
+   "group": "Configuration"
   }
  ]
 }

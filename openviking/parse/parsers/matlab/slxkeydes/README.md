@@ -19,9 +19,7 @@ slxkeydes/
 模板文件的字段（`key`、`title`、`toolbox`、`kind`、`source_docs`、`text`、`variants`、
 `ports`、`params`）和写法规则见上游仓库的 `matlab/simulink/slxkeydes/README.md`。这个
 分支只用而不改它们：`text` 是带 `{参数名}` 占位符的一句话，`variants[].when` 是开关型
-参数的取值组合，`params[]` 带 `name`、`default` 和 `values`，`default` 是实例没带该参数时的取值，
-`values` 是文档里该参数的可选值与说明。上游模板里的 `params[].group`（参数分组标签）不随仓库分发，
-渲染只读 `name` 和 `default`，去掉 `group` 前后每个模板的描述不变。
+参数的取值组合，`params[].default` 是实例没带该参数时的取值。
 
 ## 渲染
 
@@ -45,6 +43,6 @@ slxkeydes/
 
 ## 覆盖
 
-模板覆盖 4,690 个库块算出的 3,372 个 key。实测官方示例语料（260 个 `.slx`、43,491 个块）
-里 39,643 个块（91.2%）渲染出描述，其余是子系统块和没有文档的第三方库块；该语料不在
-本仓库里，仓库内测试只在 `OPENVIKING_MATLAB_FIXTURES` 指向它时跑依赖语料的用例。
+模板覆盖 4,690 个库块算出的 3,372 个 key。实测 `tests/matlab_repos/matlab-ingest-fixture`
+里 260 个 `.slx`、43,491 个块，39,643 个块（91.2%）渲染出描述，其余是子系统块和
+没有文档的第三方库块。

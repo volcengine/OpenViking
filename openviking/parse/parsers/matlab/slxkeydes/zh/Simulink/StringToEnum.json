@@ -24,12 +24,14 @@
   {
    "name": "输出数据类型",
    "default": "SlDemoSign",
-   "values": "输出数据类型 SlDemoSign (默认) |"
+   "values": "输出数据类型 SlDemoSign (默认) |",
+   "group": ""
   },
   {
    "name": "模式",
    "default": "Enumerated",
-   "values": "数据类别 Enumerated (默认) |"
+   "values": "数据类别 Enumerated (默认) |",
+   "group": ""
   }
  ]
 }

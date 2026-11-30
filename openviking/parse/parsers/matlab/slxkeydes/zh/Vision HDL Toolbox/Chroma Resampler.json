@@ -34,37 +34,44 @@
   {
    "name": "Resampling",
    "default": "4:2:2",
-   "values": "重采样类型 4:4:4 to 4:2:2 (default) | 4:2:2 to 4:4:4"
+   "values": "重采样类型 4:4:4 to 4:2:2 (default) | 4:2:2 to 4:4:4",
+   "group": "Main"
   },
   {
    "name": "Antialiasing filter",
    "default": "Auto",
-   "values": "下采样操作后使用的低通滤波器 Auto (default) | Property | None"
+   "values": "下采样操作后使用的低通滤波器 Auto (default) | Property | None",
+   "group": "Main"
   },
   {
    "name": "Horizontal filter coefficients",
    "default": "0.2]",
-   "values": "抗混叠滤波器的系数 [0.2 0.6 0.2] (default) | vector"
+   "values": "抗混叠滤波器的系数 [0.2 0.6 0.2] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Interpolation",
    "default": "Linear",
-   "values": "上采样操作的插值方法 Linear (default) | Pixel replication"
+   "values": "上采样操作的插值方法 Linear (default) | Pixel replication",
+   "group": "Main"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "内部定点计算的舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
+   "values": "内部定点计算的舍入方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "内部定点计算的溢出操作 off (default) | on"
+   "values": "内部定点计算的溢出操作 off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Filter coefficients",
    "default": "fixdt(1,16,15)",
-   "values": "抗混叠滤波器系数的数据类型 fixdt(1,16,15) (default) | data type expression"
+   "values": "抗混叠滤波器系数的数据类型 fixdt(1,16,15) (default) | data type expression",
+   "group": "Data Types"
   }
  ]
 }

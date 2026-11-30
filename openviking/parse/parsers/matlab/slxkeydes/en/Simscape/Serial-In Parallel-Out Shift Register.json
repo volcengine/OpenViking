@@ -24,17 +24,20 @@
   {
    "name": "Number of samples",
    "default": "4",
-   "values": "Number of input samples 4 (default) | positive integer"
+   "values": "Number of input samples 4 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Initial condition",
    "default": "0",
-   "values": "Initial value of the input sample 0 (default) | real number"
+   "values": "Initial value of the input sample 0 (default) | real number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -34,42 +34,50 @@
   {
    "name": "Sample time (Ts)",
    "default": "0.1",
-   "values": "Sample time 0.1 (default) | positive scalar"
+   "values": "Sample time 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "Floating point precision double (default) | single"
+   "values": "Floating point precision double (default) | single",
+   "group": ""
   },
   {
    "name": "Source of start time points",
    "default": "vector",
-   "values": "Source of start time points External time vector (default) | Time after reaching steady-state"
+   "values": "Source of start time points External time vector (default) | Time after reaching steady-state",
+   "group": ""
   },
   {
    "name": "Duration (sec)",
    "default": "10",
-   "values": "Start-stop signal duration 10 (default) | scalar"
+   "values": "Start-stop signal duration 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Number of samples after reaching steady-state to generate start-stop signal",
    "default": "2",
-   "values": "Delay for starting signal generation 2 (default) | nonnegative integer"
+   "values": "Delay for starting signal generation 2 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Settling time upper bounds",
    "default": "3.1]",
-   "values": "Upper bound for settling time [1.1 2.1 3.1] (default) | vector"
+   "values": "Upper bound for settling time [1.1 2.1 3.1] (default) | vector",
+   "group": ""
   },
   {
    "name": "Settling time lower bounds",
    "default": "2.9]",
-   "values": "Lower bound for settling time [0.9 1.9 2.9] (default) | vector"
+   "values": "Lower bound for settling time [0.9 1.9 2.9] (default) | vector",
+   "group": ""
   },
   {
    "name": "Settling time interval",
    "default": "5",
-   "values": "Settling time interval 5 (default) | scalar | vector"
+   "values": "Settling time interval 5 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

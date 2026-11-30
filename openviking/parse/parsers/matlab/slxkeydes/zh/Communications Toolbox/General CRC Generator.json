@@ -24,37 +24,44 @@
   {
    "name": "Generator polynomial",
    "default": "1’",
-   "values": "生成多项式 ’z^16 + z^12 + z^5 + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
+   "values": "生成多项式 ’z^16 + z^12 + z^5 + 1’ (default) | polynomial character vector | binary row vector | integer row vector",
+   "group": ""
   },
   {
    "name": "Initial states",
    "default": "0",
-   "values": "内部移位寄存器的初始状态 0 (default) | 1 | binary row vector"
+   "values": "内部移位寄存器的初始状态 0 (default) | 1 | binary row vector",
+   "group": ""
   },
   {
    "name": "Direct method",
    "default": "off",
-   "values": "使用直接算法进行 CRC 校验和计算 off (default) | on"
+   "values": "使用直接算法进行 CRC 校验和计算 off (default) | on",
+   "group": ""
   },
   {
    "name": "Reflect input bytes",
    "default": "off",
-   "values": "反射输入字节 off (default) | on"
+   "values": "反射输入字节 off (default) | on",
+   "group": ""
   },
   {
    "name": "Reflect checksums before final XOR",
    "default": "off",
-   "values": "在最终 XOR 之前反射校验和 off (default) | on"
+   "values": "在最终 XOR 之前反射校验和 off (default) | on",
+   "group": ""
   },
   {
    "name": "Final XOR",
    "default": "0",
-   "values": "最终 XOR 0 (default) | 1 | binary row vector"
+   "values": "最终 XOR 0 (default) | 1 | binary row vector",
+   "group": ""
   },
   {
    "name": "Checksums per frame",
    "default": "1",
-   "values": "为每帧计算的校验和数量 1 (default) | positive integer"
+   "values": "为每帧计算的校验和数量 1 (default) | positive integer",
+   "group": ""
   }
  ]
 }

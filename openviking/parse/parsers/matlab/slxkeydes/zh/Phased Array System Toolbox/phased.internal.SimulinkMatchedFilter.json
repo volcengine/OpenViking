@@ -34,57 +34,68 @@
   {
    "name": "Source of coefficients",
    "default": "Property",
-   "values": "匹配滤波器系数的来源 Property (default) | Input port"
+   "values": "匹配滤波器系数的来源 Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Coefficients",
    "default": "[1;1]",
-   "values": "匹配滤波器系数 [1;1] (default)"
+   "values": "匹配滤波器系数 [1;1] (default)",
+   "group": ""
   },
   {
    "name": "Spectrum window",
    "default": "None",
-   "values": "用于频谱加权的窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor"
+   "values": "用于频谱加权的窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor",
+   "group": ""
   },
   {
    "name": "Spectrum window range (Hz)",
    "default": "1e5]",
-   "values": "频谱窗覆盖区域 [0, 1e5] (default)"
+   "values": "频谱窗覆盖区域 [0, 1e5] (default)",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off"
+   "values": "从上游模块继承采样率 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "输出波形的采样率 1e6 (default) | positive scalar"
+   "values": "输出波形的采样率 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sidelobe attenuation level",
    "default": "30",
-   "values": "窗旁瓣衰减电平 30 (default)"
+   "values": "窗旁瓣衰减电平 30 (default)",
+   "group": ""
   },
   {
    "name": "Kaiser shape parameter",
    "default": "0.5",
-   "values": "Kaiser 形状参数 0.5 (default)"
+   "values": "Kaiser 形状参数 0.5 (default)",
+   "group": ""
   },
   {
    "name": "Number of constant level sidelobes",
    "default": "4",
-   "values": "Taylor 窗中近似恒定旁瓣的数量 4 (default)"
+   "values": "Taylor 窗中近似恒定旁瓣的数量 4 (default)",
+   "group": ""
   },
   {
    "name": "Enable SNR gain output",
    "default": "off",
-   "values": "启用 SNR 增益输出 off (default) | on"
+   "values": "启用 SNR 增益输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

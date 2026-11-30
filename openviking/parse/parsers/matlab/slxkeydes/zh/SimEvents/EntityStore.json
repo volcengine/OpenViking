@@ -49,32 +49,38 @@
   {
    "name": "Capacity",
    "default": "25",
-   "values": "指定存储区的容量 25 (default) | scalar"
+   "values": "指定存储区的容量 25 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Number of entities departed, d",
    "default": "off",
-   "values": "输出已离开该模块的实体数 off (default) | on"
+   "values": "输出已离开该模块的实体数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of entities in block, n",
    "default": "off",
-   "values": "输出模块中存在的、尚未离开的实体数量 off (default) | on"
+   "values": "输出模块中存在的、尚未离开的实体数量 off (default) | on",
+   "group": ""
   },
   {
    "name": "Average wait, w",
    "default": "off",
-   "values": "输出平均等待时间 off (default) | on"
+   "values": "输出平均等待时间 off (default) | on",
+   "group": ""
   },
   {
    "name": "Average store size, l",
    "default": "off",
-   "values": "输出平均存储大小 off (default) | on"
+   "values": "输出平均存储大小 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of entities extracted, ex",
    "default": "off",
-   "values": "从该模块中提取的实体数 off (default) | on"
+   "values": "从该模块中提取的实体数 off (default) | on",
+   "group": ""
   }
  ]
 }

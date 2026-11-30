@@ -34,12 +34,14 @@
   {
    "name": "Neighborhood",
    "default": "ones(3,3)",
-   "values": "Pixel neighborhood ones(3,3) (default) | vector or matrix of 1 s and 0 s"
+   "values": "Pixel neighborhood ones(3,3) (default) | vector or matrix of 1 s and 0 s",
+   "group": ""
   },
   {
    "name": "Line buffer size",
    "default": "2048",
-   "values": "Size of line memory buffer 2048 (default) | positive integer"
+   "values": "Size of line memory buffer 2048 (default) | positive integer",
+   "group": ""
   }
  ]
 }

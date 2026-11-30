@@ -25,37 +25,44 @@
   {
    "name": "Config name",
    "default": "ConfigX",
-   "values": "要关联的 J1939 网络配置的名称 ConfigX (default) | character vector"
+   "values": "要关联的 J1939 网络配置的名称 ConfigX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Node name",
    "default": "NodeX",
-   "values": "J1939 节点的名称 NodeX (default) | character vector"
+   "values": "J1939 节点的名称 NodeX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Parameter Group",
    "default": "",
-   "values": "组编号 (PGN) 和名称 int8"
+   "values": "组编号 (PGN) 和名称 int8",
+   "group": ""
   },
   {
    "name": "Signals",
    "default": "",
-   "values": "参数组中定义的信号 array of character vectors"
+   "values": "参数组中定义的信号 array of character vectors",
+   "group": ""
   },
   {
    "name": "PG Priority",
    "default": "",
-   "values": "参数组的优先级 int8"
+   "values": "参数组的优先级 int8",
+   "group": ""
   },
   {
    "name": "Destination Address",
    "default": "",
-   "values": "目标节点的名称 int8"
+   "values": "目标节点的名称 int8",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "仿真传输速率 -1 (default) | double"
+   "values": "仿真传输速率 -1 (default) | double",
+   "group": ""
   }
  ]
 }

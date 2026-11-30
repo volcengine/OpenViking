@@ -34,12 +34,14 @@
   {
    "name": "Sine value computation method",
    "default": "lookup",
-   "values": "Sine value computation method Table lookup (default) | Trigonometric function"
+   "values": "Sine value computation method Table lookup (default) | Trigonometric function",
+   "group": ""
   },
   {
    "name": "Theta resolution (radians)",
    "default": "pi/180",
-   "values": "Theta resolution pi/180 (default) | positive scalar"
+   "values": "Theta resolution pi/180 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

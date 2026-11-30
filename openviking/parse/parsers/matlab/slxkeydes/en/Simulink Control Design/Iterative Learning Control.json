@@ -29,67 +29,80 @@
   {
    "name": "Sample time (Ts)",
    "default": "0.01",
-   "values": "ILC sample time 0.01 (default) | positive scalar"
+   "values": "ILC sample time 0.01 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Iteration duration (Tspan)",
    "default": "1",
-   "values": "Iteration duration 1 (default) | positive scalar"
+   "values": "Iteration duration 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Data Type",
    "default": "double",
-   "values": "Data type double (default) | single |"
+   "values": "Data type double (default) | single |",
+   "group": ""
   },
   {
    "name": "ILC Algorithm",
    "default": "ILC",
-   "values": "ILC algorithm Model free ILC (default) | Model based ILC"
+   "values": "ILC algorithm Model free ILC (default) | Model based ILC",
+   "group": ""
   },
   {
    "name": "P-gain (gamma_p)",
    "default": "1",
-   "values": "Proportional gain in model-free ILC 1 (default) | nonnegative scalar"
+   "values": "Proportional gain in model-free ILC 1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "D-gain (gamma_d)",
    "default": "0",
-   "values": "Derivative gain in model-free ILC 0 (default) | nonnegative scalar"
+   "values": "Derivative gain in model-free ILC 0 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "State Space Model",
    "default": "time",
-   "values": "Model time domain Continuous time (default) | Discrete time (Ts)"
+   "values": "Model time domain Continuous time (default) | Discrete time (Ts)",
+   "group": ""
   },
   {
    "name": "A",
    "default": "1",
-   "values": "State-space model matrices 1 (default) | matrix"
+   "values": "State-space model matrices 1 (default) | matrix",
+   "group": ""
   },
   {
    "name": "ILC methods",
    "default": "based",
-   "values": "Model-based ILC method Gradient based (default) | Inverse-model based"
+   "values": "Model-based ILC method Gradient based (default) | Inverse-model based",
+   "group": ""
   },
   {
    "name": "ILC Gain (gamma_gradient)",
    "default": "1",
-   "values": "Gradient-based ILC gain 1 (default) | positive scalar"
+   "values": "Gradient-based ILC gain 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "ILC Gain (gamma_inverse)",
    "default": "1",
-   "values": "Inverse-model-based ILC gain 1 (default)"
+   "values": "Inverse-model-based ILC gain 1 (default)",
+   "group": ""
   },
   {
    "name": "Enable first-order low-pass filter",
    "default": "off",
-   "values": "Enable first-order low-pass filter off (default) | on"
+   "values": "Enable first-order low-pass filter off (default) | on",
+   "group": ""
   },
   {
    "name": "Filter time constant (tau)",
    "default": "1",
-   "values": "Filter time constant 1 (default) | positive scalar"
+   "values": "Filter time constant 1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -54,7 +54,8 @@
   {
    "name": "Address port width",
    "default": "8",
-   "values": "地址位宽 8 (default)"
+   "values": "地址位宽 8 (default)",
+   "group": ""
   }
  ]
 }

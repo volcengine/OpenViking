@@ -31,17 +31,20 @@
   {
    "name": "Tag for actor in 3D scene, ActorTag",
    "default": "SimulinkActor1",
-   "values": "名称 SimulinkActor1 (default) | character vector"
+   "values": "名称 SimulinkActor1 (default) | character vector",
+   "group": ""
   },
   {
    "name": "Number of parts per actor to get, NumberOfParts",
    "default": "1",
-   "values": "名称 1 (default) | scalar"
+   "values": "名称 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | scalar"
+   "values": "采样时间 -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -34,52 +34,62 @@
   {
    "name": "Proportional gain",
    "default": "0.1",
-   "values": "Proportional gain, K p 0.1 (default) | positive scalar"
+   "values": "Proportional gain, K p 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Integral gain",
    "default": "50",
-   "values": "Integral gain, K i 50 (default) | positive scalar"
+   "values": "Integral gain, K i 50 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Anti-windup gain",
    "default": "1",
-   "values": "Anti-windup gain, K aw 1 (default) | positive scalar"
+   "values": "Anti-windup gain, K aw 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Control action upper limit",
    "default": "1",
-   "values": "Upper limit for the control signal, control max 1 (default) | positive scalar"
+   "values": "Upper limit for the control signal, control max 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Control action lower limit",
    "default": "0",
-   "values": "Lower limit for the control signal, control min 0 (default) | non-negative scalar"
+   "values": "Lower limit for the control signal, control min 0 (default) | non-negative scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar"
+   "values": "Block sample time -1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Discretization sample time",
    "default": "0.001",
-   "values": "Sample time for discretization 0.001 (default) | positive scalar"
+   "values": "Sample time for discretization 0.001 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Time constant voltage filter",
    "default": "0.001",
-   "values": "DC voltage filter time constant, τ 0.001 (default) | positive scalar"
+   "values": "DC voltage filter time constant, τ 0.001 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Enable zero cancellation",
    "default": "off",
-   "values": "Feedforward zero cancellation off (default) | on"
+   "values": "Feedforward zero cancellation off (default) | on",
+   "group": ""
   },
   {
    "name": "Filter DC voltage",
    "default": "on",
-   "values": "DC voltage filter option on (default) | off"
+   "values": "DC voltage filter option on (default) | off",
+   "group": ""
   }
  ]
 }

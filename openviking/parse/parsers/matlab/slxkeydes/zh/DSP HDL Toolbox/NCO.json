@@ -57,117 +57,140 @@
   {
    "name": "Phase increment source",
    "default": "port",
-   "values": "相位增量的来源 Input port (default) | Property"
+   "values": "相位增量的来源 Input port (default) | Property",
+   "group": "Main"
   },
   {
    "name": "Phase increment",
    "default": "100",
-   "values": "生成波形的相位增量 100 (default) | integer"
+   "values": "生成波形的相位增量 100 (default) | integer",
+   "group": "Main"
   },
   {
    "name": "Phase offset source",
    "default": "port",
-   "values": "相位偏移的来源 Input port (default) | Property"
+   "values": "相位偏移的来源 Input port (default) | Property",
+   "group": "Main"
   },
   {
    "name": "Phase offset",
    "default": "0",
-   "values": "生成波形的相位偏移 0 (default) | integer"
+   "values": "生成波形的相位偏移 0 (default) | integer",
+   "group": "Main"
   },
   {
    "name": "Dither source",
    "default": "Property",
-   "values": "抖动位数的来源 Property (default) | Input port | None"
+   "values": "抖动位数的来源 Property (default) | Input port | None",
+   "group": "Main"
   },
   {
    "name": "Number of dither bits",
    "default": "4",
-   "values": "用于表示抖动的位数 4 (default) | positive integer"
+   "values": "用于表示抖动的位数 4 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "基于帧的输入和输出的向量大小 1 (default) | positive integer"
+   "values": "基于帧的输入和输出的向量大小 1 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Enable look up table compression method",
    "default": "off",
-   "values": "压缩查找表 off (default) | on"
+   "values": "压缩查找表 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Enable accumulator reset input port",
    "default": "off",
-   "values": "启用复位控制信号 off (default) | on"
+   "values": "启用复位控制信号 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Type of output signal",
    "default": "Sine",
-   "values": "输出波形格式 Sine (default) | Cosine | Complex exponential | Sine and cosine"
+   "values": "输出波形格式 Sine (default) | Cosine | Complex exponential | Sine and cosine",
+   "group": "Main"
   },
   {
    "name": "Enable phase port",
    "default": "off",
-   "values": "输出当前相位 off (default) | on"
+   "values": "输出当前相位 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Rounding Mode",
    "default": "Floor",
-   "values": "定点运算的舍入模式 Floor (default)"
+   "values": "定点运算的舍入模式 Floor (default)",
+   "group": "Data Types"
   },
   {
    "name": "Overflow mode",
    "default": "Wrap",
-   "values": "定点运算的溢出模式 Wrap (default)"
+   "values": "定点运算的溢出模式 Wrap (default)",
+   "group": "Data Types"
   },
   {
    "name": "Accumulator Data Type",
    "default": "scaling",
-   "values": "累加器数据类型 Binary point scaling (default)"
+   "values": "累加器数据类型 Binary point scaling (default)",
+   "group": "Data Types"
   },
   {
    "name": "Accumulator Signed",
    "default": "Signed",
-   "values": "累加器数据格式为有符号或无符号 Signed (default)"
+   "values": "累加器数据格式为有符号或无符号 Signed (default)",
+   "group": "Data Types"
   },
   {
    "name": "Accumulator Word length",
    "default": "16",
-   "values": "累加器字长 16 (default) | integer"
+   "values": "累加器字长 16 (default) | integer",
+   "group": "Data Types"
   },
   {
    "name": "Accumulator Fraction length",
    "default": "0",
-   "values": "累加器小数长度 0 (default) | integer"
+   "values": "累加器小数长度 0 (default) | integer",
+   "group": "Data Types"
   },
   {
    "name": "Quantize phase",
    "default": "off",
-   "values": "量化累加相位 off (default) | on"
+   "values": "量化累加相位 off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Number of quantizer accumulator bits",
    "default": "12",
-   "values": "量化器累加器位数 12 (default) | integer"
+   "values": "量化器累加器位数 12 (default) | integer",
+   "group": "Data Types"
   },
   {
    "name": "Output Data Type",
    "default": "scaling",
-   "values": "输出数据类型 Binary point scaling (default) | double | single"
+   "values": "输出数据类型 Binary point scaling (default) | double | single",
+   "group": "Data Types"
   },
   {
    "name": "Output Signed",
    "default": "Signed",
-   "values": "输出数据格式为有符号或无符号 Signed (default)"
+   "values": "输出数据格式为有符号或无符号 Signed (default)",
+   "group": "Data Types"
   },
   {
    "name": "Output Word length",
    "default": "16",
-   "values": "输出字长 16 (default) | integer"
+   "values": "输出字长 16 (default) | integer",
+   "group": "Data Types"
   },
   {
    "name": "Output Fraction length",
    "default": "14",
-   "values": "输出小数长度 14 (default) | integer"
+   "values": "输出小数长度 14 (default) | integer",
+   "group": "Data Types"
   }
  ]
 }

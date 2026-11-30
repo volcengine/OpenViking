@@ -84,42 +84,50 @@
   {
    "name": "Generation",
    "default": "IGRF-14",
-   "values": "International Geomagnetic Reference Field generation IGRF-14 (default) | IGRF-13 | IGRF-11 | IGRF-12"
+   "values": "International Geomagnetic Reference Field generation IGRF-14 (default) | IGRF-13 | IGRF-11 | IGRF-12",
+   "group": ""
   },
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "单位 Metric (MKS) (default) | English"
+   "values": "单位 Metric (MKS) (default) | English",
+   "group": ""
   },
   {
    "name": "Input decimal year",
    "default": "on",
-   "values": "所需年份 on (default) | off"
+   "values": "所需年份 on (default) | off",
+   "group": ""
   },
   {
    "name": "Month",
    "default": "January",
-   "values": "Input month January (default) | February | March | April | May | June | July | August | September | October | November | December"
+   "values": "Input month January (default) | February | March | April | May | June | July | August | September | October | November | December",
+   "group": ""
   },
   {
    "name": "Day",
    "default": "1",
-   "values": "Input day 1 (default) | 1 to 31"
+   "values": "Input day 1 (default) | 1 to 31",
+   "group": ""
   },
   {
    "name": "Year",
    "default": "2025",
-   "values": "Input year 2025 (default) | 1900 to 2030"
+   "values": "Input year 2025 (default) | 1900 to 2030",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "None",
-   "values": "超出范围时的模块行为 None (default) | Warning | Error"
+   "values": "超出范围时的模块行为 None (default) | Warning | Error",
+   "group": ""
   },
   {
    "name": "Output secular variance",
    "default": "on",
-   "values": "Secular variances on (default) | off"
+   "values": "Secular variances on (default) | off",
+   "group": ""
   }
  ]
 }

@@ -29,17 +29,20 @@
   {
    "name": "Number of Inputs",
    "default": "",
-   "values": "Number of input strings scalar"
+   "values": "Number of input strings scalar",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "string",
-   "values": "Output data type string (default) | | scalar"
+   "values": "Output data type string (default) | | scalar",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "stringtype(128)",
-   "values": "Category of data stringtype(128) (default) | scalar"
+   "values": "Category of data stringtype(128) (default) | scalar",
+   "group": ""
   }
  ]
 }

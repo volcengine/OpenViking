@@ -29,27 +29,32 @@
   {
    "name": "Initial condition",
    "default": "0.0",
-   "values": "初始输出 0.0 (default) | scalar"
+   "values": "初始输出 0.0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样之间的时间 -1 (default) | scalar | vector"
+   "values": "采样之间的时间 -1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Number of delays",
    "default": "4",
-   "values": "离散时间算子数 4 (default) | positive scalar | -1 (for inherited)"
+   "values": "离散时间算子数 4 (default) | positive scalar | -1 (for inherited)",
+   "group": ""
   },
   {
    "name": "Order output vector starting with",
    "default": "Oldest",
-   "values": "输出顺序 Oldest (default) | Newest"
+   "values": "输出顺序 Oldest (default) | Newest",
+   "group": ""
   },
   {
    "name": "Include current input in output vector",
    "default": "off",
-   "values": "在输出向量中包含当前输入 off (default) | on"
+   "values": "在输出向量中包含当前输入 off (default) | on",
+   "group": ""
   }
  ]
 }

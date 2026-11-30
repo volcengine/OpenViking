@@ -29,42 +29,50 @@
   {
    "name": "Method",
    "default": "window",
-   "values": "移动 RMS 方法 Sliding window (default) | Exponential weighting"
+   "values": "移动 RMS 方法 Sliding window (default) | Exponential weighting",
+   "group": ""
   },
   {
    "name": "Specify window length",
    "default": "on",
-   "values": "用于指定窗口长度的标志 on (default) | off"
+   "values": "用于指定窗口长度的标志 on (default) | off",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "4",
-   "values": "滑动窗口的长度 4 (default) | positive scalar integer"
+   "values": "滑动窗口的长度 4 (default) | positive scalar integer",
+   "group": ""
   },
   {
    "name": "Overlap length",
    "default": "3",
-   "values": "窗口之间的重叠长度 3 (default) | nonnegative integer"
+   "values": "窗口之间的重叠长度 3 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on"
+   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Specify forgetting factor from input port",
    "default": "off",
-   "values": "用于指定遗忘因子的标志 off (default) | on"
+   "values": "用于指定遗忘因子的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Forgetting factor",
    "default": "0.9",
-   "values": "指数加权因子 0.9 (default) | non-negative real scalar in the range [0,1]"
+   "values": "指数加权因子 0.9 (default) | non-negative real scalar in the range [0,1]",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

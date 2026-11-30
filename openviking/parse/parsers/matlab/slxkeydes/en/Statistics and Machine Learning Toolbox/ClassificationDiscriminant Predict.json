@@ -34,107 +34,128 @@
   {
    "name": "Select trained machine learning model",
    "default": "daMdl",
-   "values": "Discriminant analysis classification model daMdl (default) | ClassificationDiscriminant object"
+   "values": "Discriminant analysis classification model daMdl (default) | ClassificationDiscriminant object",
+   "group": "Main"
   },
   {
    "name": "Add output port for predicted class scores",
    "default": "off",
-   "values": "Add optional output port for predicted class scores off (default) | on"
+   "values": "Add optional output port for predicted class scores off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Add output port for expected classification cost",
    "default": "off",
-   "values": "Add optional output port for expected classification cost off (default) | on"
+   "values": "Add optional output port for expected classification cost off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevention of fixed-point tools from overriding data type off (default) | on"
+   "values": "Prevention of fixed-point tools from overriding data type off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Label data type",
    "default": "",
-   "values": "Data type of label output Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |"
+   "values": "Data type of label output Inherit: Inherit via back propagation | Inherit: auto | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) | Enum: |",
+   "group": "Data Types"
   },
   {
    "name": "Label data type Minimum",
    "default": "[]",
-   "values": "Minimum value of label output for range checking [] (default) | scalar"
+   "values": "Minimum value of label output for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Label data type Maximum",
    "default": "[]",
-   "values": "Maximum value of label output for range checking [] (default) | scalar"
+   "values": "Maximum value of label output for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Score data type",
    "default": "auto",
-   "values": "Data type of score output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "Data type of score output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Score data type Minimum",
    "default": "[]",
-   "values": "Minimum value of score output for range checking [] (default) | scalar"
+   "values": "Minimum value of score output for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Score data type Maximum",
    "default": "[]",
-   "values": "Maximum value of score output for range checking [] (default) | scalar"
+   "values": "Maximum value of score output for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Raw score data type",
    "default": "auto",
-   "values": "Untransformed score data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "Untransformed score data type Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Raw score data type Minimum",
    "default": "[]",
-   "values": "Minimum untransformed score for range checking [] (default) | scalar"
+   "values": "Minimum untransformed score for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Raw score data type Maximum",
    "default": "[]",
-   "values": "Maximum untransformed score for range checking [] (default) | scalar"
+   "values": "Maximum untransformed score for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Estimated cost data type",
    "default": "auto",
-   "values": "Data type of cost output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "Data type of cost output Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Estimated cost data type Minimum",
    "default": "[]",
-   "values": "Minimum value of cost output for range checking [] (default) | scalar"
+   "values": "Minimum value of cost output for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Estimated cost data type Maximum",
    "default": "[]",
-   "values": "Maximum value of cost output for range checking [] (default) | scalar"
+   "values": "Maximum value of cost output for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Mahalanobis distance data type",
    "default": "auto",
-   "values": "Data type of distance metric Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |"
+   "values": "Data type of distance metric Inherit: auto (default) | double | single | half | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16,0) | fixdt(1,16,2^0,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Mahalanobis distance data type Minimum",
    "default": "[]",
-   "values": "Minimum value of distance for range checking [] (default) | scalar"
+   "values": "Minimum value of distance for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Mahalanobis distance data type Maximum",
    "default": "[]",
-   "values": "Maximum value of distance for range checking [] (default) | scalar"
+   "values": "Maximum value of distance for range checking [] (default) | scalar",
+   "group": "Data Types"
   }
  ]
 }

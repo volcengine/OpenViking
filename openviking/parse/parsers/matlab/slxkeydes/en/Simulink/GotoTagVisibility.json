@@ -13,7 +13,8 @@
   {
    "name": "Goto tag",
    "default": "A",
-   "values": "Goto block tag whose visibility is defined by the location of this block A (default) |..."
+   "values": "Goto block tag whose visibility is defined by the location of this block A (default) |...",
+   "group": ""
   }
  ]
 }

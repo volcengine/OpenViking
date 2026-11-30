@@ -13,32 +13,38 @@
   {
    "name": "Model",
    "default": "polynomial",
-   "values": "Model type Memory polynomial (default) | Generalized Hammerstein | Cross-Term Memory | Cross-Term Hammerstein"
+   "values": "Model type Memory polynomial (default) | Generalized Hammerstein | Cross-Term Memory | Cross-Term Hammerstein",
+   "group": ""
   },
   {
    "name": "Coefficient Matrix",
    "default": "1",
-   "values": "Coefficient matrix 1 (default) | complex matrix | real matrix"
+   "values": "Coefficient matrix 1 (default) | complex matrix | real matrix",
+   "group": ""
   },
   {
    "name": "Measured interval of PA data (s)",
    "default": "1e-6",
-   "values": "Sample interval of input-output data 1e-6 (default) | real positive scalar"
+   "values": "Sample interval of input-output data 1e-6 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Rin (ohm)",
    "default": "50",
-   "values": "Input resistance 50 (default) | real positive scalar"
+   "values": "Input resistance 50 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Rout (ohm)",
    "default": "50",
-   "values": "Output resistance 50 (default) | real positive scalar"
+   "values": "Output resistance 50 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Ground and hide negative terminals",
    "default": "on",
-   "values": "Ground RF circuit terminals on (default) | off"
+   "values": "Ground RF circuit terminals on (default) | off",
+   "group": ""
   }
  ]
 }

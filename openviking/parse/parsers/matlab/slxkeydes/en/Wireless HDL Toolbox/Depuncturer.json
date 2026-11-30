@@ -59,17 +59,20 @@
   {
    "name": "Operation mode",
    "default": "Continuous",
-   "values": "End of frame behavior Continuous (default) | Frame"
+   "values": "End of frame behavior Continuous (default) | Frame",
+   "group": ""
   },
   {
    "name": "Puncture vector source",
    "default": "port",
-   "values": "Source of puncture vector Input port (default) | Property"
+   "values": "Source of puncture vector Input port (default) | Property",
+   "group": ""
   },
   {
    "name": "Puncture vector",
    "default": "[1;1;0;1;1;0]",
-   "values": "Locations to insert neutral values [1;1;0;1;1;0] (default) | column vector of binary values"
+   "values": "Locations to insert neutral values [1;1;0;1;1;0] (default) | column vector of binary values",
+   "group": ""
   }
  ]
 }

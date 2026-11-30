@@ -50,52 +50,62 @@
   {
    "name": "Simulation type",
    "default": "Continuous",
-   "values": "Select simulation type Continuous (default) | Discrete"
+   "values": "Select simulation type Continuous (default) | Discrete",
+   "group": ""
   },
   {
    "name": "Sample time, Ts",
    "default": "0.001",
-   "values": "Sample time for discrete integration 0.001 (default) | scalar"
+   "values": "Sample time for discrete integration 0.001 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Port configuration",
    "default": "Torque",
-   "values": "Select port configuration Torque (default) | Speed"
+   "values": "Select port configuration Torque (default) | Speed",
+   "group": ""
   },
   {
    "name": "Number of pole pairs, P",
    "default": "2",
-   "values": "Pole pairs 2 (default) | scalar"
+   "values": "Pole pairs 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Stator resistance and leakage inductance, Zs",
    "default": "0.0139]",
-   "values": "Resistance and inductance [1.77 0.0139] (default) | vector"
+   "values": "Resistance and inductance [1.77 0.0139] (default) | vector",
+   "group": ""
   },
   {
    "name": "Rotor resistance and leakage inductance, Zr",
    "default": "0.0121]",
-   "values": "Resistance and inductance [1.34 0.0121] (default) | vector"
+   "values": "Resistance and inductance [1.34 0.0121] (default) | vector",
+   "group": ""
   },
   {
    "name": "Magnetizing inductance, Lm",
    "default": "0.3687",
-   "values": "Inductance 0.3687 (default) | scalar"
+   "values": "Inductance 0.3687 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Physical inertia, viscous damping, static friction, mechanical",
    "default": "0]",
-   "values": "Inertia, damping, friction [0.001 0 0] (default) | vector"
+   "values": "Inertia, damping, friction [0.001 0 0] (default) | vector",
+   "group": ""
   },
   {
    "name": "Initial mechanical position, theta_init",
    "default": "0",
-   "values": "Angular position 0 (default) | scalar"
+   "values": "Angular position 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial mechanical speed, omega_init",
    "default": "0",
-   "values": "Angular speed 0 (default) | scalar"
+   "values": "Angular speed 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

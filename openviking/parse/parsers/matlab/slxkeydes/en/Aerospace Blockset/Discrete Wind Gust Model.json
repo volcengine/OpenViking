@@ -24,37 +24,44 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "Units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": ""
   },
   {
    "name": "Gust in u-axis",
    "default": "on",
-   "values": "Wind gust to u -axis on (default) | off"
+   "values": "Wind gust to u -axis on (default) | off",
+   "group": ""
   },
   {
    "name": "Gust in v-axis",
    "default": "on",
-   "values": "Wind gust to v -axis on (default) | off"
+   "values": "Wind gust to v -axis on (default) | off",
+   "group": ""
   },
   {
    "name": "Gust in w-axis",
    "default": "on",
-   "values": "Wind gust to w -axis on (default) | off"
+   "values": "Wind gust to w -axis on (default) | off",
+   "group": ""
   },
   {
    "name": "Gust start time (sec)",
    "default": "5",
-   "values": "Gust start time 5 (default) | scalar"
+   "values": "Gust start time 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Gust length [dx dy dz] (m)",
    "default": "80]",
-   "values": "Gust length [120 120 80] (default)"
+   "values": "Gust length [120 120 80] (default)",
+   "group": ""
   },
   {
    "name": "Gust amplitude [ug vg wg] (m/s)",
    "default": "3.0]",
-   "values": "Gust amplitude [3.5 3.5 3.0] (default)"
+   "values": "Gust amplitude [3.5 3.5 3.0] (default)",
+   "group": ""
   }
  ]
 }

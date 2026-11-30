@@ -24,32 +24,38 @@
   {
    "name": "Input sample rate (Hz)",
    "default": "1e6",
-   "values": "Input signal sample rate 1e6 (default) | positive scalar"
+   "values": "Input signal sample rate 1e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Frequency offsets (Hz)",
    "default": "1e6]",
-   "values": "Frequency offsets [0 1e6] (default) | scalar | 1-by- N chan vector"
+   "values": "Frequency offsets [0 1e6] (default) | scalar | 1-by- N chan vector",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Options for processing rate Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Options for processing rate Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Output sample rate options",
    "default": "Auto",
-   "values": "Options for output sample rate Auto (default) | Specify via property"
+   "values": "Options for output sample rate Auto (default) | Specify via property",
+   "group": ""
   },
   {
    "name": "Output sample rate (Hz)",
    "default": "3e6",
-   "values": "Output signal sample rate 3e6 (default) | positive scalar"
+   "values": "Output signal sample rate 3e6 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Output delay (samples)",
    "default": "36",
-   "values": "Output delay Read-only: 36 (default) | positive scalar"
+   "values": "Output delay Read-only: 36 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

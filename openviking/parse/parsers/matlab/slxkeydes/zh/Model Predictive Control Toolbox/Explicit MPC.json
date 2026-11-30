@@ -64,57 +64,68 @@
   {
    "name": "Explicit MPC Controller",
    "default": "",
-   "values": "Explicit 控制器对象 explicitMPC object name"
+   "values": "Explicit 控制器对象 explicitMPC object name",
+   "group": ""
   },
   {
    "name": "Initial Controller State",
    "default": "",
-   "values": "初始状态 mpcstate object name"
+   "values": "初始状态 mpcstate object name",
+   "group": ""
   },
   {
    "name": "Measured disturbance",
    "default": "on",
-   "values": "添加可测扰动输入端口 on (default) | off"
+   "values": "添加可测扰动输入端口 on (default) | off",
+   "group": ""
   },
   {
    "name": "External manipulated variable",
    "default": "off",
-   "values": "添加外部操纵变量输入端口 off (default) | on"
+   "values": "添加外部操纵变量输入端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Status of piecewise affine function evaluation",
    "default": "off",
-   "values": "添加评估状态输出端口 off (default) | on"
+   "values": "添加评估状态输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Region number of evaluated piecewise affine function",
    "default": "off",
-   "values": "添加区域编号输出端口 off (default) | on"
+   "values": "添加区域编号输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Estimated controller states",
    "default": "off",
-   "values": "添加估计状态输出端口 off (default) | on"
+   "values": "添加估计状态输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Use custom state estimation instead of using the built-in Kalman filter",
    "default": "off",
-   "values": "使用自定义状态估计输入端口 off (default) | on"
+   "values": "使用自定义状态估计输入端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Block data type",
    "default": "double",
-   "values": "指定操纵变量的数据类型 double (default) | single | data type expression"
+   "values": "指定操纵变量的数据类型 double (default) | single | data type expression",
+   "group": ""
   },
   {
    "name": "Inherit sample time",
    "default": "off",
-   "values": "从父子系统继承模块采样时间 off (default) | on"
+   "values": "从父子系统继承模块采样时间 off (default) | on",
+   "group": ""
   },
   {
    "name": "Use external signal to enable controller evaluation",
    "default": "off",
-   "values": "添加 switch-off 输入端口 off (default) | on"
+   "values": "添加 switch-off 输入端口 off (default) | on",
+   "group": ""
   }
  ]
 }

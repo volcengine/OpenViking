@@ -29,17 +29,20 @@
   {
    "name": "Input image type",
    "default": "Intensity",
-   "values": "Type of input image Intensity (default) | Binary"
+   "values": "Type of input image Intensity (default) | Binary",
+   "group": ""
   },
   {
    "name": "Neighborhood or structuring element source",
    "default": "dialog",
-   "values": "Source of neighborhood or structuring element Specify via dialog (default) | Input port"
+   "values": "Source of neighborhood or structuring element Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Neighborhood or structuring element",
    "default": "strel(’square’,4)",
-   "values": "Neighborhood or structuring element strel(’square’,4) (default) | vector | matrix"
+   "values": "Neighborhood or structuring element strel(’square’,4) (default) | vector | matrix",
+   "group": ""
   }
  ]
 }

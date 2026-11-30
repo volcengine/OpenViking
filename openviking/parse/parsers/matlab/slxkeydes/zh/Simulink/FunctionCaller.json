@@ -24,32 +24,38 @@
   {
    "name": "函数原型",
    "default": "y=f(u)",
-   "values": "指定函数原型 y=f(u) (默认) | 字符向量 | 字符串"
+   "values": "指定函数原型 y=f(u) (默认) | 字符向量 | 字符串",
+   "group": ""
   },
   {
    "name": "函数名称",
    "default": "f",
-   "values": "限定函数名称 f (默认) | 字符向量 | 字符串"
+   "values": "限定函数名称 f (默认) | 字符向量 | 字符串",
+   "group": ""
   },
   {
    "name": "输入参量设定",
    "default": "example>",
-   "values": "指定输入参量的数据类型、维数和复/实性 <Enter example> (默认) | MATLAB 表达式"
+   "values": "指定输入参量的数据类型、维数和复/实性 <Enter example> (默认) | MATLAB 表达式",
+   "group": ""
   },
   {
    "name": "输出参量设定",
    "default": "example>",
-   "values": "指定输出参量的数据类型、维数和复/实性 <Enter example> (默认) | MATLAB 表达式"
+   "values": "指定输出参量的数据类型、维数和复/实性 <Enter example> (默认) | MATLAB 表达式",
+   "group": ""
   },
   {
    "name": "采样时间",
    "default": "-1",
-   "values": "函数调用之间的时间间隔 -1 (默认) | 标量 | 向量"
+   "values": "函数调用之间的时间间隔 -1 (默认) | 标量 | 向量",
+   "group": ""
   },
   {
    "name": "异步执行函数调用",
    "default": "off",
-   "values": "异步执行函数调用的选项 off (默认) | on"
+   "values": "异步执行函数调用的选项 off (默认) | on",
+   "group": ""
   }
  ]
 }

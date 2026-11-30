@@ -39,32 +39,38 @@
   {
    "name": "Data format",
    "default": "3-D",
-   "values": "Format of signals 3-D (default) | 2-D"
+   "values": "Format of signals 3-D (default) | 2-D",
+   "group": ""
   },
   {
    "name": "Algorithm",
    "default": "error",
-   "values": "Equalization algorithm Minimum mean squared error (default) | Zero-forcing"
+   "values": "Equalization algorithm Minimum mean squared error (default) | Zero-forcing",
+   "group": ""
   },
   {
    "name": "Noise variance source",
    "default": "port",
-   "values": "Source of noise variance Input port (default) | Property"
+   "values": "Source of noise variance Input port (default) | Property",
+   "group": ""
   },
   {
    "name": "Noise variance",
    "default": "0",
-   "values": "Noise variance 0 (default) | nonnegative scalar"
+   "values": "Noise variance 0 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Output soft channel state information",
    "default": "off",
-   "values": "Enable soft channel state information output off (default) | on"
+   "values": "Enable soft channel state information output off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

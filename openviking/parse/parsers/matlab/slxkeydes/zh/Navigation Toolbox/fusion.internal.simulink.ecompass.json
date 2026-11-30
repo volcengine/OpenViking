@@ -30,17 +30,20 @@
   {
    "name": "Reference frame",
    "default": "NED",
-   "values": "导航参考坐标系 NED (default) | ENU"
+   "values": "导航参考坐标系 NED (default) | ENU",
+   "group": ""
   },
   {
    "name": "Orientation format",
    "default": "quaternion",
-   "values": "用于描述方向的格式 quaternion (default) | Rotation matrix"
+   "values": "用于描述方向的格式 quaternion (default) | Rotation matrix",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

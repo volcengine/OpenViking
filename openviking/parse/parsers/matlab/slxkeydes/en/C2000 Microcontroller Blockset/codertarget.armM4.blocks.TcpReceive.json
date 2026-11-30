@@ -29,52 +29,62 @@
   {
    "name": "Connection mode",
    "default": "Server",
-   "values": "Set the block as server or client Server (default) | Client"
+   "values": "Set the block as server or client Server (default) | Client",
+   "group": ""
   },
   {
    "name": "Local IP Port",
    "default": "25000",
-   "values": "IP port on receiving host from which data is received 25000 (default) | positive integer in the range [1,65535]"
+   "values": "IP port on receiving host from which data is received 25000 (default) | positive integer in the range [1,65535]",
+   "group": ""
   },
   {
    "name": "Server IP Address",
    "default": "192.168.1.10",
-   "values": "Remote IP address of server from which data is received 192.168.1.10 (default) | any valid IP address"
+   "values": "Remote IP address of server from which data is received 192.168.1.10 (default) | any valid IP address",
+   "group": ""
   },
   {
    "name": "Server IP Port",
    "default": "25002",
-   "values": "Remote IP port on server from which data is received 25002 (default) | positive integer in the range [1,65535]"
+   "values": "Remote IP port on server from which data is received 25002 (default) | positive integer in the range [1,65535]",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "uint8",
-   "values": "Data type of received data uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean"
+   "values": "Data type of received data uint8 (default) | double | single | int8 | int16 | uint16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Enable variable length",
    "default": "off",
-   "values": "Enable to receive variable data length off (default) | on"
+   "values": "Enable to receive variable data length off (default) | on",
+   "group": ""
   },
   {
    "name": "Data size (N)",
    "default": "1",
-   "values": "Number of data bytes in received data 1 (default) | positive integer"
+   "values": "Number of data bytes in received data 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum data size (N)",
    "default": "1",
-   "values": "Maximum length of data 1 (default) | positive integer"
+   "values": "Maximum length of data 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Wait until data received",
    "default": "on",
-   "values": "Wait until requested data is available on (default) | off"
+   "values": "Wait until requested data is available on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Interval at which block reads data from sending host 0.1 (default) | nonnegative value"
+   "values": "Interval at which block reads data from sending host 0.1 (default) | nonnegative value",
+   "group": ""
   }
  ]
 }

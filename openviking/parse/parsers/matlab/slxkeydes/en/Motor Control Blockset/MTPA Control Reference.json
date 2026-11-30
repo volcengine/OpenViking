@@ -39,77 +39,92 @@
   {
    "name": "Type of motor",
    "default": "PMSM",
-   "values": "Type of PMSM Interior PMSM (default) | Surface PMSM"
+   "values": "Type of PMSM Interior PMSM (default) | Surface PMSM",
+   "group": "Motor Parameters"
   },
   {
    "name": "Number of pole pairs",
    "default": "4",
-   "values": "Number of available pole pairs 4 (default) | scalar"
+   "values": "Number of available pole pairs 4 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Stator resistance per phase (Ohm)",
    "default": "0.36",
-   "values": "Resistance of stator phase winding (ohms) 0.36 (default) | scalar"
+   "values": "Resistance of stator phase winding (ohms) 0.36 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Stator d-axis inductance (H)",
    "default": "0.2e-3",
-   "values": "d -axis stator winding inductance 0.2e-3 (default) | scalar"
+   "values": "d -axis stator winding inductance 0.2e-3 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Stator q-axis inductance (H)",
    "default": "0.4e-3",
-   "values": "q -axis stator winding inductance 0.4e-3 (default) | scalar"
+   "values": "q -axis stator winding inductance 0.4e-3 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Permanent magnet flux linkage (Wb)",
    "default": "6.4e-3",
-   "values": "Magnetic flux linkage of permanent magnets 6.4e-3 (default) | scalar"
+   "values": "Magnetic flux linkage of permanent magnets 6.4e-3 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Max current (A)",
    "default": "7.1",
-   "values": "Maximum phase current limit for motor (amperes) 7.1 (default) | scalar"
+   "values": "Maximum phase current limit for motor (amperes) 7.1 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Vdc input method",
    "default": "dialog",
-   "values": "Input method for Vdc Specify via dialog (default) | Input port"
+   "values": "Input method for Vdc Specify via dialog (default) | Input port",
+   "group": "Motor Parameters"
   },
   {
    "name": "DC voltage (V)",
    "default": "24",
-   "values": "DC bus voltage (volts) 24 (default) | scalar"
+   "values": "DC bus voltage (volts) 24 (default) | scalar",
+   "group": "Motor Parameters"
   },
   {
    "name": "Input signal units",
    "default": "(PU)",
-   "values": "Unit of block input values Per-Unit (PU) (default) | SI Units"
+   "values": "Unit of block input values Per-Unit (PU) (default) | SI Units",
+   "group": "Input Units"
   },
   {
    "name": "Base speed (rpm)",
    "default": "4107",
-   "values": "Base speed of motor (rpm) 4107 (default) | scalar"
+   "values": "Base speed of motor (rpm) 4107 (default) | scalar",
+   "group": "Input Units"
   },
   {
    "name": "Base current (A)",
    "default": "19.3",
-   "values": "Base current for per-unit conversion (amperes) 19.3 (default) | scalar"
+   "values": "Base current for per-unit conversion (amperes) 19.3 (default) | scalar",
+   "group": "Input Units"
   },
   {
    "name": "Base torque (Nm)",
    "default": "0.74112",
-   "values": "Base torque for per-unit conversion (Nm) 0.74112 (default) | scalar"
+   "values": "Base torque for per-unit conversion (Nm) 0.74112 (default) | scalar",
+   "group": "Input Units"
   },
   {
    "name": "Base voltage (V)",
    "default": "24/sqrt(3)",
-   "values": "Base voltage for per-unit conversion (volts) 24/sqrt(3) (default) | scalar"
+   "values": "Base voltage for per-unit conversion (volts) 24/sqrt(3) (default) | scalar",
+   "group": "Input Units"
   },
   {
    "name": "Prioritise execution time",
    "default": "on",
-   "values": "Scale down computations to reduce algorithm execution time on (default) | off"
+   "values": "Scale down computations to reduce algorithm execution time on (default) | off",
+   "group": "Implementation"
   }
  ]
 }

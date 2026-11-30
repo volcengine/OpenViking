@@ -29,17 +29,20 @@
   {
    "name": "Case sensitive",
    "default": "on",
-   "values": "区分大小写 on (default) | off"
+   "values": "区分大小写 on (default) | off",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | int8 | uint8 | int16 | uint16 | int32 | uint32 |"
+   "values": "输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Inherit via back propagation | int8 | uint8 | int16 | uint16 | int32 | uint32 |",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "数据类型类别 Inherit (default) | Built in | Expression"
+   "values": "数据类型类别 Inherit (default) | Built in | Expression",
+   "group": ""
   }
  ]
 }

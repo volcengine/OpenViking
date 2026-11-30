@@ -40,67 +40,80 @@
   {
    "name": "Resolution (bits)",
    "default": "12",
-   "values": "Resolution of digital measurement 12 (default) | 16"
+   "values": "Resolution of digital measurement 12 (default) | 16",
+   "group": "Single Channel"
   },
   {
    "name": "Voltage reference (V)",
    "default": "3",
-   "values": "Reference voltage in ADC 3 (default) | 3.3"
+   "values": "Reference voltage in ADC 3 (default) | 3.3",
+   "group": "Single Channel"
   },
   {
    "name": "Acquisition time (s)",
    "default": "320e-9",
-   "values": "Time required for ADC to capture input voltage 320e-9 (default) | positive scalar"
+   "values": "Time required for ADC to capture input voltage 320e-9 (default) | positive scalar",
+   "group": "Single Channel"
   },
   {
    "name": "Conversion time (s)",
    "default": "240e-9",
-   "values": "Time to convert physical voltage sample to digital value 240e-9 (default) | positive scalar"
+   "values": "Time to convert physical voltage sample to digital value 240e-9 (default) | positive scalar",
+   "group": "Single Channel"
   },
   {
    "name": "Charge/dischard time constant (s)",
    "default": "0",
-   "values": "Charge or discharge time constant of the ADC acquisition circuit 0 (default) | nonnegative scalar"
+   "values": "Charge or discharge time constant of the ADC acquisition circuit 0 (default) | nonnegative scalar",
+   "group": "Single Channel"
   },
   {
    "name": "Number of channel",
    "default": "1",
-   "values": "Number of channels used in multichannel sampling 1 (default) | integer in the range 1 to 16"
+   "values": "Number of channels used in multichannel sampling 1 (default) | integer in the range 1 to 16",
+   "group": "Multichannel"
   },
   {
    "name": "Conversion type",
    "default": "Sequential",
-   "values": "Type multichannel conversion Sequential (default) | Simultaneous | Oversampling"
+   "values": "Type multichannel conversion Sequential (default) | Simultaneous | Oversampling",
+   "group": "Multichannel"
   },
   {
    "name": "Enable interrupt",
    "default": "enable",
-   "values": "Option to enable interrupt event generation enable (default) | disable"
+   "values": "Option to enable interrupt event generation enable (default) | disable",
+   "group": "Event"
   },
   {
    "name": "Condition",
    "default": "time",
-   "values": "Condition on when to trigger interrupt Acquisition time (default) | Acquisition + Conversion time"
+   "values": "Condition on when to trigger interrupt Acquisition time (default) | Acquisition + Conversion time",
+   "group": "Event"
   },
   {
    "name": "Enable analog watchdog",
    "default": "off",
-   "values": "Option to enable analog watchdog interrupt event generation off (default) | on"
+   "values": "Option to enable analog watchdog interrupt event generation off (default) | on",
+   "group": "Event"
   },
   {
    "name": "Lower threshold",
    "default": "0.1",
-   "values": "Lower threshold watchdog trigger 0.1 (default) | real-valued scalar"
+   "values": "Lower threshold watchdog trigger 0.1 (default) | real-valued scalar",
+   "group": "Event"
   },
   {
    "name": "Upper threshold",
    "default": "2.9",
-   "values": "Upper threshold watchdog trigger 2.9 (default) | real-valued scalar"
+   "values": "Upper threshold watchdog trigger 2.9 (default) | real-valued scalar",
+   "group": "Event"
   },
   {
    "name": "Interrupt latency (s)",
    "default": "0",
-   "values": "Interrupt generation latency 0 (default) | positive scalar"
+   "values": "Interrupt generation latency 0 (default) | positive scalar",
+   "group": "Event"
   }
  ]
 }

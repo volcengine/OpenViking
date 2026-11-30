@@ -34,22 +34,26 @@
   {
    "name": "Output(s)",
    "default": "A",
-   "values": "Type of prediction coefficients A (default) | A and K | K"
+   "values": "Type of prediction coefficients A (default) | A and K | K",
+   "group": ""
   },
   {
    "name": "Output prediction error power (P)",
    "default": "off",
-   "values": "Output prediction error power off (default) | on"
+   "values": "Output prediction error power off (default) | on",
+   "group": ""
   },
   {
    "name": "Inherit prediction order from input dimensions",
    "default": "off",
-   "values": "Inherit prediction order from input dimensions off (default) | on"
+   "values": "Inherit prediction order from input dimensions off (default) | on",
+   "group": ""
   },
   {
    "name": "Prediction order (N)",
    "default": "1",
-   "values": "Prediction order 1 (default) | scalar"
+   "values": "Prediction order 1 (default) | scalar",
+   "group": ""
   }
  ]
 }

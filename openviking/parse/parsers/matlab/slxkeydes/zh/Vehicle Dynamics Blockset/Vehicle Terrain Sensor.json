@@ -39,112 +39,134 @@
   {
    "name": "Tag for actor in 3D scene, ActorTag",
    "default": "SimulinVehicle1",
-   "values": "名称 SimulinVehicle1 (default) | character vector"
+   "values": "名称 SimulinVehicle1 (default) | character vector",
+   "group": ""
   },
   {
    "name": "Distance to vehicle center",
    "default": "Constant",
-   "values": "选择 Constant (default) | External input"
+   "values": "选择 Constant (default) | External input",
+   "group": ""
   },
   {
    "name": "Distance to tire center",
    "default": "Constant",
-   "values": "选择 Constant (default) | External input"
+   "values": "选择 Constant (default) | External input",
+   "group": ""
   },
   {
    "name": "Distance from vehicle center to front, VehCntrLngthVal",
    "default": "0",
-   "values": "车辆中心 0 (default) | scalar"
+   "values": "车辆中心 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Distance from tire center to ground, TireRadiiVal",
    "default": "0",
-   "values": "轮胎半径 0 (default) | scalar"
+   "values": "轮胎半径 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Vehicle body x-axis trace length, VehRayLngth",
    "default": "5",
-   "values": "追踪长度 5 (default) | scalar"
+   "values": "追踪长度 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Left front wheel z-axis trace length, LfRayLngth",
    "default": "5",
-   "values": "追踪长度 5 (default) | scalar"
+   "values": "追踪长度 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right front wheel z-axis trace length, RfRayLngth",
    "default": "5",
-   "values": "追踪长度 5 (default) | scalar"
+   "values": "追踪长度 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Left rear wheel z-axis trace length, LrRayLngth",
    "default": "5",
-   "values": "追踪长度 5 (default) | scalar"
+   "values": "追踪长度 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right rear wheel z-axis trace length, RrRayLngth",
    "default": "5",
-   "values": "追踪长度 5 (default) | scalar"
+   "values": "追踪长度 5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Vehicle body x-axis trace offset, VehRayOffset",
    "default": "0",
-   "values": "设置车辆射线追踪偏移 0 (default) | scalar"
+   "values": "设置车辆射线追踪偏移 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Left front wheel z-axis trace offset, LfRayOffset",
    "default": "0",
-   "values": "设置左前轮射线追踪偏移 0 (default) | scalar"
+   "values": "设置左前轮射线追踪偏移 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right front wheel z-axis trace offset, RfRayOffset",
    "default": "0",
-   "values": "设置右前轮射线追踪偏移 0 (default) | scalar"
+   "values": "设置右前轮射线追踪偏移 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Left rear wheel z-axis trace offset, LrRayOffset",
    "default": "0",
-   "values": "设置左后轮射线追踪偏移 0 (default) | scalar"
+   "values": "设置左后轮射线追踪偏移 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Right rear wheel z-axis trace offset, RrRayOffset",
    "default": "0",
-   "values": "设置右后轮射线追踪偏移 0 (default) | scalar"
+   "values": "设置右后轮射线追踪偏移 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Vehicle body",
    "default": "on",
-   "values": "启用车辆车身射线追踪 on (default) | off"
+   "values": "启用车辆车身射线追踪 on (default) | off",
+   "group": ""
   },
   {
    "name": "Left front tire",
    "default": "on",
-   "values": "启用左前轮胎射线追踪 on (default) | off"
+   "values": "启用左前轮胎射线追踪 on (default) | off",
+   "group": ""
   },
   {
    "name": "Right front tire",
    "default": "on",
-   "values": "启用右前轮胎射线追踪 on (default) | off"
+   "values": "启用右前轮胎射线追踪 on (default) | off",
+   "group": ""
   },
   {
    "name": "Left rear tire",
    "default": "on",
-   "values": "启用左后轮胎射线追踪 on (default) | off"
+   "values": "启用左后轮胎射线追踪 on (default) | off",
+   "group": ""
   },
   {
    "name": "Right rear tire",
    "default": "on",
-   "values": "启用右后轮胎射线追踪 on (default) | off"
+   "values": "启用右后轮胎射线追踪 on (default) | off",
+   "group": ""
   },
   {
    "name": "Trace line visualization",
    "default": "on",
-   "values": "可视化射线追踪 on (default) | off"
+   "values": "可视化射线追踪 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | scalar"
+   "values": "采样时间 -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -30,47 +30,56 @@
   {
    "name": "M-ary number",
    "default": "8",
-   "values": "PSK 星座图的调制阶数 8 (default) | scalar"
+   "values": "PSK 星座图的调制阶数 8 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Output type",
    "default": "Integer",
-   "values": "输出信号数据类型 Integer (default) | Bit"
+   "values": "输出信号数据类型 Integer (default) | Bit",
+   "group": "Main"
   },
   {
    "name": "Decision type",
    "default": "decision",
-   "values": "解调器输出 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
+   "values": "解调器输出 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
+   "group": "Main"
   },
   {
    "name": "Noise variance source",
    "default": "Dialog",
-   "values": "噪声方差估计的来源 Dialog (default) | Port"
+   "values": "噪声方差估计的来源 Dialog (default) | Port",
+   "group": "Main"
   },
   {
    "name": "Noise variance",
    "default": "1",
-   "values": "噪声方差的估计值 1 (default) | positive scalar"
+   "values": "噪声方差的估计值 1 (default) | positive scalar",
+   "group": "Main"
   },
   {
    "name": "Constellation ordering",
    "default": "Gray",
-   "values": "符号映射 Gray (default) | Binary | User-defined"
+   "values": "符号映射 Gray (default) | Binary | User-defined",
+   "group": "Main"
   },
   {
    "name": "Constellation mapping",
    "default": "[0:7]",
-   "values": "用户定义符号映射 [0:7] (default) | vector"
+   "values": "用户定义符号映射 [0:7] (default) | vector",
+   "group": "Main"
   },
   {
    "name": "Phase offset (rad)",
    "default": "pi/8",
-   "values": "以弧度表示的相位偏移 pi/8 (default) | scalar"
+   "values": "以弧度表示的相位偏移 pi/8 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
+   "values": "输出数据类型 Inherit via internal rule (default) | Smallest unsigned integer | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
+   "group": "Data Types"
   }
  ]
 }

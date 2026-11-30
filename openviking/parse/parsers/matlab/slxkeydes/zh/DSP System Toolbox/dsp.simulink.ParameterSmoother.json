@@ -34,42 +34,50 @@
   {
    "name": "Number of parameters",
    "default": "1",
-   "values": "输入参数的数量 1 (default) | positive integer"
+   "values": "输入参数的数量 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Smoothing mode",
    "default": "factor",
-   "values": "用于平滑的模式 Smoothing factor (default) | Smoothing time"
+   "values": "用于平滑的模式 Smoothing factor (default) | Smoothing time",
+   "group": ""
   },
   {
    "name": "Specify smoothing factor from input port",
    "default": "off",
-   "values": "用于从输入端口指定平滑因子的选项 off (default) | on"
+   "values": "用于从输入端口指定平滑因子的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Smoothing factor (between 0 and 1)",
    "default": "0.6",
-   "values": "平滑因子 0.6 (default) | scalar in the range [0, 1)"
+   "values": "平滑因子 0.6 (default) | scalar in the range [0, 1)",
+   "group": ""
   },
   {
    "name": "Specify smoothing time from input port",
    "default": "off",
-   "values": "用于从输入端口指定平滑时间的选项 off (default) | on"
+   "values": "用于从输入端口指定平滑时间的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Smoothing time constant (seconds)",
    "default": "10",
-   "values": "平滑时间（秒） 10 (default) | nonnegative scalar"
+   "values": "平滑时间（秒） 10 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Sample time (−1 for inherited)",
    "default": "-1",
-   "values": "输入参数的采样时间 -1 (default) | positive scalar"
+   "values": "输入参数的采样时间 -1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

@@ -34,12 +34,14 @@
   {
    "name": "Enable Runtime Input Dimensions Error",
    "default": "on",
-   "values": "碰撞网格顶点的验证 on (default) | off"
+   "values": "碰撞网格顶点的验证 on (default) | off",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

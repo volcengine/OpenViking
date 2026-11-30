@@ -24,27 +24,32 @@
   {
    "name": "Output sink",
    "default": "port",
-   "values": "Direct output to port or base workspace To output port (default) | Base workspace | IP core register"
+   "values": "Direct output to port or base workspace To output port (default) | Base workspace | IP core register",
+   "group": ""
   },
   {
    "name": "Simulink.Parameter object name",
    "default": "A",
-   "values": "Name of Simulink.Parameter object A (default) | character vector"
+   "values": "Name of Simulink.Parameter object A (default) | character vector",
+   "group": ""
   },
   {
    "name": "Register name",
    "default": "RegA",
-   "values": "Name of a register in IP Core RegA (default) | character vector"
+   "values": "Name of a register in IP Core RegA (default) | character vector",
+   "group": ""
   },
   {
    "name": "Device name",
    "default": "/dev/mwipcore",
-   "values": "Path and file name of IP core device /dev/mwipcore (default) | character array"
+   "values": "Path and file name of IP core device /dev/mwipcore (default) | character array",
+   "group": ""
   },
   {
    "name": "Offset address",
    "default": "hex2dec(’0100’)",
-   "values": "Offset from the base address of the IP core to the register hex2dec(’0100’) (default) | positive integer"
+   "values": "Offset from the base address of the IP core to the register hex2dec(’0100’) (default) | positive integer",
+   "group": ""
   }
  ]
 }

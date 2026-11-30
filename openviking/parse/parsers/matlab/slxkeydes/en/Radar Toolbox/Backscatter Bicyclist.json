@@ -59,62 +59,74 @@
   {
    "name": "Number of wheel spokes",
    "default": "20",
-   "values": "Number of spokes per wheel 20 (default) | positive integer"
+   "values": "Number of spokes per wheel 20 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Gear transmission ratio",
    "default": "1.5",
-   "values": "Ratio of wheel rotations to pedal rotations 1.5 (default) | positive scalar"
+   "values": "Ratio of wheel rotations to pedal rotations 1.5 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Signal carrier frequency (Hz)",
    "default": "77e9",
-   "values": "Carrier frequency 77e9 (default) | positive scalar"
+   "values": "Carrier frequency 77e9 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial position (m)",
    "default": "[0;0;0]",
-   "values": "Initial position of bicyclist [0;0;0] (default) | 3-by-1 real-valued vector"
+   "values": "Initial position of bicyclist [0;0;0] (default) | 3-by-1 real-valued vector",
+   "group": ""
   },
   {
    "name": "Initial heading direction (deg)",
    "default": "0",
-   "values": "Initial heading of bicyclist 0 (default) | scalar"
+   "values": "Initial heading of bicyclist 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial bicyclist speed (m/s)",
    "default": "4",
-   "values": "Initial speed of bicyclist 4 (default) | nonnegative scalar"
+   "values": "Initial speed of bicyclist 4 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "Signal propagation speed physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "RCS pattern",
    "default": "Auto",
-   "values": "Source of RCS pattern Auto (default) | Property"
+   "values": "Source of RCS pattern Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Azimuth angles (deg)",
    "default": "[-180:180]",
-   "values": "Azimuth angles [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector"
+   "values": "Azimuth angles [-180:180] (default) | 1-by- P real-valued row vector | P -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "Elevation angles (deg)",
    "default": "[-90:90]",
-   "values": "Elevation angles [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector"
+   "values": "Elevation angles [-90:90] (default) | 1-by- Q real-valued row vector | Q -by-1 real-valued column vector",
+   "group": ""
   },
   {
    "name": "Radar cross section pattern (square meters)",
    "default": "matrix",
-   "values": "Radar cross-section pattern 1-by-361 real-valued matrix (default) | Q -by- P real-valued matrix | 1-by- P real-valued vector"
+   "values": "Radar cross-section pattern 1-by-361 real-valued matrix (default) | Q -by- P real-valued matrix | 1-by- P real-valued vector",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

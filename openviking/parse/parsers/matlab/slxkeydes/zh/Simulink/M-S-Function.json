@@ -24,12 +24,14 @@
   {
    "name": "S-Function 名称",
    "default": "matlabfile",
-   "values": "指定 S-Function 的名称 matlabfile (默认) | S-Function 名称"
+   "values": "指定 S-Function 的名称 matlabfile (默认) | S-Function 名称",
+   "group": ""
   },
   {
    "name": "参数",
    "default": "无默认值",
-   "values": "指定此模块的参数值 无默认值 (默认)"
+   "values": "指定此模块的参数值 无默认值 (默认)",
+   "group": ""
   }
  ]
 }

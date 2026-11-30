@@ -29,22 +29,26 @@
   {
    "name": "CLA 任务编号",
    "default": "1",
-   "values": "在 CLA 核心上执行的 CLA 任务编号 1 (默认) | [1, 8] 范围内的整数"
+   "values": "在 CLA 核心上执行的 CLA 任务编号 1 (默认) | [1, 8] 范围内的整数",
+   "group": ""
   },
   {
    "name": "CLA 任务触发器源",
    "default": "Software",
-   "values": "CLA 任务触发器源 Software (默认) | 外设中断"
+   "values": "CLA 任务触发器源 Software (默认) | 外设中断",
+   "group": ""
   },
   {
    "name": "等到任务完成",
    "default": "off",
-   "values": "阻止 C28x 执行，直到 CLA 任务完成。 off (默认) | on"
+   "values": "阻止 C28x 执行，直到 CLA 任务完成。 off (默认) | on",
+   "group": ""
   },
   {
    "name": "采样时间",
    "default": "0.2",
-   "values": "函数调用子系统触发的频率 0.2 (默认) | -1 | 标量"
+   "values": "函数调用子系统触发的频率 0.2 (默认) | -1 | 标量",
+   "group": ""
   }
  ]
 }

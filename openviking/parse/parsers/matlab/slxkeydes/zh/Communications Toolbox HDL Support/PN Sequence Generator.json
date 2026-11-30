@@ -40,72 +40,86 @@
   {
    "name": "Generator polynomial",
    "default": "1’",
-   "values": "生成多项式 ’z^6 + z + 1’ (default) | character vector | string scalar | binary row vector | integer vector"
+   "values": "生成多项式 ’z^6 + z + 1’ (default) | character vector | string scalar | binary row vector | integer vector",
+   "group": ""
   },
   {
    "name": "Initial states",
    "default": "1]",
-   "values": "初始移位寄存器状态 [0 0 0 0 0 1] (default) | binary row vector"
+   "values": "初始移位寄存器状态 [0 0 0 0 0 1] (default) | binary row vector",
+   "group": ""
   },
   {
    "name": "Output mask source",
    "default": "parameter",
-   "values": "输出掩码源 Dialog parameter (default) | Input port"
+   "values": "输出掩码源 Dialog parameter (default) | Input port",
+   "group": ""
   },
   {
    "name": "Output mask vector (or scalar shift value)",
    "default": "0",
-   "values": "输出掩码向量或标量移位值 0 (default) | integer scalar | binary vector"
+   "values": "输出掩码向量或标量移位值 0 (default) | integer scalar | binary vector",
+   "group": ""
   },
   {
    "name": "Output variable-size signals",
    "default": "off",
-   "values": "输出可变长度信号的选项 off (default) | on"
+   "values": "输出可变长度信号的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "输出采样时间 1 (default) | -1 | positive scalar"
+   "values": "输出采样时间 1 (default) | -1 | positive scalar",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer"
+   "values": "Samples per frame 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Maximum output size source",
    "default": "parameter",
-   "values": "最大输出大小来源 Dialog parameter (default) | Inherit from reference port"
+   "values": "最大输出大小来源 Dialog parameter (default) | Inherit from reference port",
+   "group": ""
   },
   {
    "name": "Maximum output size",
    "default": "1]",
-   "values": "最大输出大小 [10 1] (default) | vector of the form [ n 1]"
+   "values": "最大输出大小 [10 1] (default) | vector of the form [ n 1]",
+   "group": ""
   },
   {
    "name": "Reset on nonzero input",
    "default": "off",
-   "values": "非零输入时重置 off (default) | on"
+   "values": "非零输入时重置 off (default) | on",
+   "group": ""
   },
   {
    "name": "Enable bit-packed outputs",
    "default": "off",
-   "values": "启用位打包输出 off (default) | on"
+   "values": "启用位打包输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of packed bits",
    "default": "8",
-   "values": "打包位数 8 (default) | integer in the range [1, 32]"
+   "values": "打包位数 8 (default) | integer in the range [1, 32]",
+   "group": ""
   },
   {
    "name": "Interpret bit-packed values as signed",
    "default": "off",
-   "values": "将位打包值解释为有符号 off (default) | on"
+   "values": "将位打包值解释为有符号 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | boolean | Smallest unsigned integer"
+   "values": "输出数据类型 double (default) | boolean | Smallest unsigned integer",
+   "group": ""
   }
  ]
 }

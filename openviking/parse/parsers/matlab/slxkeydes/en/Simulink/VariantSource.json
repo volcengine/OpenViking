@@ -29,62 +29,74 @@
   {
    "name": "Variant control mode",
    "default": "expression",
-   "values": "Variant control mode expression (default) | label | sim codegen switching"
+   "values": "Variant control mode expression (default) | label | sim codegen switching",
+   "group": ""
   },
   {
    "name": "Variant activation time",
    "default": "diagram",
-   "values": "Time when software chooses active variant choice update diagram (default) | update diagram analyze all choices | code compile | startup | inherit from Simulink.VariantControl"
+   "values": "Time when software chooses active variant choice update diagram (default) | update diagram analyze all choices | code compile | startup | inherit from Simulink.VariantControl",
+   "group": ""
   },
   {
    "name": "Port and associated conditions",
    "default": "table",
-   "values": "Table of variant choices, variant controls, and conditions empty table (default)"
+   "values": "Table of variant choices, variant controls, and conditions empty table (default)",
+   "group": ""
   },
   {
    "name": "Port",
    "default": "",
-   "values": "Number of connected input port no default"
+   "values": "Number of connected input port no default",
+   "group": ""
   },
   {
    "name": "Variant control label",
    "default": "false",
-   "values": "Name of choice in label mode true or false (default) | string"
+   "values": "Name of choice in label mode true or false (default) | string",
+   "group": ""
   },
   {
    "name": "Variant control switch",
    "default": "",
-   "values": "Variant choices for simulation and code generation workflows (sim) | (codegen)"
+   "values": "Variant choices for simulation and code generation workflows (sim) | (codegen)",
+   "group": ""
   },
   {
    "name": "Variant control expression",
    "default": "false",
-   "values": "Condition expression that determines the active choice true or false (default) | boolean condition expression | a Simulink.VariantExpression object representing a boolean condition expression | (default)"
+   "values": "Condition expression that determines the active choice true or false (default) | boolean condition expression | a Simulink.VariantExpression object representing a boolean condition expression | (default)",
+   "group": ""
   },
   {
    "name": "Condition (read-only)",
    "default": "N/A",
-   "values": "Condition expression in Simulink.VariantExpression object Read-only: N/A (default)"
+   "values": "Condition expression in Simulink.VariantExpression object Read-only: N/A (default)",
+   "group": ""
   },
   {
    "name": "Label mode active choice",
    "default": "(Subsystem)",
-   "values": "Name of active choice in label mode true (Subsystem) (default) | false (Subsystem1)"
+   "values": "Name of active choice in label mode true (Subsystem) (default) | false (Subsystem1)",
+   "group": ""
   },
   {
    "name": "Allow zero active variant controls",
    "default": "off",
-   "values": "Simulate model without active variant choice off (default) | on"
+   "values": "Simulate model without active variant choice off (default) | on",
+   "group": ""
   },
   {
    "name": "Output function call",
    "default": "off",
-   "values": "Receive and output function-call signals off (default) | on"
+   "values": "Receive and output function-call signals off (default) | on",
+   "group": ""
   },
   {
    "name": "Show variant condition on block",
    "default": "off",
-   "values": "Annotate block ports off (default) | on"
+   "values": "Annotate block ports off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -24,12 +24,14 @@
   {
    "name": "Delta window length",
    "default": "9",
-   "values": "用于计算 delta 的窗口长度 9 (default) | odd integer greater than 2"
+   "values": "用于计算 delta 的窗口长度 9 (default) | odd integer greater than 2",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "指定要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

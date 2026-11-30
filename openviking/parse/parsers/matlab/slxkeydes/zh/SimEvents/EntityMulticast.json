@@ -24,7 +24,8 @@
   {
    "name": "Multicast tag",
    "default": "A",
-   "values": "指定用于广播实体的标签 A (default) | character vector"
+   "values": "指定用于广播实体的标签 A (default) | character vector",
+   "group": ""
   }
  ]
 }

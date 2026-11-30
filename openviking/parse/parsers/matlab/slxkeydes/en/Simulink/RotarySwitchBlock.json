@@ -13,22 +13,26 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Block parameter value to connect parameter value connection options"
+   "values": "Block parameter value to connect parameter value connection options",
+   "group": ""
   },
   {
    "name": "States",
    "default": "",
-   "values": "Position labels and values scalar and character vector"
+   "values": "Position labels and values scalar and character vector",
+   "group": ""
   },
   {
    "name": "Enumerated Data Type",
    "default": "off",
-   "values": "Specify state values and labels using an enumerated data type off (default) | on"
+   "values": "Specify state values and labels using an enumerated data type off (default) | on",
+   "group": ""
   },
   {
    "name": "Label",
    "default": "Top",
-   "values": "Block label position Top (default) | Bottom | Hide"
+   "values": "Block label position Top (default) | Bottom | Hide",
+   "group": ""
   }
  ]
 }

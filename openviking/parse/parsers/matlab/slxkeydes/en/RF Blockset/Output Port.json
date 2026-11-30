@@ -13,72 +13,86 @@
   {
    "name": "Load impedance(ohms)",
    "default": "50",
-   "values": "Load impedance of RF network 50 (default) | scalar"
+   "values": "Load impedance of RF network 50 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Source of frequency data",
    "default": "parameter",
-   "values": "Frequency data source Derived from Input Port parameter (default) | User-specified"
+   "values": "Frequency data source Derived from Input Port parameter (default) | User-specified",
+   "group": "Visualization Tab"
   },
   {
    "name": "Frequency data (Hz)",
    "default": "1e9:1e8:3e9",
-   "values": "Frequency data range 1e9:1e8:3e9 (default) | vector"
+   "values": "Frequency data range 1e9:1e8:3e9 (default) | vector",
+   "group": "Visualization Tab"
   },
   {
    "name": "Reference impedance (ohms)",
    "default": "50",
-   "values": "Reference impedance 50 (default) | scalar"
+   "values": "Reference impedance 50 (default) | scalar",
+   "group": "Visualization Tab"
   },
   {
    "name": "Plot type",
    "default": "plane",
-   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
+   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
+   "group": "Visualization Tab"
   },
   {
    "name": "Y parameter1",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |...",
+   "group": "Visualization Tab"
   },
   {
    "name": "Y parameter2",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | NF |...",
+   "group": "Visualization Tab"
   },
   {
    "name": "Y format1",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization Tab"
   },
   {
    "name": "Y format2",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization Tab"
   },
   {
    "name": "X parameter",
    "default": "Freq",
-   "values": "X parameter Freq (default)"
+   "values": "X parameter Freq (default)",
+   "group": "Visualization Tab"
   },
   {
    "name": "X format",
    "default": "Hz",
-   "values": "Plot format Hz (default) | Auto | KHz | MHz | GHz | THz"
+   "values": "Plot format Hz (default) | Auto | KHz | MHz | GHz | THz",
+   "group": "Visualization Tab"
   },
   {
    "name": "Y scale",
    "default": "Linear",
-   "values": "Y-axis scale Linear (default) | Log"
+   "values": "Y-axis scale Linear (default) | Log",
+   "group": "Visualization Tab"
   },
   {
    "name": "X scale",
    "default": "Linear",
-   "values": "X-axis scale Linear (default) | Log"
+   "values": "X-axis scale Linear (default) | Log",
+   "group": "Visualization Tab"
   },
   {
    "name": "Plot",
    "default": "",
-   "values": "Plot specified data button"
+   "values": "Plot specified data button",
+   "group": "Visualization Tab"
   }
  ]
 }

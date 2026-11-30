@@ -29,12 +29,14 @@
   {
    "name": "功率不变",
    "default": "off",
-   "values": "功率不变变换 off (默认) | on"
+   "values": "功率不变变换 off (默认) | on",
+   "group": ""
   },
   {
    "name": "a 相轴对齐",
    "default": "轴",
-   "values": "dq0 参考系对齐 Q 轴 (默认) | D 轴"
+   "values": "dq0 参考系对齐 Q 轴 (默认) | D 轴",
+   "group": ""
   }
  ]
 }

@@ -29,7 +29,8 @@
   {
    "name": "Output Slice",
    "default": "Angle-Doppler",
-   "values": "输出切片 Angle-Doppler (default) | Range-Doppler | Range-angle"
+   "values": "输出切片 Angle-Doppler (default) | Range-Doppler | Range-angle",
+   "group": ""
   }
  ]
 }

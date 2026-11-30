@@ -39,12 +39,14 @@
   {
    "name": "CRC type",
    "default": "CRC16",
-   "values": "CRC 类型 CRC16 (default) | CRC6 | CRC11 | CRC24A | CRC24B | CRC24C"
+   "values": "CRC 类型 CRC16 (default) | CRC6 | CRC11 | CRC24A | CRC24B | CRC24C",
+   "group": ""
   },
   {
    "name": "Enable CRC mask input port",
    "default": "off",
-   "values": "启用 CRC 校验和掩码输入端口 off (default) | on"
+   "values": "启用 CRC 校验和掩码输入端口 off (default) | on",
+   "group": ""
   }
  ]
 }

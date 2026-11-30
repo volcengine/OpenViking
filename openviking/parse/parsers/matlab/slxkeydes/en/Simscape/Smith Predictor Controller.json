@@ -34,47 +34,56 @@
   {
    "name": "Proportional gain",
    "default": "1",
-   "values": "K p 1 (default) | positive scalar"
+   "values": "K p 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Integral gain",
    "default": "1",
-   "values": "K i 1 (default) | positive scalar"
+   "values": "K i 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Integrator initial condition",
    "default": "0",
-   "values": "Initial integrator value 0 (default) | scalar"
+   "values": "Initial integrator value 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Control action upper limit",
    "default": "5",
-   "values": "u max 5 (default) | scalar greater than the value of the Control action lower limit parameter"
+   "values": "u max 5 (default) | scalar greater than the value of the Control action lower limit parameter",
+   "group": ""
   },
   {
    "name": "Control action lower limit",
    "default": "0",
-   "values": "u min 0 (default) | scalar"
+   "values": "u min 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Model discrete transfer function numerator",
    "default": "1",
-   "values": "Transfer function numerator 1 (default) | scalar or vector"
+   "values": "Transfer function numerator 1 (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Model discrete transfer function denominator",
    "default": "0.5]",
-   "values": "Transfer function denominator [1 0.5] (default) | vector"
+   "values": "Transfer function denominator [1 0.5] (default) | vector",
+   "group": ""
   },
   {
    "name": "System dead time (samples)",
    "default": "2",
-   "values": "Number of dead-time samples 2 (default) | 0 or a positive integer"
+   "values": "Number of dead-time samples 2 (default) | 0 or a positive integer",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Sampling interval -1 (default) | default value or a positive number"
+   "values": "Sampling interval -1 (default) | default value or a positive number",
+   "group": ""
   }
  ]
 }

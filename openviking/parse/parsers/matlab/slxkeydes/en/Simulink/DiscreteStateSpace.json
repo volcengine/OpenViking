@@ -26,42 +26,50 @@
   {
    "name": "A",
    "default": "1",
-   "values": "Matrix coefficient A 1 (default) | scalar | vector | matrix"
+   "values": "Matrix coefficient A 1 (default) | scalar | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "B",
    "default": "1",
-   "values": "Matrix coefficient B 1 (default) | scalar | vector | matrix"
+   "values": "Matrix coefficient B 1 (default) | scalar | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "C",
    "default": "1",
-   "values": "Matrix coefficient, C 1 (default) | scalar | vector | matrix"
+   "values": "Matrix coefficient, C 1 (default) | scalar | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "D",
    "default": "1",
-   "values": "Matrix coefficient, D 1 (default) | scalar | vector | matrix"
+   "values": "Matrix coefficient, D 1 (default) | scalar | vector | matrix",
+   "group": "Main"
   },
   {
    "name": "Initial conditions",
    "default": "0",
-   "values": "Initial state vector 0 (default) | scalar | vector"
+   "values": "Initial state vector 0 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Sample time (–1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "State name",
    "default": "’’",
-   "values": "Unique name for block state ’’ (default) | alphanumeric string"
+   "values": "Unique name for block state ’’ (default) | alphanumeric string",
+   "group": "State Attributes"
   },
   {
    "name": "State name must resolve to Simulink signal object",
    "default": "off",
-   "values": "Require state name resolve to a signal object off (default) | on"
+   "values": "Require state name resolve to a signal object off (default) | on",
+   "group": "State Attributes"
   }
  ]
 }

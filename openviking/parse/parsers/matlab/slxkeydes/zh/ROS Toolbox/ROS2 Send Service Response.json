@@ -19,17 +19,20 @@
   {
    "name": "Name",
    "default": "",
-   "values": "服务名称 Read-only: character vector"
+   "values": "服务名称 Read-only: character vector",
+   "group": ""
   },
   {
    "name": "Type",
    "default": "",
-   "values": "服务类型 Read-only: character vector"
+   "values": "服务类型 Read-only: character vector",
+   "group": ""
   },
   {
    "name": "Paired Receive Request Block",
    "default": "",
-   "values": "配对 Receive Service Request 模块的路径 block path"
+   "values": "配对 Receive Service Request 模块的路径 block path",
+   "group": ""
   }
  ]
 }

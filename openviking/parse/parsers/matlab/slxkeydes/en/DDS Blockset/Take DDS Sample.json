@@ -29,12 +29,14 @@
   {
    "name": "Show receive status",
    "default": "off",
-   "values": "Show whether a DDS sample was received off (default) | on"
+   "values": "Show whether a DDS sample was received off (default) | on",
+   "group": ""
   },
   {
    "name": "Connect to live network",
    "default": "off",
-   "values": "Connect DDS simulation to live network off (default) | on"
+   "values": "Connect DDS simulation to live network off (default) | on",
+   "group": ""
   }
  ]
 }

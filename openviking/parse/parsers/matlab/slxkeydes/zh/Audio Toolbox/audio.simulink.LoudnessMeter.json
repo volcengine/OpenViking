@@ -34,37 +34,44 @@
   {
    "name": "Channel weights",
    "default": "1.41]",
-   "values": "应用于每个输入通道的线性加权 [1, 1, 1, 1.41, 1.41] (default) | nonnegative row vector"
+   "values": "应用于每个输入通道的线性加权 [1, 1, 1, 1.41, 1.41] (default) | nonnegative row vector",
+   "group": ""
   },
   {
    "name": "Use relative scale for loudness measurements",
    "default": "off",
-   "values": "指定模块输出相对于目标级别的响度测量值 off (default) | on"
+   "values": "指定模块输出相对于目标级别的响度测量值 off (default) | on",
+   "group": ""
   },
   {
    "name": "Target loudness level (LUFS)",
    "default": "–23",
-   "values": "相对响度测量的参考电平 –23 (default) | real scalar"
+   "values": "相对响度测量的参考电平 –23 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Output true-peak value",
    "default": "off",
-   "values": "添加用于真峰值的输出端口 off (default) | on"
+   "values": "添加用于真峰值的输出端口 off (default) | on",
+   "group": ""
   },
   {
    "name": "Inherit sample rate from input",
    "default": "on",
-   "values": "指定输入采样率的来源 on (default) | off"
+   "values": "指定输入采样率的来源 on (default) | off",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "输入的采样率 44100 (default) | scalar"
+   "values": "输入的采样率 44100 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "指定要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

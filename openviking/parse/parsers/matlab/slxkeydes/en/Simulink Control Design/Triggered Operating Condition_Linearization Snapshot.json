@@ -19,7 +19,8 @@
   {
    "name": "Trigger type",
    "default": "rising",
-   "values": "Type of control signal rising (default) | falling | either | function-call"
+   "values": "Type of control signal rising (default) | falling | either | function-call",
+   "group": ""
   }
  ]
 }

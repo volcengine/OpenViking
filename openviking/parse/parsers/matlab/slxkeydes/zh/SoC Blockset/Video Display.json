@@ -24,7 +24,8 @@
   {
    "name": "Pixel format",
    "default": "RGB",
-   "values": "像素数据的格式 RGB (default) | YCbCr 4:2:2"
+   "values": "像素数据的格式 RGB (default) | YCbCr 4:2:2",
+   "group": ""
   }
  ]
 }

@@ -89,7 +89,8 @@
   {
    "name": "Slowdown factor for current PI controller gains [1,20]",
    "default": "5",
-   "values": "Slowdown factor for current PI controllers when estimating back-EMF 5 (default) | scalar"
+   "values": "Slowdown factor for current PI controllers when estimating back-EMF 5 (default) | scalar",
+   "group": ""
   }
  ]
 }

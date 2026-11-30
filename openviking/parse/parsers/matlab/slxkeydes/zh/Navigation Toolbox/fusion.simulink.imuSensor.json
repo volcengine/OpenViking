@@ -55,177 +55,212 @@
   {
    "name": "Reference frame",
    "default": "NED",
-   "values": "导航参考坐标系 NED (default) | ENU"
+   "values": "导航参考坐标系 NED (default) | ENU",
+   "group": ""
   },
   {
    "name": "Specify temperature from input port",
    "default": "off",
-   "values": "从输入端口指定温度 off (default) | on"
+   "values": "从输入端口指定温度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Temperature ( o C)",
    "default": "25",
-   "values": "IMU 的工作温度 (℃) 25 (default) | real scalar"
+   "values": "IMU 的工作温度 (℃) 25 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Specify magnetic field from input port",
    "default": "off",
-   "values": "从输入端口指定磁场 off (default) | on"
+   "values": "从输入端口指定磁场 off (default) | on",
+   "group": ""
   },
   {
    "name": "Magnetic field (NED)",
    "default": "-16.0849]",
-   "values": "在 NED 导航坐标系中表示的磁场向量 (μT) [27.5550, -2.4169, -16.0849] (default) | 1-by-3 vector of scalar"
+   "values": "在 NED 导航坐标系中表示的磁场向量 (μT) [27.5550, -2.4169, -16.0849] (default) | 1-by-3 vector of scalar",
+   "group": ""
   },
   {
    "name": "MagneticField (ENU)",
    "default": "16.0849]",
-   "values": "在 ENU 导航坐标系中表示的磁场向量 (μT) [-2.4169, 27.5550, 16.0849] (default) | 1-by-3 vector of scalar"
+   "values": "在 ENU 导航坐标系中表示的磁场向量 (μT) [-2.4169, 27.5550, 16.0849] (default) | 1-by-3 vector of scalar",
+   "group": ""
   },
   {
    "name": "Seed",
    "default": "67",
-   "values": "用于随机化的初始种子 67 (default) | nonnegative integer"
+   "values": "用于随机化的初始种子 67 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "要运行的仿真类型 Interpreted Execution (default) | Code Generation"
+   "values": "要运行的仿真类型 Interpreted Execution (default) | Code Generation",
+   "group": ""
   },
   {
    "name": "Maximum readings (m/s 2 )",
    "default": "inf",
-   "values": "最大传感器读数 (m/s²) inf (default) | real positive scalar"
+   "values": "最大传感器读数 (m/s²) inf (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Resolution ((m/s 2 )/LSB)",
    "default": "0",
-   "values": "传感器测量分辨率 ((m/s²)/LSB) 0 (default) | real nonnegative scalar"
+   "values": "传感器测量分辨率 ((m/s²)/LSB) 0 (default) | real nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Constant offset bias (m/s 2 )",
    "default": "0]",
-   "values": "恒定传感器偏移偏置 (m/s²) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "恒定传感器偏移偏置 (m/s²) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Axis skew (%)",
    "default": "100])",
-   "values": "传感器轴偏斜 (%) diag([100 100 100]) (default) | scalar | 3-element row vector | 3-by-3 matrix"
+   "values": "传感器轴偏斜 (%) diag([100 100 100]) (default) | scalar | 3-element row vector | 3-by-3 matrix",
+   "group": ""
   },
   {
    "name": "Velocity random walk (m/s 2 /√Hz)",
    "default": "0]",
-   "values": "速度随机游走 (m/s²/√Hz) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "速度随机游走 (m/s²/√Hz) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Bias Instability (m/s 2 )",
    "default": "0]",
-   "values": "偏置偏移的不稳定性 (m/s²) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "偏置偏移的不稳定性 (m/s²) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Bias instability filter numerator coefficients",
    "default": "fractalcoef.Numerator",
-   "values": "偏置不稳定性滤波器分子系数 fractalcoef.Numerator (default) | real-valued row vector"
+   "values": "偏置不稳定性滤波器分子系数 fractalcoef.Numerator (default) | real-valued row vector",
+   "group": ""
   },
   {
    "name": "Bias instability filter denominator coefficients",
    "default": "fractalcoef.Denominator",
-   "values": "偏置不稳定性滤波器分母系数 fractalcoef.Denominator (default) | real-valued row vector"
+   "values": "偏置不稳定性滤波器分母系数 fractalcoef.Denominator (default) | real-valued row vector",
+   "group": ""
   },
   {
    "name": "Acceleration random walk ((m/s 2 )(√Hz))",
    "default": "0]",
-   "values": "加速度随机游走 ((m/s²)(√Hz)) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "加速度随机游走 ((m/s²)(√Hz)) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Noise Type",
    "default": "double-sided",
-   "values": "随机噪声的类型 double-sided (default) | single-sided"
+   "values": "随机噪声的类型 double-sided (default) | single-sided",
+   "group": ""
   },
   {
    "name": "Bias from temperature ((m/s 2 )/℃)",
    "default": "0]",
-   "values": "由温度引起的传感器偏置 ((m/s 2 )/℃) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "由温度引起的传感器偏置 ((m/s 2 )/℃) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Temperature scale factor (%/℃)",
    "default": "0]",
-   "values": "由温度引起的比例因子误差 (%/℃) [0 0 0] (default) | real scalar in the range [0,100] | real 3-element row vector in the range [0,100]"
+   "values": "由温度引起的比例因子误差 (%/℃) [0 0 0] (default) | real scalar in the range [0,100] | real 3-element row vector in the range [0,100]",
+   "group": ""
   },
   {
    "name": "Maximum readings (rad/s)",
    "default": "inf",
-   "values": "传感器最大读数 (rad/s) inf (default) | real positive scalar"
+   "values": "传感器最大读数 (rad/s) inf (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Resolution ((rad/s)/LSB)",
    "default": "0",
-   "values": "传感器测量分辨率 ((rad/s)/LSB) 0 (default) | real nonnegative scalar"
+   "values": "传感器测量分辨率 ((rad/s)/LSB) 0 (default) | real nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Constant offset bias (rad/s)",
    "default": "0]",
-   "values": "恒定传感器偏移偏置 (rad/s) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "恒定传感器偏移偏置 (rad/s) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Bias from acceleration ((rad/s)/(m/s 2 )",
    "default": "0]",
-   "values": "由线性加速度引起的传感器偏置 (rad/s)/(m/s 2 ) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "由线性加速度引起的传感器偏置 (rad/s)/(m/s 2 ) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Angle random walk ((rad/s)/(√Hz))",
    "default": "0]",
-   "values": "角度随机游走 ((rad/s)/(√Hz)) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "角度随机游走 ((rad/s)/(√Hz)) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Bias Instability (rad/s)",
    "default": "0]",
-   "values": "偏置偏移的不稳定性 (rad/s) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "偏置偏移的不稳定性 (rad/s) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Rate random walk ((rad/s)(√Hz))",
    "default": "0]",
-   "values": "传感器的积分白噪声 ((rad/s)(√Hz)) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "传感器的积分白噪声 ((rad/s)(√Hz)) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Bias from temperature ((rad/s)/℃)",
    "default": "0]",
-   "values": "由温度引起的传感器偏置 ((rad/s)/℃) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "由温度引起的传感器偏置 ((rad/s)/℃) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Maximum readings (μT)",
    "default": "inf",
-   "values": "传感器最大读数 (μT) inf (default) | real positive scalar"
+   "values": "传感器最大读数 (μT) inf (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Resolution ((μT)/LSB)",
    "default": "0",
-   "values": "传感器测量分辨率 ((μT)/LSB) 0 (default) | real nonnegative scalar"
+   "values": "传感器测量分辨率 ((μT)/LSB) 0 (default) | real nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Constant offset bias (μT)",
    "default": "0]",
-   "values": "恒定传感器偏移偏置 (μT) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "恒定传感器偏移偏置 (μT) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "White noise PSD (μT/√Hz)",
    "default": "0]",
-   "values": "传感器噪声的功率谱密度 (μT/√Hz) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "传感器噪声的功率谱密度 (μT/√Hz) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Bias Instability (μT)",
    "default": "0]",
-   "values": "偏置偏移的不稳定性 (μT) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "偏置偏移的不稳定性 (μT) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Random walk ((μT)*√Hz)",
    "default": "0]",
-   "values": "传感器的积分白噪声 ((μT)*√Hz) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "传感器的积分白噪声 ((μT)*√Hz) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   },
   {
    "name": "Bias from temperature (μT/℃)",
    "default": "0]",
-   "values": "由温度引起的传感器偏置 (μT/℃) [0 0 0] (default) | real scalar | real 3-element row vector"
+   "values": "由温度引起的传感器偏置 (μT/℃) [0 0 0] (default) | real scalar | real 3-element row vector",
+   "group": ""
   }
  ]
 }

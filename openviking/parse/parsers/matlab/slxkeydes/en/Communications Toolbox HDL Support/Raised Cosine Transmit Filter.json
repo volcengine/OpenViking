@@ -25,87 +25,104 @@
   {
    "name": "Filter shape",
    "default": "root",
-   "values": "Filter shape Square root (default) | Normal"
+   "values": "Filter shape Square root (default) | Normal",
+   "group": ""
   },
   {
    "name": "Rolloff factor",
    "default": "0.2",
-   "values": "Roll-off factor 0.2 (default) | scalar"
+   "values": "Roll-off factor 0.2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Filter span in symbols",
    "default": "10",
-   "values": "Filter span in symbols 10 (default) | even positive integer"
+   "values": "Filter span in symbols 10 (default) | even positive integer",
+   "group": ""
   },
   {
    "name": "Output samples per symbol",
    "default": "8",
-   "values": "Number of output samples per symbol 8 (default) | integer greater than 1"
+   "values": "Number of output samples per symbol 8 (default) | integer greater than 1",
+   "group": ""
   },
   {
    "name": "Linear amplitude filter gain",
    "default": "1",
-   "values": "Linear filter gain 1 (default) | positive scalar"
+   "values": "Linear filter gain 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "Input processing control Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   },
   {
    "name": "Rate options",
    "default": "processing",
-   "values": "Block processing rate Enforce single-rate processing (default) | Allow multirate processing"
+   "values": "Block processing rate Enforce single-rate processing (default) | Allow multirate processing",
+   "group": ""
   },
   {
    "name": "Export filter coefficients to workspace",
    "default": "off",
-   "values": "Export filter coefficients off (default) | on"
+   "values": "Export filter coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Coefficient variable name",
    "default": "rcTxFilt",
-   "values": "Name of coefficient variable rcTxFilt (default)"
+   "values": "Name of coefficient variable rcTxFilt (default)",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "Open Filter Visualization Tool button"
+   "values": "Open Filter Visualization Tool button",
+   "group": ""
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "Overflow mode for fixed-point operations off (default) | on"
+   "values": "Overflow mode for fixed-point operations off (default) | on",
+   "group": ""
   },
   {
    "name": "Coefficients",
    "default": "input",
-   "values": "Coefficient data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "Coefficient data type Inherit: Same word length as input (default) | fixdt(1,16) | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)"
+   "values": "Product output data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "Accumulator data type Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "accumulator",
-   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)"
+   "values": "Output data type Inherit: Same as accumulator (default) | Inherit: Same as input | Inherit: Same as product output | fixdt(1,16,0)",
+   "group": ""
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "Prevent fixed-point tools from overriding data types off (default) | on"
+   "values": "Prevent fixed-point tools from overriding data types off (default) | on",
+   "group": ""
   }
  ]
 }

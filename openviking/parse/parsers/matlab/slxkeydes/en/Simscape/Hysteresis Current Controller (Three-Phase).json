@@ -29,12 +29,14 @@
   {
    "name": "Current hysteresis band (A)",
    "default": "1",
-   "values": "Hysteresis band 1 (default) | positive number"
+   "values": "Hysteresis band 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar"
+   "values": "Block sample time -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

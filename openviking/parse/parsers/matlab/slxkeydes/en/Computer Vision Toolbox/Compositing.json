@@ -44,37 +44,44 @@
   {
    "name": "Operation",
    "default": "Blend",
-   "values": "Specify operation Blend (default) | Binary mask | Highlight selected pixels"
+   "values": "Specify operation Blend (default) | Binary mask | Highlight selected pixels",
+   "group": "Main"
   },
   {
    "name": "Opacity factor(s) source",
    "default": "dialog",
-   "values": "Source of opacity factor Specify via dialog (default) | Input port"
+   "values": "Source of opacity factor Specify via dialog (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Opacity factor(s)",
    "default": "0.75",
-   "values": "Opacity factor 0.75 (default) | scalar | matrix"
+   "values": "Opacity factor 0.75 (default) | scalar | matrix",
+   "group": "Main"
   },
   {
    "name": "Location source",
    "default": "dialog",
-   "values": "Source of overlay location Specify via dialog (default) | Input port"
+   "values": "Source of overlay location Specify via dialog (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Location [x y]",
    "default": "1]",
-   "values": "Overlay location index [1 1] (default) | two-element vector"
+   "values": "Overlay location index [1 1] (default) | two-element vector",
+   "group": "Main"
   },
   {
    "name": "Mask source",
    "default": "dialog",
-   "values": "Source of mask Specify via dialog (default) | Input port"
+   "values": "Source of mask Specify via dialog (default) | Input port",
+   "group": "Main"
   },
   {
    "name": "Mask",
    "default": "0",
-   "values": "Binary mask 0 (default) | 1 | matrix"
+   "values": "Binary mask 0 (default) | 1 | matrix",
+   "group": "Main"
   }
  ]
 }

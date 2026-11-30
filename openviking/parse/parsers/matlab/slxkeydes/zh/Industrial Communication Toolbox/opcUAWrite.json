@@ -19,17 +19,20 @@
   {
    "name": "Server",
    "default": "",
-   "values": "为模块定义 OPC UA 服务器 drop-down list"
+   "values": "为模块定义 OPC UA 服务器 drop-down list",
+   "group": ""
   },
   {
    "name": "Nodes",
    "default": "",
-   "values": "OPC UA 服务器节点列表 table"
+   "values": "OPC UA 服务器节点列表 table",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "写操作的采样时间 -1 (default) | nonnegative scalar"
+   "values": "写操作的采样时间 -1 (default) | nonnegative scalar",
+   "group": ""
   }
  ]
 }

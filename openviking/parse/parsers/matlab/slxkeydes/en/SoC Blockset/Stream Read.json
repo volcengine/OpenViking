@@ -34,32 +34,38 @@
   {
    "name": "Device name",
    "default": "ip:s2mm0",
-   "values": "Name of IP core device ip:s2mm0 (default) | colon-separated list of IP core name and channel"
+   "values": "Name of IP core device ip:s2mm0 (default) | colon-separated list of IP core name and channel",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "uint32",
-   "values": "Data type of IP core uint32 (default) | uint16 | uint64 | fixdt(0,128,0)"
+   "values": "Data type of IP core uint32 (default) | uint16 | uint64 | fixdt(0,128,0)",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1024",
-   "values": "Size of data vector read from IP core 1024 (default) | positive scalar integer"
+   "values": "Size of data vector read from IP core 1024 (default) | positive scalar integer",
+   "group": ""
   },
   {
    "name": "Number of buffers",
    "default": "16",
-   "values": "Number of data buffers 16 (default) | positive integer"
+   "values": "Number of data buffers 16 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable event-based execution",
    "default": "on",
-   "values": "Enable event-driven task execution on (default) | off"
+   "values": "Enable event-driven task execution on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time in seconds -1 (default) | positive scalar"
+   "values": "Sample time in seconds -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

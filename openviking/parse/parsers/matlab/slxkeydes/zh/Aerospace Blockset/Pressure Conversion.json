@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "psi",
-   "values": "输入单位 psi (default) | Pa | psf | atm"
+   "values": "输入单位 psi (default) | Pa | psf | atm",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "Pa",
-   "values": "输出单位 Pa (default) | psi | psf | atm"
+   "values": "输出单位 Pa (default) | psi | psf | atm",
+   "group": ""
   }
  ]
 }

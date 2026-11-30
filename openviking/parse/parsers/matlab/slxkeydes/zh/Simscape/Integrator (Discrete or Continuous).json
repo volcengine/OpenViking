@@ -34,32 +34,38 @@
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "用于指定积分或累加方法的选项 Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal"
+   "values": "用于指定积分或累加方法的选项 Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal",
+   "group": ""
   },
   {
    "name": "External reset",
    "default": "level",
-   "values": "重置策略 level (default) | rising | falling | either"
+   "values": "重置策略 level (default) | rising | falling | either",
+   "group": ""
   },
   {
    "name": "Limit type",
    "default": "Anti-windup",
-   "values": "饱和策略 Anti-windup (default) | Windup"
+   "values": "饱和策略 Anti-windup (default) | Windup",
+   "group": ""
   },
   {
    "name": "Upper saturation limit",
    "default": "inf",
-   "values": "状态上限 inf (default) | real number"
+   "values": "状态上限 inf (default) | real number",
+   "group": ""
   },
   {
    "name": "Lower saturation limit",
    "default": "-inf",
-   "values": "状态下限 -inf (default) | real number"
+   "values": "状态下限 -inf (default) | real number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

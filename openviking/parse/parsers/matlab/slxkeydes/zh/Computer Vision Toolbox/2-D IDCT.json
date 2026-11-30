@@ -24,12 +24,14 @@
   {
    "name": "Sine and cosine computation",
    "default": "lookup",
-   "values": "模块如何计算正弦和余弦项 Table lookup (default) | Trigonometric fcn"
+   "values": "模块如何计算正弦和余弦项 Table lookup (default) | Trigonometric fcn",
+   "group": ""
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "数据类型覆盖 off (default) | on"
+   "values": "数据类型覆盖 off (default) | on",
+   "group": ""
   }
  ]
 }

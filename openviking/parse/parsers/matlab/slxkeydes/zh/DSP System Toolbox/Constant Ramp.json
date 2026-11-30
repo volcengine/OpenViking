@@ -24,57 +24,68 @@
   {
    "name": "Ramp length equals number of",
    "default": "Rows",
-   "values": "用于确定斜坡长度的维度 Rows (default) | Columns | Elements in specified dimension"
+   "values": "用于确定斜坡长度的维度 Rows (default) | Columns | Elements in specified dimension",
+   "group": "Main"
   },
   {
    "name": "Dimension",
    "default": "1",
-   "values": "确定输出斜坡长度的维度 1 (default) | positive integer"
+   "values": "确定输出斜坡长度的维度 1 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Slope",
    "default": "1",
-   "values": "斜坡的斜率 1 (default) | scalar"
+   "values": "斜坡的斜率 1 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Offset",
    "default": "0",
-   "values": "斜坡的 y 轴截距 0 (default) | scalar"
+   "values": "斜坡的 y 轴截距 0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Output data type",
    "default": "input",
-   "values": "输出数据类型 Inherit: Same as input (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) |"
+   "values": "输出数据类型 Inherit: Same as input (default) | Inherit: Inherit via back propagation | double | single | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | boolean | fixdt(1,16) | fixdt(1,16,0) |",
+   "group": "Data Types"
   },
   {
    "name": "Mode",
    "default": "Inherit",
-   "values": "数据类型模式 Inherit (default) | Built in | Fixed point | Expression"
+   "values": "数据类型模式 Inherit (default) | Built in | Fixed point | Expression",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Signedness",
    "default": "Signed",
-   "values": "定点数据的有符号性 Signed (default) | Unsigned"
+   "values": "定点数据的有符号性 Signed (default) | Unsigned",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "存放量化整数的字的位数 16 (default) | integer from 2 to 128"
+   "values": "存放量化整数的字的位数 16 (default) | integer from 2 to 128",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Scaling",
    "default": "precision",
-   "values": "定点数据的定标方法 Best precision (default) | Binary point"
+   "values": "定点数据的定标方法 Best precision (default) | Binary point",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Data type override",
    "default": "Inherit",
-   "values": "数据类型覆盖模式 Inherit (default) | Off"
+   "values": "数据类型覆盖模式 Inherit (default) | Off",
+   "group": "Data Type Assistant Parameters"
   },
   {
    "name": "Fraction length",
    "default": "0",
-   "values": "定点数据类型的小数长度 0 (default) | integer scalar"
+   "values": "定点数据类型的小数长度 0 (default) | integer scalar",
+   "group": "Data Type Assistant Parameters"
   }
  ]
 }

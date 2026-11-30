@@ -39,47 +39,56 @@
   {
    "name": "Domain of the input",
    "default": "Time",
-   "values": "Domain of the input Time (default) | Frequency"
+   "values": "Domain of the input Time (default) | Frequency",
+   "group": ""
   },
   {
    "name": "Window",
    "default": "Hann",
-   "values": "Windowing function applied before FFT Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular"
+   "values": "Windowing function applied before FFT Hann (default) | Chebyshev | Flat Top | Hamming | Kaiser | Rectangular",
+   "group": ""
   },
   {
    "name": "Sidelobe attenuation of the window (dB)",
    "default": "60",
-   "values": "Sidelobe attenuation of the window (dB) 60 (default) | positive finite scalar"
+   "values": "Sidelobe attenuation of the window (dB) 60 (default) | positive finite scalar",
+   "group": ""
   },
   {
    "name": "Inherit FFT length from input dimensions",
    "default": "on",
-   "values": "Set FFT length to number of input samples on (default) | off"
+   "values": "Set FFT length to number of input samples on (default) | off",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "1024",
-   "values": "Number of bins in frequency domain 1024 (default) | positive integer"
+   "values": "Number of bins in frequency domain 1024 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Probability of transition from a silence frame to a speech frame",
    "default": "0.2",
-   "values": "Probability that a speech frame follows a silence frame 0.2 (default) | scalar in the range [0,1]"
+   "values": "Probability that a speech frame follows a silence frame 0.2 (default) | scalar in the range [0,1]",
+   "group": ""
   },
   {
    "name": "Probability of transition from a speech frame to a silence frame",
    "default": "0.1",
-   "values": "Probability that a silence frame follows a speech frame 0.1 (default) | scalar in the range [0,1]"
+   "values": "Probability that a silence frame follows a speech frame 0.1 (default) | scalar in the range [0,1]",
+   "group": ""
   },
   {
    "name": "Output noise variance",
    "default": "off",
-   "values": "Output estimate of noise variance per frequency bin off (default) | on"
+   "values": "Output estimate of noise variance per frequency bin off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Specify type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

@@ -49,22 +49,26 @@
   {
    "name": "Link direction",
    "default": "Downlink",
-   "values": "5G NR 链路方向 Downlink (default) | Uplink"
+   "values": "5G NR 链路方向 Downlink (default) | Uplink",
+   "group": ""
   },
   {
    "name": "Configuration source",
    "default": "Property",
-   "values": "K 和 E 的来源 Property (default) | Input port"
+   "values": "K 和 E 的来源 Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Message length (K)",
    "default": "56",
-   "values": "信息块的长度（以位为单位） 56 (default) | positive integer"
+   "values": "信息块的长度（以位为单位） 56 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Rate-matched length (E)",
    "default": "864",
-   "values": "速率匹配后的输出长度（以位为单位） 864 (default) | positive integer"
+   "values": "速率匹配后的输出长度（以位为单位） 864 (default) | positive integer",
+   "group": ""
   }
  ]
 }

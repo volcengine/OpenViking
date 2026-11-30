@@ -34,47 +34,56 @@
   {
    "name": "Specification",
    "default": "factor",
-   "values": "Specify mode to control interpolation factor Interpolation factor (default) | Output frame length"
+   "values": "Specify mode to control interpolation factor Interpolation factor (default) | Output frame length",
+   "group": ""
   },
   {
    "name": "Maximum interpolation factor",
    "default": "24",
-   "values": "Maximum interpolation factor 24 (default) | positive integer"
+   "values": "Maximum interpolation factor 24 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Specify interpolation factor from input port",
    "default": "on",
-   "values": "Specify interpolation factor from input port on (default) | off"
+   "values": "Specify interpolation factor from input port on (default) | off",
+   "group": ""
   },
   {
    "name": "Interpolation factor",
    "default": "24",
-   "values": "Interpolation factor 24 (default) | positive integer"
+   "values": "Interpolation factor 24 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output frame length",
    "default": "48",
-   "values": "Output frame length 48 (default) | positive integer"
+   "values": "Output frame length 48 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Numerator source",
    "default": "Auto",
-   "values": "FIR filter coefficient source Auto (default) | Dialog parameter | Input port"
+   "values": "FIR filter coefficient source Auto (default) | Dialog parameter | Input port",
+   "group": ""
   },
   {
    "name": "Prototype filter numerator coefficients",
    "default": "designMultirateFIR(24,1)",
-   "values": "Prototype filter coefficients designMultirateFIR(24,1) (default) | vector"
+   "values": "Prototype filter coefficients designMultirateFIR(24,1) (default) | vector",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "View Filter Response button"
+   "values": "View Filter Response button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

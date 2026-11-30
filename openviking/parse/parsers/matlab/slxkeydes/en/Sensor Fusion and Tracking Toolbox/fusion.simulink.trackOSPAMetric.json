@@ -49,102 +49,122 @@
   {
    "name": "Metric",
    "default": "OPSA",
-   "values": "Metric option OPSA (default) | OSPA(2)"
+   "values": "Metric option OPSA (default) | OSPA(2)",
+   "group": ""
   },
   {
    "name": "Cutoff distance",
    "default": "30",
-   "values": "Threshold for cutoff distance between track and truth 30 (default) | real positive scalar"
+   "values": "Threshold for cutoff distance between track and truth 30 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Order",
    "default": "2",
-   "values": "Order of OSPA metric 2 (default) | positive integer"
+   "values": "Order of OSPA metric 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Distance type",
    "default": "posnees",
-   "values": "Distance type posnees (default) | velnees | posabserr | velabserr | custom"
+   "values": "Distance type posnees (default) | velnees | posabserr | velabserr | custom",
+   "group": ""
   },
   {
    "name": "Custom distance function",
    "default": "",
-   "values": "Custom distance function function handle"
+   "values": "Custom distance function function handle",
+   "group": ""
   },
   {
    "name": "Motion model",
    "default": "constvel",
-   "values": "Desired platform motion model constvel (default) | constacc | constturn | singer"
+   "values": "Desired platform motion model constvel (default) | constacc | constturn | singer",
+   "group": ""
   },
   {
    "name": "Labeling error",
    "default": "0",
-   "values": "Penalty for incorrect assignment 0 (default) | nonnegative scalar"
+   "values": "Penalty for incorrect assignment 0 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "100",
-   "values": "Sliding window length for OSPA (2) metric 100 (default) | positive integer"
+   "values": "Sliding window length for OSPA (2) metric 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Window sum order (q)",
    "default": "2",
-   "values": "Order of weighted sum for track and truth history 2 (default) | positive scalar"
+   "values": "Order of weighted sum for track and truth history 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Window weights",
    "default": "auto",
-   "values": "Options for window weights auto (default) | custom"
+   "values": "Options for window weights auto (default) | custom",
+   "group": ""
   },
   {
    "name": "Window weight exponent (r)",
    "default": "1",
-   "values": "Exponent for automatic weight calculation 1 (default) | nonnegative scalar"
+   "values": "Exponent for automatic weight calculation 1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Custom window weights",
    "default": "",
-   "values": "Custom weights in time window N -element of vector of nonnegative values"
+   "values": "Custom weights in time window N -element of vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code Generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code Generation",
+   "group": ""
   },
   {
    "name": "Assignments",
    "default": "off",
-   "values": "Enable assignment input off (default) | on"
+   "values": "Enable assignment input off (default) | on",
+   "group": ""
   },
   {
    "name": "Localization error",
    "default": "off",
-   "values": "Enable localization error component output off (default) | on"
+   "values": "Enable localization error component output off (default) | on",
+   "group": ""
   },
   {
    "name": "Cardinality error",
    "default": "off",
-   "values": "Enable cardinality error component output off (default) | on"
+   "values": "Enable cardinality error component output off (default) | on",
+   "group": ""
   },
   {
    "name": "Track bus",
    "default": "objectTrack",
-   "values": "Track bus selection objectTrack (default) | custom"
+   "values": "Track bus selection objectTrack (default) | custom",
+   "group": ""
   },
   {
    "name": "Truth bus",
    "default": "Platform",
-   "values": "Truth bus selection Platform (default) | Actor | custom"
+   "values": "Truth bus selection Platform (default) | Actor | custom",
+   "group": ""
   },
   {
    "name": "Track extractor function",
    "default": "",
-   "values": "Track extractor function function handle"
+   "values": "Track extractor function function handle",
+   "group": ""
   },
   {
    "name": "Truth extractor function",
    "default": "",
-   "values": "Truth extractor function function handle"
+   "values": "Truth extractor function function handle",
+   "group": ""
   }
  ]
 }

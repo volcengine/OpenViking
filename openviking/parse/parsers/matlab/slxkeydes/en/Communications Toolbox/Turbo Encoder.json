@@ -34,57 +34,68 @@
   {
    "name": "Trellis structure",
    "default": "15],13)",
-   "values": "Trellis description of constituent convolutional code poly2trellis(4,[13 15],13) (default) | structure"
+   "values": "Trellis description of constituent convolutional code poly2trellis(4,[13 15],13) (default) | structure",
+   "group": ""
   },
   {
    "name": "numInputSymbols",
    "default": "",
-   "values": "Number of symbols input to encoder 2 K"
+   "values": "Number of symbols input to encoder 2 K",
+   "group": ""
   },
   {
    "name": "numOutputSymbols",
    "default": "",
-   "values": "Number of symbols output from encoder 2 N"
+   "values": "Number of symbols output from encoder 2 N",
+   "group": ""
   },
   {
    "name": "numStates",
    "default": "",
-   "values": "Number of states in encoder power of 2"
+   "values": "Number of states in encoder power of 2",
+   "group": ""
   },
   {
    "name": "nextStates",
    "default": "",
-   "values": "Next states matrix of integers"
+   "values": "Next states matrix of integers",
+   "group": ""
   },
   {
    "name": "outputs",
    "default": "",
-   "values": "Outputs matrix of octal numbers"
+   "values": "Outputs matrix of octal numbers",
+   "group": ""
   },
   {
    "name": "Source of interleaver indices",
    "default": "Property",
-   "values": "Source of interleaver indices Property (default) | Input port"
+   "values": "Source of interleaver indices Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Interleaver indices",
    "default": "(64:-1:1).’",
-   "values": "Interleaver indices (64:-1:1).’ (default) | column vector of integers"
+   "values": "Interleaver indices (64:-1:1).’ (default) | column vector of integers",
+   "group": ""
   },
   {
    "name": "Source of output indices",
    "default": "",
-   "values": "Source of output indices Auto | Property | Input port"
+   "values": "Source of output indices Auto | Property | Input port",
+   "group": ""
   },
   {
    "name": "Output indices",
    "default": "getTurboIOIndices(64,2,3)",
-   "values": "Output indices getTurboIOIndices(64,2,3) (default) | column vector of integers"
+   "values": "Output indices getTurboIOIndices(64,2,3) (default) | column vector of integers",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

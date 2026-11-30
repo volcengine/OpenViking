@@ -24,47 +24,56 @@
   {
    "name": "Extended codes",
    "default": "on",
-   "values": "Extended codes indicator for TPC row parameters on (default) | off"
+   "values": "Extended codes indicator for TPC row parameters on (default) | off",
+   "group": ""
   },
   {
    "name": "Number of rows in code, Nr",
    "default": "16",
-   "values": "Number of rows in product code matrix 16 (default) | integer"
+   "values": "Number of rows in product code matrix 16 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of rows in message, Kr",
    "default": "11",
-   "values": "Number of rows in message matrix 11 (default) | integer"
+   "values": "Number of rows in message matrix 11 (default) | integer",
+   "group": ""
   },
   {
    "name": "Specify shortened message length",
    "default": "off",
-   "values": "Specify shortened message length for rows off (default) | on"
+   "values": "Specify shortened message length for rows off (default) | on",
+   "group": ""
   },
   {
    "name": "Number of rows in shortened message, Sr",
    "default": "9",
-   "values": "Number of rows in shortened message matrix 9 (default) | integer"
+   "values": "Number of rows in shortened message matrix 9 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of columns in code, Nc",
    "default": "32",
-   "values": "Number of columns in product code matrix 32 (default) | integer"
+   "values": "Number of columns in product code matrix 32 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of columns in message, Kc",
    "default": "26",
-   "values": "Number of columns in message matrix 26 (default) | integer"
+   "values": "Number of columns in message matrix 26 (default) | integer",
+   "group": ""
   },
   {
    "name": "Number of columns in shortened message, Sc",
    "default": "22",
-   "values": "Number of columns in shortened message matrix 22 (default) | integer"
+   "values": "Number of columns in shortened message matrix 22 (default) | integer",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

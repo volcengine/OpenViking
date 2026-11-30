@@ -50,72 +50,86 @@
   {
    "name": "Measurement",
    "default": "power",
-   "values": "Desired power measurement Average power (default) | Peak power | Peak-to-average power ratio | All"
+   "values": "Desired power measurement Average power (default) | Peak power | Peak-to-average power ratio | All",
+   "group": ""
   },
   {
    "name": "Reference load (ohms)",
    "default": "1",
-   "values": "Reference load in ohms 1 (default) | positive scalar in ohms"
+   "values": "Reference load in ohms 1 (default) | positive scalar in ohms",
+   "group": ""
   },
   {
    "name": "Output power units",
    "default": "dBm",
-   "values": "Units of measured power values dBm (default) | dBW | Watts"
+   "values": "Units of measured power values dBm (default) | dBW | Watts",
+   "group": ""
   },
   {
    "name": "Compute CCDF",
    "default": "off",
-   "values": "Enable CCDF computations off (default) | on"
+   "values": "Enable CCDF computations off (default) | on",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "256",
-   "values": "Window length 256 (default) | positive integer"
+   "values": "Window length 256 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Overlap length",
    "default": "255",
-   "values": "Overlap length between windows 255 (default) | nonnegative integer"
+   "values": "Overlap length between windows 255 (default) | nonnegative integer",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on"
+   "values": "Allow arbitrary frame length for fixed-size input signals off (default) | on",
+   "group": ""
   },
   {
    "name": "Power range (dB)",
    "default": "50",
-   "values": "Power range in dB 50 (default) | positive scalar"
+   "values": "Power range in dB 50 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Power resolution (dB)",
    "default": "0.1",
-   "values": "Power Resolution in dB 0.1 (default) | positive scalar"
+   "values": "Power Resolution in dB 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "CCDF output",
    "default": "power)",
-   "values": "CCDF output Relative power (dB above average power) (default) | Probability (%) | Relative power and probability (whole CCDF curve)"
+   "values": "CCDF output Relative power (dB above average power) (default) | Probability (%) | Relative power and probability (whole CCDF curve)",
+   "group": ""
   },
   {
    "name": "Specify probability (%) for relative power output",
    "default": "]",
-   "values": "Specify probability for relative power output [ 10; 1; 0.1; 0.01; 0.001; 0.0001 ] (default) | column vector"
+   "values": "Specify probability for relative power output [ 10; 1; 0.1; 0.01; 0.001; 0.0001 ] (default) | column vector",
+   "group": ""
   },
   {
    "name": "Specify relative power (dB) for probability output",
    "default": "]",
-   "values": "Specify relative power for probability output [ 0; 3; 6; 9; 12 ] (default) | column vector"
+   "values": "Specify relative power for probability output [ 0; 3; 6; 9; 12 ] (default) | column vector",
+   "group": ""
   },
   {
    "name": "Reset port",
    "default": "off",
-   "values": "Enable reset port off (default) | on"
+   "values": "Enable reset port off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

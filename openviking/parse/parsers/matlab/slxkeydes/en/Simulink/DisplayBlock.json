@@ -13,57 +13,68 @@
   {
    "name": "Connection",
    "default": "",
-   "values": "Signal to connect and display signal connection options"
+   "values": "Signal to connect and display signal connection options",
+   "group": "Connection"
   },
   {
    "name": "Format",
    "default": "short",
-   "values": "Format for displaying signal values short (default) | long | shortE | longE |..."
+   "values": "Format for displaying signal values short (default) | long | shortE | longE |...",
+   "group": "Main"
   },
   {
    "name": "Format String",
    "default": "’%d’",
-   "values": "Custom string to format data ’%d’ (default) | string"
+   "values": "Custom string to format data ’%d’ (default) | string",
+   "group": "Main"
   },
   {
    "name": "Alignment",
    "default": "Center",
-   "values": "Text alignment in block Center (default) | Left | Right"
+   "values": "Text alignment in block Center (default) | Left | Right",
+   "group": "Main"
   },
   {
    "name": "Label",
    "default": "Hide",
-   "values": "Block label position Hide (default) | Bottom | Top"
+   "values": "Block label position Hide (default) | Bottom | Top",
+   "group": "Main"
   },
   {
    "name": "Layout",
    "default": "dimensions",
-   "values": "How to arrange elements of non-scalar data Preserve dimensions (default) | Fill available space"
+   "values": "How to arrange elements of non-scalar data Preserve dimensions (default) | Fill available space",
+   "group": "Main"
   },
   {
    "name": "Show grid for non-scalar signals",
    "default": "on",
-   "values": "Whether to show grid on (default) | off"
+   "values": "Whether to show grid on (default) | off",
+   "group": "Format"
   },
   {
    "name": "Opacity",
    "default": "1",
-   "values": "Block background opacity 1 (default) | scalar"
+   "values": "Block background opacity 1 (default) | scalar",
+   "group": "Format"
   },
   {
    "name": "Foreground Color",
    "default": "",
-   "values": "Block foreground color [r g b] vector"
+   "values": "Block foreground color [r g b] vector",
+   "group": "Format"
   },
   {
    "name": "Background Color",
    "default": "",
-   "values": "Block background color [r g b] vector"
+   "values": "Block background color [r g b] vector",
+   "group": "Format"
   },
   {
    "name": "Grid Color",
    "default": "",
-   "values": "Block grid color [r g b] vector"
+   "values": "Block grid color [r g b] vector",
+   "group": "Format"
   }
  ]
 }

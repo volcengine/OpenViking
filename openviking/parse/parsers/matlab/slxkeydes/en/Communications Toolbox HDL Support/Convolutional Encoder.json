@@ -41,62 +41,74 @@
   {
    "name": "Trellis structure",
    "default": "133])",
-   "values": "Trellis description of convolutional code poly2trellis(7, [171 133]) (default)"
+   "values": "Trellis description of convolutional code poly2trellis(7, [171 133]) (default)",
+   "group": ""
   },
   {
    "name": "numInputSymbols",
    "default": "",
-   "values": "Number of symbols input to encoder 2 K"
+   "values": "Number of symbols input to encoder 2 K",
+   "group": ""
   },
   {
    "name": "numOutputSymbols",
    "default": "",
-   "values": "Number of symbols output from encoder 2 N"
+   "values": "Number of symbols output from encoder 2 N",
+   "group": ""
   },
   {
    "name": "numStates",
    "default": "",
-   "values": "Number of states in encoder power of 2"
+   "values": "Number of states in encoder power of 2",
+   "group": ""
   },
   {
    "name": "nextStates",
    "default": "",
-   "values": "Next states matrix of integers"
+   "values": "Next states matrix of integers",
+   "group": ""
   },
   {
    "name": "outputs",
    "default": "",
-   "values": "Outputs matrix of octal numbers"
+   "values": "Outputs matrix of octal numbers",
+   "group": ""
   },
   {
    "name": "Operation mode",
    "default": "Continuous",
-   "values": "Termination method of encoded frame Continuous (default) | Truncated (reset every frame) | Terminate trellis by appending bits | Reset on nonzero input via port"
+   "values": "Termination method of encoded frame Continuous (default) | Truncated (reset every frame) | Terminate trellis by appending bits | Reset on nonzero input via port",
+   "group": ""
   },
   {
    "name": "Delay reset action to next time step",
    "default": "off",
-   "values": "Option to delay reset action until next time step off (default) | on"
+   "values": "Option to delay reset action until next time step off (default) | on",
+   "group": ""
   },
   {
    "name": "Specify initial state via input port",
    "default": "off",
-   "values": "Option to specify initial state via input port off (default) | on"
+   "values": "Option to specify initial state via input port off (default) | on",
+   "group": ""
   },
   {
    "name": "Output final state",
    "default": "off",
-   "values": "Option to output final register state off (default) | on"
+   "values": "Option to output final register state off (default) | on",
+   "group": ""
   },
   {
    "name": "Puncture code",
    "default": "off",
-   "values": "Option to enable the code puncturing off (default) | on"
+   "values": "Option to enable the code puncturing off (default) | on",
+   "group": ""
   },
   {
    "name": "Puncture vector",
    "default": "1]",
-   "values": "Puncture pattern [1; 1; 0; 1; 0; 1] (default) | vector"
+   "values": "Puncture pattern [1; 1; 0; 1; 0; 1] (default) | vector",
+   "group": ""
   }
  ]
 }

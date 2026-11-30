@@ -34,22 +34,26 @@
   {
    "name": "Full mass",
    "default": "2",
-   "values": "质量 2 (default) | scalar"
+   "values": "质量 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Empty mass",
    "default": "1",
-   "values": "空载质量 1 (default) | scalar"
+   "values": "空载质量 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Full center of gravity",
    "default": "1]’",
-   "values": "满载重心 [1 1 1]’ (default) | 3-element vector"
+   "values": "满载重心 [1 1 1]’ (default) | 3-element vector",
+   "group": ""
   },
   {
    "name": "Empty center of gravity",
    "default": "0.5]’",
-   "values": "空载重心 [0.5 0.5 0.5]’ (default) | 3-element vector"
+   "values": "空载重心 [0.5 0.5 0.5]’ (default) | 3-element vector",
+   "group": ""
   }
  ]
 }

@@ -29,22 +29,26 @@
   {
    "name": "Number of input ports",
    "default": "2",
-   "values": "指定输入端口数 2 (default) | scalar"
+   "values": "指定输入端口数 2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Entity type name",
    "default": "Combined",
-   "values": "指定复合实体的类型名称 Combined (default) | character vector"
+   "values": "指定复合实体的类型名称 Combined (default) | character vector",
+   "group": ""
   },
   {
    "name": "Bus object",
    "default": "off",
-   "values": "指定输出 off (default) | on"
+   "values": "指定输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Define input entity names",
    "default": "E2}",
-   "values": "指定用于生成复合实体的输入实体的名称 {E1, E2} (default) | character vector"
+   "values": "指定用于生成复合实体的输入实体的名称 {E1, E2} (default) | character vector",
+   "group": ""
   }
  ]
 }

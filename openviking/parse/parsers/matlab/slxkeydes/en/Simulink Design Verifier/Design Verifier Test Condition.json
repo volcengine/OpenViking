@@ -24,27 +24,32 @@
   {
    "name": "Enable",
    "default": "on",
-   "values": "Whether block is enabled on (default) | off"
+   "values": "Whether block is enabled on (default) | off",
+   "group": ""
   },
   {
    "name": "Type",
    "default": "Condition",
-   "values": "Whether the block behaves as a Test Condition or Proof Assumption block Test Condition (default) | Assumption"
+   "values": "Whether the block behaves as a Test Condition or Proof Assumption block Test Condition (default) | Assumption",
+   "group": ""
   },
   {
    "name": "Values",
    "default": "",
-   "values": "Test condition scalar | cell array"
+   "values": "Test condition scalar | cell array",
+   "group": ""
   },
   {
    "name": "Display values",
    "default": "on",
-   "values": "Display the contents of values parameter on (default) | off"
+   "values": "Display the contents of values parameter on (default) | off",
+   "group": ""
   },
   {
    "name": "Pass through style (show Outport)",
    "default": "on",
-   "values": "Whether block displays an output port in the Simulink Editor on (default) | off"
+   "values": "Whether block displays an output port in the Simulink Editor on (default) | off",
+   "group": ""
   }
  ]
 }

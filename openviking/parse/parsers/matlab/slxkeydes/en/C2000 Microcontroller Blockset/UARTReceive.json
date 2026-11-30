@@ -27,37 +27,44 @@
   {
    "name": "UART module",
    "default": "A",
-   "values": "UART module A (default) | B"
+   "values": "UART module A (default) | B",
+   "group": ""
   },
   {
    "name": "Additional package header",
    "default": "S",
-   "values": "Prefix header S (default)"
+   "values": "Prefix header S (default)",
+   "group": ""
   },
   {
    "name": "Additional package terminator",
    "default": "E",
-   "values": "Suffix terminator E (default)"
+   "values": "Suffix terminator E (default)",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "uint8",
-   "values": "Type of data to be received uint8 (default) | double | single | int8 | int8 | int16 | int32 | uint32 | boolean"
+   "values": "Type of data to be received uint8 (default) | double | single | int8 | int8 | int16 | int32 | uint32 | boolean",
+   "group": ""
   },
   {
    "name": "Data length",
    "default": "1",
-   "values": "Size of data to be received 1 (default) | positive integer"
+   "values": "Size of data to be received 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable blocking mode",
    "default": "off",
-   "values": "Enable blocking mode for data transmission off (default) | on"
+   "values": "Enable blocking mode for data transmission off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Interval at which block reads data 0.1 (default)"
+   "values": "Interval at which block reads data 0.1 (default)",
+   "group": ""
   }
  ]
 }

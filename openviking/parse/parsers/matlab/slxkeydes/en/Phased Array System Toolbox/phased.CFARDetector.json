@@ -44,67 +44,80 @@
   {
    "name": "CFAR algorithm",
    "default": "CA",
-   "values": "CFAR algorithm CA (default) | GOCA | SOCA | OS"
+   "values": "CFAR algorithm CA (default) | GOCA | SOCA | OS",
+   "group": ""
   },
   {
    "name": "Number of guard cells",
    "default": "2",
-   "values": "Number of guard cells 2 (default)"
+   "values": "Number of guard cells 2 (default)",
+   "group": ""
   },
   {
    "name": "Number of training cells",
    "default": "2",
-   "values": "Number of training cells 2 (default)"
+   "values": "Number of training cells 2 (default)",
+   "group": ""
   },
   {
    "name": "Rank of order statistic",
    "default": "1",
-   "values": "Rank of order statistic 1 (default)"
+   "values": "Rank of order statistic 1 (default)",
+   "group": ""
   },
   {
    "name": "Threshold factor method",
    "default": "Auto",
-   "values": "Methods of obtaining threshold factor Auto (default) | Input port | Custom"
+   "values": "Methods of obtaining threshold factor Auto (default) | Input port | Custom",
+   "group": ""
   },
   {
    "name": "Probability of false alarm",
    "default": "0.1",
-   "values": "Desired probability of false alarm 0.1 (default)"
+   "values": "Desired probability of false alarm 0.1 (default)",
+   "group": ""
   },
   {
    "name": "Custom threshold factor",
    "default": "1",
-   "values": "Custom threshold factor 1 (default)"
+   "values": "Custom threshold factor 1 (default)",
+   "group": ""
   },
   {
    "name": "Output format",
    "default": "result",
-   "values": "Format of detection results CUT result (default) | Detection index"
+   "values": "Format of detection results CUT result (default) | Detection index",
+   "group": ""
   },
   {
    "name": "Output detection threshold",
    "default": "off",
-   "values": "Output detection threshold off (default) | on"
+   "values": "Output detection threshold off (default) | on",
+   "group": ""
   },
   {
    "name": "Output estimated noise power",
    "default": "off",
-   "values": "Output estimated noise power off (default) | on"
+   "values": "Output estimated noise power off (default) | on",
+   "group": ""
   },
   {
    "name": "Source of the number of detections",
    "default": "Auto",
-   "values": "Source of the number of detections Auto (default) | Property"
+   "values": "Source of the number of detections Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Maximum number of detections",
    "default": "1",
-   "values": "Maximum number of detections to report 1 (default)"
+   "values": "Maximum number of detections to report 1 (default)",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "Block simulation method Interpreted Execution (default) | Code Generation"
+   "values": "Block simulation method Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

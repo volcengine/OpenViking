@@ -49,52 +49,62 @@
   {
    "name": "Method",
    "default": "Sobel",
-   "values": "边缘检测方法 Sobel (default) | Prewitt | Roberts | Canny"
+   "values": "边缘检测方法 Sobel (default) | Prewitt | Roberts | Canny",
+   "group": ""
   },
   {
    "name": "Output Type",
    "default": "image",
-   "values": "输出图像类型 Binary image (default) | Gradient components | Binary image and gradient components"
+   "values": "输出图像类型 Binary image (default) | Gradient components | Binary image and gradient components",
+   "group": ""
   },
   {
    "name": "User-defined threshold",
    "default": "off",
-   "values": "User-defined threshold off (default) | on"
+   "values": "User-defined threshold off (default) | on",
+   "group": ""
   },
   {
    "name": "Threshold source",
    "default": "port",
-   "values": "Threshold source Input port (default) | Specify via dialog"
+   "values": "Threshold source Input port (default) | Specify via dialog",
+   "group": ""
   },
   {
    "name": "Threshold",
    "default": "20",
-   "values": "阈值 20 (default) | scalar"
+   "values": "阈值 20 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Threshold, [Low High]",
    "default": "0.60]",
-   "values": "Canny 边缘检测的阈值 [0.25 0.60] (default) | vector"
+   "values": "Canny 边缘检测的阈值 [0.25 0.60] (default) | vector",
+   "group": ""
   },
   {
    "name": "Threshold scale factor:(used to automatically calculate threshold value)",
    "default": "4",
-   "values": "阈值缩放因子 4 (default) | scalar"
+   "values": "阈值缩放因子 4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Edge Thinning",
    "default": "off",
-   "values": "边缘细化 off (default) | on"
+   "values": "边缘细化 off (default) | on",
+   "group": ""
   },
   {
    "name": "Approximate percentage of weak edge and nonedge pixels (used to automatically calculate threshold values)",
    "default": "70",
-   "values": "弱边缘和非边缘像素的近似百分比 70 (default) | scalar"
+   "values": "弱边缘和非边缘像素的近似百分比 70 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Standard deviation of Gaussian filter",
    "default": "1",
-   "values": "高斯滤波器的标准差 1 (default) | scalar"
+   "values": "高斯滤波器的标准差 1 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -34,17 +34,20 @@
   {
    "name": "Rated frequency (Hz)",
    "default": "60",
-   "values": "额定频率 60 (default) | 50"
+   "values": "额定频率 60 (default) | 50",
+   "group": ""
   },
   {
    "name": "Sampling points per cycle",
    "default": "64",
-   "values": "每周期采样点数 64 (default) | 24 | 48"
+   "values": "每周期采样点数 64 (default) | 24 | 48",
+   "group": ""
   },
   {
    "name": "Reporting rate factor",
    "default": "1",
-   "values": "报告速率因子 1 (default) | scalar"
+   "values": "报告速率因子 1 (default) | scalar",
+   "group": ""
   }
  ]
 }

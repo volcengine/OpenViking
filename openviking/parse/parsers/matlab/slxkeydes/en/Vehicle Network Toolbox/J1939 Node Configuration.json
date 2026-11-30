@@ -25,32 +25,38 @@
   {
    "name": "Config name",
    "default": "ConfigX",
-   "values": "ID of the J1939 network configuration to associate with this node ConfigX (default) | character vector"
+   "values": "ID of the J1939 network configuration to associate with this node ConfigX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Node name",
    "default": "NodeX",
-   "values": "name of this J1939 node NodeX (default) | character vector"
+   "values": "name of this J1939 node NodeX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Message",
    "default": "",
-   "values": "Nine network attributes as defined by the database file consistent with the J1939 protocol vector array"
+   "values": "Nine network attributes as defined by the database file consistent with the J1939 protocol vector array",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.01",
-   "values": "Simulation refresh rate 0.01 (default) | double"
+   "values": "Simulation refresh rate 0.01 (default) | double",
+   "group": ""
   },
   {
    "name": "Output current node address",
    "default": "off",
-   "values": "Enable or disable the Address port display off (default) | on"
+   "values": "Enable or disable the Address port display off (default) | on",
+   "group": ""
   },
   {
    "name": "Output address claim status",
    "default": "off",
-   "values": "Enable or disable the address claim AC Status display off (default) | on"
+   "values": "Enable or disable the address claim AC Status display off (default) | on",
+   "group": ""
   }
  ]
 }

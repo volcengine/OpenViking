@@ -29,82 +29,98 @@
   {
    "name": "Coefficient source",
    "default": "parameters",
-   "values": "系数来源 Dialog parameters (default) | Input port"
+   "values": "系数来源 Dialog parameters (default) | Input port",
+   "group": "Main Tab"
   },
   {
    "name": "Filter structure",
    "default": "form",
-   "values": "指定滤波器结构 Direct form (default) | Direct form transposed | Lattice AR"
+   "values": "指定滤波器结构 Direct form (default) | Direct form transposed | Lattice AR",
+   "group": "Main Tab"
   },
   {
    "name": "Coefficients",
    "default": "0.1]",
-   "values": "滤波器分母系数 [1 0.1] (default) | scalar | row vector"
+   "values": "滤波器分母系数 [1 0.1] (default) | scalar | row vector",
+   "group": "Main Tab"
   },
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "输入处理 Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "输入处理 Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": "Main Tab"
   },
   {
    "name": "Initial states",
    "default": "0",
-   "values": "滤波器状态的初始条件 0 (default) | scalar | vector | matrix"
+   "values": "滤波器状态的初始条件 0 (default) | scalar | vector | matrix",
+   "group": "Main Tab"
   },
   {
    "name": "Coefficients Minimum",
    "default": "[]",
-   "values": "滤波器系数的最小值 [] (default) | scalar"
+   "values": "滤波器系数的最小值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Coefficients Maximum",
    "default": "[]",
-   "values": "滤波器系数的最大值 [] (default) | scalar"
+   "values": "滤波器系数的最大值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Product output",
    "default": "rule",
-   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)"
+   "values": "乘积输出数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)"
+   "values": "累加器数据类型 Inherit: Inherit via internal rule (default) | Inherit: Same as input | Inherit: Same as product output | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "State",
    "default": "accumulator",
-   "values": "状态数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)"
+   "values": "状态数据类型 Inherit: Same as accumulator (default) | Inherit: Same as input | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output",
    "default": "input",
-   "values": "输出数据类型 Inherit: Same as input (default) | Inherit: Same as accumulator | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0)"
+   "values": "输出数据类型 Inherit: Same as input (default) | Inherit: Same as accumulator | int8 | uint8 | int16 | uint16 | int32 | uint32 | int64 | uint64 | fixdt(1,16) | fixdt(1,16,0)",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Minimum",
    "default": "[]",
-   "values": "输出最小值 [] (default) | scalar"
+   "values": "输出最小值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Output Maximum",
    "default": "[]",
-   "values": "输出最大值 [] (default) | scalar"
+   "values": "输出最大值 [] (default) | scalar",
+   "group": "Data Types Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Types Tab"
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "整数舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "整数舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "对整数溢出进行饱和 off (default) | on"
+   "values": "对整数溢出进行饱和 off (default) | on",
+   "group": "Data Types Tab"
   }
  ]
 }

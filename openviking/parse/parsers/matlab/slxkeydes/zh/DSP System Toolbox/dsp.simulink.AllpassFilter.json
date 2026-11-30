@@ -29,42 +29,50 @@
   {
    "name": "Internal allpass structure",
    "default": "multiplier",
-   "values": "滤波器结构 Minimum multiplier (default) | Wave Digital Filter | Lattice"
+   "values": "滤波器结构 Minimum multiplier (default) | Wave Digital Filter | Lattice",
+   "group": ""
   },
   {
    "name": "Specify coefficients from input port",
    "default": "off",
-   "values": "用于指定全通多项式系数的标志 off (default) | on"
+   "values": "用于指定全通多项式系数的标志 off (default) | on",
+   "group": ""
   },
   {
    "name": "Allpass polynomial coefficients",
    "default": "]",
-   "values": "最小乘法器形式的系数 [ -2^(-1/2), 1/2 ] (default) | N -by-1 matrix | N -by-2 matrix | N -by-4 matrix"
+   "values": "最小乘法器形式的系数 [ -2^(-1/2), 1/2 ] (default) | N -by-1 matrix | N -by-2 matrix | N -by-4 matrix",
+   "group": ""
   },
   {
    "name": "Wave Digital Filter allpass coefficients",
    "default": "]",
-   "values": "波数字滤波器形式的系数 [ 1/2, -2^(1/2)/3 ] (default) | N -by-1 matrix | N -by-2 matrix"
+   "values": "波数字滤波器形式的系数 [ 1/2, -2^(1/2)/3 ] (default) | N -by-1 matrix | N -by-2 matrix",
+   "group": ""
   },
   {
    "name": "Indicate if last section is first order",
    "default": "off",
-   "values": "最后一节是否为一阶 off (default) | on"
+   "values": "最后一节是否为一阶 off (default) | on",
+   "group": ""
   },
   {
    "name": "Lattice allpass coefficients",
    "default": "1/2]",
-   "values": "格型形式的系数 [-2^(1/2)/3, 1/2] (default) | N -by-1 column vector | 1-by- N row vector"
+   "values": "格型形式的系数 [-2^(1/2)/3, 1/2] (default) | N -by-1 column vector | 1-by- N row vector",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "可视化滤波器响应 button"
+   "values": "可视化滤波器响应 button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

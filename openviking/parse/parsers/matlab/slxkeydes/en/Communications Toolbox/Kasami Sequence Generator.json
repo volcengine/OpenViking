@@ -34,57 +34,68 @@
   {
    "name": "Generator polynomial",
    "default": "1’",
-   "values": "Generator polynomial ’z^6 + z + 1’ (default) | polynomial character vector | string scalar | binary-valued row vector | integer-valued row vector"
+   "values": "Generator polynomial ’z^6 + z + 1’ (default) | polynomial character vector | string scalar | binary-valued row vector | integer-valued row vector",
+   "group": ""
   },
   {
    "name": "Initial states",
    "default": "1]",
-   "values": "Initial states [0 0 0 0 0 1] (default) | binary-valued scalar | binary-valued row vector"
+   "values": "Initial states [0 0 0 0 0 1] (default) | binary-valued scalar | binary-valued row vector",
+   "group": ""
   },
   {
    "name": "Sequence index(es)",
    "default": "0",
-   "values": "Sequence index 0 (default) | integer | vector of the form [ k m ]"
+   "values": "Sequence index 0 (default) | integer | vector of the form [ k m ]",
+   "group": ""
   },
   {
    "name": "Shift",
    "default": "0",
-   "values": "Sequence offset from starting point 0 (default) | integer"
+   "values": "Sequence offset from starting point 0 (default) | integer",
+   "group": ""
   },
   {
    "name": "Output variable-size signals",
    "default": "off",
-   "values": "Option to output variable-length signals off (default) | on"
+   "values": "Option to output variable-length signals off (default) | on",
+   "group": ""
   },
   {
    "name": "Maximum output size source",
    "default": "parameter",
-   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port"
+   "values": "Maximum output size source Dialog parameter (default) | Inherit from reference port",
+   "group": ""
   },
   {
    "name": "Maximum output size",
    "default": "1]",
-   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]"
+   "values": "Maximum output size [10 1] (default) | vector of the form [ n 1]",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Output sample time 1 (default) | -1 | positive scalar"
+   "values": "Output sample time 1 (default) | -1 | positive scalar",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer"
+   "values": "Samples per frame 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Reset on nonzero input",
    "default": "off",
-   "values": "Option to reset output signal off (default) | on"
+   "values": "Option to reset output signal off (default) | on",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "Output data type double (default) | boolean"
+   "values": "Output data type double (default) | boolean",
+   "group": ""
   }
  ]
 }

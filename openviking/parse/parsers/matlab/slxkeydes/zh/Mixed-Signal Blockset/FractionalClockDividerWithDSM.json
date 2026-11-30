@@ -29,17 +29,20 @@
   {
    "name": "Delta Sigma Modulator order",
    "default": "order",
-   "values": "Delta Sigma Modulator 的阶数 3rd order (default) | 1st order | 2nd order | 4th order"
+   "values": "Delta Sigma Modulator 的阶数 3rd order (default) | 1st order | 2nd order | 4th order",
+   "group": ""
   },
   {
    "name": "Enable increased buffer size",
    "default": "off",
-   "values": "启用增加的缓冲区大小 off (default) | on"
+   "values": "启用增加的缓冲区大小 off (default) | on",
+   "group": ""
   },
   {
    "name": "Buffer size",
    "default": "1",
-   "values": "仿真期间可用的输入缓冲样本数 1 (default) | positive integer scalar"
+   "values": "仿真期间可用的输入缓冲样本数 1 (default) | positive integer scalar",
+   "group": ""
   }
  ]
 }

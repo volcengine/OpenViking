@@ -44,52 +44,62 @@
   {
    "name": "Operator",
    "default": "AND",
-   "values": "Logical operator AND (default) | OR | NAND | NOR | XOR | NXOR | NOT"
+   "values": "Logical operator AND (default) | OR | NAND | NOR | XOR | NXOR | NOT",
+   "group": "Main"
   },
   {
    "name": "Number of input ports",
    "default": "2",
-   "values": "Number of inputs 2 (default) | positive integer"
+   "values": "Number of inputs 2 (default) | positive integer",
+   "group": "Main"
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": "Main"
   },
   {
    "name": "Require all inputs and output to have the same data type",
    "default": "off",
-   "values": "Require all ports to have same data type off (default) | on"
+   "values": "Require all ports to have same data type off (default) | on",
+   "group": "Data Type"
   },
   {
    "name": "Output data type",
    "default": "boolean",
-   "values": "Output data type boolean (default) | Inherit: Logical (see Configuration Parameters: Optimization) | Inherit: Inherit via back propagation | fixdt(1,16) |"
+   "values": "Output data type boolean (default) | Inherit: Logical (see Configuration Parameters: Optimization) | Inherit: Inherit via back propagation | fixdt(1,16) |",
+   "group": "Data Type"
   },
   {
    "name": "Mode",
    "default": "in",
-   "values": "Category of data to specify Built in (default) | Inherit | Fixed point | Expression"
+   "values": "Category of data to specify Built in (default) | Inherit | Fixed point | Expression",
+   "group": "Data Type"
   },
   {
    "name": "Data type override",
    "default": "",
-   "values": "Specify data type override mode for this signal Inherit | Off"
+   "values": "Specify data type override mode for this signal Inherit | Off",
+   "group": "Data Type"
   },
   {
    "name": "Signedness",
    "default": "Signed",
-   "values": "Signedness of fixed-point data Signed (default) | Unsigned"
+   "values": "Signedness of fixed-point data Signed (default) | Unsigned",
+   "group": "Data Type"
   },
   {
    "name": "Word length",
    "default": "16",
-   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32"
+   "values": "Bit size of the word that holds the quantized integer 16 (default) | integer from 0 to 32",
+   "group": "Data Type"
   },
   {
    "name": "Scaling",
    "default": "Integer",
-   "values": "Method of scaling Integer (default)"
+   "values": "Method of scaling Integer (default)",
+   "group": "Data Type"
   }
  ]
 }

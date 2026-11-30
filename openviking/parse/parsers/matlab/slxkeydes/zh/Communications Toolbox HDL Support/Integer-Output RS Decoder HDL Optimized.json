@@ -64,37 +64,44 @@
   {
    "name": "Codeword length",
    "default": "7",
-   "values": "码字长度 7 (default) | range from 7 to 65, 535"
+   "values": "码字长度 7 (default) | range from 7 to 65, 535",
+   "group": ""
   },
   {
    "name": "Message length",
    "default": "3",
-   "values": "消息长度 3 (default) | positive integer"
+   "values": "消息长度 3 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Source of primitive polynomial",
    "default": "Auto",
-   "values": "本原多项式来源 Auto (default) | Property"
+   "values": "本原多项式来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Primitive polynomial",
    "default": "]",
-   "values": "本原多项式 [ 1 0 1 1 ] (default) | binary row vector"
+   "values": "本原多项式 [ 1 0 1 1 ] (default) | binary row vector",
+   "group": ""
   },
   {
    "name": "Source of B, the starting power for roots of the primitive polynomial",
    "default": "Auto",
-   "values": "本原多项式根的起始幂来源 Auto (default) | Property"
+   "values": "本原多项式根的起始幂来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "B value",
    "default": "1",
-   "values": "根的起始指数 1 (default) | positive integer"
+   "values": "根的起始指数 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Output number of corrected symbol errors",
    "default": "off",
-   "values": "已纠正符号错误数 off (default) | on"
+   "values": "已纠正符号错误数 off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -24,7 +24,8 @@
   {
    "name": "Input processing",
    "default": "based)",
-   "values": "处理输入信号的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)"
+   "values": "处理输入信号的方法 Columns as channels (frame based) (default) | Elements as channels (sample based)",
+   "group": ""
   }
  ]
 }

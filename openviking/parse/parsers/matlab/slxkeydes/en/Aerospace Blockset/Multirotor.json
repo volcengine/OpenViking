@@ -79,107 +79,128 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": "Main"
   },
   {
    "name": "Modeling",
    "default": "effects",
-   "values": "Rotor thrust calculation method Without flap effects (default) | With flap effects"
+   "values": "Rotor thrust calculation method Without flap effects (default) | With flap effects",
+   "group": "Main"
   },
   {
    "name": "Include pitch angle inputs",
    "default": "off",
-   "values": "Enable pitch angle inputs off (default) | on"
+   "values": "Enable pitch angle inputs off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Configuration",
    "default": "X",
-   "values": "Vehicle configuration Quadcopter X (default) | Quadcopter +"
+   "values": "Vehicle configuration Quadcopter X (default) | Quadcopter +",
+   "group": "Vehicle"
   },
   {
    "name": "Arm length (m)",
    "default": "0.0624",
-   "values": "Vehicle arm length 0.0624 (default) | nonzero positive scalar"
+   "values": "Vehicle arm length 0.0624 (default) | nonzero positive scalar",
+   "group": "Vehicle"
   },
   {
    "name": "Height (m)",
    "default": "-0.0159",
-   "values": "Vertical offset from vehicle center of gravity -0.0159 (default) | nonzero scalar"
+   "values": "Vertical offset from vehicle center of gravity -0.0159 (default) | nonzero scalar",
+   "group": "Vehicle"
   },
   {
    "name": "CT and CQ Source",
    "default": "’Dialog’",
-   "values": "Dropdown to select the source of thrust and torque coefficient values ’Dialog’ (default) | ’Compute using BEMT’ | ’Ports’"
+   "values": "Dropdown to select the source of thrust and torque coefficient values ’Dialog’ (default) | ’Compute using BEMT’ | ’Ports’",
+   "group": "Rotor"
   },
   {
    "name": "Thrust coefficient (CT)",
    "default": "0.0107",
-   "values": "Thrust coefficient 0.0107 (default) | nonzero positive scalar | nonzero positive N-by-1 vector"
+   "values": "Thrust coefficient 0.0107 (default) | nonzero positive scalar | nonzero positive N-by-1 vector",
+   "group": "Rotor"
   },
   {
    "name": "Torque coefficient (CQ)",
    "default": "7.8263e-4",
-   "values": "Torque coefficient 7.8263e-4 (default) | nonzero positive scalar | nonzero positive N-by-1 vector"
+   "values": "Torque coefficient 7.8263e-4 (default) | nonzero positive scalar | nonzero positive N-by-1 vector",
+   "group": "Rotor"
   },
   {
    "name": "Number of blades",
    "default": "2",
-   "values": "Number of blades per rotor 2 (default) | nonzero positive scalar"
+   "values": "Number of blades per rotor 2 (default) | nonzero positive scalar",
+   "group": "Rotor"
   },
   {
    "name": "Output computed CT and CQ",
    "default": "off",
-   "values": "Output computed thrust coefficient and torque coefficient off (default) | on"
+   "values": "Output computed thrust coefficient and torque coefficient off (default) | on",
+   "group": "Rotor"
   },
   {
    "name": "Radius (m)",
    "default": "0.0330",
-   "values": "Rotor radius 0.0330 (default) | nonzero positive scalar"
+   "values": "Rotor radius 0.0330 (default) | nonzero positive scalar",
+   "group": "Rotor"
   },
   {
    "name": "Chord (m)",
    "default": "0.0080",
-   "values": "Blade chord 0.0080 (default) | nonzero positive scalar"
+   "values": "Blade chord 0.0080 (default) | nonzero positive scalar",
+   "group": "Rotor"
   },
   {
    "name": "Hinge offset (m)",
    "default": "0",
-   "values": "Hinge offset 0 (default) | positive scalar"
+   "values": "Hinge offset 0 (default) | positive scalar",
+   "group": "Rotor"
   },
   {
    "name": "Lift curve slope (per rad)",
    "default": "5.5",
-   "values": "Lift curve slope 5.5 (default) | nonzero positive scalar"
+   "values": "Lift curve slope 5.5 (default) | nonzero positive scalar",
+   "group": "Rotor"
   },
   {
    "name": "Mean drag coefficient",
    "default": "0",
-   "values": "Mean drag coefficient 0 (default) | positive scalar"
+   "values": "Mean drag coefficient 0 (default) | positive scalar",
+   "group": "Rotor"
   },
   {
    "name": "Lock number",
    "default": "0.6051",
-   "values": "Lock number 0.6051 (default) | nonzero positive scalar"
+   "values": "Lock number 0.6051 (default) | nonzero positive scalar",
+   "group": "Rotor"
   },
   {
    "name": "Twist distribution",
    "default": "Linear",
-   "values": "Rotor blade twist distribution Linear (default) | Ideal"
+   "values": "Rotor blade twist distribution Linear (default) | Ideal",
+   "group": "Rotor"
   },
   {
    "name": "Blade root angle (rad)",
    "default": "0.2548",
-   "values": "Blade root pitch angle 0.2548 (default) | real scalar"
+   "values": "Blade root pitch angle 0.2548 (default) | real scalar",
+   "group": "Rotor"
   },
   {
    "name": "Blade twist angle (rad)",
    "default": "-0.1361",
-   "values": "Blade twist angle -0.1361 (default) | real scalar"
+   "values": "Blade twist angle -0.1361 (default) | real scalar",
+   "group": "Rotor"
   },
   {
    "name": "Blade tip angle (rad)",
    "default": "0.1018",
-   "values": "Blade tip pitch angle 0.1018 (default) | real scalar"
+   "values": "Blade tip pitch angle 0.1018 (default) | real scalar",
+   "group": "Rotor"
   }
  ]
 }

@@ -29,17 +29,20 @@
   {
    "name": "Input image type",
    "default": "Intensity",
-   "values": "输入图像的类型 Intensity (default) | Binary"
+   "values": "输入图像的类型 Intensity (default) | Binary",
+   "group": ""
   },
   {
    "name": "Neighborhood or structuring element source",
    "default": "dialog",
-   "values": "邻域或结构元素的来源 Specify via dialog (default) | Input port"
+   "values": "邻域或结构元素的来源 Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Neighborhood or structuring element",
    "default": "strel(’octagon’,15)",
-   "values": "邻域或结构元素 strel(’octagon’,15) (default) | vector | matrix"
+   "values": "邻域或结构元素 strel(’octagon’,15) (default) | vector | matrix",
+   "group": ""
   }
  ]
 }

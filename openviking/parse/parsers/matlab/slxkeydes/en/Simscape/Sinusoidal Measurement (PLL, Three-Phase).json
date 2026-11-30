@@ -34,37 +34,44 @@
   {
    "name": "Enable moving average filter on input",
    "default": "On",
-   "values": "Option to enable frequency-dependent moving average filter On (default) | Off"
+   "values": "Option to enable frequency-dependent moving average filter On (default) | Off",
+   "group": ""
   },
   {
    "name": "Enable input normalization",
    "default": "Off",
-   "values": "Option to enable normalization of input Off (default) | On"
+   "values": "Option to enable normalization of input Off (default) | On",
+   "group": ""
   },
   {
    "name": "Loop filter proportional gain",
    "default": "1",
-   "values": "LF proportional gain 1 (default) | positive scalar"
+   "values": "LF proportional gain 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Loop filter integral gain",
    "default": "10",
-   "values": "LF integral gain 10 (default) | positive scalar"
+   "values": "LF integral gain 10 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initial frequency (Hz)",
    "default": "Hz",
-   "values": "Initial estimate of input frequency 60 Hz (default) | scalar"
+   "values": "Initial estimate of input frequency 60 Hz (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial phase angle (rad)",
    "default": "rad",
-   "values": "Initial estimate of phase angle 0 rad (default) | scalar or vector"
+   "values": "Initial estimate of phase angle 0 rad (default) | scalar or vector",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

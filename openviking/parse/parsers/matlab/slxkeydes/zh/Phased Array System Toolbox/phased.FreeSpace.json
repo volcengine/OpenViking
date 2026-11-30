@@ -44,37 +44,44 @@
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Signal carrier frequency (Hz)",
    "default": "3e8",
-   "values": "信号载频 3e8 (default) | positive scalar"
+   "values": "信号载频 3e8 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Perform two-way propagation",
    "default": "off",
-   "values": "执行双向传播 off (default) | on"
+   "values": "执行双向传播 off (default) | on",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off"
+   "values": "从上游模块继承采样率 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "信号采样率 1e6 (default) | positive real-valued scalar"
+   "values": "信号采样率 1e6 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "Maximum one-way propagation distance (m)",
    "default": "10e3",
-   "values": "最大单向传播距离 10e3 (default)"
+   "values": "最大单向传播距离 10e3 (default)",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

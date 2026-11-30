@@ -24,87 +24,104 @@
   {
    "name": "Configure custom code settings",
    "default": "",
-   "values": "用于指定自定义代码位置的选项 button"
+   "values": "用于指定自定义代码位置的选项 button",
+   "group": ""
   },
   {
    "name": "Port and Parameter Symbols",
    "default": "",
-   "values": "符号和符号属性 table"
+   "values": "符号和符号属性 table",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样周期 -1 (default) | scalar | vector"
+   "values": "采样周期 -1 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Block specified custom code supports multiple instances",
    "default": "off",
-   "values": "用于在多个 C Function 模块中本地指定相同自定义代码的选项 off (default) | on"
+   "values": "用于在多个 C Function 模块中本地指定相同自定义代码的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "",
-   "values": "输出代码 no default"
+   "values": "输出代码 no default",
+   "group": "Simulation"
   },
   {
    "name": "Start",
    "default": "",
-   "values": "初始化代码 no default"
+   "values": "初始化代码 no default",
+   "group": "Simulation"
   },
   {
    "name": "Initialize Conditions",
    "default": "",
-   "values": "重新初始化代码 no default"
+   "values": "重新初始化代码 no default",
+   "group": "Simulation"
   },
   {
    "name": "Terminate",
    "default": "",
-   "values": "终止代码 no default"
+   "values": "终止代码 no default",
+   "group": "Simulation"
   },
   {
    "name": "Headers",
    "default": "",
-   "values": "本地指定自定义代码的头文件 no default"
+   "values": "本地指定自定义代码的头文件 no default",
+   "group": "Simulation"
   },
   {
    "name": "Sources",
    "default": "",
-   "values": "本地指定自定义代码的源文件 no default"
+   "values": "本地指定自定义代码的源文件 no default",
+   "group": "Simulation"
   },
   {
    "name": "Libraries",
    "default": "",
-   "values": "本地指定静态库或共享库的列表 no default"
+   "values": "本地指定静态库或共享库的列表 no default",
+   "group": "Simulation"
   },
   {
    "name": "Search Directories",
    "default": "",
-   "values": "本地指定包含自定义代码头文件和源文件的目录 no default"
+   "values": "本地指定包含自定义代码头文件和源文件的目录 no default",
+   "group": "Simulation"
   },
   {
    "name": "Defines",
    "default": "",
-   "values": "本地指定要添加到编译器命令行的预处理器宏定义 no default"
+   "values": "本地指定要添加到编译器命令行的预处理器宏定义 no default",
+   "group": "Simulation"
   },
   {
    "name": "Compiler Flags",
    "default": "",
-   "values": "本地指定要添加到编译器命令行的附加标志 no default"
+   "values": "本地指定要添加到编译器命令行的附加标志 no default",
+   "group": "Simulation"
   },
   {
    "name": "Linker Flags",
    "default": "",
-   "values": "本地指定要添加到链接器命令行的附加标志 no default"
+   "values": "本地指定要添加到链接器命令行的附加标志 no default",
+   "group": "Simulation"
   },
   {
    "name": "Use same code as simulation",
    "default": "on",
-   "values": "用于选择对仿真和代码生成使用相同代码还是不同代码的选项 on (default) | off"
+   "values": "用于选择对仿真和代码生成使用相同代码还是不同代码的选项 on (default) | off",
+   "group": "Code generation"
   },
   {
    "name": "Generate code as - is (optimizations off)",
    "default": "on",
-   "values": "允许对代码生成代码进行解析的选项 on (default) | off"
+   "values": "允许对代码生成代码进行解析的选项 on (default) | off",
+   "group": "Code generation"
   }
  ]
 }

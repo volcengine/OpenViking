@@ -80,52 +80,62 @@
   {
    "name": "Show boundary conditions input ports",
    "default": "off",
-   "values": "接受边界条件输入 off (default) | on"
+   "values": "接受边界条件输入 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show polynomial coefficients output port",
    "default": "off",
-   "values": "输出多项式系数 off (default) | on"
+   "values": "输出多项式系数 off (default) | on",
+   "group": ""
   },
   {
    "name": "Show status output port",
    "default": "off",
-   "values": "输出状态 off (default) | on"
+   "values": "输出状态 off (default) | on",
+   "group": ""
   },
   {
    "name": "Time allocation",
    "default": "off",
-   "values": "启用时间分配 off (default) | on"
+   "values": "启用时间分配 off (default) | on",
+   "group": ""
   },
   {
    "name": "Time weight",
    "default": "100",
-   "values": "时间分配权重 100 (default) | positive scalar"
+   "values": "时间分配权重 100 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Minimum segment time",
    "default": "0.1",
-   "values": "最小时间段长度 0.1 (default) | positive scalar | ( p – 1 )-element positive row vector"
+   "values": "最小时间段长度 0.1 (default) | positive scalar | ( p – 1 )-element positive row vector",
+   "group": ""
   },
   {
    "name": "Maximum segment time",
    "default": "1",
-   "values": "最大时间段长度 1 (default) | positive scalar | ( p – 1 )-element positive row vector"
+   "values": "最大时间段长度 1 (default) | positive scalar | ( p – 1 )-element positive row vector",
+   "group": ""
   },
   {
    "name": "Maximum iterations",
    "default": "1500",
-   "values": "求解器的最大迭代次数 1500 (default) | positive integer scalar"
+   "values": "求解器的最大迭代次数 1500 (default) | positive integer scalar",
+   "group": ""
   },
   {
    "name": "Maximum time",
    "default": "10",
-   "values": "求解器的最大时间 10 (default) | positive scalar"
+   "values": "求解器的最大时间 10 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

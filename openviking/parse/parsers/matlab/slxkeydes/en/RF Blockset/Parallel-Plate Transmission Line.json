@@ -13,112 +13,134 @@
   {
    "name": "Plate width (m)",
    "default": "5e-3",
-   "values": "Width of parallel-plate transmission line 5e-3 (default) | scalar"
+   "values": "Width of parallel-plate transmission line 5e-3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Plate separation (m)",
    "default": "1e-3",
-   "values": "Dielectric spacing in parallel-plate transmission line 1e-3 (default) | scalar"
+   "values": "Dielectric spacing in parallel-plate transmission line 1e-3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Relative permeability constant",
    "default": "1",
-   "values": "Relative permeability of the dielectric material in the parallel-plate transmission line 1 (default) | scalar"
+   "values": "Relative permeability of the dielectric material in the parallel-plate transmission line 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Relative permittivity constant",
    "default": "2.3",
-   "values": "Relative permittivity of the dielectric material in the parallel-plate transmission line 2.3 (default) | scalar"
+   "values": "Relative permittivity of the dielectric material in the parallel-plate transmission line 2.3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Loss tangent of dielectric",
    "default": "0",
-   "values": "Loss tangent of dielectric in the parallel-plate transmission line 0 (default) | scalar"
+   "values": "Loss tangent of dielectric in the parallel-plate transmission line 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Conductivity of the conductor (S/m)",
    "default": "inf",
-   "values": "Conductivity of conductor inf (default) | scalar"
+   "values": "Conductivity of conductor inf (default) | scalar",
+   "group": ""
   },
   {
    "name": "Transmission line length(m)",
    "default": "0.01",
-   "values": "Physical length of the transmission line 0.01 (default) | positive scalar"
+   "values": "Physical length of the transmission line 0.01 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Stub mode",
    "default": "stub",
-   "values": "Type of stub Not a stub (default) | Shunt | Series"
+   "values": "Type of stub Not a stub (default) | Shunt | Series",
+   "group": ""
   },
   {
    "name": "Termination of stub",
    "default": "Open",
-   "values": "Stub termination Open (default)"
+   "values": "Stub termination Open (default)",
+   "group": ""
   },
   {
    "name": "Source of frequency data",
    "default": "User-specified",
-   "values": "Frequency data source User-specified (default)"
+   "values": "Frequency data source User-specified (default)",
+   "group": ""
   },
   {
    "name": "Frequency data (Hz)",
    "default": "[1e9:1e6:3e9]",
-   "values": "Frequency data range [1e9:1e6:3e9] (default) | vector"
+   "values": "Frequency data range [1e9:1e6:3e9] (default) | vector",
+   "group": ""
   },
   {
    "name": "Reference impedance (ohms)",
    "default": "50",
-   "values": "Reference impedance 50 (default) | nonnegative scalar"
+   "values": "Reference impedance 50 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Plot type",
    "default": "plane",
-   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
+   "values": "Type of data plot X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
+   "group": ""
   },
   {
    "name": "Y parameter1",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
+   "group": ""
   },
   {
    "name": "Y parameter2",
    "default": "S11",
-   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
+   "values": "Type of parameters to plot S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
+   "group": ""
   },
   {
    "name": "Y format1",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": ""
   },
   {
    "name": "Y format2",
    "default": "(decibels)",
-   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "Plot format Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": ""
   },
   {
    "name": "X parameter",
    "default": "Freq",
-   "values": "Frequency plot Freq (default)"
+   "values": "Frequency plot Freq (default)",
+   "group": ""
   },
   {
    "name": "X format",
    "default": "Hz",
-   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz"
+   "values": "Frequency plot format Hz (default) | Auto | kHz | MHz | GHz | THz",
+   "group": ""
   },
   {
    "name": "Y scale",
    "default": "Linear",
-   "values": "Y-axis scale Linear (default) | Log"
+   "values": "Y-axis scale Linear (default) | Log",
+   "group": ""
   },
   {
    "name": "X scale",
    "default": "Linear",
-   "values": "X-axis scale Linear (default) | Log"
+   "values": "X-axis scale Linear (default) | Log",
+   "group": ""
   },
   {
    "name": "Plot",
    "default": "",
-   "values": "Plot specified data button"
+   "values": "Plot specified data button",
+   "group": ""
   }
  ]
 }

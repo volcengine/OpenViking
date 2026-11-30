@@ -24,12 +24,14 @@
   {
    "name": "Input table",
    "default": "",
-   "values": "输入排列矩阵 matrix"
+   "values": "输入排列矩阵 matrix",
+   "group": ""
   },
   {
    "name": "Output table",
    "default": "",
-   "values": "输出矩阵 matrix"
+   "values": "输出矩阵 matrix",
+   "group": ""
   }
  ]
 }

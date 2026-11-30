@@ -35,22 +35,26 @@
   {
    "name": "Theta Units",
    "default": "Per-unit",
-   "values": "Unit of θ Per-unit (default) | Radians | Degrees"
+   "values": "Unit of θ Per-unit (default) | Radians | Degrees",
+   "group": ""
   },
   {
    "name": "Initial state",
    "default": "dialog",
-   "values": "Specify how to provide initial value of θ Specify via dialog (default) | Input port"
+   "values": "Specify how to provide initial value of θ Specify via dialog (default) | Input port",
+   "group": ""
   },
   {
    "name": "Initial theta value",
    "default": "0",
-   "values": "Initial value of θ e 0 (default) | scalar"
+   "values": "Initial value of θ e 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "External reset",
    "default": "none",
-   "values": "Output value on reset none (default) | active high resets to zero | active high resets to initial condition"
+   "values": "Output value on reset none (default) | active high resets to zero | active high resets to initial condition",
+   "group": ""
   }
  ]
 }

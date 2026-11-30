@@ -24,27 +24,32 @@
   {
    "name": "Coefficient of s, A1",
    "default": "0.1",
-   "values": "A1 coefficient 0.1 (default) | positive scalar"
+   "values": "A1 coefficient 0.1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Coefficient of s^2, A2",
    "default": "0.2",
-   "values": "A2 coefficient 0.2 (default) | positive scalar"
+   "values": "A2 coefficient 0.2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Initialization",
    "default": "input",
-   "values": "Initial state specification Inherited from block input (default) | Specify as parameter"
+   "values": "Initial state specification Inherited from block input (default) | Specify as parameter",
+   "group": ""
   },
   {
    "name": "Initial state",
    "default": "0",
-   "values": "Initial state 0 (default) | real number"
+   "values": "Initial state 0 (default) | real number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

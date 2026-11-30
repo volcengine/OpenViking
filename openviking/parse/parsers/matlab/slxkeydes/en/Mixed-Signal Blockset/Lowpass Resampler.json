@@ -24,37 +24,44 @@
   {
    "name": "Inherit output rise/fall time",
    "default": "on",
-   "values": "Inherit output rise/fall time from fixed-step input sample time on (default) | off"
+   "values": "Inherit output rise/fall time from fixed-step input sample time on (default) | off",
+   "group": ""
   },
   {
    "name": "Output rise/fall time",
    "default": "1e-10",
-   "values": "20%−80% output rise/fall time 1e-10 (default) | positive real scalar"
+   "values": "20%−80% output rise/fall time 1e-10 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Number of samples of delay",
    "default": "1",
-   "values": "Number of samples of propagation delay for fixed-step operation 1 (default) | positive real scalar"
+   "values": "Number of samples of propagation delay for fixed-step operation 1 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Output sample time",
    "default": "Inherited",
-   "values": "Type of output sample time Inherited (default) | Fixed step discrete | Variable step discrete"
+   "values": "Type of output sample time Inherited (default) | Fixed step discrete | Variable step discrete",
+   "group": ""
   },
   {
    "name": "Samples out per rise/fall time",
    "default": "5",
-   "values": "Number of output samples in single output rise/fall time 5 (default) | positive real scalar"
+   "values": "Number of output samples in single output rise/fall time 5 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Enable large buffer",
    "default": "on",
-   "values": "Enable extra buffer samples on (default) | off"
+   "values": "Enable extra buffer samples on (default) | off",
+   "group": ""
   },
   {
    "name": "Number of extra buffer samples",
    "default": "10",
-   "values": "Number of extra buffer samples to support sample delays 10 (default) | positive real scalar"
+   "values": "Number of extra buffer samples to support sample delays 10 (default) | positive real scalar",
+   "group": ""
   }
  ]
 }

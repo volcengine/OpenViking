@@ -49,7 +49,8 @@
   {
    "name": "Matrix to interpolate",
    "default": "matrix",
-   "values": "Matrix to interpolate matrix (default)"
+   "values": "Matrix to interpolate matrix (default)",
+   "group": ""
   }
  ]
 }

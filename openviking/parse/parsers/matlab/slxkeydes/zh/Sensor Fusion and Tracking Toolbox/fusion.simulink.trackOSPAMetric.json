@@ -49,102 +49,122 @@
   {
    "name": "Metric",
    "default": "OPSA",
-   "values": "指标选项 OPSA (default) | OSPA(2)"
+   "values": "指标选项 OPSA (default) | OSPA(2)",
+   "group": ""
   },
   {
    "name": "Cutoff distance",
    "default": "30",
-   "values": "航迹与真值之间截断距离的阈值 30 (default) | real positive scalar"
+   "values": "航迹与真值之间截断距离的阈值 30 (default) | real positive scalar",
+   "group": ""
   },
   {
    "name": "Order",
    "default": "2",
-   "values": "OSPA 度量的阶数 2 (default) | positive integer"
+   "values": "OSPA 度量的阶数 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Distance type",
    "default": "posnees",
-   "values": "距离类型 posnees (default) | velnees | posabserr | velabserr | custom"
+   "values": "距离类型 posnees (default) | velnees | posabserr | velabserr | custom",
+   "group": ""
   },
   {
    "name": "Custom distance function",
    "default": "",
-   "values": "自定义距离函数 function handle"
+   "values": "自定义距离函数 function handle",
+   "group": ""
   },
   {
    "name": "Motion model",
    "default": "constvel",
-   "values": "期望的平台运动模型 constvel (default) | constacc | constturn | singer"
+   "values": "期望的平台运动模型 constvel (default) | constacc | constturn | singer",
+   "group": ""
   },
   {
    "name": "Labeling error",
    "default": "0",
-   "values": "错误分配的惩罚 0 (default) | nonnegative scalar"
+   "values": "错误分配的惩罚 0 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Window length",
    "default": "100",
-   "values": "OSPA (2) 度量的滑动窗口长度 100 (default) | positive integer"
+   "values": "OSPA (2) 度量的滑动窗口长度 100 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Window sum order (q)",
    "default": "2",
-   "values": "航迹和真值历史的加权和阶数 2 (default) | positive scalar"
+   "values": "航迹和真值历史的加权和阶数 2 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Window weights",
    "default": "auto",
-   "values": "窗口权重选项 auto (default) | custom"
+   "values": "窗口权重选项 auto (default) | custom",
+   "group": ""
   },
   {
    "name": "Window weight exponent (r)",
    "default": "1",
-   "values": "自动权重计算的指数 1 (default) | nonnegative scalar"
+   "values": "自动权重计算的指数 1 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Custom window weights",
    "default": "",
-   "values": "时间窗口中的自定义权重 N -element of vector of nonnegative values"
+   "values": "时间窗口中的自定义权重 N -element of vector of nonnegative values",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code Generation",
+   "group": ""
   },
   {
    "name": "Assignments",
    "default": "off",
-   "values": "启用分配输入 off (default) | on"
+   "values": "启用分配输入 off (default) | on",
+   "group": ""
   },
   {
    "name": "Localization error",
    "default": "off",
-   "values": "启用定位误差分量输出 off (default) | on"
+   "values": "启用定位误差分量输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Cardinality error",
    "default": "off",
-   "values": "启用基数误差分量输出 off (default) | on"
+   "values": "启用基数误差分量输出 off (default) | on",
+   "group": ""
   },
   {
    "name": "Track bus",
    "default": "objectTrack",
-   "values": "航迹总线选择 objectTrack (default) | custom"
+   "values": "航迹总线选择 objectTrack (default) | custom",
+   "group": ""
   },
   {
    "name": "Truth bus",
    "default": "Platform",
-   "values": "真值总线选择 Platform (default) | Actor | custom"
+   "values": "真值总线选择 Platform (default) | Actor | custom",
+   "group": ""
   },
   {
    "name": "Track extractor function",
    "default": "",
-   "values": "航迹提取函数 function handle"
+   "values": "航迹提取函数 function handle",
+   "group": ""
   },
   {
    "name": "Truth extractor function",
    "default": "",
-   "values": "真值提取函数 function handle"
+   "values": "真值提取函数 function handle",
+   "group": ""
   }
  ]
 }

@@ -39,27 +39,32 @@
   {
    "name": "PWM mode",
    "default": "(CPWM)",
-   "values": "脉宽调制方法 Continuous PWM (CPWM) (default) | Discontinuous PWM (DPWM)"
+   "values": "脉宽调制方法 Continuous PWM (CPWM) (default) | Discontinuous PWM (DPWM)",
+   "group": ""
   },
   {
    "name": "Continuous PWM",
    "default": "modulation",
-   "values": "连续脉宽调制方法 SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
+   "values": "连续脉宽调制方法 SVM: space vector modulation (default) | SPWM: sinusoidal PWM",
+   "group": ""
   },
   {
    "name": "Discontinuous PWM (DPWM)",
    "default": "PWM",
-   "values": "钳位方法 60 DPWM: 60 degree discontinuous PWM (default) |..."
+   "values": "钳位方法 60 DPWM: 60 degree discontinuous PWM (default) |...",
+   "group": ""
   },
   {
    "name": "Sampling mode",
    "default": "Natural",
-   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric"
+   "values": "波形采样方法 Natural (default) | Asymmetric | Symmetric",
+   "group": ""
   },
   {
    "name": "Switching frequency (Hz)",
    "default": "1e3",
-   "values": "开关速率 1e3 (default) | positive scalar"
+   "values": "开关速率 1e3 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

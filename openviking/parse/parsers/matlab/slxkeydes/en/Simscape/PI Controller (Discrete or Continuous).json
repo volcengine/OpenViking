@@ -34,27 +34,32 @@
   {
    "name": "Proportional gain",
    "default": "1",
-   "values": "K p 1 (default) | positive scalar"
+   "values": "K p 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Integral gain",
    "default": "1",
-   "values": "K i 1 (default) | positive scalar"
+   "values": "K i 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Anti-windup gain",
    "default": "1",
-   "values": "K aw 1 (default) | positive scalar"
+   "values": "K aw 1 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Integrator initial condition",
    "default": "0",
-   "values": "Initial integrator value 0 (default) | scalar"
+   "values": "Initial integrator value 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

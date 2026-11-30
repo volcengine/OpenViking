@@ -39,72 +39,86 @@
   {
    "name": "Measurement mode",
    "default": "Monostatic",
-   "values": "测量模式 Monostatic (default) | Bistatic"
+   "values": "测量模式 Monostatic (default) | Bistatic",
+   "group": ""
   },
   {
    "name": "Range processing method",
    "default": "filter",
-   "values": "距离处理方法 Matched filter (default) | FFT"
+   "values": "距离处理方法 Matched filter (default) | FFT",
+   "group": ""
   },
   {
    "name": "Propagation speed (m/s)",
    "default": "physconst(’LightSpeed’)",
-   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar"
+   "values": "信号传播速度 physconst(’LightSpeed’) (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Inherit sample rate",
    "default": "on",
-   "values": "从上游模块继承采样率 on (default) | off"
+   "values": "从上游模块继承采样率 on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample rate (Hz)",
    "default": "1e6",
-   "values": "信号采样率 1e6 (default) | positive real-valued scalar"
+   "values": "信号采样率 1e6 (default) | positive real-valued scalar",
+   "group": ""
   },
   {
    "name": "FM sweep slope (Hz/s)",
    "default": "1e9",
-   "values": "FM 扫频斜率 1e9 (default) | scalar"
+   "values": "FM 扫频斜率 1e9 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Dechirp input signal",
    "default": "on",
-   "values": "启用输入信号去斜处理 on (default) | off"
+   "values": "启用输入信号去斜处理 on (default) | off",
+   "group": ""
   },
   {
    "name": "Source of FFT length in range processing",
    "default": "Auto",
-   "values": "距离处理 FFT 长度的来源 Auto (default) | Property"
+   "values": "距离处理 FFT 长度的来源 Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "FFT length in range processing",
    "default": "1024",
-   "values": "距离处理 FFT 长度 1024 (default) | positive integer"
+   "values": "距离处理 FFT 长度 1024 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Range processing window",
    "default": "None",
-   "values": "距离 FFT 加权窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor"
+   "values": "距离 FFT 加权窗 None (default) | Hamming | Chebyshev | Hann | Kaiser | Taylor",
+   "group": ""
   },
   {
    "name": "Range sidelobe attenuation level",
    "default": "30",
-   "values": "距离处理的旁瓣衰减 30 (default) | positive scalar"
+   "values": "距离处理的旁瓣衰减 30 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Set reference range at center",
    "default": "on",
-   "values": "在距离网格中心设置参考距离 on (default) | off"
+   "values": "在距离网格中心设置参考距离 on (default) | off",
+   "group": ""
   },
   {
    "name": "Reference range (m)",
    "default": "0.0",
-   "values": "距离网格的参考距离 0.0 (default) | nonnegative scalar"
+   "values": "距离网格的参考距离 0.0 (default) | nonnegative scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "Execution",
-   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation"
+   "values": "模块仿真方法 Interpreted Execution (default) | Code Generation",
+   "group": ""
   }
  ]
 }

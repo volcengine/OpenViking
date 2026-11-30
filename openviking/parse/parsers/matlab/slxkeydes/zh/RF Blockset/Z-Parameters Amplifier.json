@@ -13,142 +13,170 @@
   {
    "name": "Z-Parameters",
    "default": "0.0200]",
-   "values": "非线性放大器的 Z 参数 [0.0200,0;-0.0400, 0.0200] (default) | 2-by-2-by- M array"
+   "values": "非线性放大器的 Z 参数 [0.0200,0;-0.0400, 0.0200] (default) | 2-by-2-by- M array",
+   "group": "Main"
   },
   {
    "name": "Frequency (Hz)",
    "default": "2.0e9",
-   "values": "Z 参数的频率 2.0e9 (default) | M -element vector"
+   "values": "Z 参数的频率 2.0e9 (default) | M -element vector",
+   "group": "Main"
   },
   {
    "name": "Interpolation method",
    "default": "Linear",
-   "values": "对网络参数进行插值的方法。 Linear (default) | Spline | Cubic"
+   "values": "对网络参数进行插值的方法。 Linear (default) | Spline | Cubic",
+   "group": "Main"
   },
   {
    "name": "Noise type",
    "default": "figure",
-   "values": "噪声数据类型。 Noise figure (default) | Spot noise data | Noise factor | Noise temperature"
+   "values": "噪声数据类型。 Noise figure (default) | Spot noise data | Noise factor | Noise temperature",
+   "group": "Noise Data"
   },
   {
    "name": "Noise figure (dB)",
    "default": "0",
-   "values": "输入端可用信噪比与输出端可用信噪比之比。 0 (default) | scalar ratio | vector of ratios"
+   "values": "输入端可用信噪比与输出端可用信噪比之比。 0 (default) | scalar ratio | vector of ratios",
+   "group": "Noise Data"
   },
   {
    "name": "Minimum noise figure",
    "default": "0",
-   "values": "输入端可用信噪比与输出端可用信噪比的最小比值。 0 (default) | scalar ratio | vector of ratios"
+   "values": "输入端可用信噪比与输出端可用信噪比的最小比值。 0 (default) | scalar ratio | vector of ratios",
+   "group": "Noise Data"
   },
   {
    "name": "Optimal reflection coefficient",
    "default": "1+0i",
-   "values": "最佳源阻抗。 1+0i (default) | complex scalar | complex vector"
+   "values": "最佳源阻抗。 1+0i (default) | complex scalar | complex vector",
+   "group": "Noise Data"
   },
   {
    "name": "Equivalent normalized noise resistance",
    "default": "1",
-   "values": "用于进行噪声测量的归一化电阻值。 1 (default) | positive scalar | positive vector"
+   "values": "用于进行噪声测量的归一化电阻值。 1 (default) | positive scalar | positive vector",
+   "group": "Noise Data"
   },
   {
    "name": "Noise factor",
    "default": "1",
-   "values": "输入端可用信噪功率与输出端可用信噪功率之比。 1 (default) | scalar ratio | vector of ratios"
+   "values": "输入端可用信噪功率与输出端可用信噪功率之比。 1 (default) | scalar ratio | vector of ratios",
+   "group": "Noise Data"
   },
   {
    "name": "Noise temperature (K)",
    "default": "0",
-   "values": "与放大器产生相同噪声量的等效温度。 0 (default) | nonnegative scalar | nonnegative vector"
+   "values": "与放大器产生相同噪声量的等效温度。 0 (default) | nonnegative scalar | nonnegative vector",
+   "group": "Noise Data"
   },
   {
    "name": "IP3 type",
    "default": "OIP3",
-   "values": "三阶截获点类型。 OIP3 (default) | IIP3"
+   "values": "三阶截获点类型。 OIP3 (default) | IIP3",
+   "group": "Nonlinearity Data"
   },
   {
    "name": "IP3 (dBm)",
    "default": "inf",
-   "values": "IP3 值。 inf (default) | scalar | vector"
+   "values": "IP3 值。 inf (default) | scalar | vector",
+   "group": "Nonlinearity Data"
   },
   {
    "name": "1dB gain compression power (dBm)",
    "default": "inf",
-   "values": "增益下降 1 dB 时的输出功率值。 inf (default) | scalar | vector"
+   "values": "增益下降 1 dB 时的输出功率值。 inf (default) | scalar | vector",
+   "group": "Nonlinearity Data"
   },
   {
    "name": "Output saturation power (dBm)",
    "default": "inf",
-   "values": "放大器完全饱和时产生的输出功率值。 inf (default) | scalar | vector"
+   "values": "放大器完全饱和时产生的输出功率值。 inf (default) | scalar | vector",
+   "group": "Nonlinearity Data"
   },
   {
    "name": "Gain compression at saturation (dB)",
    "default": "3",
-   "values": "增益下降值 3 (default) | scalar | vector"
+   "values": "增益下降值 3 (default) | scalar | vector",
+   "group": "Nonlinearity Data"
   },
   {
    "name": "Source of frequency data",
    "default": "Z-Parameters",
-   "values": "频率数据源 Same as the Z-Parameters (default) | User-specified"
+   "values": "频率数据源 Same as the Z-Parameters (default) | User-specified",
+   "group": "Visualization"
   },
   {
    "name": "Frequency data (Hz)",
    "default": "[1.9e9:1.0e8:2.2e9]",
-   "values": "频率数据范围 [1.9e9:1.0e8:2.2e9] (default) | vector"
+   "values": "频率数据范围 [1.9e9:1.0e8:2.2e9] (default) | vector",
+   "group": "Visualization"
   },
   {
    "name": "Reference impedance (ohms)",
    "default": "50",
-   "values": "参考阻抗 50 (default) | nonnegative scalar"
+   "values": "参考阻抗 50 (default) | nonnegative scalar",
+   "group": "Visualization"
   },
   {
    "name": "Plot type",
    "default": "plane",
-   "values": "数据绘图类型 X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart"
+   "values": "数据绘图类型 X-Y plane (default) | Composite data | Polar plane | Z Smith chart | Y Smith chart | ZY Smith chart",
+   "group": "Visualization"
   },
   {
    "name": "Y parameter1",
    "default": "S11",
-   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
+   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
+   "group": "Visualization"
   },
   {
    "name": "Y parameter2",
    "default": "S11",
-   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |..."
+   "values": "要绘制的参数类型 S11 (default) | S12 | S21 | S22 | GroupDelay | OIP3 | IIP3 | NF |...",
+   "group": "Visualization"
   },
   {
    "name": "Y format1",
    "default": "(decibels)",
-   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization"
   },
   {
    "name": "Y format2",
    "default": "(decibels)",
-   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |..."
+   "values": "绘图格式 Magnitude (decibels) (default) | Mag | Magnitude (linear) | Angle | Real | Imaginary |...",
+   "group": "Visualization"
   },
   {
    "name": "X parameter",
    "default": "Freq",
-   "values": "频率图 Freq (default)"
+   "values": "频率图 Freq (default)",
+   "group": "Visualization"
   },
   {
    "name": "X format",
    "default": "Hz",
-   "values": "频率图格式 Hz (default) | Auto | kHz | MHz | GHz | THz"
+   "values": "频率图格式 Hz (default) | Auto | kHz | MHz | GHz | THz",
+   "group": "Visualization"
   },
   {
    "name": "Y scale",
    "default": "Linear",
-   "values": "Y 轴刻度 Linear (default) | Log"
+   "values": "Y 轴刻度 Linear (default) | Log",
+   "group": "Visualization"
   },
   {
    "name": "X scale",
    "default": "Linear",
-   "values": "X 轴刻度 Linear (default) | Log"
+   "values": "X 轴刻度 Linear (default) | Log",
+   "group": "Visualization"
   },
   {
    "name": "Plot",
    "default": "",
-   "values": "绘制指定数据 button"
+   "values": "绘制指定数据 button",
+   "group": "Visualization"
   }
  ]
 }

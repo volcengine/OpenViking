@@ -54,82 +54,98 @@
   {
    "name": "Algorithm",
    "default": "LMS",
-   "values": "选择算法 LMS (default) | Normalized LMS | Sign-Error LMS | Sign-Data LMS | Sign-Sign LMS"
+   "values": "选择算法 LMS (default) | Normalized LMS | Sign-Error LMS | Sign-Data LMS | Sign-Sign LMS",
+   "group": "Main Tab"
   },
   {
    "name": "Filter length",
    "default": "32",
-   "values": "滤波器长度 32 (default) | scalar"
+   "values": "滤波器长度 32 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Specify step size via",
    "default": "Dialog",
-   "values": "指定步长的方式 Dialog (default) | Input port"
+   "values": "指定步长的方式 Dialog (default) | Input port",
+   "group": "Main Tab"
   },
   {
    "name": "Step size (mu)",
    "default": "0.1",
-   "values": "步长 0.1 (default) | positive scalar"
+   "values": "步长 0.1 (default) | positive scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Leakage factor (0 to 1)",
    "default": "1.0",
-   "values": "泄漏因子 1.0 (default) | scalar"
+   "values": "泄漏因子 1.0 (default) | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Initial value of filter weights",
    "default": "0",
-   "values": "滤波器权重的初始值 0 (default) | vector | scalar"
+   "values": "滤波器权重的初始值 0 (default) | vector | scalar",
+   "group": "Main Tab"
   },
   {
    "name": "Adapt port",
    "default": "off",
-   "values": "启用 Adapt 端口 off (default) | on"
+   "values": "启用 Adapt 端口 off (default) | on",
+   "group": "Main Tab"
   },
   {
    "name": "Reset port",
    "default": "None",
-   "values": "复位端口 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample"
+   "values": "复位端口 None (default) | Rising edge | Falling edge | Either edge | Non-zero sample",
+   "group": "Main Tab"
   },
   {
    "name": "Output filter weights",
    "default": "on",
-   "values": "输出滤波器权重 on (default) | off"
+   "values": "输出滤波器权重 on (default) | off",
+   "group": "Main Tab"
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "舍入运算的方法 Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Type Tab"
   },
   {
    "name": "Saturate on integer overflow",
    "default": "off",
-   "values": "溢出操作的方法 off (default) | on"
+   "values": "溢出操作的方法 off (default) | on",
+   "group": "Data Type Tab"
   },
   {
    "name": "Parameters",
    "default": "input",
-   "values": "参数 Same word length as first input (default) | Specify word length | Binary point scaling"
+   "values": "参数 Same word length as first input (default) | Specify word length | Binary point scaling",
+   "group": "Data Type Tab"
   },
   {
    "name": "Weights",
    "default": "input",
-   "values": "滤波器权重的字长和小数长度 Same as first input (default) | Binary point scaling"
+   "values": "滤波器权重的字长和小数长度 Same as first input (default) | Binary point scaling",
+   "group": "Data Type Tab"
   },
   {
    "name": "Product and quotient",
    "default": "input",
-   "values": "乘积和商的字长和小数长度 Same as first input (default) | Binary point scaling"
+   "values": "乘积和商的字长和小数长度 Same as first input (default) | Binary point scaling",
+   "group": "Data Type Tab"
   },
   {
    "name": "Accumulator",
    "default": "input",
-   "values": "累加器的字长和小数长度 Same as first input (default) | Binary point scaling"
+   "values": "累加器的字长和小数长度 Same as first input (default) | Binary point scaling",
+   "group": "Data Type Tab"
   },
   {
    "name": "Lock data type settings against changes by the fixed-point tools",
    "default": "off",
-   "values": "防止定点工具覆盖数据类型 off (default) | on"
+   "values": "防止定点工具覆盖数据类型 off (default) | on",
+   "group": "Data Type Tab"
   }
  ]
 }

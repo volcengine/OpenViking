@@ -46,77 +46,92 @@
   {
    "name": "外部重置",
    "default": "无",
-   "values": "将状态重置为其初始条件 无 (默认) | 上升沿 | 下降沿 | 任一沿 | 电平 | 电平保持"
+   "values": "将状态重置为其初始条件 无 (默认) | 上升沿 | 下降沿 | 任一沿 | 电平 | 电平保持",
+   "group": ""
   },
   {
    "name": "初始条件来源",
    "default": "内部",
-   "values": "使用外部信号设置初始条件的选项 内部 (默认) | 外部"
+   "values": "使用外部信号设置初始条件的选项 内部 (默认) | 外部",
+   "group": ""
   },
   {
    "name": "初始条件",
    "default": "0",
-   "values": "初始状态 0 (默认) | 实数标量或数组"
+   "values": "初始状态 0 (默认) | 实数标量或数组",
+   "group": ""
   },
   {
    "name": "限制输出",
    "default": "",
-   "values": "将模块输出值限制在指定范围内 off （ Integrator 的默认值） | on （ Integrator Limited 的默认值）"
+   "values": "将模块输出值限制在指定范围内 off （ Integrator 的默认值） | on （ Integrator Limited 的默认值）",
+   "group": ""
   },
   {
    "name": "饱和上限",
    "default": "inf",
-   "values": "指定积分的上限 inf (默认) | 标量 | 向量 | 矩阵"
+   "values": "指定积分的上限 inf (默认) | 标量 | 向量 | 矩阵",
+   "group": ""
   },
   {
    "name": "饱和下限",
    "default": "-inf",
-   "values": "指定积分的下限 -inf (默认) | 标量 | 向量 | 矩阵"
+   "values": "指定积分的下限 -inf (默认) | 标量 | 向量 | 矩阵",
+   "group": ""
   },
   {
    "name": "绕回状态",
    "default": "off",
-   "values": "启用状态绕回 off (默认) | on"
+   "values": "启用状态绕回 off (默认) | on",
+   "group": ""
   },
   {
    "name": "绕回状态上限值",
    "default": "pi",
-   "values": "指定绕回状态的上限值 pi (默认) | 标量 | 向量"
+   "values": "指定绕回状态的上限值 pi (默认) | 标量 | 向量",
+   "group": ""
   },
   {
    "name": "绕回状态下限值",
    "default": "-pi",
-   "values": "指定绕回状态的下限值 -pi (默认) | 标量 | 向量"
+   "values": "指定绕回状态的下限值 -pi (默认) | 标量 | 向量",
+   "group": ""
   },
   {
    "name": "显示饱和端口",
    "default": "off",
-   "values": "启用饱和输出端口 off (默认) | on"
+   "values": "启用饱和输出端口 off (默认) | on",
+   "group": ""
   },
   {
    "name": "显示状态端口",
    "default": "off",
-   "values": "启用状态输出端口 off (默认) | on"
+   "values": "启用状态输出端口 off (默认) | on",
+   "group": ""
   },
   {
    "name": "绝对容差",
    "default": "auto",
-   "values": "模块状态的绝对容差 auto (默认) | 实数标量或向量"
+   "values": "模块状态的绝对容差 auto (默认) | 实数标量或向量",
+   "group": ""
   },
   {
    "name": "线性化时忽略限制和重置",
    "default": "off",
-   "values": "线性化期间使用模块默认重置和限制行为的选项 off (默认) | on"
+   "values": "线性化期间使用模块默认重置和限制行为的选项 off (默认) | on",
+   "group": ""
   },
   {
    "name": "启用过零检测",
    "default": "on",
-   "values": "启用过零检测 on (默认) | off"
+   "values": "启用过零检测 on (默认) | off",
+   "group": ""
   },
   {
    "name": "状态名称(例如，’position’)",
    "default": "’",
-   "values": "为每个状态指定唯一名称 ’ ’ (默认) | 字符向量 | 字符串"
+   "values": "为每个状态指定唯一名称 ’ ’ (默认) | 字符向量 | 字符串",
+   "group": ""
   }
  ]
 }

@@ -36,37 +36,44 @@
   {
    "name": "Input",
    "default": "Magnitude",
-   "values": "Type of input Magnitude (default) | Angle | Magnitude and angle"
+   "values": "Type of input Magnitude (default) | Angle | Magnitude and angle",
+   "group": ""
   },
   {
    "name": "Angle",
    "default": "0",
-   "values": "Phase angle of output 0 (default) | real-valued scalar, vector, or matrix"
+   "values": "Phase angle of output 0 (default) | real-valued scalar, vector, or matrix",
+   "group": ""
   },
   {
    "name": "Magnitude",
    "default": "0",
-   "values": "Magnitude of output 0 (default) | real-valued scalar, vector, or matrix"
+   "values": "Magnitude of output 0 (default) | real-valued scalar, vector, or matrix",
+   "group": ""
   },
   {
    "name": "Approximation method",
    "default": "None",
-   "values": "CORDIC or none None (default) | CORDIC"
+   "values": "CORDIC or none None (default) | CORDIC",
+   "group": ""
   },
   {
    "name": "Number of iterations",
    "default": "11",
-   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input"
+   "values": "Number of iterations for CORDIC algorithm 11 (default) | positive integer, less than or equal to word length of fixed-point input",
+   "group": ""
   },
   {
    "name": "Scale output by reciprocal of gain factor",
    "default": "on",
-   "values": "Scale real and imaginary parts of complex output on (default) | off"
+   "values": "Scale real and imaginary parts of complex output on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

@@ -24,72 +24,86 @@
   {
    "name": "Layer",
    "default": "layerObject",
-   "values": "Corresponding layer object layerObject (default) | featureInputLayer object | sequenceInputLayer object"
+   "values": "Corresponding layer object layerObject (default) | featureInputLayer object | sequenceInputLayer object",
+   "group": "Main"
   },
   {
    "name": "Data format",
    "default": "CT",
-   "values": "Format of input data CT (default) | C"
+   "values": "Format of input data CT (default) | C",
+   "group": "Main"
   },
   {
    "name": "Output minimum",
    "default": "[]",
-   "values": "Minimum output value for range checking [] (default) | scalar"
+   "values": "Minimum output value for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output maximum",
    "default": "[]",
-   "values": "Maximum output value for range checking [] (default) | scalar"
+   "values": "Maximum output value for range checking [] (default) | scalar",
+   "group": "Data Types"
   },
   {
    "name": "Output data type",
    "default": "rule",
-   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |"
+   "values": "Data type of output Inherit: Inherit via internal rule (default) | Inherit: Keep MSB | Inherit: Match scaling | Inherit: Inherit via back propagation | Inherit: Same as first input |",
+   "group": "Data Types"
   },
   {
    "name": "Lock output data type setting against changes by the fixed-point tools",
    "default": "off",
-   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on"
+   "values": "Option to prevent fixed-point tools from overriding Output data type off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Output integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point output cast operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point output cast operation Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Output saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action for output cast operation off (default) | on"
+   "values": "Method of overflow action for output cast operation off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Mean",
    "default": "propagation",
-   "values": "Data type of mean Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
+   "values": "Data type of mean Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
+   "group": "Data Types"
   },
   {
    "name": "Standard deviation",
    "default": "propagation",
-   "values": "Data type of standard deviation Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |"
+   "values": "Data type of standard deviation Inherit: Inherit via back propagation (default) | Inherit: Inherit from ’Constant value’ |",
+   "group": "Data Types"
   },
   {
    "name": "Accumulator",
    "default": "rule",
-   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as first input |"
+   "values": "Data type of accumulator Inherit: Inherit via internal rule (default) | Inherit: Same as first input |",
+   "group": "Data Types"
   },
   {
    "name": "Internal integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for internal fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for internal fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": "Data Types"
   },
   {
    "name": "Internal saturate on integer overflow",
    "default": "off",
-   "values": "Method of overflow action for internal block operations off (default) | on"
+   "values": "Method of overflow action for internal block operations off (default) | on",
+   "group": "Data Types"
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Option to specify sample time -1 (default) | scalar"
+   "values": "Option to specify sample time -1 (default) | scalar",
+   "group": "Execution"
   }
  ]
 }

@@ -29,17 +29,20 @@
   {
    "name": "Input and Output to have equal",
    "default": "Value",
-   "values": "Constraint for converting fixed-point data types Real World Value (default) | Stored Integer"
+   "values": "Constraint for converting fixed-point data types Real World Value (default) | Stored Integer",
+   "group": ""
   },
   {
    "name": "Integer rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for fixed-point operations Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": ""
   },
   {
    "name": "Saturate to max or min when overflows occur",
    "default": "off",
-   "values": "Method of overflow action off (default) | on"
+   "values": "Method of overflow action off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -24,37 +24,44 @@
   {
    "name": "Device",
    "default": "",
-   "values": "Device from which you want to acquire data"
+   "values": "Device from which you want to acquire data",
+   "group": ""
   },
   {
    "name": "Acquisition Mode",
    "default": "",
-   "values": "Synchronous setting Asynchronous | Synchronous"
+   "values": "Synchronous setting Asynchronous | Synchronous",
+   "group": ""
   },
   {
    "name": "Channels",
    "default": "",
-   "values": "Device channel selection and configuration options depend on device"
+   "values": "Device channel selection and configuration options depend on device",
+   "group": ""
   },
   {
    "name": "Number of ports",
    "default": "",
-   "values": "Number of output data ports 1 for all channels | 1 per channel"
+   "values": "Number of output data ports 1 for all channels | 1 per channel",
+   "group": ""
   },
   {
    "name": "Input sample rate",
    "default": "",
-   "values": "Device sampling rate numeric value"
+   "values": "Device sampling rate numeric value",
+   "group": ""
   },
   {
    "name": "Block size",
    "default": "",
-   "values": "Number of scans per time step integer value"
+   "values": "Number of scans per time step integer value",
+   "group": ""
   },
   {
    "name": "Output relative timestamps",
    "default": "",
-   "values": "Add timestamp output port"
+   "values": "Add timestamp output port",
+   "group": ""
   }
  ]
 }

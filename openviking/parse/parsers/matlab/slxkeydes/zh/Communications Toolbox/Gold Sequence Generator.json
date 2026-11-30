@@ -34,67 +34,80 @@
   {
    "name": "Preferred polynomial (1)",
    "default": "1’",
-   "values": "第一个序列多项式 ’z^6 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
+   "values": "第一个序列多项式 ’z^6 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector",
+   "group": ""
   },
   {
    "name": "Initial states (1)",
    "default": "1]",
-   "values": "第一个序列多项式的初始状态 [0 0 0 0 0 1] (default) | binary vector"
+   "values": "第一个序列多项式的初始状态 [0 0 0 0 0 1] (default) | binary vector",
+   "group": ""
   },
   {
    "name": "Preferred polynomial (2)",
    "default": "1’",
-   "values": "第二序列多项式 ’z^6 + z^5 + z^2 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector"
+   "values": "第二序列多项式 ’z^6 + z^5 + z^2 + z + 1’ (default) | polynomial character vector | binary row vector | integer row vector",
+   "group": ""
   },
   {
    "name": "Initial states (2)",
    "default": "1]",
-   "values": "第二序列多项式的初始状态 [0 0 0 0 0 1] (default) | binary vector"
+   "values": "第二序列多项式的初始状态 [0 0 0 0 0 1] (default) | binary vector",
+   "group": ""
   },
   {
    "name": "Sequence index",
    "default": "0",
-   "values": "序列索引 0 (default) | integer scalar in the range [–2, 2 n –2]"
+   "values": "序列索引 0 (default) | integer scalar in the range [–2, 2 n –2]",
+   "group": ""
   },
   {
    "name": "Shift",
    "default": "0",
-   "values": "Gold 序列的偏移 0 (default) | integer scalar"
+   "values": "Gold 序列的偏移 0 (default) | integer scalar",
+   "group": ""
   },
   {
    "name": "Output variable-size signals",
    "default": "off",
-   "values": "输出可变长度信号的选项 off (default) | on"
+   "values": "输出可变长度信号的选项 off (default) | on",
+   "group": ""
   },
   {
    "name": "Maximum output size source",
    "default": "parameter",
-   "values": "最大输出大小来源 Dialog parameter (default) | Inherit from reference port"
+   "values": "最大输出大小来源 Dialog parameter (default) | Inherit from reference port",
+   "group": ""
   },
   {
    "name": "Maximum output size",
    "default": "1]",
-   "values": "最大输出大小 [10 1] (default) | vector of the form [ n 1]"
+   "values": "最大输出大小 [10 1] (default) | vector of the form [ n 1]",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "输出采样时间 1 (default)"
+   "values": "输出采样时间 1 (default)",
+   "group": ""
   },
   {
    "name": "Samples per frame",
    "default": "1",
-   "values": "Samples per frame 1 (default) | positive integer"
+   "values": "Samples per frame 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Reset on nonzero input",
    "default": "off",
-   "values": "重置输出信号 off (default) | on"
+   "values": "重置输出信号 off (default) | on",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) | boolean | Smallest unsigned integer"
+   "values": "输出数据类型 double (default) | boolean | Smallest unsigned integer",
+   "group": ""
   }
  ]
 }

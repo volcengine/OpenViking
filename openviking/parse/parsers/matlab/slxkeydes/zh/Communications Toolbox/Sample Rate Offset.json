@@ -24,12 +24,14 @@
   {
    "name": "Sample rate offset",
    "default": "10",
-   "values": "采样率偏移 10 (default) | scalar"
+   "values": "采样率偏移 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

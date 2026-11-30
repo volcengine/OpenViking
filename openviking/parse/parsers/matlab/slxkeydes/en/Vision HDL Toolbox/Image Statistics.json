@@ -44,17 +44,20 @@
   {
    "name": "Enable mean output",
    "default": "on",
-   "values": "Calculate the mean of each input frame on (default) | off"
+   "values": "Calculate the mean of each input frame on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable variance output",
    "default": "on",
-   "values": "Calculate the variance of each input frame on (default) | off"
+   "values": "Calculate the variance of each input frame on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable std. deviation",
    "default": "on",
-   "values": "Calculate the standard deviation of each input frame on (default) | off"
+   "values": "Calculate the standard deviation of each input frame on (default) | off",
+   "group": ""
   }
  ]
 }

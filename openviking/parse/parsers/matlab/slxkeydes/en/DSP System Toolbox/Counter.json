@@ -40,62 +40,74 @@
   {
    "name": "Count direction",
    "default": "Up",
-   "values": "Count up or down Up (default) | Down"
+   "values": "Count up or down Up (default) | Down",
+   "group": ""
   },
   {
    "name": "Count event",
    "default": "edge",
-   "values": "Type of trigger event Rising edge (default) | Falling edge | Either edge | Non-zero sample | Free running"
+   "values": "Type of trigger event Rising edge (default) | Falling edge | Either edge | Non-zero sample | Free running",
+   "group": ""
   },
   {
    "name": "Counter size",
    "default": "bits",
-   "values": "Range of integer values to count through 8 bits (default) | 16 bits | 32 bits | User defined | Specify via input port"
+   "values": "Range of integer values to count through 8 bits (default) | 16 bits | 32 bits | User defined | Specify via input port",
+   "group": ""
   },
   {
    "name": "Maximum count",
    "default": "255",
-   "values": "Maximum value of counter 255 (default) | positive integer"
+   "values": "Maximum value of counter 255 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Initial count",
    "default": "0",
-   "values": "Initial value of counter 0 (default) | integer ≥ 0"
+   "values": "Initial value of counter 0 (default) | integer ≥ 0",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "Count",
-   "values": "Output count value, hit value, or both Count (default) | Hit | Count and Hit"
+   "values": "Output count value, hit value, or both Count (default) | Hit | Count and Hit",
+   "group": ""
   },
   {
    "name": "Hit values",
    "default": "32",
-   "values": "Count values to flag 32 (default) | scalar | vector"
+   "values": "Count values to flag 32 (default) | scalar | vector",
+   "group": ""
   },
   {
    "name": "Reset input",
    "default": "on",
-   "values": "Enable Rst input port on (default) | off"
+   "values": "Enable Rst input port on (default) | off",
+   "group": ""
   },
   {
    "name": "Samples per output frame",
    "default": "1",
-   "values": "Number of samples in each output vector 1 (default) | positive integer"
+   "values": "Number of samples in each output vector 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1",
-   "values": "Sample time in Free Running mode 1 (default) | -1 | scalar ≥ 0"
+   "values": "Sample time in Free Running mode 1 (default) | -1 | scalar ≥ 0",
+   "group": ""
   },
   {
    "name": "Count data type",
    "default": "double",
-   "values": "Data type of Cnt port double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32"
+   "values": "Data type of Cnt port double (default) | single | int8 | uint8 | int16 | uint16 | int32 | uint32",
+   "group": ""
   },
   {
    "name": "Hit data type",
    "default": "Logical",
-   "values": "Data type of Hit port Logical (default) | Boolean"
+   "values": "Data type of Hit port Logical (default) | Boolean",
+   "group": ""
   }
  ]
 }

@@ -29,27 +29,32 @@
   {
    "name": "Reference platform index",
    "default": "0",
-   "values": "Reference platform index 0 (default) | positive integer"
+   "values": "Reference platform index 0 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Enable reference platform pose input",
    "default": "off",
-   "values": "Enable reference platform pose input off (default) | on"
+   "values": "Enable reference platform pose input off (default) | on",
+   "group": ""
   },
   {
    "name": "Source of output bus name",
    "default": "Auto",
-   "values": "Source of output bus name Auto (default) | Property"
+   "values": "Source of output bus name Auto (default) | Property",
+   "group": ""
   },
   {
    "name": "Specify an output bus name",
    "default": "BusPlatforms",
-   "values": "Output port bus name BusPlatforms (default) | valid bus name"
+   "values": "Output port bus name BusPlatforms (default) | valid bus name",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

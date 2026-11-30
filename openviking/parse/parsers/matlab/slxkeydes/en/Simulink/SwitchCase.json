@@ -25,17 +25,20 @@
   {
    "name": "Case conditions",
    "default": "{1}",
-   "values": "Specify case values {1} (default) | list of cases"
+   "values": "Specify case values {1} (default) | list of cases",
+   "group": ""
   },
   {
    "name": "Show default case",
    "default": "on",
-   "values": "Control display of default output port on (default) | off"
+   "values": "Control display of default output port on (default) | off",
+   "group": ""
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Control zero-crossing detection on (default) | off"
+   "values": "Control zero-crossing detection on (default) | off",
+   "group": ""
   }
  ]
 }

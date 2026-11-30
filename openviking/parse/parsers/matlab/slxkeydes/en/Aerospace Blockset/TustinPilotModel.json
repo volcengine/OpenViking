@@ -29,17 +29,20 @@
   {
    "name": "Pilot gain",
    "default": "1",
-   "values": "Pilot gain 1 (default) | scalar"
+   "values": "Pilot gain 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pilot time delay(s)",
    "default": "0.1",
-   "values": "Pilot time delay 0.1 (default) | scalar"
+   "values": "Pilot time delay 0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Pilot lead constant",
    "default": "5",
-   "values": "Pilot lead constant 5 (default) | scalar"
+   "values": "Pilot lead constant 5 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -13,22 +13,26 @@
   {
    "name": "Client port name",
    "default": "DiagnosticMonitor",
-   "values": "Name of client port AUTOSAR component uses to call Dem service interface DiagnosticMonitor DiagnosticMonitor (default) | character vector"
+   "values": "Name of client port AUTOSAR component uses to call Dem service interface DiagnosticMonitor DiagnosticMonitor (default) | character vector",
+   "group": ""
   },
   {
    "name": "Operation",
    "default": "SetEventStatus",
-   "values": "Specify operation defined in Dem service interface DiagnosticMonitor SetEventStatus (default) | ResetMonitorStatus | ResetEventStatus | PrestoreFreezeFrame | ClearPrestoredFreezeFrame | SetEventDisabled"
+   "values": "Specify operation defined in Dem service interface DiagnosticMonitor SetEventStatus (default) | ResetMonitorStatus | ResetEventStatus | PrestoreFreezeFrame | ClearPrestoredFreezeFrame | SetEventDisabled",
+   "group": ""
   },
   {
    "name": "Data type for EventStatus",
    "default": "Dem_EventStatusType",
-   "values": "Specify a data type to represent a Dem event type Enum: Dem_EventStatusType (default)"
+   "values": "Specify a data type to represent a Dem event type Enum: Dem_EventStatusType (default)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "’-1’",
-   "values": "Block sample time ’-1’ (default) | scalar"
+   "values": "Block sample time ’-1’ (default) | scalar",
+   "group": ""
   }
  ]
 }

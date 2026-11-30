@@ -34,12 +34,14 @@
   {
    "name": "Active pixels per line",
    "default": "320",
-   "values": "每行最大像素数 320 (default) | positive integer"
+   "values": "每行最大像素数 320 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Active video lines",
    "default": "240",
-   "values": "每帧最大行数 240 (default) | positive integer"
+   "values": "每帧最大行数 240 (default) | positive integer",
+   "group": ""
   }
  ]
 }

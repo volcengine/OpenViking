@@ -99,117 +99,140 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)"
+   "values": "Input and output units Metric (MKS) (default) | English (Velocity in ft/s) | English (Velocity in kts)",
+   "group": "Main"
   },
   {
    "name": "Mass type",
    "default": "Variable",
-   "values": "Mass type Simple Variable (default) | Fixed | Custom Variable"
+   "values": "Mass type Simple Variable (default) | Fixed | Custom Variable",
+   "group": "Main"
   },
   {
    "name": "Representation",
    "default": "Quaternion",
-   "values": "Equations of motion representation Quaternion (default) | Wind Angles"
+   "values": "Equations of motion representation Quaternion (default) | Wind Angles",
+   "group": "Main"
   },
   {
    "name": "Initial position in inertial axes [Xe,Ye,Ze]",
    "default": "0]",
-   "values": "Position in inertial axes [0 0 0] (default) | three-element vector"
+   "values": "Position in inertial axes [0 0 0] (default) | three-element vector",
+   "group": "Main"
   },
   {
    "name": "Initial airspeed, angle of attack, and sideslip angle [V,alpha,beta]",
    "default": "0]",
-   "values": "Initial airspeed, angle of attack, and sideslip angle [0 0 0] (default) | three-element vector"
+   "values": "Initial airspeed, angle of attack, and sideslip angle [0 0 0] (default) | three-element vector",
+   "group": "Main"
   },
   {
    "name": "Initial wind orientation [bank angle,flight path angle,heading angle]",
    "default": "0]",
-   "values": "Initial wind orientation [0 0 0] (default) | three-element vector"
+   "values": "Initial wind orientation [0 0 0] (default) | three-element vector",
+   "group": "Main"
   },
   {
    "name": "Initial body rotation rates [p,q,r]",
    "default": "0]",
-   "values": "Initial body rotation [0 0 0] (default) | three-element vector"
+   "values": "Initial body rotation [0 0 0] (default) | three-element vector",
+   "group": "Main"
   },
   {
    "name": "Initial mass",
    "default": "1.0",
-   "values": "Initial mass 1.0 (default) | scalar"
+   "values": "Initial mass 1.0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Empty mass",
    "default": "0.5",
-   "values": "Empty mass 0.5 (default) | scalar"
+   "values": "Empty mass 0.5 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Full mass",
    "default": "2.0",
-   "values": "Full mass of body 2.0 (default) | scalar"
+   "values": "Full mass of body 2.0 (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Inertia in body axis",
    "default": "eye(3)",
-   "values": "Inertia of body eye(3) (default) | scalar"
+   "values": "Inertia of body eye(3) (default) | scalar",
+   "group": "Main"
   },
   {
    "name": "Empty inertia matrix in body axis",
    "default": "eye(3)",
-   "values": "Inertia tensor matrix for empty inertia eye(3) (default) | 3-by-3 matrix"
+   "values": "Inertia tensor matrix for empty inertia eye(3) (default) | 3-by-3 matrix",
+   "group": "Main"
   },
   {
    "name": "Full inertia matrix in body axis",
    "default": "2*eye(3)",
-   "values": "Inertia tensor matrix for full inertia 2*eye(3) (default) | 3-by-3 matrix"
+   "values": "Inertia tensor matrix for full inertia 2*eye(3) (default) | 3-by-3 matrix",
+   "group": "Main"
   },
   {
    "name": "Include mass flow relative velocity",
    "default": "off",
-   "values": "Mass flow relative velocity port off (default) | on"
+   "values": "Mass flow relative velocity port off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Include inertial acceleration",
    "default": "off",
-   "values": "Include inertial acceleration port off (default) | on"
+   "values": "Include inertial acceleration port off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Position: e.g., {’Xe’,’Ye’,’Ze’}",
    "default": "’’",
-   "values": "Position state name ’’ (default) | comma-separated list surrounded by braces"
+   "values": "Position state name ’’ (default) | comma-separated list surrounded by braces",
+   "group": "State Attributes"
   },
   {
    "name": "Velocity: e.g., ’V’",
    "default": "’’",
-   "values": "Velocity state name ’’ (default) | character vector"
+   "values": "Velocity state name ’’ (default) | character vector",
+   "group": "State Attributes"
   },
   {
    "name": "Incidence angle e.g., ’alpha’",
    "default": "’’",
-   "values": "Incidence angle state name ’’ (default) | character vector"
+   "values": "Incidence angle state name ’’ (default) | character vector",
+   "group": "State Attributes"
   },
   {
    "name": "Sideslip angle e.g., ’beta’",
    "default": "’’",
-   "values": "Sideslip angle state name ’’ (default) | character vector"
+   "values": "Sideslip angle state name ’’ (default) | character vector",
+   "group": "State Attributes"
   },
   {
    "name": "Wind orientation e.g., {’mu’, ’gamma’, ’chi’}",
    "default": "’’",
-   "values": "Wind orientation state names ’’ (default) | comma-separated list surrounded by braces"
+   "values": "Wind orientation state names ’’ (default) | comma-separated list surrounded by braces",
+   "group": "State Attributes"
   },
   {
    "name": "Quaternion vector: e.g., {’qr’,’qi’,’qj’,’qk’}",
    "default": "’’",
-   "values": "Quaternion vector state name ’’ (default) | comma-separated list surrounded by braces"
+   "values": "Quaternion vector state name ’’ (default) | comma-separated list surrounded by braces",
+   "group": "State Attributes"
   },
   {
    "name": "Body rotation rates: e.g., {’p’,’q’,’r’}",
    "default": "’’",
-   "values": "Body rotation state names ’’ (default) | comma-separated list surrounded by braces"
+   "values": "Body rotation state names ’’ (default) | comma-separated list surrounded by braces",
+   "group": "State Attributes"
   },
   {
    "name": "Mass: e.g., ’mass’",
    "default": "’’",
-   "values": "Mass state name ’’ (default) | character vector"
+   "values": "Mass state name ’’ (default) | character vector",
+   "group": "State Attributes"
   }
  ]
 }

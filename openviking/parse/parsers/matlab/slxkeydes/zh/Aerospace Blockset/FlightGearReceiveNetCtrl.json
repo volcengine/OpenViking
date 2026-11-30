@@ -24,22 +24,26 @@
   {
    "name": "Origin IP address",
    "default": "127.0.0.1",
-   "values": "源 IP 地址 127.0.0.1 (default) | scalar"
+   "values": "源 IP 地址 127.0.0.1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Origin port",
    "default": "5505",
-   "values": "源端口 5505 (default)"
+   "values": "源端口 5505 (default)",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "1/30",
-   "values": "采样时间 1/30 (default) | scalar"
+   "values": "采样时间 1/30 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Enable received flag port",
    "default": "off",
-   "values": "启用接收标志输出端口 off (default) | on"
+   "values": "启用接收标志输出端口 off (default) | on",
+   "group": ""
   }
  ]
 }

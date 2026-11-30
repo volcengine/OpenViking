@@ -21,22 +21,26 @@
   {
    "name": "Signal name, SigName",
    "default": "mySignal",
-   "values": "消息信号名称 mySignal (default)"
+   "values": "消息信号名称 mySignal (default)",
+   "group": ""
   },
   {
    "name": "Data type, DataType",
    "default": "",
-   "values": "消息数据类型 double * | single | int8 * | uint8 * | int16 * | uint16 * | int32 | uint32 * | boolean"
+   "values": "消息数据类型 double * | single | int8 * | uint8 * | int16 * | uint16 * | int32 | uint32 * | boolean",
+   "group": ""
   },
   {
    "name": "Message size, MsgSize",
    "default": "1]",
-   "values": "消息维度 [1 1] (default) | scalar | array"
+   "values": "消息维度 [1 1] (default) | scalar | array",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.02",
-   "values": "采样时间 0.02 (default) | -1 | scalar"
+   "values": "采样时间 0.02 (default) | -1 | scalar",
+   "group": ""
   }
  ]
 }

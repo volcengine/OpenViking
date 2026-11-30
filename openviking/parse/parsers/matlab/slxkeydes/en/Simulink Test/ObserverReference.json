@@ -13,7 +13,8 @@
   {
    "name": "Observer Model name",
    "default": "’’",
-   "values": "Filename of Observer model ’’ (default) | character vector"
+   "values": "Filename of Observer model ’’ (default) | character vector",
+   "group": ""
   }
  ]
 }

@@ -59,27 +59,32 @@
   {
    "name": "Input electrical position unit",
    "default": "Radians",
-   "values": "Unit of electrical position input Radians (default) | Degrees | Per-unit"
+   "values": "Unit of electrical position input Radians (default) | Degrees | Per-unit",
+   "group": ""
   },
   {
    "name": "Number of data points for sine-cosine lookup table",
    "default": "1024",
-   "values": "Size of lookup table array 1024 (default) | scalar in the range [125, 4095]"
+   "values": "Size of lookup table array 1024 (default) | scalar in the range [125, 4095]",
+   "group": ""
   },
   {
    "name": "Alpha (phase-a) axis alignment",
    "default": "D-axis",
-   "values": "dq reference frame alignment D-axis (default) | Q-axis"
+   "values": "dq reference frame alignment D-axis (default) | Q-axis",
+   "group": ""
   },
   {
    "name": "Saturation method",
    "default": "equivalence",
-   "values": "Saturation method used by block D-Q equivalence (default) | Prioritize D axis | Prioritize Q axis"
+   "values": "Saturation method used by block D-Q equivalence (default) | Prioritize D axis | Prioritize Q axis",
+   "group": ""
   },
   {
    "name": "PWM method",
    "default": "modulation",
-   "values": "Modulation technique SVM: space vector modulation (default) | SPWM: sinusoidal PWM"
+   "values": "Modulation technique SVM: space vector modulation (default) | SPWM: sinusoidal PWM",
+   "group": ""
   }
  ]
 }

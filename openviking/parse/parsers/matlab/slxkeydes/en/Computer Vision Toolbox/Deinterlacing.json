@@ -24,37 +24,44 @@
   {
    "name": "Method",
    "default": "repetition",
-   "values": "Deinterlacing method Line repetition (default) | Linear interpolation | Vertical temporal median filtering"
+   "values": "Deinterlacing method Line repetition (default) | Linear interpolation | Vertical temporal median filtering",
+   "group": ""
   },
   {
    "name": "Input image is transposed (data order is row major)",
    "default": "off",
-   "values": "Specify data order off (default) | on"
+   "values": "Specify data order off (default) | on",
+   "group": ""
   },
   {
    "name": "Rounding mode",
    "default": "Floor",
-   "values": "Rounding mode for calculating fixed-point value Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero"
+   "values": "Rounding mode for calculating fixed-point value Floor (default) | Ceiling | Convergent | Nearest | Round | Simplest | Zero",
+   "group": ""
   },
   {
    "name": "Saturate on integer overflow",
    "default": "on",
-   "values": "Specify overflow mode on (default) | off"
+   "values": "Specify overflow mode on (default) | off",
+   "group": ""
   },
   {
    "name": "Accumulator",
    "default": "scaling",
-   "values": "Accumulator data type Binary point scaling (default) | Same as input"
+   "values": "Accumulator data type Binary point scaling (default) | Same as input",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "input",
-   "values": "Data type for output Same as input (default) | Binary point scaling"
+   "values": "Data type for output Same as input (default) | Binary point scaling",
+   "group": ""
   },
   {
    "name": "Lock data type settings against change by the fixed-point tools",
    "default": "off",
-   "values": "Data type override off (default) | on"
+   "values": "Data type override off (default) | on",
+   "group": ""
   }
  ]
 }

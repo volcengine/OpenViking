@@ -36,27 +36,32 @@
   {
    "name": "SDFM module",
    "default": "1",
-   "values": "Indicates which register to use 1 (default) | 2"
+   "values": "Indicates which register to use 1 (default) | 2",
+   "group": ""
   },
   {
    "name": "Filter channel",
    "default": "Filter1",
-   "values": "Select filter module Filter1 (default) | Filter2 | Filter3 | Filter4"
+   "values": "Select filter module Filter1 (default) | Filter2 | Filter3 | Filter4",
+   "group": ""
   },
   {
    "name": "Data representation",
    "default": "16-bit",
-   "values": "Source of internal DAC 16-bit (default) | 32-bit"
+   "values": "Source of internal DAC 16-bit (default) | 32-bit",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.1",
-   "values": "Frequency at which data is read 0.1 (default)"
+   "values": "Frequency at which data is read 0.1 (default)",
+   "group": ""
   },
   {
    "name": "Enable comparator filter output",
    "default": "off",
-   "values": "Enables comparator output ports off (default) | on"
+   "values": "Enables comparator output ports off (default) | on",
+   "group": ""
   }
  ]
 }

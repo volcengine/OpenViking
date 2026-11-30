@@ -19,12 +19,14 @@
   {
    "name": "Reset behavior",
    "default": "time",
-   "values": "Reset simulation time or scene Reset Gazebo simulation time (default) | Reset Gazebo simulation time and scene"
+   "values": "Reset simulation time or scene Reset Gazebo simulation time (default) | Reset Gazebo simulation time and scene",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "0.001",
-   "values": "Sampling time of input 0.001 (default) | positive"
+   "values": "Sampling time of input 0.001 (default) | positive",
+   "group": ""
   }
  ]
 }

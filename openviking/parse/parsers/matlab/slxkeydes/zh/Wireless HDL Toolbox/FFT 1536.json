@@ -39,22 +39,26 @@
   {
    "name": "Complex multiplication",
    "default": "adders",
-   "values": "HDL 实现 Use 3 multipliers and 5 adders (default) | Use 4 multipliers and 2 adders"
+   "values": "HDL 实现 Use 3 multipliers and 5 adders (default) | Use 4 multipliers and 2 adders",
+   "group": "Main"
   },
   {
    "name": "Rounding method",
    "default": "Floor",
-   "values": "内部定点计算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero"
+   "values": "内部定点计算的舍入模式 Floor (default) | Ceiling | Convergent | Nearest | Round | Zero",
+   "group": "Main"
   },
   {
    "name": "Normalize butterfly output",
    "default": "off",
-   "values": "输出归一化 off (default) | on"
+   "values": "输出归一化 off (default) | on",
+   "group": "Main"
   },
   {
    "name": "Enable reset input port",
    "default": "off",
-   "values": "可选复位信号 off (default) | on"
+   "values": "可选复位信号 off (default) | on",
+   "group": "Control Ports"
   }
  ]
 }

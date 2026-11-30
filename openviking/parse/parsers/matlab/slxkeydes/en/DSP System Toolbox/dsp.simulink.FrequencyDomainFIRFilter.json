@@ -39,87 +39,104 @@
   {
    "name": "Frequency-domain filter method",
    "default": "Overlap-save",
-   "values": "Filtering method in frequency domain Overlap-save (default) | Overlap-add"
+   "values": "Filtering method in frequency domain Overlap-save (default) | Overlap-add",
+   "group": ""
   },
   {
    "name": "Numerator domain",
    "default": "Time",
-   "values": "Numerator domain Time (default) | Frequency"
+   "values": "Numerator domain Time (default) | Frequency",
+   "group": ""
   },
   {
    "name": "Specify coefficients from input port",
    "default": "off",
-   "values": "Flag to specify time-domain FIR filter coefficients off (default) | on"
+   "values": "Flag to specify time-domain FIR filter coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Filter coefficients",
    "default": "fir1(100,0.3)",
-   "values": "Time-domain FIR filter coefficients fir1(100,0.3) (default) | row vector | matrix (since R2024a)"
+   "values": "Time-domain FIR filter coefficients fir1(100,0.3) (default) | row vector | matrix (since R2024a)",
+   "group": ""
   },
   {
    "name": "Specify frequency response from input port",
    "default": "off",
-   "values": "Flag to specify frequency-domain filter coefficients off (default) | on"
+   "values": "Flag to specify frequency-domain filter coefficients off (default) | on",
+   "group": ""
   },
   {
    "name": "Frequency response",
    "default": "fft(fir1(100,0.3),202)",
-   "values": "Frequency response of filter fft(fir1(100,0.3),202) (default) | row vector | matrix | 3-D array (since R2024a)"
+   "values": "Frequency response of filter fft(fir1(100,0.3),202) (default) | row vector | matrix | 3-D array (since R2024a)",
+   "group": ""
   },
   {
    "name": "Number of propagation paths",
    "default": "1",
-   "values": "Number of propagation paths between each input channel and output channel pair 1 (default) | positive integer"
+   "values": "Number of propagation paths between each input channel and output channel pair 1 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Sum filtered output contributions from all input channels",
    "default": "true",
-   "values": "Option to sum filtered output contributions from all input channels true (default) | false"
+   "values": "Option to sum filtered output contributions from all input channels true (default) | false",
+   "group": ""
   },
   {
    "name": "Partition numerator to reduce latency",
    "default": "off",
-   "values": "Option to partition the numerator to reduce latency off (default) | on"
+   "values": "Option to partition the numerator to reduce latency off (default) | on",
+   "group": ""
   },
   {
    "name": "Numerator partition length",
    "default": "32",
-   "values": "Partition length of numerator 32 (default) | positive integer"
+   "values": "Partition length of numerator 32 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Time-domain numerator length",
    "default": "101",
-   "values": "Time-domain numerator length 101 (default) | positive integer"
+   "values": "Time-domain numerator length 101 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Inherit FFT length from numerator length",
    "default": "on",
-   "values": "Flag to inherit FFT length from the numerator length on (default) | off"
+   "values": "Flag to inherit FFT length from the numerator length on (default) | off",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "1024",
-   "values": "FFT length 1024 (default) | positive integer"
+   "values": "FFT length 1024 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Filter is real",
    "default": "true",
-   "values": "Flag to specify if filter is real true (default) | false"
+   "values": "Flag to specify if filter is real true (default) | false",
+   "group": ""
   },
   {
    "name": "Output filter latency",
    "default": "’off’",
-   "values": "Flag to output filter latency ’off’ (default) | ’on’"
+   "values": "Flag to output filter latency ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "View Filter Response",
    "default": "",
-   "values": "Visualize frequency response button"
+   "values": "Visualize frequency response button",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

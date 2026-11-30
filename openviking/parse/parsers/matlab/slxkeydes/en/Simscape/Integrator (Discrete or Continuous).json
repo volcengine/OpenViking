@@ -34,32 +34,38 @@
   {
    "name": "Integrator method",
    "default": "Euler",
-   "values": "Option to specify integration or accumulation method Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal"
+   "values": "Option to specify integration or accumulation method Integration: Forward Euler (default) | Integration: Backward Euler | Integration: Trapezoidal | Accumulation: Forward Euler | Accumulation: Backward Euler | Accumulation: Trapezoidal",
+   "group": ""
   },
   {
    "name": "External reset",
    "default": "level",
-   "values": "Reset strategy level (default) | rising | falling | either"
+   "values": "Reset strategy level (default) | rising | falling | either",
+   "group": ""
   },
   {
    "name": "Limit type",
    "default": "Anti-windup",
-   "values": "Saturation strategy Anti-windup (default) | Windup"
+   "values": "Saturation strategy Anti-windup (default) | Windup",
+   "group": ""
   },
   {
    "name": "Upper saturation limit",
    "default": "inf",
-   "values": "State upper limit inf (default) | real number"
+   "values": "State upper limit inf (default) | real number",
+   "group": ""
   },
   {
    "name": "Lower saturation limit",
    "default": "-inf",
-   "values": "State lower limit -inf (default) | real number"
+   "values": "State lower limit -inf (default) | real number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | 0 | positive scalar"
+   "values": "Block sample time -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -44,22 +44,26 @@
   {
    "name": "UAV type",
    "default": "multirotor",
-   "values": "Type of UAV multirotor (default) | fixed-wing"
+   "values": "Type of UAV multirotor (default) | fixed-wing",
+   "group": ""
   },
   {
    "name": "Loiter radius",
    "default": "25",
-   "values": "Loiter radius for fixed-wing UAV 25 (default) | positive numeric scalar"
+   "values": "Loiter radius for fixed-wing UAV 25 (default) | positive numeric scalar",
+   "group": ""
   },
   {
    "name": "Data type",
    "default": "double",
-   "values": "Data type of input mission bus double (default) | single"
+   "values": "Data type of input mission bus double (default) | single",
+   "group": ""
   },
   {
    "name": "Mission bus name",
    "default": "’UAVPathManagerBus’",
-   "values": "Name of input mission bus ’UAVPathManagerBus’ (default)"
+   "values": "Name of input mission bus ’UAVPathManagerBus’ (default)",
+   "group": ""
   }
  ]
 }

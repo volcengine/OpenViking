@@ -169,287 +169,344 @@
   {
    "name": "Accelerator override",
    "default": "off",
-   "values": "覆盖加速度指令 off (default) | on"
+   "values": "覆盖加速度指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Accelerator hold",
    "default": "off",
-   "values": "保持加速度指令 off (default) | on"
+   "values": "保持加速度指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Accelerator disable",
    "default": "off",
-   "values": "禁用加速指令 off (default) | on"
+   "values": "禁用加速指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Decelerator override",
    "default": "off",
-   "values": "覆盖减速度指令 off (default) | on"
+   "values": "覆盖减速度指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Decelerator hold",
    "default": "off",
-   "values": "保持减速度指令 off (default) | on"
+   "values": "保持减速度指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Decelerator disable",
    "default": "off",
-   "values": "禁用减速度指令 off (default) | on"
+   "values": "禁用减速度指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Steering override",
    "default": "off",
-   "values": "覆盖转向指令 off (default) | on"
+   "values": "覆盖转向指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Steering hold",
    "default": "off",
-   "values": "保持转向指令 off (default) | on"
+   "values": "保持转向指令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Steering disable",
    "default": "off",
-   "values": "禁用转向命令 off (default) | on"
+   "values": "禁用转向命令 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Longitudinal control type, cntrlType",
    "default": "PI",
-   "values": "纵向控制 PI (default) | Scheduled PI | Predictive"
+   "values": "纵向控制 PI (default) | Scheduled PI | Predictive",
+   "group": "Configuration"
   },
   {
    "name": "Lateral control type, controlTypeLat",
    "default": "Predictive",
-   "values": "控制器 Predictive (default) | Stanley"
+   "values": "控制器 Predictive (default) | Stanley",
+   "group": "Configuration"
   },
   {
    "name": "Shift type, shftType",
    "default": "None",
-   "values": "换挡类型 None (default) | Reverse, Neutral, Drive | Scheduled | External"
+   "values": "换挡类型 None (default) | Reverse, Neutral, Drive | Scheduled | External",
+   "group": "Configuration"
   },
   {
    "name": "Longitudinal velocity units, velUnits",
    "default": "m/s",
-   "values": "速度单位 m/s (default)"
+   "values": "速度单位 m/s (default)",
+   "group": "Configuration"
   },
   {
    "name": "Angular units, angUnits",
    "default": "rad",
-   "values": "横摆、转向和位姿角单位 rad (default) | deg"
+   "values": "横摆、转向和位姿角单位 rad (default) | deg",
+   "group": "Configuration"
   },
   {
    "name": "Output gear signal",
    "default": "off",
-   "values": "创建 GearCmd 输出端口 off (default) | on"
+   "values": "创建 GearCmd 输出端口 off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Output handwheel angle",
    "default": "off",
-   "values": "转向端口单位采用 rad off (default) | on"
+   "values": "转向端口单位采用 rad off (default) | on",
+   "group": "Configuration"
   },
   {
    "name": "Proportional gain, Kp",
    "default": "10",
-   "values": "Gain 10 (default) | scalar"
+   "values": "Gain 10 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Integral gain, Ki",
    "default": "5",
-   "values": "Gain 5 (default) | scalar"
+   "values": "Gain 5 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Velocity feed-forward, Kff",
    "default": ".1",
-   "values": "Gain .1 (default) | scalar"
+   "values": "Gain .1 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Grade angle feed-forward, Kg",
    "default": "0",
-   "values": "Gain 0 (default) | scalar"
+   "values": "Gain 0 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Velocity gain breakpoints, VehVelVec",
    "default": "100]",
-   "values": "断点 [0 100] (default) | vector"
+   "values": "断点 [0 100] (default) | vector",
+   "group": "Reference Control"
   },
   {
    "name": "Velocity feed-forward gain values, KffVec",
    "default": "[.1.1]",
-   "values": "Gain [.1.1] (default) | vector"
+   "values": "Gain [.1.1] (default) | vector",
+   "group": "Reference Control"
   },
   {
    "name": "Proportional gain values, KpVec",
    "default": "10]",
-   "values": "Gain [10 10] (default) | vector"
+   "values": "Gain [10 10] (default) | vector",
+   "group": "Reference Control"
   },
   {
    "name": "Integral gain values, KiVec",
    "default": "5]",
-   "values": "Gain [5 5] (default) | vector"
+   "values": "Gain [5 5] (default) | vector",
+   "group": "Reference Control"
   },
   {
    "name": "Grade angle feed-forward values, KgVec",
    "default": "0]",
-   "values": "坡度增益 [0 0] (default) | vector"
+   "values": "坡度增益 [0 0] (default) | vector",
+   "group": "Reference Control"
   },
   {
    "name": "Nominal speed, vnom",
    "default": "5",
-   "values": "标称车速 5 (default) | scalar"
+   "values": "标称车速 5 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Anti-windup, Kaw",
    "default": "1",
-   "values": "Gain 1 (default) | scalar"
+   "values": "Gain 1 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Error filter time constant, tauerr",
    "default": ".01",
-   "values": "滤波器 .01 (default) | scalar"
+   "values": "滤波器 .01 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Driver response time, tau",
    "default": "0.1",
-   "values": "响应时间 0.1 (default) | scalar"
+   "values": "响应时间 0.1 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Preview distance, L",
    "default": "3",
-   "values": "距离 3 (default) | scalar"
+   "values": "距离 3 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Effective vehicle total tractive force, Kpt",
    "default": "3000",
-   "values": "牵引力 3000 (default) | scalar"
+   "values": "牵引力 3000 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Rolling resistance coefficient, aR",
    "default": "200",
-   "values": "电阻 200 (default) | scalar"
+   "values": "电阻 200 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Rolling and driveline resistance coefficient, bR",
    "default": "2.5",
-   "values": "电阻 2.5 (default) | scalar"
+   "values": "电阻 2.5 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Aerodynamic drag coefficient, cR",
    "default": ".5",
-   "values": "阻力 .5 (default) | scalar"
+   "values": "阻力 .5 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Gravitational constant, g",
    "default": "9.81",
-   "values": "重力常数 9.81 (default) | scalar"
+   "values": "重力常数 9.81 (default) | scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Vector input for poses",
    "default": "off",
-   "values": "选择以创建 RefPose 和 CurrPose 输入端口 off (default) | on"
+   "values": "选择以创建 RefPose 和 CurrPose 输入端口 off (default) | on",
+   "group": "Reference Control"
   },
   {
    "name": "Include dynamics",
    "default": "off",
-   "values": "选择以包含动力学 off (default) | on"
+   "values": "选择以包含动力学 off (default) | on",
+   "group": "Reference Control"
   },
   {
    "name": "Position gain of forward motion, PositionGainF",
    "default": "2.5",
-   "values": "车辆前向运动时的位置增益 2.5 (default) | positive real scalar"
+   "values": "车辆前向运动时的位置增益 2.5 (default) | positive real scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Position gain of reverse motion, PositionGainR",
    "default": "2.5",
-   "values": "车辆倒车运动时的位置增益 2.5 (default) | positive real scalar"
+   "values": "车辆倒车运动时的位置增益 2.5 (default) | positive real scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Yaw rate feedback gain, YawRateGain",
    "default": ".2",
-   "values": "横摆角速度反馈增益 .2 (default) | nonnegative real scalar"
+   "values": "横摆角速度反馈增益 .2 (default) | nonnegative real scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Steering angle feedback gain, DelayGain",
    "default": ".2",
-   "values": "转向角反馈增益 .2 (default) | nonnegative real scalar"
+   "values": "转向角反馈增益 .2 (default) | nonnegative real scalar",
+   "group": "Reference Control"
   },
   {
    "name": "Forward location of tire, a",
    "default": "1.41",
-   "values": "沿车辆纵轴 1.41 (default) | scalar"
+   "values": "沿车辆纵轴 1.41 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Rearward location of tire, b",
    "default": "1.41",
-   "values": "沿车辆纵轴 1.41 (default) | scalar"
+   "values": "沿车辆纵轴 1.41 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Vehicle mass, m",
    "default": "2016",
-   "values": "质量 2016 (default) | scalar"
+   "values": "质量 2016 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Front tire cornering coefficient, Cy_f",
    "default": "25266",
-   "values": "系数 25266 (default) | scalar"
+   "values": "系数 25266 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Rear tire cornering coefficient, Cy_r",
    "default": "70933",
-   "values": "系数 70933 (default) | scalar"
+   "values": "系数 70933 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Vehicle rotational inertia, I",
    "default": "4013",
-   "values": "绕横摆轴的转动惯量 4013 (default) | scalar"
+   "values": "绕横摆轴的转动惯量 4013 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Nominal steering ratio, Ksteer",
    "default": "18",
-   "values": "转向比 18 (default) | scalar"
+   "values": "转向比 18 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Tire wheel angle limit, theta",
    "default": "45*pi/180",
-   "values": "角度限制 45*pi/180 (default) | scalar"
+   "values": "角度限制 45*pi/180 (default) | scalar",
+   "group": "Vehicle Parameters"
   },
   {
    "name": "Initial gear, GearInit",
    "default": "0",
-   "values": "初始挡位 0 (default) | scalar"
+   "values": "初始挡位 0 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Time required to shift, tShift",
    "default": ".1",
-   "values": "时间 .1 (default) | scalar"
+   "values": "时间 .1 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Up and down shift accelerator pedal positions, pdlVec",
    "default": "0.9]",
-   "values": "踏板位置断点 [0.1 0.4 0.5 0.9] (default) | [1-by-m] vector"
+   "values": "踏板位置断点 [0.1 0.4 0.5 0.9] (default) | [1-by-m] vector",
+   "group": "Shift"
   },
   {
    "name": "Upshift velocity data table, upShftTbl",
    "default": "",
-   "values": "表 [m-by-n] array"
+   "values": "表 [m-by-n] array",
+   "group": "Shift"
   },
   {
    "name": "Downshift velocity data table, dwnShftTbl",
    "default": "",
-   "values": "表 [m-by-n] array"
+   "values": "表 [m-by-n] array",
+   "group": "Shift"
   },
   {
    "name": "Time required to shift, tClutch",
    "default": ".5",
-   "values": "时间 .5 (default) | scalar"
+   "values": "时间 .5 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Time required to engage reverse from neutral, tRev",
    "default": ".5",
-   "values": "时间 .5 (default) | scalar"
+   "values": "时间 .5 (default) | scalar",
+   "group": "Shift"
   },
   {
    "name": "Time required to engage park from neutral, tPark",
    "default": "120",
-   "values": "时间 120 (default) | scalar"
+   "values": "时间 120 (default) | scalar",
+   "group": "Shift"
   }
  ]
 }

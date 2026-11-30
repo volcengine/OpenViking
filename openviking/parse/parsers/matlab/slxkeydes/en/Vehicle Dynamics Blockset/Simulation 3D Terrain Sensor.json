@@ -19,42 +19,50 @@
   {
    "name": "Sensor identifier, sensorId",
    "default": "0",
-   "values": "Unique sensor identifier 0 (default) | positive integer"
+   "values": "Unique sensor identifier 0 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Parent name, VehTag",
    "default": "SimulinkVehicle1",
-   "values": "Name of parent to which sensor is mounted SimulinkVehicle1 (default) | vehicle name"
+   "values": "Name of parent to which sensor is mounted SimulinkVehicle1 (default) | vehicle name",
+   "group": ""
   },
   {
    "name": "Ray origins, RayOrigins",
    "default": "1]",
-   "values": "Ray origin [0 0 1] (default) | real-valued N -by-3 array"
+   "values": "Ray origin [0 0 1] (default) | real-valued N -by-3 array",
+   "group": ""
   },
   {
    "name": "Ray directions, RayDirections",
    "default": "-1]",
-   "values": "Normalized ray direction [0 0 -1] (default) | real-valued N -by-3 array"
+   "values": "Normalized ray direction [0 0 -1] (default) | real-valued N -by-3 array",
+   "group": ""
   },
   {
    "name": "Ray lengths, RayLengths",
    "default": "20",
-   "values": "Length 20 (default) | real-valued N -by-1 vector"
+   "values": "Length 20 (default) | real-valued N -by-1 vector",
+   "group": ""
   },
   {
    "name": "Number of wheels on parent vehicle",
    "default": "4",
-   "values": "Number of wheels 4 (default) | positive integer"
+   "values": "Number of wheels 4 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Visualize trace line",
    "default": "off",
-   "values": "Visualize ray traces off (default) | on"
+   "values": "Visualize ray traces off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Sample time -1 (default) | scalar"
+   "values": "Sample time -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

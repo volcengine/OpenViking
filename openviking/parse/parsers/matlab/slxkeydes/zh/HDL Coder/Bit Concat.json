@@ -29,7 +29,8 @@
   {
    "name": "Number of Inputs",
    "default": "2",
-   "values": "输入信号数量 2 (default) | positive integer value less than or equal to 128"
+   "values": "输入信号数量 2 (default) | positive integer value less than or equal to 128",
+   "group": ""
   }
  ]
 }

@@ -24,62 +24,74 @@
   {
    "name": "Power system stabilizer (PSS) gain, K_S (pu)",
    "default": "3.15",
-   "values": "电力系统稳定器增益 3.15 (default) | scalar"
+   "values": "电力系统稳定器增益 3.15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator constant for second-order block, A_1",
    "default": "0",
-   "values": "滤波器常数 1 0 (default) | scalar"
+   "values": "滤波器常数 1 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator constant for second-order block, A_2",
    "default": "0",
-   "values": "滤波器常数 2 0 (default) | scalar"
+   "values": "滤波器常数 2 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS numerator (lead) compensating time constant, T_1 (s)",
    "default": "0.76",
-   "values": "超前时间常数 1 0.76 (default) | scalar"
+   "values": "超前时间常数 1 0.76 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator (lag) compensating time constant, T_2 (s)",
    "default": "0.01",
-   "values": "滞后时间常数 2 0.01 (default) | scalar"
+   "values": "滞后时间常数 2 0.01 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS numerator (lead) compensating time constant, T_3 (s)",
    "default": "0.76",
-   "values": "超前时间常数 3 0.76 (default) | scalar"
+   "values": "超前时间常数 3 0.76 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS denominator (lag) compensating time constant, T_4 (s)",
    "default": "0.01",
-   "values": "滞后时间常数 4 0.01 (default) | scalar"
+   "values": "滞后时间常数 4 0.01 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS washout time constant, T_5 (s)",
    "default": "10",
-   "values": "Washout 时间常数 10 (default) | scalar"
+   "values": "Washout 时间常数 10 (default) | scalar",
+   "group": ""
   },
   {
    "name": "PSS transducer time constant, T_6 (s)",
    "default": "0",
-   "values": "变送器时间常数 0 (default) | scalar"
+   "values": "变送器时间常数 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum PSS output, V_STmax (pu)",
    "default": "0.09",
-   "values": "最大稳定 0.09 (default) | scalar"
+   "values": "最大稳定 0.09 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Minimum PSS output, V_STmin (pu)",
    "default": "-0.09",
-   "values": "最小稳定 -0.09 (default) | scalar"
+   "values": "最小稳定 -0.09 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "模块采样时间 -1 (default) | 0 | positive scalar"
+   "values": "模块采样时间 -1 (default) | 0 | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -24,12 +24,14 @@
   {
    "name": "Frequency deviation (Hz)",
    "default": "75e3",
-   "values": "Frequency deviation of modulator 75e3 (default) | positive scalar"
+   "values": "Frequency deviation of modulator 75e3 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "Type of simulation to run Code generation (default) | Interpreted execution"
+   "values": "Type of simulation to run Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

@@ -39,12 +39,14 @@
   {
    "name": "Platform name",
    "default": "’UAV’",
-   "values": "平台名称 ’UAV’ (default) | string"
+   "values": "平台名称 ’UAV’ (default) | string",
+   "group": ""
   },
   {
    "name": "Coordinate frame of input motion",
    "default": "’NED’",
-   "values": "输入运动的坐标系 ’NED’ (default) | ENU"
+   "values": "输入运动的坐标系 ’NED’ (default) | ENU",
+   "group": ""
   }
  ]
 }

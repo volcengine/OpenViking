@@ -24,7 +24,8 @@
   {
    "name": "Non-positive definite input",
    "default": "Warning",
-   "values": "非正定输入 Warning (default) | Ignore | Error"
+   "values": "非正定输入 Warning (default) | Ignore | Error",
+   "group": ""
   }
  ]
 }

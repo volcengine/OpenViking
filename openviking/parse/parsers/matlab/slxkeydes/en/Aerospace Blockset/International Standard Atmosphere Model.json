@@ -50,87 +50,104 @@
   {
    "name": "Use extended ISA model",
    "default": "off",
-   "values": "Range of implementation off (default) | on"
+   "values": "Range of implementation off (default) | on",
+   "group": ""
   },
   {
    "name": "S",
    "default": "K",
-   "values": "Sutherland temperature 110.4 K (default) | scalar"
+   "values": "Sutherland temperature 110.4 K (default) | scalar",
+   "group": ""
   },
   {
    "name": "T ref",
    "default": "K",
-   "values": "Reference temperature 273.15 K (default) | scalar"
+   "values": "Reference temperature 273.15 K (default) | scalar",
+   "group": ""
   },
   {
    "name": "μ ref",
    "default": "kg/ms",
-   "values": "Reference dynamic viscosity 1.716e-5 kg/ms (default) | scalar"
+   "values": "Reference dynamic viscosity 1.716e-5 kg/ms (default) | scalar",
+   "group": ""
   },
   {
    "name": "Output kinematic and dynamic viscosity",
    "default": "off",
-   "values": "Option to output kinematic and dynamic viscosity off (default) | on"
+   "values": "Option to output kinematic and dynamic viscosity off (default) | on",
+   "group": ""
   },
   {
    "name": "Action for out-of-range input",
    "default": "Warning",
-   "values": "Out-of-range block behavior Warning (default) | Error | None"
+   "values": "Out-of-range block behavior Warning (default) | Error | None",
+   "group": ""
   },
   {
    "name": "Change atmospheric parameters",
    "default": "off",
-   "values": "Customize parameters off (default) | on"
+   "values": "Customize parameters off (default) | on",
+   "group": ""
   },
   {
    "name": "Acceleration due to gravity (m/s^2)",
    "default": "9.80665",
-   "values": "Acceleration 9.80665 (default) | scalar"
+   "values": "Acceleration 9.80665 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Ratio of specific heats",
    "default": "1.4",
-   "values": "Ratio of heats 1.4 (default) | scalar"
+   "values": "Ratio of heats 1.4 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Characteristic gas constant (J/Kg/K)",
    "default": "287.0531",
-   "values": "Gas constant 287.0531 (default) | scalar"
+   "values": "Gas constant 287.0531 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lapse rate (K/m)",
    "default": "0.0065",
-   "values": "Lapse rate 0.0065 (default) | scalar"
+   "values": "Lapse rate 0.0065 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Height of troposphere (m)",
    "default": "11000",
-   "values": "Troposphere height 11000 (default) | scalar"
+   "values": "Troposphere height 11000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Height of tropopause (m)",
    "default": "20000",
-   "values": "Tropopause height 20000 (default) | scalar"
+   "values": "Tropopause height 20000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Air density at mean sea level (Kg/m^3)",
    "default": "1.225",
-   "values": "Air density 1.225 (default) | scalar"
+   "values": "Air density 1.225 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Ambient pressure at mean sea level (N/m^2)",
    "default": "101325",
-   "values": "Ambient pressure 101325 (default) | scalar"
+   "values": "Ambient pressure 101325 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Ambient temperature at mean sea level (K)",
    "default": "288.15",
-   "values": "Ambient temperature 288.15 (default) | scalar"
+   "values": "Ambient temperature 288.15 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Lowest altitude (m)",
    "default": "0",
-   "values": "Lowest altitude 0 (default) | scalar"
+   "values": "Lowest altitude 0 (default) | scalar",
+   "group": ""
   }
  ]
 }

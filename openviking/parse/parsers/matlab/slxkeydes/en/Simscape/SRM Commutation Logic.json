@@ -34,12 +34,14 @@
   {
    "name": "Torque capability angle (rad)",
    "default": "pi/2",
-   "values": "Torque angle pi/2 (default)"
+   "values": "Torque angle pi/2 (default)",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | positive scalar"
+   "values": "Block sample time -1 (default) | positive scalar",
+   "group": ""
   }
  ]
 }

@@ -24,7 +24,8 @@
   {
    "name": "Task priority",
    "default": "10",
-   "values": "Priority of asynchronous task that calls function-call subsystem 10 (default)"
+   "values": "Priority of asynchronous task that calls function-call subsystem 10 (default)",
+   "group": ""
   }
  ]
 }

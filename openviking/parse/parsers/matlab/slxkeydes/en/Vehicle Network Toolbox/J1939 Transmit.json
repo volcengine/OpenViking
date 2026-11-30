@@ -25,37 +25,44 @@
   {
    "name": "Config name",
    "default": "ConfigX",
-   "values": "Name of the J1939 network configuration to associate ConfigX (default) | character vector"
+   "values": "Name of the J1939 network configuration to associate ConfigX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Node name",
    "default": "NodeX",
-   "values": "Name of the J1939 node NodeX (default) | character vector"
+   "values": "Name of the J1939 node NodeX (default) | character vector",
+   "group": ""
   },
   {
    "name": "Parameter Group",
    "default": "",
-   "values": "Group number (PGN) and name int8"
+   "values": "Group number (PGN) and name int8",
+   "group": ""
   },
   {
    "name": "Signals",
    "default": "",
-   "values": "Signals defined in parameter group array of character vectors"
+   "values": "Signals defined in parameter group array of character vectors",
+   "group": ""
   },
   {
    "name": "PG Priority",
    "default": "",
-   "values": "Priority of the parameter group int8"
+   "values": "Priority of the parameter group int8",
+   "group": ""
   },
   {
    "name": "Destination Address",
    "default": "",
-   "values": "Name of the destination node int8"
+   "values": "Name of the destination node int8",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "Simulation transmit rate -1 (default) | double"
+   "values": "Simulation transmit rate -1 (default) | double",
+   "group": ""
   }
  ]
 }

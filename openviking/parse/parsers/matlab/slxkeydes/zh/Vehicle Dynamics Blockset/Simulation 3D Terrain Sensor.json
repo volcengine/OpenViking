@@ -19,42 +19,50 @@
   {
    "name": "Sensor identifier, sensorId",
    "default": "0",
-   "values": "唯一传感器标识符 0 (default) | positive integer"
+   "values": "唯一传感器标识符 0 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Parent name, VehTag",
    "default": "SimulinkVehicle1",
-   "values": "传感器所安装到的父级名称 SimulinkVehicle1 (default) | vehicle name"
+   "values": "传感器所安装到的父级名称 SimulinkVehicle1 (default) | vehicle name",
+   "group": ""
   },
   {
    "name": "Ray origins, RayOrigins",
    "default": "1]",
-   "values": "射线原点 [0 0 1] (default) | real-valued N -by-3 array"
+   "values": "射线原点 [0 0 1] (default) | real-valued N -by-3 array",
+   "group": ""
   },
   {
    "name": "Ray directions, RayDirections",
    "default": "-1]",
-   "values": "归一化射线方向 [0 0 -1] (default) | real-valued N -by-3 array"
+   "values": "归一化射线方向 [0 0 -1] (default) | real-valued N -by-3 array",
+   "group": ""
   },
   {
    "name": "Ray lengths, RayLengths",
    "default": "20",
-   "values": "长度 20 (default) | real-valued N -by-1 vector"
+   "values": "长度 20 (default) | real-valued N -by-1 vector",
+   "group": ""
   },
   {
    "name": "Number of wheels on parent vehicle",
    "default": "4",
-   "values": "机轮数量 4 (default) | positive integer"
+   "values": "机轮数量 4 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Visualize trace line",
    "default": "off",
-   "values": "可视化射线追踪 off (default) | on"
+   "values": "可视化射线追踪 off (default) | on",
+   "group": ""
   },
   {
    "name": "Sample time",
    "default": "-1",
-   "values": "采样时间 -1 (default) | scalar"
+   "values": "采样时间 -1 (default) | scalar",
+   "group": ""
   }
  ]
 }

@@ -44,37 +44,44 @@
   {
    "name": "Units",
    "default": "(MKS)",
-   "values": "Input and output units Metric (MKS) (default) | English"
+   "values": "Input and output units Metric (MKS) (default) | English",
+   "group": ""
   },
   {
    "name": "Initial thrust source",
    "default": "Internal",
-   "values": "Initial thrust source Internal (default) | External"
+   "values": "Initial thrust source Internal (default) | External",
+   "group": ""
   },
   {
    "name": "Initial thrust",
    "default": "0",
-   "values": "Initial 0 (default) | scalar"
+   "values": "Initial 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Maximum sea-level static thrust",
    "default": "45000",
-   "values": "Maximum thrust at sea-level 45000 (default) | scalar"
+   "values": "Maximum thrust at sea-level 45000 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Fastest engine time constant at sea-level static (sec)",
    "default": "1",
-   "values": "Fastest engine time at sea level 1 (default) | scalar"
+   "values": "Fastest engine time at sea level 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Sea-level static thrust specific fuel consumption",
    "default": "0.35",
-   "values": "Thrust-specific fuel consumption at sea level 0.35 (default) | scalar"
+   "values": "Thrust-specific fuel consumption at sea level 0.35 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Ratio of installed thrust to uninstalled thrust",
    "default": "0.9",
-   "values": "Coefficient representing loss 0.9 (default) | scalar"
+   "values": "Coefficient representing loss 0.9 (default) | scalar",
+   "group": ""
   }
  ]
 }

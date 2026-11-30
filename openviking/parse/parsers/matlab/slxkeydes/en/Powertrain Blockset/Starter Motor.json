@@ -39,77 +39,92 @@
   {
    "name": "Motor Type",
    "default": "Motor",
-   "values": "Select motor type Separately Excited DC Motor (default) | Permanent Magnet Excited DC Motor | Series Connection DC Motor"
+   "values": "Select motor type Separately Excited DC Motor (default) | Permanent Magnet Excited DC Motor | Series Connection DC Motor",
+   "group": ""
   },
   {
    "name": "Armature winding resistance, Ra",
    "default": "1",
-   "values": "Resistance 1 (default) | scalar"
+   "values": "Resistance 1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Armature winding inductance, La",
    "default": ".1",
-   "values": "Inductance .1 (default) | scalar"
+   "values": "Inductance .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Field winding resistance, Rf",
    "default": ".3",
-   "values": "Resistance .3 (default) | scalar"
+   "values": "Resistance .3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Field winding inductance, Lf",
    "default": ".2",
-   "values": "Inductance .2 (default) | scalar"
+   "values": "Inductance .2 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mutual inductance, Laf",
    "default": ".3",
-   "values": "Inductance .3 (default) | scalar"
+   "values": "Inductance .3 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial armature current and field current, Iaf",
    "default": "0]",
-   "values": "Current [0 0] (default) | vector"
+   "values": "Current [0 0] (default) | vector",
+   "group": ""
   },
   {
    "name": "Armature winding resistance, Rapm",
    "default": ".5",
-   "values": "Resistance .5 (default) | scalar"
+   "values": "Resistance .5 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Armature winding inductance, Lapm",
    "default": ".1",
-   "values": "Inductance .1 (default) | scalar"
+   "values": "Inductance .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Torque constant, Kt",
    "default": ".1",
-   "values": "Motor torque constant .1 (default) | scalar"
+   "values": "Motor torque constant .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial armature current, Ia",
    "default": ".1",
-   "values": "Current .1 (default) | scalar"
+   "values": "Current .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Total resistance, Rser",
    "default": ".1",
-   "values": "Resistance .1 (default) | scalar"
+   "values": "Resistance .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Total inductance, Lser",
    "default": ".1",
-   "values": "Inductance .1 (default) | scalar"
+   "values": "Inductance .1 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Initial current, Iafser",
    "default": "0",
-   "values": "Current 0 (default) | scalar"
+   "values": "Current 0 (default) | scalar",
+   "group": ""
   },
   {
    "name": "Mutual inductance, Lafser",
    "default": ".3",
-   "values": "Inductance .3 (default) | scalar"
+   "values": "Inductance .3 (default) | scalar",
+   "group": ""
   }
  ]
 }

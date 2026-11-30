@@ -49,182 +49,218 @@
   {
    "name": "A",
    "default": "0",
-   "values": "Nominal model state matrix 0 (default) | square matrix"
+   "values": "Nominal model state matrix 0 (default) | square matrix",
+   "group": "System"
   },
   {
    "name": "B",
    "default": "1",
-   "values": "Nominal model control effective matrix 1 (default) | vector | matrix"
+   "values": "Nominal model control effective matrix 1 (default) | vector | matrix",
+   "group": "System"
   },
   {
    "name": "Am",
    "default": "-1",
-   "values": "Reference model state matrix -1 (default) | matrix"
+   "values": "Reference model state matrix -1 (default) | matrix",
+   "group": "System"
   },
   {
    "name": "Bm",
    "default": "1",
-   "values": "Reference model control effective matrix 1 (default) | vector | matrix"
+   "values": "Reference model control effective matrix 1 (default) | vector | matrix",
+   "group": "System"
   },
   {
    "name": "Ahat",
    "default": "0",
-   "values": "Estimator plant model state matrix 0 (default) | square matrix"
+   "values": "Estimator plant model state matrix 0 (default) | square matrix",
+   "group": "System"
   },
   {
    "name": "Adapt Ahat",
    "default": "on",
-   "values": "Option to adapt estimator plant model state matrix on (default) | off"
+   "values": "Option to adapt estimator plant model state matrix on (default) | off",
+   "group": "System"
   },
   {
    "name": "Learning rate (gamma_a)",
    "default": "1",
-   "values": "Learning rate for adapting estimator plant model state matrix 1 (default) | finite positive scalar"
+   "values": "Learning rate for adapting estimator plant model state matrix 1 (default) | finite positive scalar",
+   "group": "System"
   },
   {
    "name": "Use learning modification",
    "default": "on",
-   "values": "Option to enable learning modification for updating the estimator model state matrix on (default) | off"
+   "values": "Option to enable learning modification for updating the estimator model state matrix on (default) | off",
+   "group": "System"
   },
   {
    "name": "Bhat",
    "default": "1",
-   "values": "Estimator plant model control effective matrix 1 (default) | vector | matrix"
+   "values": "Estimator plant model control effective matrix 1 (default) | vector | matrix",
+   "group": "System"
   },
   {
    "name": "Adapt Bhat",
    "default": "on",
-   "values": "Option to adapt estimator plant model control effective matrix on (default) | off"
+   "values": "Option to adapt estimator plant model control effective matrix on (default) | off",
+   "group": "System"
   },
   {
    "name": "Learning rate (gamma_b)",
    "default": "1",
-   "values": "Learning rate for adapting estimator plant model control effective matrix 1 (default) | finite positive scalar"
+   "values": "Learning rate for adapting estimator plant model control effective matrix 1 (default) | finite positive scalar",
+   "group": "System"
   },
   {
    "name": "Specify estimator feedback gain",
    "default": "off",
-   "values": "Option to enable specification of estimator feedback gain off (default) | on"
+   "values": "Option to enable specification of estimator feedback gain off (default) | on",
+   "group": "System"
   },
   {
    "name": "Estimator feedback gain",
    "default": "-1",
-   "values": "Estimator feedback gain -1 (default) | matrix"
+   "values": "Estimator feedback gain -1 (default) | matrix",
+   "group": "System"
   },
   {
    "name": "Output estimated parameters",
    "default": "off",
-   "values": "Option to output estimator state and control effective matrices off (default) | on"
+   "values": "Option to output estimator state and control effective matrices off (default) | on",
+   "group": "System"
   },
   {
    "name": "Feedback gains",
    "default": "0",
-   "values": "Feedback gains for model matching 0 (default) | finite scalar | matrix of finite values"
+   "values": "Feedback gains for model matching 0 (default) | finite scalar | matrix of finite values",
+   "group": "Control Gains"
   },
   {
    "name": "Adapt feedback gains",
    "default": "on",
-   "values": "Option to adapt feedback gains on (default) | off"
+   "values": "Option to adapt feedback gains on (default) | off",
+   "group": "Control Gains"
   },
   {
    "name": "Learning rate (gamma_x)",
    "default": "1",
-   "values": "Learning rate for adapting feedback gains 1 (default) | finite positive scalar"
+   "values": "Learning rate for adapting feedback gains 1 (default) | finite positive scalar",
+   "group": "Control Gains"
   },
   {
    "name": "Feedforward gains",
    "default": "0",
-   "values": "Feedforward gains for model matching 0 (default) | finite scalar | matrix of finite values"
+   "values": "Feedforward gains for model matching 0 (default) | finite scalar | matrix of finite values",
+   "group": "Control Gains"
   },
   {
    "name": "Adapt feedforward gains",
    "default": "on",
-   "values": "Option to adapt feedforward gains on (default) | off"
+   "values": "Option to adapt feedforward gains on (default) | off",
+   "group": "Control Gains"
   },
   {
    "name": "Learning rate (gamma_r)",
    "default": "1",
-   "values": "Learning rate for adapting feedforward gains 1 (default) | finite positive scalar"
+   "values": "Learning rate for adapting feedforward gains 1 (default) | finite positive scalar",
+   "group": "Control Gains"
   },
   {
    "name": "Enable disturbance adaptation",
    "default": "on",
-   "values": "Option to enable adaptation to system disturbances and uncertainties on (default) | off"
+   "values": "Option to enable adaptation to system disturbances and uncertainties on (default) | off",
+   "group": "Disturbance Model"
   },
   {
    "name": "Learning rate (gamma_w)",
    "default": "1",
-   "values": "Learning rate for adapting disturbance model parameters 1 (default) | finite positive scalar"
+   "values": "Learning rate for adapting disturbance model parameters 1 (default) | finite positive scalar",
+   "group": "Disturbance Model"
   },
   {
    "name": "Channel learning rate (Q)",
    "default": "1",
-   "values": "Channel learning rate used for the Lyapunov solution 1 (default) | finite positive scalar | vector of length N containing positive finite values | symmetric positive definite matrix of size N -by- N"
+   "values": "Channel learning rate used for the Lyapunov solution 1 (default) | finite positive scalar | vector of length N containing positive finite values | symmetric positive definite matrix of size N -by- N",
+   "group": "Disturbance Model"
   },
   {
    "name": "Feature type",
    "default": "State",
-   "values": "Disturbance model feature type State (default) | Radial Basis Function | Single Hidden Layer Network | Use External Source for Feature"
+   "values": "Disturbance model feature type State (default) | Radial Basis Function | Single Hidden Layer Network | Use External Source for Feature",
+   "group": "Disturbance Model"
   },
   {
    "name": "Number of RBF centers",
    "default": "20",
-   "values": "Number of radial basis function centers for disturbance model 20 (default) | positive integer"
+   "values": "Number of radial basis function centers for disturbance model 20 (default) | positive integer",
+   "group": "Disturbance Model"
   },
   {
    "name": "Centers min",
    "default": "-1",
-   "values": "Lower limit for radial basis function centers -1 (default) | finite scalar | vector"
+   "values": "Lower limit for radial basis function centers -1 (default) | finite scalar | vector",
+   "group": "Disturbance Model"
   },
   {
    "name": "Centers max",
    "default": "1",
-   "values": "Upper limit for radial basis function centers 1 (default) | finite scalar | vector"
+   "values": "Upper limit for radial basis function centers 1 (default) | finite scalar | vector",
+   "group": "Disturbance Model"
   },
   {
    "name": "Bandwidth",
    "default": "5",
-   "values": "Radial basis function standard deviation 5 (default) | positive scalar | vector"
+   "values": "Radial basis function standard deviation 5 (default) | positive scalar | vector",
+   "group": "Disturbance Model"
   },
   {
    "name": "Number of neurons in hidden layer",
    "default": "10",
-   "values": "Number of neurons 10 (default) | positive integer"
+   "values": "Number of neurons 10 (default) | positive integer",
+   "group": "Disturbance Model"
   },
   {
    "name": "Hidden layer learning rate (gamma_v)",
    "default": "0.1",
-   "values": "Learning rate for updating neural network weights 0.1 (default) | positive scalar"
+   "values": "Learning rate for updating neural network weights 0.1 (default) | positive scalar",
+   "group": "Disturbance Model"
   },
   {
    "name": "Output disturbance/uncertancy estimate",
    "default": "on",
-   "values": "Option to output disturbance and uncertainty estimate on (default) | off"
+   "values": "Option to output disturbance and uncertainty estimate on (default) | off",
+   "group": "Disturbance Model"
   },
   {
    "name": "Modification Methods",
    "default": "None",
-   "values": "Modification method for updating parameters None (default) | e-Modification | Sigma Modification"
+   "values": "Modification method for updating parameters None (default) | e-Modification | Sigma Modification",
+   "group": "Learning Modification"
   },
   {
    "name": "Sigma",
    "default": "0.1",
-   "values": "Momentum weight for parameter updates 0.1 (default) | scalar"
+   "values": "Momentum weight for parameter updates 0.1 (default) | scalar",
+   "group": "Learning Modification"
   },
   {
    "name": "Use discrete-time integration in adaptation",
    "default": "off",
-   "values": "Use discrete-time integration in adaptation off (default) | on"
+   "values": "Use discrete-time integration in adaptation off (default) | on",
+   "group": "Learning Modification"
   },
   {
    "name": "Sample time",
    "default": "0.05",
-   "values": "Sample time 0.05 (default) | finite positive scalar"
+   "values": "Sample time 0.05 (default) | finite positive scalar",
+   "group": "Learning Modification"
   },
   {
    "name": "Integration method",
    "default": "Euler",
-   "values": "Discrete integration method Forward Euler (default) | Backward Euler | Trapezoidal"
+   "values": "Discrete integration method Forward Euler (default) | Backward Euler | Trapezoidal",
+   "group": "Learning Modification"
   }
  ]
 }

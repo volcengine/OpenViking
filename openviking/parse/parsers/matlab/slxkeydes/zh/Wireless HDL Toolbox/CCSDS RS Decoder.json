@@ -49,17 +49,20 @@
   {
    "name": "Message length (k)",
    "default": "223",
-   "values": "消息长度 223 (default) | 239"
+   "values": "消息长度 223 (default) | 239",
+   "group": ""
   },
   {
    "name": "Interleaving depth (I)",
    "default": "1",
-   "values": "交织深度 1 (default) | 2 | 3 | 4 | 5 | 8"
+   "values": "交织深度 1 (default) | 2 | 3 | 4 | 5 | 8",
+   "group": ""
   },
   {
    "name": "Output number of corrected symbol errors",
    "default": "off",
-   "values": "已纠正符号错误数 off (default) | on"
+   "values": "已纠正符号错误数 off (default) | on",
+   "group": ""
   }
  ]
 }

@@ -31,12 +31,14 @@
   {
    "name": "Case sensitive",
    "default": "on",
-   "values": "Case sensitivity on (default) | off"
+   "values": "Case sensitivity on (default) | off",
+   "group": ""
   },
   {
    "name": "Function",
    "default": "",
-   "values": "Pattern search function Contains | Starts with | Ends with"
+   "values": "Pattern search function Contains | Starts with | Ends with",
+   "group": ""
   }
  ]
 }

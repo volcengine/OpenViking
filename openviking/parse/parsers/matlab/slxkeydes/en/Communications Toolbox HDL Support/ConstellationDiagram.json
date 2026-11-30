@@ -20,102 +20,122 @@
   {
    "name": "Settings",
    "default": "",
-   "values": "Constellation diagram settings button"
+   "values": "Constellation diagram settings button",
+   "group": "Plot"
   },
   {
    "name": "Number of input ports",
    "default": "1",
-   "values": "Number of input ports on scope block 1 (default) | integer in the range [1, 20]"
+   "values": "Number of input ports on scope block 1 (default) | integer in the range [1, 20]",
+   "group": "Plot"
   },
   {
    "name": "Samples per symbol",
    "default": "1",
-   "values": "Number of samples used to represent each symbol 1 (default) | positive integer"
+   "values": "Number of samples used to represent each symbol 1 (default) | positive integer",
+   "group": "Plot"
   },
   {
    "name": "Offset",
    "default": "0",
-   "values": "Number of samples to skip before plotting points 0 (default) | nonnegative integer"
+   "values": "Number of samples to skip before plotting points 0 (default) | nonnegative integer",
+   "group": "Plot"
   },
   {
    "name": "Symbols to display",
    "default": "length",
-   "values": "Maximum number of symbols to display Input frame length (default) | positive integer"
+   "values": "Maximum number of symbols to display Input frame length (default) | positive integer",
+   "group": "Plot"
   },
   {
    "name": "AxesLimits",
    "default": "1.375]",
-   "values": "x and y -axis limits [-1.375 1.375] (default) | two-element row vector"
+   "values": "x and y -axis limits [-1.375 1.375] (default) | two-element row vector",
+   "group": "Plot"
   },
   {
    "name": "Reference Constellation",
    "default": "",
-   "values": "Reference constellation configuration button"
+   "values": "Reference constellation configuration button",
+   "group": "Plot"
   },
   {
    "name": "Show reference constellations",
    "default": "on",
-   "values": "Option to display reference constellations on (default) | off"
+   "values": "Option to display reference constellations on (default) | off",
+   "group": "Plot"
   },
   {
    "name": "Input",
    "default": "1",
-   "values": "Select input port 1 (default) | positive integer"
+   "values": "Select input port 1 (default) | positive integer",
+   "group": "Plot"
   },
   {
    "name": "Reference constellation",
    "default": "Custom",
-   "values": "Reference constellation Custom (default) | BPSK | 8-PSK | 16-QAM | 64-QAM | 256-QAM"
+   "values": "Reference constellation Custom (default) | BPSK | 8-PSK | 16-QAM | 64-QAM | 256-QAM",
+   "group": "Plot"
   },
   {
    "name": "Custom value",
    "default": "0.7070-0.7071i]",
-   "values": "Input reference constellation [0.7071+0.7071i -0.7071+0.7071i -0.7071-0.7071i 0.7070-0.7071i] (default) | vector"
+   "values": "Input reference constellation [0.7071+0.7071i -0.7071+0.7071i -0.7071-0.7071i 0.7070-0.7071i] (default) | vector",
+   "group": "Plot"
   },
   {
    "name": "Constellation normalization",
    "default": "power",
-   "values": "Normalization method Average power (default) | Minimum distance | Peak power"
+   "values": "Normalization method Average power (default) | Minimum distance | Peak power",
+   "group": "Plot"
   },
   {
    "name": "Average reference power",
    "default": "1",
-   "values": "Average power of reference constellation 1 (default) | positive scalar"
+   "values": "Average power of reference constellation 1 (default) | positive scalar",
+   "group": "Plot"
   },
   {
    "name": "Reference phase offset (rad)",
    "default": "",
-   "values": "Phase offset of reference constellation scalar"
+   "values": "Phase offset of reference constellation scalar",
+   "group": "Plot"
   },
   {
    "name": "Legend",
    "default": "",
-   "values": "Option to display legend button"
+   "values": "Option to display legend button",
+   "group": "Plot"
   },
   {
    "name": "Trajectory",
    "default": "",
-   "values": "Option to display signal trajectory button"
+   "values": "Option to display signal trajectory button",
+   "group": "Plot"
   },
   {
    "name": "Channel",
    "default": "port",
-   "values": "Active input channel name of first channel in first port (default) | list of channels"
+   "values": "Active input channel name of first channel in first port (default) | list of channels",
+   "group": "Measurements"
   },
   {
    "name": "Measurement Interval",
    "default": "display",
-   "values": "Duration of EVM and MER measurement Current display (default) | All displays | positive integer"
+   "values": "Duration of EVM and MER measurement Current display (default) | All displays | positive integer",
+   "group": "Measurements"
   },
   {
    "name": "EVM Normalization",
    "default": "power",
-   "values": "Normalization method Average constellation power (default) | Peak constellation power"
+   "values": "Normalization method Average constellation power (default) | Peak constellation power",
+   "group": "Measurements"
   },
   {
    "name": "EVM/MER",
    "default": "",
-   "values": "Option to display signal quality measurements pane button"
+   "values": "Option to display signal quality measurements pane button",
+   "group": "Measurements"
   }
  ]
 }

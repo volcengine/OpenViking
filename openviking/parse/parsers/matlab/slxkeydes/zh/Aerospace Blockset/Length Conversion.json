@@ -24,12 +24,14 @@
   {
    "name": "Initial unit",
    "default": "ft",
-   "values": "输入单位 ft (default) | m | km | in | mi | naut mi"
+   "values": "输入单位 ft (default) | m | km | in | mi | naut mi",
+   "group": ""
   },
   {
    "name": "Final unit",
    "default": "m",
-   "values": "输入单位 m (default) | ft | km | in | mi | naut mi"
+   "values": "输入单位 m (default) | ft | km | in | mi | naut mi",
+   "group": ""
   }
  ]
 }

@@ -34,22 +34,26 @@
   {
    "name": "Modulation index threshold",
    "default": "1",
-   "values": "Modulation index threshold 1 (default) | positive number"
+   "values": "Modulation index threshold 1 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Field-weakening controller integral gain",
    "default": "100",
-   "values": "Integral gain 100 (default) | positive number"
+   "values": "Integral gain 100 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Integral anti-windup gain",
    "default": "10",
-   "values": "Anti-windup gain 10 (default) | positive number"
+   "values": "Anti-windup gain 10 (default) | positive number",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Block sample time -1 (default) | -1 or positive number"
+   "values": "Block sample time -1 (default) | -1 or positive number",
+   "group": ""
   }
  ]
 }

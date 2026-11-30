@@ -19,12 +19,14 @@
   {
    "name": "Watchdog 计数器复位源",
    "default": "通过对话框指定",
-   "values": "Watchdog 计数器复位源 通过对话框指定 (默认) | 输入端口"
+   "values": "Watchdog 计数器复位源 通过对话框指定 (默认) | 输入端口",
+   "group": ""
   },
   {
    "name": "采样时间",
    "default": "–1",
-   "values": "处理器重置 Watchdog 定时器的频率 –1 (默认) | 标量"
+   "values": "处理器重置 Watchdog 定时器的频率 –1 (默认) | 标量",
+   "group": ""
   }
  ]
 }

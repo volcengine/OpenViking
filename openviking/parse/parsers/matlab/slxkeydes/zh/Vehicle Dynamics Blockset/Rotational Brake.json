@@ -57,102 +57,122 @@
   {
    "name": "Brake type",
    "default": "",
-   "values": "Brake type Disc | Drum | Mapped | External torque"
+   "values": "Brake type Disc | Drum | Mapped | External torque",
+   "group": "Tire Options"
   },
   {
    "name": "Rotation type",
    "default": "inertia",
-   "values": "Rotation type Rotational inertia (default) | No inertia"
+   "values": "Rotation type Rotational inertia (default) | No inertia",
+   "group": "Tire Options"
   },
   {
    "name": "Output Info bus",
    "default": "off",
-   "values": "输出 Info 总线的选项 off (default) | on"
+   "values": "输出 Info 总线的选项 off (default) | on",
+   "group": "Tire Options"
   },
   {
    "name": "Wheel inertia, Iyy",
    "default": "",
-   "values": "车轮惯量 scalar | N -by- 1 vector"
+   "values": "车轮惯量 scalar | N -by- 1 vector",
+   "group": "Wheel and Tire Parameters"
   },
   {
    "name": "Axle viscous damping coefficient, br",
    "default": "",
-   "values": "车轴粘性阻尼系数 scalar | N -by- 1 vector"
+   "values": "车轴粘性阻尼系数 scalar | N -by- 1 vector",
+   "group": "Wheel and Tire Parameters"
   },
   {
    "name": "Wheel initial angular velocity, omegao",
    "default": "",
-   "values": "车轮初始角速度 scalar | N -by- 1 vector"
+   "values": "车轮初始角速度 scalar | N -by- 1 vector",
+   "group": "Wheel and Tire Parameters"
   },
   {
    "name": "Static friction coefficient, mu_static",
    "default": "0.3",
-   "values": "静摩擦系数 0.3 (default) | scalar | N -by- 1 vector"
+   "values": "静摩擦系数 0.3 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Kinetic friction coefficient, mu_kinetic",
    "default": "0.2",
-   "values": "动摩擦 0.2 (default) | scalar | N -by- 1 vector"
+   "values": "动摩擦 0.2 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Disc brake actuator bore, disc_abore",
    "default": "0.05",
-   "values": "缸径距离 0.05 (default) | scalar | N -by- 1 vector"
+   "values": "缸径距离 0.05 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Brake pad mean radius, Rm",
    "default": "0.177",
-   "values": "半径 0.177 (default) | scalar | N -by- 1 vector"
+   "values": "半径 0.177 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Number of brake pads, num_pads",
    "default": "2",
-   "values": "制动片数量 2 (default) | scalar | N -by- 1 vector"
+   "values": "制动片数量 2 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Drum brake actuator bore, drum_abore",
    "default": "0.0508",
-   "values": "缸径距离 0.0508 (default) | scalar | N -by- 1 vector"
+   "values": "缸径距离 0.0508 (default) | scalar | N -by- 1 vector",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to drum center distance, drum_a",
    "default": "0.123",
-   "values": "制动蹄销到制动鼓中心的距离 0.123 (default) | scalar"
+   "values": "制动蹄销到制动鼓中心的距离 0.123 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin center to force application point distance, drum_c",
    "default": "0.212",
-   "values": "制动蹄销中心到力作用点的距离 0.212 (default) | scalar"
+   "values": "制动蹄销中心到力作用点的距离 0.212 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Drum internal radius, drum_r",
    "default": "0.15",
-   "values": "制动鼓内半径 0.15 (default) | scalar"
+   "values": "制动鼓内半径 0.15 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to pad start angle, drum_theta1",
    "default": "0",
-   "values": "制动蹄销到制动片起始角度 0 (default) | scalar"
+   "values": "制动蹄销到制动片起始角度 0 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Shoe pin to pad end angle, drum_theta2",
    "default": "126",
-   "values": "制动蹄销到制动片终止角度 126 (default) | scalar"
+   "values": "制动蹄销到制动片终止角度 126 (default) | scalar",
+   "group": "Brake"
   },
   {
    "name": "Brake actuator pressure breakpoints, brake_p_bpt",
    "default": "",
-   "values": "制动器执行器压力断点 vector"
+   "values": "制动器执行器压力断点 vector",
+   "group": "Brake"
   },
   {
    "name": "Wheel speed breakpoints, brake_n_bpt",
    "default": "",
-   "values": "车轮速度断点 vector"
+   "values": "车轮速度断点 vector",
+   "group": "Brake"
   },
   {
    "name": "Brake torque map, f_brake_t",
    "default": "",
-   "values": "制动扭矩查找表 array"
+   "values": "制动扭矩查找表 array",
+   "group": "Brake"
   }
  ]
 }

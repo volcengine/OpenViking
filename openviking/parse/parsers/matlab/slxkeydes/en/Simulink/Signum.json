@@ -26,12 +26,14 @@
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Enable zero-crossing detection on (default) | off"
+   "values": "Enable zero-crossing detection on (default) | off",
+   "group": ""
   },
   {
    "name": "Sample time (-1 for inherited)",
    "default": "-1",
-   "values": "Interval between samples -1 (default) | scalar | vector"
+   "values": "Interval between samples -1 (default) | scalar | vector",
+   "group": ""
   }
  ]
 }

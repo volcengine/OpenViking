@@ -29,57 +29,68 @@
   {
    "name": "DVB standard suffix",
    "default": "",
-   "values": "标准后缀 S2 | S2X | SH"
+   "values": "标准后缀 S2 | S2X | SH",
+   "group": ""
   },
   {
    "name": "Frame length",
    "default": "Normal",
-   "values": "车架长度 Normal (default) | Short"
+   "values": "车架长度 Normal (default) | Short",
+   "group": ""
   },
   {
    "name": "Modulation order",
    "default": "16",
-   "values": "调制阶数 16 (default) | integer"
+   "values": "调制阶数 16 (default) | integer",
+   "group": ""
   },
   {
    "name": "Code identifier",
    "default": "",
-   "values": "代码标识符 2/3 | character vector"
+   "values": "代码标识符 2/3 | character vector",
+   "group": ""
   },
   {
    "name": "Constellation scaling",
    "default": "1",
-   "values": "星座缩放 Outer radius as 1 (default) | Unit average power"
+   "values": "星座缩放 Outer radius as 1 (default) | Unit average power",
+   "group": ""
   },
   {
    "name": "Output type",
    "default": "Integer",
-   "values": "输出类型 Integer (default) | Bit"
+   "values": "输出类型 Integer (default) | Bit",
+   "group": ""
   },
   {
    "name": "Decision type",
    "default": "decision",
-   "values": "解调判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio"
+   "values": "解调判决类型 Hard decision (default) | Log-likelihood ratio | Approximate log-likelihood ratio",
+   "group": ""
   },
   {
    "name": "Noise variance source",
    "default": "Property",
-   "values": "噪声方差源 Property (default) | Input port"
+   "values": "噪声方差源 Property (default) | Input port",
+   "group": ""
   },
   {
    "name": "Noise variance",
    "default": "1",
-   "values": "噪声方差 1 (default) | positive scalar | vector of positive values"
+   "values": "噪声方差 1 (default) | positive scalar | vector of positive values",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "double",
-   "values": "输出数据类型 double (default) |..."
+   "values": "输出数据类型 double (default) |...",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "generation",
-   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution"
+   "values": "要运行的仿真类型 Code generation (default) | Interpreted execution",
+   "group": ""
   }
  ]
 }

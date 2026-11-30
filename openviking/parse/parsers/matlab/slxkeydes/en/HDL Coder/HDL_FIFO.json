@@ -54,47 +54,56 @@
   {
    "name": "Register size",
    "default": "10",
-   "values": "Number of entries 10 (default)"
+   "values": "Number of entries 10 (default)",
+   "group": ""
   },
   {
    "name": "Mode",
    "default": "’Classic’",
-   "values": "Operation mode ’Classic’ (default) | ’FWFT’"
+   "values": "Operation mode ’Classic’ (default) | ’FWFT’",
+   "group": ""
   },
   {
    "name": "The ratio of output sample time to input sample time",
    "default": "1",
-   "values": "Sample rate ratio 1 (default)"
+   "values": "Sample rate ratio 1 (default)",
+   "group": ""
   },
   {
    "name": "Push onto full register",
    "default": "’Warning’",
-   "values": "Overflow condition ’Warning’ (default) | ’Ignore’ | ’Error’"
+   "values": "Overflow condition ’Warning’ (default) | ’Ignore’ | ’Error’",
+   "group": ""
   },
   {
    "name": "Pop empty register",
    "default": "’Warning’",
-   "values": "Underflow condition ’Warning’ (default) | ’Ignore’ | ’Error’"
+   "values": "Underflow condition ’Warning’ (default) | ’Ignore’ | ’Error’",
+   "group": ""
   },
   {
    "name": "Show empty register indicator port (Empty)",
    "default": "on",
-   "values": "Optional empty port on (default) | off"
+   "values": "Optional empty port on (default) | off",
+   "group": ""
   },
   {
    "name": "Show full register indicator port (Full)",
    "default": "on",
-   "values": "Optional full port on (default) | off"
+   "values": "Optional full port on (default) | off",
+   "group": ""
   },
   {
    "name": "Show number of register entries port (Num)",
    "default": "on",
-   "values": "Optional num port on (default) | off"
+   "values": "Optional num port on (default) | off",
+   "group": ""
   },
   {
    "name": "Local reset port",
    "default": "off",
-   "values": "Optional reset port off (default) | on"
+   "values": "Optional reset port off (default) | on",
+   "group": ""
   }
  ]
 }

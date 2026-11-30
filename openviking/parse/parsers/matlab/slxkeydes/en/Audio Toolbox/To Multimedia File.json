@@ -56,62 +56,74 @@
   {
    "name": "File name",
    "default": "output.wav",
-   "values": "File name output.wav (default) | character vector"
+   "values": "File name output.wav (default) | character vector",
+   "group": ""
   },
   {
    "name": "File type",
    "default": "WAV",
-   "values": "File type of multimedia file WAV (default) | AVI MJ2000 | WMA | WMV | MPEG4 | FLAC | MP3 | OGG | OPUS"
+   "values": "File type of multimedia file WAV (default) | AVI MJ2000 | WMA | WMV | MPEG4 | FLAC | MP3 | OGG | OPUS",
+   "group": ""
   },
   {
    "name": "Write",
    "default": "only",
-   "values": "Type of multimedia Audio only (default) | Video and audio | Video only"
+   "values": "Type of multimedia Audio only (default) | Video and audio | Video only",
+   "group": ""
   },
   {
    "name": "Audio Quality (0-100)",
    "default": "75",
-   "values": "Quality of audio file 75 (default) | integer in range [0 100]"
+   "values": "Quality of audio file 75 (default) | integer in range [0 100]",
+   "group": ""
   },
   {
    "name": "Audio Bit Rate (kb/s)",
    "default": "128",
-   "values": "Audio compressor 128 (default) | 64 | 96 | 160 | 192 | 256 | 320"
+   "values": "Audio compressor 128 (default) | 64 | 96 | 160 | 192 | 256 | 320",
+   "group": ""
   },
   {
    "name": "Audio compressor",
    "default": "(uncompressed)",
-   "values": "Audio compressor None (uncompressed) (default) | character vector"
+   "values": "Audio compressor None (uncompressed) (default) | character vector",
+   "group": ""
   },
   {
    "name": "Audio data type",
    "default": "integer",
-   "values": "Audio data type 16-bit integer (default) | Determine from input data type | 8-bit integer | 24-bit integer | 32-bit integer | 32-bit float | 64-bit float"
+   "values": "Audio data type 16-bit integer (default) | Determine from input data type | 8-bit integer | 24-bit integer | 32-bit integer | 32-bit float | 64-bit float",
+   "group": ""
   },
   {
    "name": "Video compressor",
    "default": "(uncompressed)",
-   "values": "Video compressor None (uncompressed) (default) | character vector"
+   "values": "Video compressor None (uncompressed) (default) | character vector",
+   "group": ""
   },
   {
    "name": "Compression Factor (>1)",
    "default": "10",
-   "values": "Compression factor greater than 1) 10 (default) | integer > 1"
+   "values": "Compression factor greater than 1) 10 (default) | integer > 1",
+   "group": ""
   },
   {
    "name": "File color format",
    "default": "RGB",
-   "values": "File color format RGB (default) | YCbCr 4:2:2"
+   "values": "File color format RGB (default) | YCbCr 4:2:2",
+   "group": ""
   },
   {
    "name": "Image signal",
    "default": "signals",
-   "values": "Image signal Separate color signals (default) | One multidimensional signal"
+   "values": "Image signal Separate color signals (default) | One multidimensional signal",
+   "group": ""
   },
   {
    "name": "Video Quality (0-100)",
    "default": "75",
-   "values": "Quality of video 75 (default) | integer in range [0 100]"
+   "values": "Quality of video 75 (default) | integer in range [0 100]",
+   "group": ""
   }
  ]
 }

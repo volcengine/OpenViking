@@ -25,62 +25,74 @@
   {
    "name": "Show Plot",
    "default": "",
-   "values": "Open plot window button"
+   "values": "Open plot window button",
+   "group": ""
   },
   {
    "name": "Show plot on block open",
    "default": "off",
-   "values": "Double-click block to open plot off (default) | on"
+   "values": "Double-click block to open plot off (default) | on",
+   "group": ""
   },
   {
    "name": "Response Optimization",
    "default": "",
-   "values": "Open Response Optimizer button"
+   "values": "Open Response Optimizer button",
+   "group": ""
   },
   {
    "name": "Include upper bound in assertion",
    "default": "on",
-   "values": "Check that signal satisfies upper bound on (default) | off"
+   "values": "Check that signal satisfies upper bound on (default) | off",
+   "group": "Bounds Tab"
   },
   {
    "name": "Times",
    "default": "10]",
-   "values": "Upper bound time vector [0 5; 5 10] (default) | two-element vector | two-column matrix | cell array"
+   "values": "Upper bound time vector [0 5; 5 10] (default) | two-element vector | two-column matrix | cell array",
+   "group": "Bounds Tab"
   },
   {
    "name": "Amplitudes",
    "default": "1.01]",
-   "values": "Upper bound amplitude values [1.1 1.1; 1.01 1.01] (default) | two-element vector | two-column matrix | cell array"
+   "values": "Upper bound amplitude values [1.1 1.1; 1.01 1.01] (default) | two-element vector | two-column matrix | cell array",
+   "group": "Bounds Tab"
   },
   {
    "name": "Include lower bound in assertion",
    "default": "off",
-   "values": "Check that signal satisfies lower bound off (default) | on"
+   "values": "Check that signal satisfies lower bound off (default) | on",
+   "group": "Bounds Tab"
   },
   {
    "name": "Enable zero-crossing detection",
    "default": "on",
-   "values": "Evaluate model at bound edges on (default) | off"
+   "values": "Evaluate model at bound edges on (default) | off",
+   "group": "Bounds Tab"
   },
   {
    "name": "Enable assertion",
    "default": "on",
-   "values": "Enable or disable check on (default) | off"
+   "values": "Enable or disable check on (default) | off",
+   "group": "Assertion Tab"
   },
   {
    "name": "Simulation callback when assertion fails (optional)",
    "default": "’’",
-   "values": "Expression to evaluate when assertion fails ’’ (default) | MATLAB expression"
+   "values": "Expression to evaluate when assertion fails ’’ (default) | MATLAB expression",
+   "group": "Assertion Tab"
   },
   {
    "name": "Stop simulation when assertion fails",
    "default": "off",
-   "values": "Halt simulation when assertion fails off (default) | on"
+   "values": "Halt simulation when assertion fails off (default) | on",
+   "group": "Assertion Tab"
   },
   {
    "name": "Output assertion signal",
    "default": "off",
-   "values": "Create output signal off (default) | on"
+   "values": "Create output signal off (default) | on",
+   "group": "Assertion Tab"
   }
  ]
 }

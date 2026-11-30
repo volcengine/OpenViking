@@ -24,22 +24,26 @@
   {
    "name": "Rigid body tree",
    "default": "twoJointRigidBodyTree",
-   "values": "Robot model twoJointRigidBodyTree (default) | RigidBodyTree object"
+   "values": "Robot model twoJointRigidBodyTree (default) | RigidBodyTree object",
+   "group": ""
   },
   {
    "name": "Target body",
    "default": "",
-   "values": "Target body name body name"
+   "values": "Target body name body name",
+   "group": ""
   },
   {
    "name": "Source body",
    "default": "",
-   "values": "Source body name body name"
+   "values": "Source body name body name",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "Type of simulation to run Interpreted execution (default) | Code generation"
+   "values": "Type of simulation to run Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }

@@ -59,7 +59,8 @@
   {
    "name": "Sample time (s)",
    "default": "1e-6",
-   "values": "Sample time of block 1e-6 (default) | scalar"
+   "values": "Sample time of block 1e-6 (default) | scalar",
+   "group": ""
   }
  ]
 }

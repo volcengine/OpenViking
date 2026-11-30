@@ -29,22 +29,26 @@
   {
    "name": "Sample time",
    "default": "Inherited",
-   "values": "采样时间来源 Inherited (default) | Fixed"
+   "values": "采样时间来源 Inherited (default) | Fixed",
+   "group": ""
   },
   {
    "name": "Sample time value",
    "default": "20e-12",
-   "values": "采样时间的实际值 20e-12 (default) | real scalar excluding zero"
+   "values": "采样时间的实际值 20e-12 (default) | real scalar excluding zero",
+   "group": ""
   },
   {
    "name": "Minimum delay value",
    "default": "1e-15",
-   "values": "最小传播延迟值 1e-15 (default) | positive scalar"
+   "values": "最小传播延迟值 1e-15 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Buffer size",
    "default": "1",
-   "values": "要缓冲的阈值交叉数 1 (default) | positive integer scalar"
+   "values": "要缓冲的阈值交叉数 1 (default) | positive integer scalar",
+   "group": ""
   }
  ]
 }

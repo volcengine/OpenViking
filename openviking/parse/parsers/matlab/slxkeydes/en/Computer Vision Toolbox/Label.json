@@ -29,22 +29,26 @@
   {
    "name": "Connectivity",
    "default": "8",
-   "values": "Type of pixel connectivity 8 (default) | 4"
+   "values": "Type of pixel connectivity 8 (default) | 4",
+   "group": ""
   },
   {
    "name": "Output",
    "default": "labels",
-   "values": "Block output Label matrix and number of labels (default) | Label matrix | Number of labels"
+   "values": "Block output Label matrix and number of labels (default) | Label matrix | Number of labels",
+   "group": ""
   },
   {
    "name": "Output data type",
    "default": "Automatic",
-   "values": "Data type of output Automatic (default) | uint8 | uint16 | uint32"
+   "values": "Data type of output Automatic (default) | uint8 | uint16 | uint32",
+   "group": ""
   },
   {
    "name": "If label exceeds data type size, mark remaining regions using",
    "default": "type",
-   "values": "Overflow mode of output labels maximum value of the output data type (default) | zero"
+   "values": "Overflow mode of output labels maximum value of the output data type (default) | zero",
+   "group": ""
   }
  ]
 }

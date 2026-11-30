@@ -24,12 +24,14 @@
   {
    "name": "IDDATA object",
    "default": "iddata(1,1)",
-   "values": "Time-domain data to be imported iddata(1,1) (default) | iddata object"
+   "values": "Time-domain data to be imported iddata(1,1) (default) | iddata object",
+   "group": ""
   },
   {
    "name": "Start time",
    "default": "-1",
-   "values": "Start time for signals in iddata object -1 (default) | non-negative real scalar"
+   "values": "Start time for signals in iddata object -1 (default) | non-negative real scalar",
+   "group": ""
   }
  ]
 }

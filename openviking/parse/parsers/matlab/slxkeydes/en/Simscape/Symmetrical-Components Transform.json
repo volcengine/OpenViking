@@ -24,7 +24,8 @@
   {
    "name": "Power invariant",
    "default": "off",
-   "values": "Transform type off (default) | on"
+   "values": "Transform type off (default) | on",
+   "group": ""
   }
  ]
 }

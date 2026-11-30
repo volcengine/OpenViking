@@ -26,12 +26,14 @@
   {
    "name": "DAC channel",
    "default": "12",
-   "values": "The DAC channel to generate analog output 12 (default)"
+   "values": "The DAC channel to generate analog output 12 (default)",
+   "group": ""
   },
   {
    "name": "Saturate on input overflow (>4095)",
    "default": "",
-   "values": "The option to saturate the input value on input overflow off | on"
+   "values": "The option to saturate the input value on input overflow off | on",
+   "group": ""
   }
  ]
 }

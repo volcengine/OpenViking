@@ -29,47 +29,56 @@
   {
    "name": "Decimation factor",
    "default": "2",
-   "values": "抽取因子 2 (default) | positive integer"
+   "values": "抽取因子 2 (default) | positive integer",
+   "group": ""
   },
   {
    "name": "Specify center frequency from input port",
    "default": "’off’",
-   "values": "用于从输入端口指定中心频率的标志 ’off’ (default) | ’on’"
+   "values": "用于从输入端口指定中心频率的标志 ’off’ (default) | ’on’",
+   "group": ""
   },
   {
    "name": "Center frequency",
    "default": "0",
-   "values": "中心频率 0 (default) | real scalar"
+   "values": "中心频率 0 (default) | real scalar",
+   "group": ""
   },
   {
    "name": "Inherit FFT Length from input dimensions",
    "default": "’on’",
-   "values": "用于从输入维度继承 FFT 长度的标志 ’on’ (default) | ’off’"
+   "values": "用于从输入维度继承 FFT 长度的标志 ’on’ (default) | ’off’",
+   "group": ""
   },
   {
    "name": "FFT length",
    "default": "64",
-   "values": "FFT 长度 64 (default) | positive scalar"
+   "values": "FFT 长度 64 (default) | positive scalar",
+   "group": ""
   },
   {
    "name": "Sample rate mode",
    "default": "1)",
-   "values": "指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port"
+   "values": "指定输入采样率的模式 Use normalized frequency (0 to 1) (default) | Specify on dialog | Inherit from input port",
+   "group": ""
   },
   {
    "name": "Input sample rate (Hz)",
    "default": "44100",
-   "values": "输入采样率 44100 (default) | positive real scalar"
+   "values": "输入采样率 44100 (default) | positive real scalar",
+   "group": ""
   },
   {
    "name": "Allow arbitrary frame length for fixed-size input signals",
    "default": "off",
-   "values": "允许固定大小输入信号的任意帧长度 off (default) | on"
+   "values": "允许固定大小输入信号的任意帧长度 off (default) | on",
+   "group": ""
   },
   {
    "name": "Simulate using",
    "default": "execution",
-   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation"
+   "values": "要运行的仿真类型 Interpreted execution (default) | Code generation",
+   "group": ""
   }
  ]
 }
