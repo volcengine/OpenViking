@@ -52,7 +52,7 @@ export class MeetingInboxNotifier {
     }
     const ids = [...this.batchIds];
     const admission = this.runtime.submit([{
-      text: `${pending} pending meeting messages; use read_meeting_inbox to read.`,
+      text: `${pending} pending meeting messages; read them with read_meeting_inbox, then answer in the meeting with send_meeting_message.`,
       seq: null,
       receiptId: null,
       scope: { kind: 'meeting-inbox' },

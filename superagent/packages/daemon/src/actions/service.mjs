@@ -9,7 +9,7 @@ import {
 } from '../approvals.mjs';
 import { chunkOffset, mailArchiveRoot, readStoredText, readTarget } from '../email/archive.mjs';
 import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/note-archive.mjs';
-import { meetingContextLines } from '../meeting/index.mjs';
+import { joinMeetingFrom, meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
 import { OVToolClient } from '../ov-tools.mjs';
@@ -60,6 +60,9 @@ const HANDLERS = {
   read_meeting_note: 'readMeetingNote',
   read_openviking_session_context: 'readOVSession',
   read_meeting_inbox: 'readMeetingInbox',
+  join_meeting: 'joinMeeting',
+  leave_meeting: 'leaveMeeting',
+  send_meeting_message: 'sendMeetingMessage',
   get_time: 'getTime',
   create_timer: 'createTimer',
   list_timers: 'listTimers',
@@ -101,6 +104,10 @@ function blocked(code, message) {
 const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer']);
 function changesState(tool, result) {
   if (tool?.name === 'finish_timer_occurrence') return result?.data?.completed === true;
+  // A meeting action that reached the provider changed something visible there.
+  if (['join_meeting', 'leave_meeting', 'send_meeting_message'].includes(tool?.name)) {
+    return result?.data?.meeting_id != null;
+  }
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri || result?.data?.stored || result?.data?.removed);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
 }
@@ -1682,13 +1689,105 @@ export class ActionService {
     return { text: JSON.stringify(data), data };
   }
 
+  // The meeting a send or leave acts on: the one named, or the only live one
+  // the bot is in. A meeting the bot never joined (or already left) is refused
+  // here rather than left to the provider, so a stale id cannot write into a
+  // meeting the bot is not part of.
+  meetingTarget(meetingId = null) {
+    const active = this.store.activeMeetingSessions?.() ?? [];
+    if (meetingId) {
+      const row = active.find((item) => item.meetingId === meetingId);
+      if (!row) {
+        throw blocked('not_in_meeting', `The bot is not in meeting ${meetingId}. Join it with join_meeting first. ${NO_ACTION}`);
+      }
+      return row;
+    }
+    if (active.length === 1) return active[0];
+    if (active.length === 0) {
+      throw blocked('not_in_meeting', `The bot is not in a live meeting. Join one with join_meeting, or answer in the conversation instead. ${NO_ACTION}`);
+    }
+    throw blocked('meeting_ambiguous', `The bot is in ${active.length} live meetings (${active.map((item) => item.meetingId).join(', ')}); pass meeting_id. ${NO_ACTION}`);
+  }
+
+  async joinMeeting(input, caller) {
+    if (!this.meetingEnabled) {
+      throw blocked('unsupported', `Live meetings need the Lark connector. ${NO_ACTION}`);
+    }
+    const meetingNumber = String(input.meeting_number ?? '');
+    if (!/^[0-9]{9}$/.test(meetingNumber)) {
+      throw blocked('invalid_input', `meeting_number must be exactly 9 digits, not an id or a link. ${NO_ACTION}`);
+    }
+    const result = await this.connectors.invoke('lark', 'meeting.join', {
+      meetingNumber,
+      ...(input.password ? { password: input.password } : {}),
+    });
+    this.assertAuthority(caller.authority);
+    const joined = joinMeetingFrom(result);
+    if (!joined.meetingId) {
+      throw blocked('join_unconfirmed', 'Feishu accepted the request but returned no meeting id: the bot is most likely waiting in the lobby. Ask the host to let it in, then check again.');
+    }
+    const number = joined.meetingNumber ?? meetingNumber;
+    const sessionKey = `meeting:${joined.meetingId}`;
+    this.store.upsertMeetingInvite({
+      sessionKey,
+      meetingId: joined.meetingId,
+      meetingNumber: number,
+      eventId: `tool:${sessionKey}`,
+      atMs: this.clock(),
+    });
+    this.store.markMeetingJoined(sessionKey, {
+      meetingId: joined.meetingId,
+      meetingNumber: number,
+      atMs: this.clock(),
+    });
+    return {
+      text: `The bot joined meeting ${number} (meeting_id=${joined.meetingId}). It reads the meeting transcript through the meeting inbox and answers there with send_meeting_message; the meeting has no voice channel, and the transcript can lag speech by tens of seconds.`,
+      data: { meeting_id: joined.meetingId, meeting_number: number },
+    };
+  }
+
+  async leaveMeeting(input, caller) {
+    const meeting = this.meetingTarget(input.meeting_id ?? null);
+    await this.connectors.invoke('lark', 'meeting.leave', { meeting_id: meeting.meetingId });
+    this.assertAuthority(caller.authority);
+    this.store.finishMeeting(meeting.meetingId, this.clock());
+    return {
+      text: `The bot left meeting ${meeting.meetingId}.`,
+      data: { meeting_id: meeting.meetingId },
+    };
+  }
+
+  async sendMeetingMessage(input, caller) {
+    if (!this.meetingEnabled) {
+      throw blocked('unsupported', `Live meetings need the Lark connector. ${NO_ACTION}`);
+    }
+    const text = typeof input.text === 'string' && input.text.trim() ? input.text.trim() : null;
+    const emoji = typeof input.emoji === 'string' && input.emoji.trim() ? input.emoji.trim() : null;
+    if (Boolean(text) === Boolean(emoji)) {
+      throw blocked('invalid_input', `Pass exactly one of text or emoji. ${NO_ACTION}`);
+    }
+    const meeting = this.meetingTarget(input.meeting_id ?? null);
+    await this.connectors.invoke('lark', 'meeting.message.send', {
+      meetingId: meeting.meetingId,
+      ...(text ? { text } : { emoji }),
+      ...(input.idempotency_key ? { uuid: input.idempotency_key } : {}),
+    });
+    this.assertAuthority(caller.authority);
+    return {
+      text: text
+        ? `Sent the message into meeting ${meeting.meetingId}.`
+        : `Sent the ${emoji} reaction into meeting ${meeting.meetingId}.`,
+      data: { meeting_id: meeting.meetingId, message_type: text ? 'text' : 'reaction' },
+    };
+  }
+
   readMeetingInbox(input) {
     const result = this.store.readMeetingInbox({ meetingId: input.meeting_id ?? null, limit: input.limit ?? 100 });
     if (result.items.length === 0) return { text: 'Meeting inbox is empty. remaining=0.', data: result };
     const lines = result.items.flatMap((item) => meetingContextLines(item.payload, item.activityType)
       .map((line) => `- meeting=${item.meetingId} time=${new Date(item.occurredAtMs).toISOString()} ${line}`));
     return {
-      text: `Read and acknowledged ${result.items.length} meeting messages; remaining=${result.remaining}.\n${lines.join('\n')}`,
+      text: `Read and acknowledged ${result.items.length} meeting messages; remaining=${result.remaining}. Answer what needs an answer in its meeting with send_meeting_message.\n${lines.join('\n')}`,
       data: result,
     };
   }

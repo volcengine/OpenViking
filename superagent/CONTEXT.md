@@ -35,7 +35,7 @@ The instance's own OV user (`ovConfig`), which OpenViking SuperAgent owns for th
 _Avoid_: OV client, memory service
 
 **Meeting plugin**:
-A standalone inbound source for Lark meetings the bot is invited to. Meeting events stay in their own store, and the model reads them with `read_meeting_inbox`.
+A standalone Lark meeting source. The bot joins a meeting it is invited to (or one the owner names), the meeting transcript and chat stay in their own store, and the model reads them with `read_meeting_inbox` and answers in the meeting with `send_meeting_message` (text or a reaction). Feishu delivers that transcript with a delay (reports of 40–90 s when it comes from the AI summary), so this is not a real-time voice loop; the meeting API has no audio channel for a bot and the model cannot speak there. `join_meeting` and `leave_meeting` let the owner bring it in or out by meeting number.
 _Avoid_: meeting stack
 
 **Agent tools**:

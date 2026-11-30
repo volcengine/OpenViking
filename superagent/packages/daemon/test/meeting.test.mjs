@@ -373,7 +373,7 @@ describe('TAT meeting adapter', () => {
     assert.equal(timers.length, 1);
     timers.shift()();
     assert.deepEqual(deliveries, [{
-      text: '7 pending meeting messages; use read_meeting_inbox to read.',
+      text: '7 pending meeting messages; read them with read_meeting_inbox, then answer in the meeting with send_meeting_message.',
       seq: null,
       active: true,
     }]);
