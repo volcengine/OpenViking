@@ -60,10 +60,8 @@ class CatalogEngine::Impl {
   std::map<std::string, std::set<std::string>> attribute_roots_;
   std::mutex mutex_;
   uint64_t revision_ = 0;
-  uint64_t mode_revision_ = 0;
   std::map<std::string, uint64_t> scope_revisions_;
   bool enabled_ = false;
-  std::optional<bool> collection_union_mode_;
 
   const Declaration* resolve_item(const std::string& scope,
                                   const std::string& uri) const;
@@ -71,7 +69,6 @@ class CatalogEngine::Impl {
                                                  const std::string& uri) const;
   std::vector<std::string> subtree_keys(const std::string& scope,
                                         const std::string& uri) const;
-  bool union_mode() const;
   std::string identity_revision(const std::string& scope) const;
   void unindex_declaration(const std::string& record_key);
   void load_record(const std::string& record_key, const std::string& payload);
@@ -99,7 +96,6 @@ std::string CatalogEngine::aggregate_filter(IndexEngine& index, KVStore& candida
 
 namespace {
 
-constexpr const char* kIdentityModeKey = "@item_uuids_mode";
 constexpr size_t kItemCandidateBatchSize = 256;
 
 JsonDoc parse(const std::string& value) {
@@ -237,14 +233,6 @@ void require_unchanged_attrs(std::vector<std::string> supplied,
   }
 }
 
-bool read_union_mode(const JsonValue& record) {
-  const auto mode = required_string(record, "item_identity_mode");
-  if (mode != "shadow" && mode != "union") {
-    throw std::invalid_argument("item_identity_mode must be shadow or union");
-  }
-  return mode == "union";
-}
-
 JsonValue impossible_filter(JsonAllocator& allocator) {
   const auto empty = parse(
       "{\"op\":\"and\",\"conds\":[{\"op\":\"must\",\"field\":\"uri\","
@@ -253,19 +241,13 @@ JsonValue impossible_filter(JsonAllocator& allocator) {
   return JsonValue(empty, allocator);
 }
 
-JsonValue path_filter(const char* op, JsonValue paths,
-                      JsonAllocator& allocator) {
+JsonValue path_filter(JsonValue paths, JsonAllocator& allocator) {
   JsonValue filter(rapidjson::kObjectType);
-  filter.AddMember("op", JsonValue(op, allocator), allocator);
+  filter.AddMember("op", "must", allocator);
   filter.AddMember("field", "uri", allocator);
   filter.AddMember("conds", paths, allocator);
   filter.AddMember("para", "-d=-1", allocator);
   return filter;
-}
-
-JsonValue path_filter(const char* op, const std::string& uri,
-                      JsonAllocator& allocator) {
-  return path_filter(op, json_strings(std::array{uri}, allocator), allocator);
 }
 
 }  // namespace
@@ -321,10 +303,6 @@ void CatalogEngine::Impl::load_record(const std::string& record_key,
     enabled_ = true;
     return;
   }
-  if (record_key == kIdentityModeKey) {
-    collection_union_mode_ = read_union_mode(record);
-    return;
-  }
   if (!record.HasMember("item_uuids")) return;
   const auto separator = record_key.find('\0');
   if (separator == std::string::npos || record_key[separator + 1] != '/') return;
@@ -339,10 +317,6 @@ void CatalogEngine::Impl::load_record(const std::string& record_key,
     attribute_roots_[key(scope, attr)].insert(record_key);
   }
   declarations_[record_key] = std::move(item);
-}
-
-bool CatalogEngine::Impl::union_mode() const {
-  return collection_union_mode_.value_or(true);
 }
 
 std::vector<std::string> CatalogEngine::Impl::subtree_keys(
@@ -361,8 +335,7 @@ std::vector<std::string> CatalogEngine::Impl::subtree_keys(
 
 std::string CatalogEngine::Impl::identity_revision(const std::string& scope) const {
   const auto found = scope_revisions_.find(scope);
-  const auto scope_revision = found == scope_revisions_.end() ? 0 : found->second;
-  return std::to_string(std::max(mode_revision_, scope_revision));
+  return std::to_string(found == scope_revisions_.end() ? 0 : found->second);
 }
 
 std::vector<const CatalogEngine::Impl::Declaration*> CatalogEngine::Impl::resolve_items(
@@ -371,7 +344,6 @@ std::vector<const CatalogEngine::Impl::Declaration*> CatalogEngine::Impl::resolv
   for (auto item = resolve_item(scope, uri); item;
        item = resolve_item(scope, parent(item->root_uri))) {
     items.push_back(item);
-    if (!union_mode()) break;
   }
   return items;
 }
@@ -415,7 +387,6 @@ JsonValue CatalogEngine::Impl::compile_filter(const std::string& scope,
     return out;
   }
 
-  // Excluding the nearest declared children also excludes their descendants.
   std::set<std::string> matched;
   const auto op = required_string(filter, "op");
   if (op != "must" && op != "must_not") {
@@ -434,33 +405,14 @@ JsonValue CatalogEngine::Impl::compile_filter(const std::string& scope,
       matched.insert(posting->second.begin(), posting->second.end());
     }
   }
-  std::map<std::string, std::vector<std::string>> children;
   const auto prefix = key(scope, "/");
-  if (!union_mode()) {
-    for (auto it = declarations_.lower_bound(prefix);
-         it != declarations_.end() && it->first.rfind(prefix, 0) == 0; ++it) {
-      const auto& uri = it->second.root_uri;
-      if (const auto* ancestor = resolve_item(scope, parent(uri))) {
-        children[ancestor->root_uri].push_back(uri);
-      }
-    }
-  }
-
   JsonValue branches(rapidjson::kArrayType);
   for (auto it = declarations_.lower_bound(prefix);
        it != declarations_.end() && it->first.rfind(prefix, 0) == 0; ++it) {
     if ((matched.count(it->first) != 0) != (op == "must")) continue;
-    const auto& uri = it->second.root_uri;
-    JsonValue branch_conds(rapidjson::kArrayType);
-    branch_conds.PushBack(path_filter("must", uri, allocator), allocator);
-    for (const auto& nested : children[uri]) {
-      branch_conds.PushBack(path_filter("must_not", nested, allocator), allocator);
-    }
-    if (branch_conds.Size() == 1) {
-      branches.PushBack(branch_conds[0], allocator);
-    } else {
-      branches.PushBack(logical("and", std::move(branch_conds), allocator), allocator);
-    }
+    branches.PushBack(path_filter(json_strings(std::array{it->second.root_uri}, allocator),
+                                  allocator),
+                      allocator);
   }
   if (branches.Empty()) return impossible_filter(allocator);
   if (branches.Size() == 1) return JsonValue(branches[0], allocator);
@@ -477,7 +429,7 @@ JsonValue CatalogEngine::Impl::compile_item_filter(
   for (auto it = declarations_.lower_bound(prefix);
        it != declarations_.end() && it->first.rfind(prefix, 0) == 0; ++it) {
     const auto& uri = it->second.root_uri;
-    // An ancestor's path already covers this subtree in either inheritance mode.
+    // An ancestor's path already covers this subtree.
     if (!resolve_item(scope, parent(uri))) {
       // Direct collection writes can keep the URI scheme in the path index.
       roots.PushBack(json_text(uri, allocator), allocator);
@@ -485,7 +437,7 @@ JsonValue CatalogEngine::Impl::compile_item_filter(
     }
   }
   auto membership = roots.Empty() ? impossible_filter(allocator)
-                                  : path_filter("must", std::move(roots), allocator);
+                                  : path_filter(std::move(roots), allocator);
   if (compiled.HasMember("sorter") && !compiled.HasMember("filter")) {
     compiled.AddMember("filter", membership, allocator);
     return compiled;
@@ -513,15 +465,7 @@ void CatalogEngine::Impl::group_candidates(
     throw std::invalid_argument("max_groups must be a positive integer");
   }
   const int max_groups = req["max_groups"].GetInt();
-  int max_members = 1000;
-  if (req.HasMember("max_members_per_group")) {
-    if (!req["max_members_per_group"].IsInt() ||
-        req["max_members_per_group"].GetInt() < 1 ||
-        req["max_members_per_group"].GetInt() > 10000) {
-      throw std::invalid_argument("max_members_per_group must be in [1, 10000]");
-    }
-    max_members = req["max_members_per_group"].GetInt();
-  }
+  constexpr size_t max_members = 1000;
   const bool has_threshold = req.HasMember("score_threshold");
   const double threshold = has_threshold && req["score_threshold"].IsNumber()
                                ? req["score_threshold"].GetDouble()
@@ -557,7 +501,7 @@ void CatalogEngine::Impl::group_candidates(
       ++group.count;
       // Keep only the best evidence, while scoring/counting every member.
       // A heap with this comparator puts the worst retained member first.
-      if (group.members.size() < static_cast<size_t>(max_members)) {
+      if (group.members.size() < max_members) {
         group.members.push_back(candidate);
         std::push_heap(group.members.begin(), group.members.end(), better_member);
       } else if (better_member(candidate, group.members.front())) {
@@ -582,7 +526,6 @@ void CatalogEngine::Impl::group_candidates(
               if (left.score != right.score) return left.score > right.score;
               return left.uuid < right.uuid;
             });
-  const auto group_count = groups.size();
   if (groups.size() > static_cast<size_t>(max_groups)) groups.resize(max_groups);
 
   JsonValue output_groups(rapidjson::kArrayType);
@@ -597,21 +540,13 @@ void CatalogEngine::Impl::group_candidates(
     const bool truncated = count > group.members.size();
     output.AddMember("candidate_members_count", count, allocator);
     output.AddMember("candidate_members_truncated", truncated, allocator);
-    JsonValue labels(rapidjson::kArrayType);
     JsonValue uris(rapidjson::kArrayType);
     for (const auto& member : group.members) {
-      labels.PushBack(json_text(member.label, allocator), allocator);
       uris.PushBack(json_text(member.uri, allocator), allocator);
     }
-    output.AddMember("candidate_members", labels, allocator);
     output.AddMember("candidate_members_uri", uris, allocator);
     output_groups.PushBack(output, allocator);
   }
-  result.AddMember("group_field", "item_uuids", allocator);
-  put_string(result, "aggregation", aggregation, allocator);
-  result.AddMember("group_count", static_cast<uint64_t>(group_count), allocator);
-  result.AddMember("groups_truncated",
-                   group_count > static_cast<size_t>(max_groups), allocator);
   result.AddMember("groups", output_groups, allocator);
 }
 
@@ -725,29 +660,6 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
 
   if (op == "capabilities") {
     result.AddMember("enabled", enabled_, allocator);
-    result.AddMember("version", 1, allocator);
-    put_string(result, "item_identity_mode", union_mode() ? "union" : "shadow", allocator);
-    JsonValue modes(rapidjson::kArrayType);
-    modes.PushBack("shadow", allocator).PushBack("union", allocator);
-    result.AddMember("item_identity_modes", modes, allocator);
-    result.AddMember("item_attrs_inherit", false, allocator);
-  } else if (op == "configure") {
-    std::map<std::string, std::string> updates;
-    if (!enabled_) updates["@catalog"] = "{}";
-    const bool accumulate = req.HasMember("item_identity_mode") ? read_union_mode(req)
-                                                                 : union_mode();
-    if (collection_union_mode_ != accumulate) {
-      JsonDoc config(rapidjson::kObjectType);
-      put_string(config, "item_identity_mode", accumulate ? "union" : "shadow",
-                 config.GetAllocator());
-      updates[kIdentityModeKey] = encode(config);
-    }
-    const bool changed = accumulate != union_mode();
-    if (!updates.empty()) commit(updates);
-    if (changed) {
-      // The same field configuration affects every account in the collection.
-      mode_revision_ = ++revision_;
-    }
   } else if (op == "validate_resource_update") {
     const auto uri = canonical(required_string(req, "uri"));
     const auto own = declarations_.find(key(scope, uri));

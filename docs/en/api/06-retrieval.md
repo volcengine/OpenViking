@@ -23,11 +23,13 @@ Score thresholds follow one rule: a request `score_threshold` overrides everythi
 
 ## Item Search (preview)
 
-Use `as_item=true` in `mkdir` or `add_resource` to declare a new directory. The optional `item_attrs` string map applies to the root only. New Skill packages declare Items automatically. Retries, reimports, and moves between indexed directories preserve the Item UUID. Moving a directory into the file-only `viking://system` namespace removes the source subtree's Item declarations.
+Item Search groups related file hits into one result. Matching a video's subtitles and shot descriptions can return one video Item.
 
-Pass `search_as_item: {}` to list-mode `find` or `search` over HTTP, SDK or MCP. In the CLI use `--search-as-item`. Item queries skip session context and reject `read_content`, `include_provenance` and event time decay. The `level` filter applies to members. Each result gives the Item root URI, UUID, attributes and score in the existing result arrays. The default `max` uses the best member score. `sum` adds member scores. An empty query with a filter gives each Item a score of zero.
+Create Items with `as_item=true` in `mkdir` or `add_resource`. Root `item_attrs` are an optional string map. New Skill packages are Items by default. Retries, reimports, and moves between indexed directories keep the UUID. Moving to `viking://system` clears the source subtree's declarations.
 
-VikingDB requires an account-sharded collection with `uri` of type path, inherited `item_uuids`, and non-inherited `item_attrs`. First declaration through import requires building L0 with `semantic_and_vectors`. Vector and BM25 Item queries use union `group_by`, and filter-only queries page through scalar matches. Current VikingDB attribute predicates evaluate each candidate record, so a matching property stored only on the root may exclude its members.
+Use `search_as_item: {}` in `find` or list-mode `search` over HTTP, SDK, or MCP. The CLI uses `--search-as-item`. `level` filters members. Results give each Item's root URI, UUID, attributes, and score. The default `max` uses the highest member score. `sum` adds member scores. Filter-only results score zero. Item queries skip session context and require `read_content`, `include_provenance`, and event time decay to be off.
+
+VikingDB needs account sharding, a path-typed `uri`, inherited `item_uuids`, and non-inherited `item_attrs`. First declaration through import requires building L0 with `semantic_and_vectors`. Vector and BM25 use union `group_by`, and filter-only queries page through scalar results. VikingDB evaluates attribute predicates on candidates, so attributes stored only on the root can exclude member hits.
 
 ## Retrieval Pipeline
 

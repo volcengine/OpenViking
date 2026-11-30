@@ -365,7 +365,7 @@ class LocalCollection(ICollection):
 
     def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
         op = request["op"]
-        creates_catalog = op == "configure" or (op == "declare_item" and "item_uuids" in request)
+        creates_catalog = op == "declare_item" and "item_uuids" in request
         if not self._catalog_enabled and creates_catalog:
             # Publish activation under the same barrier as vector writes.
             with self._index_mutation_barrier.exclusive_mutation():
@@ -829,13 +829,7 @@ class LocalCollection(ICollection):
             snapshot = barrier.item_snapshot(scope, wait_for_writes=filter_only)
             index = self.indexes.get(index_name)
             if index is None:
-                return {
-                    "group_field": "item_uuids",
-                    "aggregation": aggregation,
-                    "group_count": 0,
-                    "groups_truncated": False,
-                    "groups": [],
-                }
+                return {"groups": []}
             if not self.store_mgr:
                 raise RuntimeError("Store manager is not initialized")
 

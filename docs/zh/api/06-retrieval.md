@@ -23,11 +23,13 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 
 ## Item Search（预览） {#item-search-preview}
 
-用 `mkdir` 或 `add_resource` 的 `as_item=true` 声明新目录。可选的字符串键值对 `item_attrs` 只属于根。新 Skill 包会自动声明为 Item。重试、重导入以及在可索引目录之间移动都会保留 Item UUID。目录移入只存文件的 `viking://system` 后，源子树的 Item 声明会被清理。
+Item Search 按素材归并文件命中。字幕和镜头说明都匹配时，同一视频只返回一个 Item。
 
-HTTP、SDK 和 MCP 的 list 模式 `find`、`search` 用 `search_as_item: {}`，CLI 用 `--search-as-item`。Item 检索跳过会话上下文，拒绝 `read_content`、`include_provenance` 和事件时间衰减。`level` 过滤成员。结果沿用原分类数组，返回 Item 根 URI、UUID、属性和分数。默认 `max` 取最高成员分，`sum` 对成员分求和。空查询配过滤条件时，每个 Item 的分数为 0。
+用 `mkdir` 或 `add_resource` 的 `as_item=true` 创建 Item。`item_attrs` 是可选的根目录字符串键值对。新 Skill 包默认作为 Item。重试、重导入和可索引目录间移动保留 UUID。移入 `viking://system` 时清理源子树声明。
 
-VikingDB 需要账号分片的库，`uri` 为 path，`item_uuids` 是继承字段，`item_attrs` 是普通字段。首次通过导入声明时，需要 `semantic_and_vectors` 构建 L0。向量和 BM25 Item 检索使用 union `group_by`，纯过滤走标量分页。当前 VikingDB 的属性条件按候选记录求值，属性只存根上时可能滤掉成员。
+HTTP、SDK 和 MCP 的 `find` 和列表模式的 `search` 传 `search_as_item: {}`，CLI 用 `--search-as-item`。`level` 过滤成员，结果返回 Item 根 URI、UUID、属性和分数。默认 `max` 取最高成员分，`sum` 对成员分求和，纯过滤得 0 分。Item 检索跳过会话上下文，`read_content`、`include_provenance` 和事件时间衰减需关闭。
+
+VikingDB 需要按账号分片，`uri` 为 path，`item_uuids` 继承，`item_attrs` 仅存根。首次通过导入声明需用 `semantic_and_vectors` 建 L0。向量和 BM25 用 union `group_by`，纯过滤走标量分页。VikingDB 按候选记录判断属性条件，属性只存根上时可能滤掉成员。
 
 ## 检索流程
 

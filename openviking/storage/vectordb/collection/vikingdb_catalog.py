@@ -171,16 +171,16 @@ class VikingDBCatalog:
                 raise VikingDBException("Invalid VikingDB Item scalar response")
             if not page:
                 break
-            uris = list(dict.fromkeys(_uri(item["fields"]["uri"]) for item in page))
+            members = [item["fields"] for item in page if item["fields"].get("item_uuids")]
+            uris = list(dict.fromkeys(_uri(member["uri"]) for member in members))
             roots = {
                 r["uri"]: r["items"]
                 for r in self._resolve(scope, uris, self._schema_mode(), include_items=True)["data"]
             }
-            for member in page:
+            for member in members:
                 # Use identities selected by the engine's original member filter.
-                ids = member["fields"].get("item_uuids") or []
-                for root in roots[_uri(member["fields"]["uri"])]:
-                    if root["entity_id"] in ids:
+                for root in roots[_uri(member["uri"])]:
+                    if root["entity_id"] in member["item_uuids"]:
                         groups[root["entity_id"]] = root
             if len(page) < _BATCH_SIZE:
                 break
@@ -209,8 +209,6 @@ class VikingDBCatalog:
     def execute(self, request: dict[str, Any]) -> dict[str, Any]:
         op = request["op"]
         if op not in (
-            "capabilities",
-            "configure",
             "resolve",
             "declare_item",
             "validate_resource_update",
@@ -221,17 +219,6 @@ class VikingDBCatalog:
         scope = request.get("scope")
         if not isinstance(scope, str) or not scope or "\0" in scope:
             raise ValueError("Catalog requires an account scope")
-        if op in ("capabilities", "configure"):
-            if request.get("item_identity_mode", mode) != mode:
-                raise NotImplementedError(
-                    "VikingDB inheritance mode is fixed by the pre-created collection schema"
-                )
-            return {
-                "enabled": True,
-                "item_identity_mode": mode,
-                "item_identity_modes": [mode],
-                "item_attrs_inherit": False,
-            }
         if op == "resolve":
             return self._resolve(scope, [_uri(uri) for uri in request["uris"]], mode)
         uri = _uri(request["uri"])
